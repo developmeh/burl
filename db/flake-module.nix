@@ -6,10 +6,14 @@
 { ... }:
 {
   perSystem = { pkgs, ... }: {
-    devShells.db = pkgs.mkShellNoCC {
+    # mkShell, not mkShellNoCC — same host-toolchain-leak bug found and
+    # fixed elsewhere in the flake (ui/, backend/): a shell with no
+    # compiler falls through to the host's /usr/bin/cc, which mismatches
+    # glibc against anything nix-built. mkShell's default stdenv already
+    # provides gcc, so it's dropped from the explicit list below.
+    devShells.db = pkgs.mkShell {
       packages = with pkgs; [
         git
-        gcc
         gnumake
         bison
         flex
