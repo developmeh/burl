@@ -1,15 +1,18 @@
 # Design: the note/link/attachment schema
 
-Status: draft — 2026-08-08
+Status: draft — 2026-08-08 (SQLite pass, ADR-0011)
 
 This resolves the three open questions
 [0001](0001-ui-overview.md) left for "before the schema lands": how tree
 order is stored, how attachments are stored, and — concretely, not just in
 principle — how symbolic links, tags, and "related items" collapse into one
-mechanism. Ships on PostgreSQL 18 ([ADR 0008](../adr/0008-ship-on-postgresql-18.md)).
-The DDL is [`backend/db/schema.sql`](../../backend/db/schema.sql); example
-queries for the traversal interface ADR 0006 calls for are
-[`backend/db/queries.sql`](../../backend/db/queries.sql).
+mechanism. Runs on SQLite ([ADR-0011](../adr/0011-sqlite-lean-tail-polyglot.md),
+which superseded the original PostgreSQL/PGlite plan). The DDL is
+[`backend/db/schema.sql`](../../backend/db/schema.sql); example queries for
+the traversal interface ADR 0006 calls for are
+[`backend/db/queries.sql`](../../backend/db/queries.sql). Every statement in
+both files has been run against stock `sqlite3` (nixpkgs#sqlite), not just
+read — see "Verified, not assumed" below.
 
 ## Three tables, not one graph table
 
@@ -24,9 +27,9 @@ common-case query it needs to be — see [0001](0001-ui-overview.md) §2:
 
 ### `notes` — every node is both folder and note
 
-    id            bigint primary key
-    parent_id     bigint references notes(id), null = root item
-    sort_key      numeric, ordering among siblings
+    id            integer primary key
+    parent_id     integer references notes(id), null = root item
+    sort_key      real, ordering among siblings
     title         text
     body          text, markdown source (0001 §4: plain text/Markdown, not RTF)
     icon          text, null
@@ -42,22 +45,23 @@ for anything else the UI wants to treat as a category, saved search, or
 template later — no schema change needed, because "special" notes are a role
 they play via links, not a property they carry.
 
-**Tree order**: adjacency (`parent_id`) plus a `numeric` `sort_key`, per
+**Tree order**: adjacency (`parent_id`) plus a `sort_key`, per
 [0001](0001-ui-overview.md)'s "obvious start." Moving a note is `UPDATE
 ... SET parent_id = ?, sort_key = ?` — no renumbering siblings. Inserting
-between two siblings is `sort_key = (before + after) / 2`; `numeric` doesn't
-lose precision the way `float` would under repeated midpoint inserts, though
-enough repeated inserts at the same spot will still grow the stored scale —
-a periodic renumber-siblings pass is the known fix, not implemented yet
-(nothing here needs it before real usage would).
+between two siblings is `sort_key = (before + after) / 2`. This is `REAL`,
+not the arbitrary-precision `numeric` the original Postgres draft used —
+SQLite has no such type — so repeated midpoint inserts at the same spot
+exhaust floating-point precision *sooner* than they would have under
+Postgres. Same known fix as before (a periodic renumber-siblings pass), just
+a shorter runway before it's needed; still not implemented, and still not
+needed before real usage would hit it.
 
-Not enforced at the database level: uniqueness of `(parent_id, sort_key)`.
-Postgres treats `NULL` as distinct-from-itself in unique constraints, so a
-naive `UNIQUE (parent_id, sort_key)` wouldn't actually catch collisions among
-root-level notes (`parent_id IS NULL` for all of them) — fixing that needs a
-sentinel root row or a partial index per root, either of which is more
-machinery than a single-user app's sort-key collisions (a UI cosmetic issue,
-not a correctness one) currently justify. Revisit if it bites.
+Not enforced at the database level: uniqueness of `(parent_id, sort_key)`,
+for the same reason as the original Postgres design — a naive
+`UNIQUE (parent_id, sort_key)` wouldn't catch collisions among root-level
+notes (`parent_id IS NULL` is "distinct from itself" in SQLite too), and
+fixing that is more machinery than a single-user app's sort-key collisions
+(a UI cosmetic issue, not a correctness one) currently justify.
 
 Not enforced at the database level either: that `parent_id` never forms a
 cycle. Checking "is the proposed new parent a descendant of the note being
@@ -66,7 +70,7 @@ runs before writing — application-level, same reasoning as above.
 
 ### `links` — the one relational mechanism
 
-    src_id, dst_id   bigint references notes(id)
+    src_id, dst_id   integer references notes(id)
     kind             text: 'ref' | 'tag' | 'symlink'
     created_at
 
@@ -97,59 +101,114 @@ and self-symlinking are both meaningless. An index on `(dst_id, kind)`
 alongside the primary key's `(src_id, dst_id, kind)`, since backlinks and tag
 membership both query from the `dst_id` side.
 
-### `attachments` — embedded by default, shortcuts as the alternative
+### `attachments` — two tiers by size, plus shortcuts
 
-    id            bigint primary key
-    note_id       bigint references notes(id)
-    kind          text: 'embedded' | 'shortcut'
-    filename, mime_type, byte_size
-    content_oid   oid, set iff kind = 'embedded'
-    external_path text, set iff kind = 'shortcut'
-    created_at
+[0001](0001-ui-overview.md)'s open question — "streamed or read into
+memory? myBase supported files over 2 GB... worth designing for" — has a
+different answer under SQLite than it did under Postgres, where large
+objects (`lo`) were the streaming primitive. SQLite has no large-object
+type; a `BLOB` column is the only storage primitive, and it has a practical
+ceiling around 1–2 GB per value. [ADR-0011](../adr/0011-sqlite-lean-tail-polyglot.md)
+resolves this with two tiers, chosen by size at write time, both still
+*inside* the database (no attachment ever lives outside the `.burl` file —
+that would compromise the single-file property for exactly the users who
+most need it):
 
-[0001](0001-ui-overview.md)'s open question: "streamed from Postgres large
-objects, or read into memory? myBase supported files over 2 GB... worth
-designing for." Large objects (`lo`, accessed via `content_oid`) —
-they're Postgres's actual streaming-blob facility (`lo_import`/`lo_open`/
-`loread`/`lowrite`), not `bytea` (which is a single column value: the whole
-attachment gets read into memory to touch any of it, and has a soft ceiling
-well under myBase's 2 GB attachments). Large objects don't reference-count
-or auto-delete when the row referencing them is deleted, so `schema.sql` has
-a `BEFORE UPDATE OR DELETE` trigger that unlinks the old one, tying the large
-object's lifecycle to the `attachments` row.
+**Tier 1 — small attachments (≤ threshold, e.g. 64 MiB): the `sqlar`
+table.** One whole-file blob per attachment, deflate-compressed (falling
+back to stored-as-is if compression doesn't help — `sz = length(data)`
+signals that, same convention the CLI itself uses), in a table shaped
+exactly like SQLite's own `sqlar` archive format: `name` (primary key,
+`notes/<note_id>/<filename>` so two notes can share a filename), `mode`,
+`mtime`, `sz`, `data`, plus burl's own `note_id`/`filename`/`mime_type`
+columns alongside them. The payoff: `sqlite3 file.burl -A x` (the stock
+shell's built-in archive extractor) recovers every small attachment with
+*zero burl code* — verified against the actual `backend/db/schema.sql`
+table, both for stored and for deflate-compressed blobs.
 
-That trigger used to be the `lo` contrib module's `lo_manage()`. It is now
-plpgsql, doing the same thing, because **PGlite cannot run contrib**: its
-base image ships exactly one extension (plpgsql), and every contrib module
-is a separate bundle whose `.so` is a WASM *side module* — loading one means
-implementing Emscripten's dynamic linker in the host, which
-[ADR-0009](../adr/0009-wasm-embedded-postgres.md) scoped out on the premise
-of a single main module that never loads a side module. Large objects
-themselves are core server functionality and are unaffected; verified by
-inspecting the pinned `pglite.data` filesystem image (`lo_creat`,
-`lo_unlink`, `loread`, `lowrite`, `pg_largeobject_metadata` all present;
-`lo_manage` absent, along with every other contrib symbol).
+**Tier 2 — large attachments (> threshold): `files` + `file_chunks` +
+`note_files`.** `files(id, content_hash, name_hint, mime, size_raw,
+size_stored, codec)` holds one row per distinct file *content* (deduped by
+hash, so the same attachment used on two notes is stored once);
+`file_chunks(file_id, seq, data)` holds deflate-compressed chunks, removing
+the per-blob size ceiling and giving streaming I/O and random access;
+`note_files(note_id, file_id, role)` is the many-to-many join, since a
+deduped file can be attached under more than one note. A chunked file can't
+be exposed through the `sqlar` view the way a tier-1 attachment can — stock
+SQL has no blob-concat/inflate — so recovery for this tier needs the short
+Python (`sqlite3` + `zlib`) snippet the lean tail's README documents; still
+"tools everyone already has," just not zero-code.
 
-The practical rule this sets for the whole schema: **no `CREATE EXTENSION`
-beyond what `initdb` already installed.** Anything a contrib module would
-have provided has to be written in plpgsql or SQL, or done in Crystal. Worth
-remembering before reaching for `pg_trgm` for fuzzy search or `uuid-ossp`
-for ids.
+Deleting a tier-1 row cleans itself up (`ON DELETE CASCADE` from
+`notes.id`, and the blob lives in the row itself — nothing external to
+leak). Tier 2 needs the same GC `lo_manage`-style trigger the original
+Postgres design used for large objects, ported to SQLite: `files` rows are
+shared, so they don't die with any single note. `note_files_gc_delete` and
+`note_files_gc_update` (in `schema.sql`) delete a `files` row the moment no
+`note_files` row references it any more, whether that reference disappeared
+via a direct `DELETE FROM note_files` or via `notes`' own `ON DELETE
+CASCADE` — verified both paths actually fire the trigger (see "Verified,
+not assumed").
 
-`kind = 'shortcut'` (myBase's `[Attachments - Add shortcuts]`, Alt-drag) is
-just a filesystem path, no large object at all — `CHECK` enforces exactly
-one of `content_oid`/`external_path` is set, matching the kind.
+**`shortcuts`** — myBase's Alt-drag shortcuts: a bare `external_path`,
+no blob at all, one row per note. Unaffected by the storage pivot; carried
+over from the original design's `kind = 'shortcut'` case as its own table
+instead of a third `attachments.kind` value, since it shares no columns
+with either blob tier.
+
+## Verified, not assumed
+
+Repo culture: run everything you write. Specific things this schema pass
+checked by executing SQL and Python against `backend/db/schema.sql`, not by
+reading documentation:
+
+- **`sqlar` must be a real `TABLE`, not a `VIEW`.** The stock shell's
+  `.archive`/`-A` extractor rejects a same-shaped view outright
+  ("database does not contain an 'sqlar' table") — found by trying it.
+  Extra columns beyond the canonical `(name, mode, mtime, sz, data)` are
+  ignored by the extractor and freely usable by burl, which is what makes
+  storing `note_id`/`filename`/`mime_type` directly on the real `sqlar`
+  table (rather than a view over a differently-named one) both possible and
+  necessary.
+- **`unixepoch()` is a trap for a "recoverable by any tool" format.** It
+  needs SQLite 3.38+ (2022); Python's *bundled* `sqlite3` — one of the
+  exact tools the recovery ladder is supposed to work with — was running
+  3.37.2 while proving this out. `schema.sql` uses
+  `strftime('%s', 'now')` instead, which has worked since SQLite's early
+  history.
+- **SQLite fires ordinary triggers on FK-cascade deletes.** The GC triggers
+  above depend on this: deleting a `notes` row cascades to `note_files`
+  (`ON DELETE CASCADE`), and that cascade still fires
+  `note_files_gc_delete`, cleaning up an orphaned `files` row transitively.
+  This was verified rather than assumed, since it's easy to confuse with
+  the unrelated `recursive_triggers` pragma (which only guards a trigger
+  re-entering the *same* table it fired on, not cross-table cascades).
+- **FTS5 sync triggers, tree/graph recursive CTEs, the cycle check, and the
+  full recovery path for both attachment tiers** (including a real
+  deflate-compressed `sqlar` blob decompressed via the CLI's built-in
+  `sqlar_uncompress()`, and a chunked file rebuilt purely from the
+  documented Python `sqlite3`+`zlib` snippet) all round-tripped correctly
+  against `backend/db/schema.sql` and `backend/db/queries.sql` as written.
+- **The polyglot write rule** (`.burl` = SQLite database + derived ZIP
+  tail; database growth clobbers an existing tail; regenerating means
+  checkpoint WAL → truncate to the true page-count-derived size → append a
+  fresh ZIP) is proven end to end, using only stock `sqlite3`/`unzip`, by
+  [`backend/db/polyglot_proof.py`](../../backend/db/polyglot_proof.py) —
+  run it, don't just read it.
 
 ## What this doesn't decide yet
 
 - **Rendering markdown → HTML/PDF for export** — a `body` column of
   Markdown source, per [0001](0001-ui-overview.md) §4, but nothing here
   renders it. That's application code, not schema.
-- **Full-text search** — `notes.search_vector`, a generated `tsvector` over
-  `title` (weight A) and `body` (weight B), GIN-indexed, is in
-  `schema.sql`. `queries.sql` has the find-as-you-type query
-  (`websearch_to_tsquery`, ranked) and the regex variant (`~*` — same query
-  model, a flag, per [0001](0001-ui-overview.md) §3, not a separate
-  facility).
+- **Full-text search** — settled this pass: `notes_fts`, an external-content
+  FTS5 virtual table over `title`/`body`, kept in sync by insert/update/
+  delete triggers (`schema.sql`). `queries.sql` has the find-as-you-type
+  query (`MATCH`, ranked via `bm25()` with title weighted over body) and the
+  substring-search variant (`LIKE`, the SQLite analogue of the old `~*`
+  regex flag — a real regex needs the app to register a `REGEXP` scalar
+  function, since SQLite ships none).
 - **Migrations** — `schema.sql` is applied directly for now. No migration
   tool picked; revisit once the schema needs to change under real data.
+- **The `sort_key` precision runway** — noted above; not a problem yet,
+  worth a renumber pass once it is.

@@ -6,6 +6,18 @@ Accepted — 2026-08-08. Consequence of
 [0009](0009-wasm-embedded-postgres.md); answers the portability question
 [0005](0005-embedding-postgres.md) left open.
 
+**Superseded — 2026-08-08 (end of session) by
+[0011](0011-sqlite-lean-tail-polyglot.md).** [0009](0009-wasm-embedded-postgres.md),
+the ADR this one was a consequence of, was itself superseded the same day
+on a structural performance finding — see its Status section. The
+one-database-one-file *goal* this ADR argued for is not superseded; 0011
+keeps it, by a different mechanism (a SQLite database with a derived ZIP
+tail, rather than a tar-of-datadir snapshot). Everything below about *why*
+single-file portability matters, and the format's version-lock and
+whole-file-save-cost risks, is still the right read of the problem — 0011
+just answers it with SQLite's own on-disk stability and WAL instead of a
+PGlite datadir dump.
+
 ## Context
 
 myBase stored an entire knowledge base — notes, tree structure, and every

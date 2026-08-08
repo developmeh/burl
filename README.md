@@ -9,31 +9,34 @@ Monorepo, one nix flake, four components:
 
 | Path | What it is | Stack |
 |------|-----------|-------|
-| [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — kept as an option, not the shipping path | C (Postgres fork) |
-| `backend/` | Service talking to Postgres | Crystal |
+| [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — demoted, not the shipping path | C (Postgres fork) |
+| `backend/` | Service/library talking to SQLite | Crystal |
 | `ui/` | Native desktop UI | Crystal + [raylib](https://www.raylib.com/) |
-| `pglite-embed/` | Spike: genuinely embedded Postgres via PGlite's WASM build | Crystal + [wasmer](https://wasmer.io/) |
+| `pglite-embed/` | Research: genuinely embedded Postgres via PGlite's WASM build — proved out, then superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
 
 `backend/` and `ui/` are currently stubs — see [`HANDOFF.md`](HANDOFF.md) for
-where things stand and what's next. Burl currently ships on **PostgreSQL 18**
-(nixpkgs' `postgresql`, an app-managed server —
-[0008](docs/adr/0008-ship-on-postgresql-18.md)/[0005](docs/adr/0005-embedding-postgres.md)),
-with `pglite-embed/` spiking a genuinely embedded alternative
-([0009](docs/adr/0009-wasm-embedded-postgres.md), still Proposed — real WASM
-instantiation is verified, running an actual query isn't yet). `db/` is a
-separate, further-along research track — a verified rebase of PGlite's
-Postgres fork onto 19, its SQL/PGQ findings, and a native-`libpglite`
-investigation — kept around as an option, not wired into the shipping build.
+where things stand and what's next. Burl's storage engine is **SQLite**,
+embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
+SQLite database with a derived ZIP "lean tail" appended
+([0011](docs/adr/0011-sqlite-lean-tail-polyglot.md)). That decision came
+after `pglite-embed/` finished proving out genuinely in-process WASM-hosted
+Postgres ([0009](docs/adr/0009-wasm-embedded-postgres.md)) and then hit a
+structural performance wall in the wasmer host-call boundary — real,
+valuable research, kept in the tree, just not the shipping path. `db/` is a
+separate, further-along Postgres research track — a verified rebase of
+PGlite's Postgres fork onto 19, its SQL/PGQ findings, and a native-
+`libpglite` investigation — kept around as an option, not wired into the
+shipping build.
 
 ## Why decisions were made the way they were
 
 [`docs/adr/`](docs/adr/) holds the architecture decision records — the
 monorepo/flake-parts layout, why both backend and UI ended up in Crystal, why
-the UI is raylib rather than web-based or Rust-native, why the storage engine
-is PostgreSQL rather than an embedded Datalog engine, how Postgres gets
-embedded (or might, via WASM), why graph traversal uses recursive CTEs
-instead of SQL/PGQ, and why burl ships on PostgreSQL 18 rather than the 19
-beta `db/` is built against.
+the UI is raylib rather than web-based or Rust-native, the Postgres →
+WASM-embedded-Postgres → SQLite storage-engine journey (start at
+[0011](docs/adr/0011-sqlite-lean-tail-polyglot.md), the current answer, and
+follow its "supersedes" links backward for the full argument), and why graph
+traversal uses recursive CTEs instead of SQL/PGQ or a graph-native engine.
 
 [`docs/design/`](docs/design/) holds longer design documents that elaborate on
 those decisions — [the UI overview](docs/design/0001-ui-overview.md), which

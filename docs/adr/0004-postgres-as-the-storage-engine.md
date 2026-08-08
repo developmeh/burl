@@ -2,11 +2,22 @@
 
 ## Status
 
-Accepted — 2026-08-08. The engine choice stands. Its framing that Postgres
-"cannot be embedded in-process" is superseded by
-[0009](0009-wasm-embedded-postgres.md): burl hosts ElectricSQL's WASM build
-in-process, so the consequence below about managing a server process no
-longer applies to the shipping path.
+Accepted — 2026-08-08. The engine choice stood on its own logic that day.
+Its framing that Postgres "cannot be embedded in-process" was superseded by
+[0009](0009-wasm-embedded-postgres.md): burl hosted ElectricSQL's WASM
+build in-process, so the consequence below about managing a server process
+no longer applied to the shipping path.
+
+**Superseded — 2026-08-08 (later the same day) by
+[0011](0011-sqlite-lean-tail-polyglot.md).** 0009's in-process embedding
+proved real, but running Postgres's own setup SQL through the wasmer
+host-call boundary took 10+ minutes instead of seconds — a structural
+performance wall, not a bug. Burl's storage engine is SQLite. This ADR is
+kept as the record of why Postgres was chosen the first time, including
+the honest caveat below (SQL/PGQ losing to recursive CTEs on the graph
+axis) — that reasoning was already an argument *against* Postgres's one
+remaining differentiator, and 0011 is what happened when the other one
+(durability/ecosystem justifying the embedding cost) stopped being free.
 
 ## Context
 

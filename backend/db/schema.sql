@@ -1,58 +1,80 @@
--- burl schema: notes, links, attachments.
+-- burl schema: notes, links, attachments. SQLite (ADR-0011).
 --
 -- Design rationale: docs/design/0002-schema.md. Traversal query examples:
--- backend/db/queries.sql. Applied directly for now — no migration tool wired
--- up yet.
+-- backend/db/queries.sql. Applied directly for now -- no migration tool
+-- wired up yet.
 --
--- Runs on stock PostgreSQL and on PGlite (ADR-0009) alike, which is a real
--- constraint rather than a nicety: PGlite's base image ships exactly one
--- extension, plpgsql. Every contrib module — `lo` included — is a separately
--- downloaded bundle whose .so is a WASM *side module*, and loading one means
--- implementing Emscripten's dynamic linker in the host, which ADR-0009
--- explicitly scoped out. So: no CREATE EXTENSION beyond what initdb already
--- installed. Large objects themselves are core server functionality
--- (lo_creat/lo_unlink/loread/lowrite, pg_largeobject) and are unaffected.
+-- Every statement here was run against stock `sqlite3` (nixpkgs#sqlite),
+-- not just read -- see docs/design/0002-schema.md's verification note.
+--
+-- Per-connection pragmas the application must set (not persisted in the
+-- file, so every opener needs to set them -- ADR-0011):
+--   PRAGMA foreign_keys = ON;   -- off by default in SQLite
+--   PRAGMA journal_mode = WAL;  -- continuous durability, not just at save
 
-CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $$
-BEGIN
-    NEW.updated_at := now();
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
--- ---------------------------------------------------------------- notes
-
--- Every node is both folder and note (docs/design/0001-ui-overview.md §1) —
--- no `kind`/`type` column distinguishing them. A tag or any other "special"
--- note is an ordinary row that plays a role via `links`, not a property it
--- carries.
 CREATE TABLE notes (
-    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    parent_id     bigint REFERENCES notes(id) ON DELETE CASCADE,
+    id            INTEGER PRIMARY KEY,
+    parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
     -- Ordering among siblings (rows sharing the same parent_id, including
-    -- NULL). Insert between neighbours with (before + after) / 2. Not
-    -- uniqueness-constrained — see docs/design/0002-schema.md.
-    sort_key      numeric NOT NULL,
-    title         text NOT NULL,
-    -- Markdown source (docs/design/0001-ui-overview.md §4: plain
+    -- NULL). Insert between neighbours with (before + after) / 2. REAL, not
+    -- Postgres's arbitrary-precision numeric -- SQLite has no such type --
+    -- so the "repeated midpoint inserts eventually need a renumber pass"
+    -- caveat in docs/design/0002-schema.md applies sooner here than it
+    -- would have under Postgres. Same known fix, not implemented yet.
+    sort_key      REAL NOT NULL,
+    title         TEXT NOT NULL,
+    -- Markdown source (docs/design/0001-ui-overview.md SS4: plain
     -- text/Markdown to start, not RTF).
-    body          text NOT NULL DEFAULT '',
-    icon          text,
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    updated_at    timestamptz NOT NULL DEFAULT now(),
-    search_vector tsvector GENERATED ALWAYS AS (
-        setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
-        setweight(to_tsvector('english', coalesce(body, '')), 'B')
-    ) STORED
-);
+    body          TEXT NOT NULL DEFAULT '',
+    icon          TEXT,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
-CREATE INDEX notes_search_vector_idx ON notes USING GIN (search_vector);
 
+-- recursive_triggers defaults OFF, and this trigger only re-enters itself
+-- (not another trigger's table), so the UPDATE OF column list is what
+-- actually stops an infinite loop: touching only updated_at doesn't match
+-- it, so the second UPDATE this trigger issues doesn't re-fire itself.
 CREATE TRIGGER notes_set_updated_at
-    BEFORE UPDATE ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon ON notes
     FOR EACH ROW
-    EXECUTE FUNCTION set_updated_at();
+    BEGIN
+        UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE id = NEW.id;
+    END;
+
+-- ------------------------------------------------------------------- FTS5
+
+-- External-content FTS5 index over notes: no duplicate copy of title/body,
+-- notes stays the source of truth. Replaces tsvector/GIN. Weighting
+-- title > body (Postgres's setweight A/B) happens at query time via
+-- bm25(notes_fts, title_weight, body_weight) -- see queries.sql -- rather
+-- than being baked into the index.
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+    title, body,
+    content = 'notes', content_rowid = 'id'
+);
+
+-- External-content FTS5 tables don't see changes to the source table on
+-- their own -- these three triggers are the documented sync pattern
+-- (sqlite.org/fts5.html SS7), including the delete-then-reinsert shape
+-- UPDATE needs (a plain UPDATE would desync the index's internal state).
+CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+
+CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, body)
+    VALUES ('delete', old.id, old.title, old.body);
+END;
+
+CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, body)
+    VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
 
 -- ---------------------------------------------------------------- links
 
@@ -60,66 +82,141 @@ CREATE TRIGGER notes_set_updated_at
 -- all collapse into this table, distinguished only by kind. See
 -- docs/design/0002-schema.md for what src_id/dst_id mean per kind.
 CREATE TABLE links (
-    src_id     bigint NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
-    dst_id     bigint NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
-    kind       text NOT NULL CHECK (kind IN ('ref', 'tag', 'symlink')),
-    created_at timestamptz NOT NULL DEFAULT now(),
+    src_id     INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    dst_id     INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('ref', 'tag', 'symlink')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     PRIMARY KEY (src_id, dst_id, kind),
     CHECK (src_id <> dst_id)
-);
+) STRICT;
 
 -- Backlinks and tag membership both query from the dst_id side; the
 -- primary key alone (leading on src_id) doesn't serve that.
 CREATE INDEX links_dst_id_kind_idx ON links (dst_id, kind);
 
 -- ----------------------------------------------------------- attachments
-
--- Embedded attachments use large objects (streamable, no practical size
--- ceiling — myBase supported files over 2 GB) rather than bytea (loads the
--- whole value into memory to touch any of it). Shortcuts are a bare
--- filesystem path, no large object.
-CREATE TABLE attachments (
-    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    note_id       bigint NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
-    kind          text NOT NULL CHECK (kind IN ('embedded', 'shortcut')),
-    filename      text NOT NULL,
-    mime_type     text,
-    byte_size     bigint,
-    content_oid   oid,
-    external_path text,
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    CHECK (
-        (kind = 'embedded' AND content_oid IS NOT NULL AND external_path IS NULL) OR
-        (kind = 'shortcut' AND external_path IS NOT NULL AND content_oid IS NULL)
-    )
-);
-
-CREATE INDEX attachments_note_id_idx ON attachments (note_id);
-
--- Ties each large object's lifecycle to attachments.content_oid: deleting
--- or updating the row (to a different oid) also deletes the orphaned large
--- object, instead of leaking it in pg_largeobject forever.
 --
--- This is contrib `lo`'s lo_manage() trigger reimplemented in plpgsql, for
--- the reason given at the top of this file: `lo` is not available to us on
--- PGlite. Deliberately the same semantics — unlink the *old* oid on DELETE,
--- and on UPDATE only when the column actually changed — with one deviation:
--- lo_manage() raises if the large object is already gone, which would make a
--- half-cleaned-up row impossible to delete. Missing is treated as
--- already-done instead.
-CREATE OR REPLACE FUNCTION attachments_unlink_content() RETURNS trigger AS $$
-BEGIN
-    IF OLD.content_oid IS NOT NULL
-       AND (TG_OP = 'DELETE' OR OLD.content_oid IS DISTINCT FROM NEW.content_oid)
-       AND EXISTS (SELECT 1 FROM pg_largeobject_metadata WHERE oid = OLD.content_oid)
-    THEN
-        PERFORM lo_unlink(OLD.content_oid);
-    END IF;
-    RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
-END;
-$$ LANGUAGE plpgsql;
+-- Two tiers by size (ADR-0011), both blobs inside the database -- no
+-- attachment ever lives outside the .burl file:
+--
+--   sqlar        -- <= threshold (e.g. 64 MiB): one whole-file blob,
+--                    sqlar-compatible, recoverable with zero burl code via
+--                    `sqlite3 file.burl -A x` (the stock shell's archive
+--                    extractor).
+--   files/file_chunks/note_files
+--               -- > threshold: chunked, content-hash deduped, no
+--                  ~1-2 GiB single-blob ceiling. Recovery needs the
+--                  Python snippet in the lean tail's README (no
+--                  blob-concat/inflate in stock SQL) -- see ADR-0011.
+--   shortcuts   -- a bare external path, no blob at all (myBase's
+--                  Alt-drag shortcuts). Unaffected by the pivot.
 
-CREATE TRIGGER attachments_content_oid_cleanup
-    BEFORE UPDATE OR DELETE ON attachments
-    FOR EACH ROW
-    EXECUTE FUNCTION attachments_unlink_content();
+-- ---- tier 1: small embedded attachments, true sqlar layout
+--
+-- The stock sqlite3 shell's `.archive`/`-A` extractor (verified empirically
+-- against this exact table) requires a real TABLE literally named `sqlar`
+-- with a `name TEXT PRIMARY KEY` column -- a same-shaped VIEW is rejected
+-- ("database does not contain an 'sqlar' table"). Extra columns beyond the
+-- canonical (name, mode, mtime, sz, data) are ignored by the shell and
+-- freely usable by burl, which is what makes storing this as burl's actual
+-- attachments table -- not a view over a differently-shaped one -- work:
+-- `note_id`/`filename` are burl's own columns; `name` is the derived path
+-- the CLI extracts to, `notes/<id>/<filename>`, stored (not computed at
+-- query time) so it can be the primary key. Folding note_id into the path
+-- is necessary because sqlar's namespace is flat and two different notes
+-- may share a filename.
+CREATE TABLE sqlar (
+    name       TEXT PRIMARY KEY,
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    filename   TEXT NOT NULL,
+    mime_type  TEXT,
+    -- Unix mode/mtime, sqlar's own columns. 33188 = 0100644 (regular file,
+    -- rw-r--r--).
+    mode       INTEGER NOT NULL DEFAULT 33188,
+    -- strftime('%s', ...), not the newer unixepoch(): the latter needs
+    -- SQLite 3.38+ (2022), and Python's *bundled* sqlite3 -- one of the
+    -- "any language" recovery-ladder tools this format exists for -- was
+    -- found running 3.37.2 while proving this schema out. strftime('%s')
+    -- has worked since SQLite's early history.
+    mtime      INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+    -- Original size in bytes. `data` holds zlib-compressed bytes, unless
+    -- compression didn't help, in which case sz = length(data) and data is
+    -- stored as-is -- the same convention the sqlar CLI extension uses, so
+    -- sqlar_uncompress() (built into the stock sqlite3 shell) reads it
+    -- without knowing burl exists.
+    sz         INTEGER NOT NULL,
+    data       BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK (sz <= 67108864),
+    CHECK (name = 'notes/' || note_id || '/' || filename)
+) STRICT;
+
+CREATE INDEX sqlar_note_id_idx ON sqlar (note_id);
+
+-- ---- tier 2: large attachments, chunked + content-hash deduped
+
+CREATE TABLE files (
+    id          INTEGER PRIMARY KEY,
+    content_hash TEXT NOT NULL UNIQUE,
+    name_hint   TEXT NOT NULL,
+    mime        TEXT,
+    size_raw    INTEGER NOT NULL,
+    size_stored INTEGER NOT NULL,
+    codec       TEXT NOT NULL DEFAULT 'deflate' CHECK (codec IN ('deflate', 'stored')),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE TABLE file_chunks (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    seq     INTEGER NOT NULL,
+    data    BLOB NOT NULL,
+    PRIMARY KEY (file_id, seq)
+) STRICT;
+
+-- Many-to-many: a file (by content hash) may be attached under more than
+-- one note without duplicating its chunks. `role` leaves room for future
+-- distinctions (e.g. 'embedded' vs a later 'preview') without a schema
+-- change; only 'embedded' is used today.
+CREATE TABLE note_files (
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL DEFAULT 'embedded',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_id, file_id, role)
+) STRICT;
+
+CREATE INDEX note_files_file_id_idx ON note_files (file_id);
+
+-- Port of the Postgres `lo_manage`-equivalent trigger in the previous
+-- (Postgres) version of this file: ties a `files` row's lifecycle to
+-- whether any `note_files` row still references it, since files are
+-- shared by content hash and don't die with any single note. Fires
+-- whether the note_files row was removed directly or via notes' own
+-- ON DELETE CASCADE -- SQLite fires ordinary AFTER triggers on FK-action
+-- deletes the same as explicit ones (unlike the recursive_triggers guard,
+-- which only ever concerns a trigger re-entering the table it fired on).
+CREATE TRIGGER note_files_gc_delete AFTER DELETE ON note_files BEGIN
+    DELETE FROM files
+    WHERE id = OLD.file_id
+      AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+END;
+
+CREATE TRIGGER note_files_gc_update AFTER UPDATE OF file_id ON note_files
+    WHEN OLD.file_id IS NOT NEW.file_id
+BEGIN
+    DELETE FROM files
+    WHERE id = OLD.file_id
+      AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+END;
+
+-- ---- shortcuts: a bare filesystem path, no blob (myBase Alt-drag)
+
+CREATE TABLE shortcuts (
+    id            INTEGER PRIMARY KEY,
+    note_id       INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    filename      TEXT NOT NULL,
+    external_path TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);

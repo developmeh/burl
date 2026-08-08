@@ -2,11 +2,25 @@
 
 ## Status
 
-**Accepted** — 2026-08-08. Supersedes [0005](0005-embedding-postgres.md)
+Accepted — 2026-08-08. Superseded [0005](0005-embedding-postgres.md)
 (app-managed server) and [0008](0008-ship-on-postgresql-18.md) (ship on
-PG18), and supersedes [0004](0004-postgres-as-the-storage-engine.md)'s
+PG18), and superseded [0004](0004-postgres-as-the-storage-engine.md)'s
 framing that Postgres "cannot be embedded in-process." Storage of the
-resulting database as one portable file is [0010](0010-single-portable-file.md).
+resulting database as one portable file was [0010](0010-single-portable-file.md).
+
+**Superseded — 2026-08-08 (end of session) by
+[0011](0011-sqlite-lean-tail-polyglot.md).** Accepted on the strength of
+what it made possible, explicitly not yet on what had been proven — see
+below. Execution work continued the same day (this ADR's own
+[Progress](#progress) log) and finished proving the unproven part in both
+directions: B4a (the dynamic linker) got done, and the thing it unblocked
+was a genuine, structural performance wall in the wasmer host-call boundary
+(`initdb`'s setup SQL ran 10+ minutes instead of seconds, confirmed not to
+be a Crystal-codegen artifact by an `-O2` build). That result, not a change
+of mind, is what moved burl to SQLite. This ADR is kept as the record of
+what got built and what was actually verified before the wall was found —
+the dynamic linker, the leak fixes, and the memory-layout work are real and
+outlive this decision even though the decision itself didn't stand.
 
 Accepted on the strength of what it makes possible — genuinely in-process
 Postgres and therefore a single portable file, which is the myBase property
@@ -24,6 +38,9 @@ it wins.
 [0005](0005-embedding-postgres.md) is kept as the documented fallback. If the
 execution work in "next steps" stalls, reinstating the server model is a
 known-good retreat that costs the single-file property and nothing else.
+(As it turned out, the retreat 0011 actually took was to SQLite, not back to
+0005 — 0005 is retained only as a historical record of the server-model
+option, not as a live fallback.)
 
 ## Context
 
