@@ -13,6 +13,16 @@ module Burl
     def initialize(@db : DB::Database)
     end
 
+    # Every note, in no particular tree order -- callers that need tree
+    # structure (e.g. `Burl::UI::TreeView`) group by `parent_id`
+    # themselves. Not one of `queries.sql`'s example queries; added for
+    # callers that need the whole tree in memory at once (single-user
+    # desktop scale makes this the reasonable default, not a query per
+    # visible node).
+    def all : Array(Note)
+      rows("SELECT * FROM notes")
+    end
+
     # Descendants of `id`, within `depth` levels. Tree structure can't
     # cycle by construction (`would_cycle?` below is what enforces that
     # before a move), so `UNION ALL` is safe and faster than the `UNION`

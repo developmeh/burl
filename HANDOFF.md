@@ -1,4 +1,4 @@
-# Handoff — end of 2026-08-08 (third session): SQLITE PORT DONE, A-TRACK NEXT
+# Handoff — end of 2026-08-08 (fourth session): A-TRACK DONE THROUGH D2
 
 Written for context recovery after a `/clear`. Read this first. If this file
 disagrees with an ADR or the code, trust the ADR/code.
@@ -12,144 +12,206 @@ with rich attachments, cross-links, and export. Native desktop UI
 
 ## Where things stand
 
-Storage is **settled**: SQLite, with a `.burl` file being a SQLite database
-plus a derived ZIP "lean tail" — [ADR-0011](docs/adr/0011-sqlite-lean-tail-polyglot.md).
-That ADR supersedes 0004 (engine choice), 0009 (WASM-embedded Postgres —
-proved out, then hit a structural performance wall), and 0010 (tar-of-datadir
-format — the polyglot replaces it, keeping the same one-file goal). It
-reaffirms 0006 (recursive CTEs — unchanged in spirit under SQLite).
+Storage is settled ([ADR-0011](docs/adr/0011-sqlite-lean-tail-polyglot.md):
+SQLite + lean-tail ZIP polyglot) and the process boundary is settled
+([ADR-0012](docs/adr/0012-single-process-data-library.md): one process,
+`backend/` is a Crystal library `ui/` links in-process, not a service). Both
+are no longer just decided on paper — this session made them real code and
+ran it:
 
-This session (the second session's "plan for the next session, in order")
-is **done**, items 1–5:
+- `backend/` opens, creates, and saves an actual `.burl` file
+  (`Burl::Database`), and its traversal/search interface
+  ([ADR-0006](docs/adr/0006-graph-traversal.md)) is real Crystal
+  (`Burl::Notes`), not just reference SQL.
+- `ui/` links `backend/` as a local `path:` shard dependency, opens/seeds a
+  demo `.burl`, and renders it through a hand-built, tested, virtualised
+  outline-tree widget (`Burl::UI::TreeView`) — raygui has no tree widget,
+  which design 0001 §6 flagged as the UI track's real risk.
+- Both package cleanly under nix (`packages.burl-backend`,
+  `packages.burl-ui`) and both have specs wired into `nix flake check`
+  (`checks.burl-ui-spec` alongside the existing `checks.pglite-embed-spec`).
 
-1. **ADR-0011 written**, and 0004/0009/0010's Status headers + `docs/adr/README.md`
-   updated to point at it, following the style 0005/0008 used when superseded.
-2. **Schema ported**: `backend/db/schema.sql` and `backend/db/queries.sql`
-   rewritten for SQLite — `INTEGER PRIMARY KEY`, `STRICT` tables, FTS5
-   (external-content, sync triggers, `bm25()` ranking) replacing
-   `tsvector`/GIN, two-tier attachment model (see below), named (`:foo`)
-   parameters replacing `$1`/`$2`.
-3. **Polyglot writer proven**: [`backend/db/polyglot_proof.py`](backend/db/polyglot_proof.py)
-   builds a `.burl`, verifies stock `sqlite3` and `unzip` both read it,
-   grows the db until the tail is provably clobbered, regenerates it per
-   the iron rule (checkpoint WAL → truncate to true page-count size →
-   append fresh ZIP), re-verifies. Run it, don't just trust this paragraph.
-4. **`docs/design/0002-schema.md` rewritten** for SQLite, with a "Verified,
-   not assumed" section documenting what running (not just reading) the
-   schema actually found — see "Two findings" below.
-5. **Root `README.md` updated** — was still describing PostgreSQL 18 as the
-   shipping engine; now describes SQLite/0011 and the demoted research
-   tracks correctly.
+**Everything above was run, not just written**, with one explicit exception
+— see "What couldn't be verified this session" below.
 
-**Everything above was run, not just written** — every schema/query
-statement, the attachment round-trips (both tiers), the GC trigger (both
-direct and FK-cascade-triggered deletes), and the polyglot proof, all
-executed against stock `sqlite3`/`unzip`/Python this session. Full detail
-is in `docs/design/0002-schema.md`'s "Verified, not assumed" section and
-ADR-0011's Progress log; don't re-derive it, read those.
+## The A-track, done
 
-### Two findings only running the schema turned up (don't rediscover these)
+Previous session's plan, in order, all six items:
 
-- **`sqlar` must be a real `TABLE`, not a `VIEW`.** The stock shell's
-  `.archive`/`-A` extractor rejects a same-shaped view
-  ("database does not contain an 'sqlar' table"). Extra columns beyond the
-  canonical `(name, mode, mtime, sz, data)` are fine and ignored by the
-  extractor — `schema.sql`'s `sqlar` table carries `note_id`/`filename`/
-  `mime_type` directly, no separate `attachments` table underneath it.
-- **`unixepoch()` needs SQLite 3.38+.** Python's *bundled* `sqlite3` — one
-  of the "any language" recovery-ladder tools — was running 3.37.2 while
-  this was being proved out. `schema.sql` uses `strftime('%s', 'now')`
-  instead.
+1. **`crystal-sqlite3` wired into `backend/flake-module.nix`** — vendored
+   via the same `fetchFromGitHub` pattern `pglite-embed/flake-module.nix`
+   uses, pinned to the exact commits `shards install` itself resolved
+   (`backend/shard.lock` records the same versions: `crystal-db` 0.14.0,
+   `crystal-sqlite3` 0.23.0). The `postgresql` package is gone from the
+   backend devShell/package.
+2. **ADR-0012 written**: one process, `backend/` is a library. `ui/shard.yml`
+   depends on it via `path: ../backend`.
+3. **`Burl::Database.create`/`.open`/`#save`/`#close`**
+   (`backend/src/burl/database.cr`) — `create` applies `schema.sql` via a
+   raw `sqlite3_exec` call (crystal-db's prepared-statement API can't run
+   schema.sql's multi-statement trigger bodies), `open` is an ordinary
+   SQLite open (the polyglot format needs nothing special there), and both
+   connect with `journal_mode=WAL`/`foreign_keys=1` as URI params, which
+   crystal-sqlite3 applies per physical connection.
+4. **`Burl::Notes`** (`backend/src/burl/notes.cr`) — all ten methods from
+   `backend/db/queries.sql` (`subtree`, `ancestors`, `would_cycle?`,
+   `reachable`, `backlinks`, `tagged_with`, `symlink_children`, `search`,
+   `search_like`, `search_regexp`), transcribed and run against seeded data,
+   not just compiled.
+5. **`Burl::Database#save`** implements ADR-0011's polyglot write rule for
+   real: checkpoint WAL, truncate to the page-count-derived true size,
+   append a fresh ZIP tail. The ZIP itself is written by
+   `backend/src/burl/zip_writer.cr`, a from-scratch minimal writer (STORED
+   entries, `Digest::CRC32` from Crystal's stdlib) — Crystal's stdlib has no
+   ZIP support, and this was proven byte-correct against the real `unzip`
+   binary, including with arbitrary bytes prepended (the exact shape a
+   `.burl` file has once the tail is appended after the database).
+6. **UI track**: `packages.burl-ui` exists and builds; `raylib-cr` is
+   pinned (was previously unpinned — a real risk `docs/adr/README.md`
+   flagged: version drift against nixpkgs' raylib fails as struct
+   corruption at runtime, not a build error); D0 (raylib window) and D2
+   (read-only virtualised keyboard-navigable outline tree) both have real,
+   run code. D1 (`packages.burl-ui`) is done. D3 (tree editing) and D4
+   (text editor pane) are **not started** — see "Next" below.
 
-## The plan for the next session, in order
+### Two findings from running `Burl::Notes`, both worth not rediscovering
 
-This is the old **A-track**, resuming "on the new footing" (SQLite is a
-linked C library — even more obviously a library-not-a-server than 0009's
-in-process WASM Postgres was):
+- **crystal-db binds named parameters positionally, by distinct-name
+  first-occurrence order — not by name.** SQLite itself parses `:id` and
+  gives repeats the same bind slot; crystal-db just does
+  `args.each_with_index(1) { bind_arg(index, arg) }` against however many
+  slots that leaves. So a query with `:id` used three times and `:depth`
+  once needs exactly two args, `(id, depth)`, in the order those two names
+  *first* appear — not one arg per occurrence. `backend/db/queries.sql`'s
+  own header comment said something subtly wrong about this; corrected.
+- **A Crystal heredoc reads `ESCAPE '\'` as an escaped quote.** `<<-SQL
+  ... ESCAPE '\' ... SQL` silently becomes `ESCAPE ''` (empty) by the time
+  SQLite sees it, which SQLite then rejects outright — caught by running
+  `search_like`, not by reading the code. Fixed with `\\` in
+  `backend/src/burl/notes.cr`.
 
-1. **Wire `crystal-sqlite3` into `backend/flake-module.nix`**, using the
-   vendoring pattern `pglite-embed/flake-module.nix` already worked out
-   (`fetchFromGitHub` pinned to the commit `shards` resolves, copied into
-   `lib/<name>/` in `buildPhase`) — noted as still-needed in
-   `docs/adr/README.md`'s "Decisions still unrecorded". Swap the shell's
-   `postgresql` package for nothing (SQLite needs no server package, just
-   the shard) once that's wired.
-2. **A1 — backend/UI process boundary.** Decide: separate service with an
-   API, or the data layer linked into the UI as a Crystal library. SQLite
-   being a linked C library weighs hard toward "library" — this is close to
-   a formality now, but `docs/adr/README.md` still lists it as unrecorded.
-   Write the ADR.
-3. **C1 — `backend.cr` opens/creates a `.burl`.** Apply `schema.sql` on
-   create; on open, set the per-connection pragmas
-   (`foreign_keys = ON`, `journal_mode = WAL`) `docs/adr/0011-sqlite-lean-tail-polyglot.md`
-   requires every opener to set (not persisted in the file itself).
-4. **C2 — traversal interface.** `Notes.reachable(from:, depth:)`,
-   `Notes.backlinks(id)`, etc., per [0006](docs/adr/0006-graph-traversal.md)
-   — a thin Crystal wrapper over the queries already written and verified
-   in `backend/db/queries.sql`. Should be closer to transcription than
-   design at this point.
-5. **Save/load wiring**: implement the polyglot open (read the SQLite
-   header prefix; ignore the tail) and save (the `regenerate_tail`
-   algorithm from `backend/db/polyglot_proof.py`, ported to Crystal) as
-   real `backend.cr` code, not a Python proof. Exercise it against a
-   database with real attachments in both tiers, at a size big enough to
-   get a first read on save/load cost (ADR-0011's "still needs to be
-   measured at realistic attachment volumes" open item).
-6. **D0–D4, the UI track** — untouched by any of this session's or the
-   previous session's work; starts whenever convenient relative to 1–5
-   above, not blocked by them except insofar as the UI needs something to
-   render.
+Also: crystal-sqlite3 already registers a `regexp` scalar function (backed
+by Crystal's own `Regex`) on every connection it opens — real regex search
+(`Notes#search_regexp`) needed zero extra setup, contrary to what an
+earlier draft of `queries.sql`'s comment claimed. Corrected there too.
 
-## State of the working tree
+## What couldn't be verified this session
 
-Everything through item 5 of this session's own plan (the SQLite port) is
-either committed already or about to be in the commit that follows this
-handoff rewrite — check `git log` rather than trusting a stale "staged vs.
-unstaged" table here, since by the time this file is read that commit will
-already exist.
+**No GPU access in this sandbox.** `/dev/dri/card0` and `renderD128` exist
+but are owned by the `video`/`render` groups, which the sandboxed user
+isn't in — a host permission issue, not a code issue, and not something
+this session changed (modifying group membership is a system-level change
+out of scope for what was asked). Consequence: raylib's GLX init fails
+(`GLX: No GLXFBConfigs returned`), which is expected and fine — but it
+means **no actual window was ever visually verified rendering anything**,
+including the tree view. What *was* verified:
+
+- Compilation and linking, including the full chain through
+  `crystal-sqlite3`/`crystal-db`/`backend`, both in the devShell and in the
+  `packages.burl-ui` nix build.
+- The demo-`.burl` seed path and `Burl::Notes`/`Burl::Database` integration
+  run correctly right up to `Raylib.init_window` — confirmed by inspecting
+  the seeded file with `sqlite3` after a run.
+- `Burl::UI::TreeView` (the actual algorithmic risk — flattening, expand/
+  collapse, selection movement) is fully covered by
+  `ui/spec/tree_view_spec.cr`, which needs no GPU and runs under
+  `nix flake check`. This is deliberately where the real risk was pushed —
+  raylib rendering read-only text is not the hard part; a correct
+  virtualised tree over arbitrary expand state is.
+- **One real bug found and fixed anyway**: raylib doesn't raise or return
+  an error when `InitWindow` fails — it leaves the window handle unset and
+  every subsequent raylib call segfaults. `ui/src/ui.cr` now checks
+  `Raylib.window_ready?` right after `init_window` and exits with a clear
+  message instead. This will matter on any real machine that also can't
+  get a GL context (some remote-desktop/CI setups), not just this sandbox.
+
+**Next session, if a display with real GPU access is available: actually
+run `packages.burl-ui` (or the devShell binary) and look at it.** Nothing
+here should be assumed correct visually until that happens once.
+
+## Next
+
+D3 and D4 are genuinely large, not started, and shouldn't be attempted as
+an afterthought — each is its own multi-session UI engineering effort:
+
+- **D3 — tree editing.** Create, rename, move, delete, drag-to-reparent,
+  with multi-level undo covering structure changes. `Burl::Notes.would_cycle?`
+  and the schema's cascade/GC triggers are already there to build on;
+  what's missing is the UI interaction layer and an undo stack.
+- **D4 — text editor pane.** The second-largest widget risk after the tree
+  (design 0001 §6): raygui has no text editor, so cursor movement,
+  selection, word wrap, undo, clipboard, and hit-testing over wrapped lines
+  are all hand-built, the same way D2's tree had to be.
+- **D5–D8** (attachments panel, search, links/backlinks over `Notes`,
+  markdown rendering/export) are further out still and gated on D3/D4
+  landing first for a coherent editing experience.
+
+Also still open, unrelated to the UI:
+
+- **ADR-0011's "still needs to be measured at realistic attachment
+  volumes"** — `Burl::Database#save`'s cost hasn't been measured against a
+  `.burl` with real sqlar/chunked attachments at a realistic size, only
+  against bulk *notes* (`backend/src/burl/database.cr`'s logic is proven
+  correct, not yet profiled).
+- **Autosave** — ADR-0010 called periodic autosave "not optional... it is
+  the durability story" for the old tar-of-datadir format. WAL mode changes
+  the calculus (crash safety is now continuous, not save-dependent — see
+  ADR-0011's Consequences), but *when* to call `#save` for the lean-tail
+  side of things (idle timeout? every N edits? on window blur?) is still
+  undecided and is a D3-adjacent question once real editing exists.
 
 ## Verified facts to carry forward (don't re-derive)
 
-- The 68-spec `pglite-embed` suite still passes under `nix flake check`
-  (`checks.pglite-embed-spec`) — untouched this session, kept green as a
-  research artifact per ADR-0011's consequences.
-- SQLite fires ordinary `AFTER` triggers on FK-cascade deletes (verified:
-  deleting a `notes` row cascades to `note_files`, which still fires
-  `note_files_gc_delete` and cleans up an orphaned `files` row). Don't
-  confuse this with `recursive_triggers`, which only guards a trigger
-  re-entering the *same* table it fired on.
-- `sort_key` is `REAL` under SQLite (no arbitrary-precision `numeric`
-  equivalent), so the "periodic renumber pass" mitigation
-  `docs/design/0002-schema.md` already documented for Postgres has a
-  shorter runway here — still not needed yet, worth remembering before it
-  bites.
+- `nix flake check` is green: `checks.pglite-embed-spec` (68 examples,
+  untouched this session) and `checks.burl-ui-spec` (8 examples, new this
+  session).
+- SQLite fires ordinary `AFTER` triggers on FK-cascade deletes — verified
+  again this session at the Crystal-integration level (not just raw SQL):
+  `Burl::Database` + `Burl::Notes` round-trip the same GC-trigger behavior
+  `docs/design/0002-schema.md` documented at the schema level.
+- `shards` always flattens transitive dependencies into the *root*
+  project's `lib/`, never nested under the dependency that pulled them in
+  — `ui/lib/db` and `ui/lib/sqlite3` sit next to `ui/lib/burl-backend`,
+  not inside it, even though `backend/` is what actually depends on them.
+  `ui/flake-module.nix`'s vendoring mirrors this exactly; get it wrong and
+  the nix build fails with a confusing "can't find file 'sqlite3'" pointing
+  at a `require` inside `lib/burl-backend/`, not at `ui/`'s own code.
+- `raylib-cr` links fine against nixpkgs' `raylib` directly (no
+  `install.sh`, no bundled static libs needed) — this was flagged
+  unverified in an earlier session; it no longer is.
 - The WASM/PGlite research (B4a dynamic linker, leak fixes, the
   performance verdict that drove the SQLite pivot) is fully written up in
-  `docs/adr/0009-wasm-embedded-postgres.md`'s Progress section — that ADR
-  is superseded, not deleted, and the evidence trail lives there, not here.
-  Don't duplicate it into this file again.
+  `docs/adr/0009-wasm-embedded-postgres.md`'s Progress section. Don't
+  duplicate it into this file again.
 
-## Gotchas that survive into the SQLite era
+## Gotchas that survive
 
 - **Nix flakes only see git-tracked files.** `git add` before any
   `nix build`/`nix flake check`.
 - **`mkShellNoCC` leaks to the host toolchain** — every devShell uses
-  `pkgs.mkShell`; keep it that way for new components (this will matter
-  the moment `backend/flake-module.nix` grows a `crystal-sqlite3` shard
-  dependency with its own linking needs).
-- **Crystal shard vendoring under nix**: the working pattern is in
-  `pglite-embed/flake-module.nix`. `crystal-sqlite3` needs exactly this
-  treatment next session, as does the still-unpinned `raylib-cr` in
-  `ui/shard.yml` (no version, no lock file; a raylib mismatch fails as
-  struct corruption at runtime, not at build) — unrelated to this session's
-  work but still open.
-- **SQLite specifics to remember when writing `backend.cr`**:
-  `PRAGMA foreign_keys = ON` per connection (off by default);
-  `PRAGMA journal_mode = WAL`; the `sqlar` table's `-A`/`.archive`
-  compatibility requires the real-table-not-view shape already in
-  `schema.sql` — don't refactor it into a view later without re-checking
-  that constraint.
+  `pkgs.mkShell`; keep it that way for new components.
+- **Crystal shard vendoring under nix**: the pattern (pin the commit
+  `shards install` resolves to, `fetchFromGitHub`, copy into `lib/<name>/`
+  in `buildPhase`) is now used in three places —
+  `pglite-embed/flake-module.nix` (original), `backend/flake-module.nix`,
+  `ui/flake-module.nix`. `ui/`'s is the trickiest because of the flattening
+  behavior noted above; read it before copying the pattern a fourth time.
+- **SQLite specifics**: `PRAGMA foreign_keys = ON` and
+  `PRAGMA journal_mode = WAL` are set via URI query params on every
+  `Burl::Database` connect, not a one-time setup — SQLite doesn't persist
+  `foreign_keys` in the file. The `sqlar` table's `-A`/`.archive`
+  compatibility requires it to be a real table, not a view — don't
+  refactor it into one without re-checking that constraint.
+- **Crystal heredocs process backslash escapes like double-quoted
+  strings.** A literal `\` meant for the *SQL* (e.g. `ESCAPE '\'`) needs
+  `\\` in Crystal source, or it silently becomes something else. Bit
+  `Burl::Notes#search_like` once this session already; check any new
+  heredoc SQL with a literal backslash for the same trap.
+- **No GPU in this sandbox** (`/dev/dri` owned by `video`/`render`,
+  sandboxed user isn't a member). Any UI work here compiles and runs up to
+  `Raylib.init_window` but cannot be visually verified — say so explicitly
+  rather than claiming a screenshot-equivalent confidence level.
 - The WASM/wasmer gotcha list (errno numbering, table lifetimes, invoke
   semantics, etc.) lives in `docs/adr/0009-wasm-embedded-postgres.md` and
-  in `git log -p HANDOFF.md` for the sessions before this one. Only
+  in `git log -p HANDOFF.md` for the sessions before the SQLite pivot. Only
   relevant if `pglite-embed/` research resumes.

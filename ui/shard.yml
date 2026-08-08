@@ -11,6 +11,16 @@ targets:
 dependencies:
   raylib-cr:
     github: sol-vin/raylib-cr
+    # Was unpinned (no version, no commit) -- HANDOFF.md flagged this as a
+    # real risk: a raylib-cr/nixpkgs-raylib mismatch fails as struct-layout
+    # corruption at runtime, not as a build error. Pinned to the commit
+    # `shards install` itself resolved to, whose declared raylib_version
+    # (6.0) matches nixpkgs' raylib (also 6.0) -- verified, not assumed.
+    commit: efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
+  # ADR-0012: the data layer is a library ui/ links in-process, not a
+  # service ui/ talks to over a wire protocol.
+  burl-backend:
+    path: ../backend
 
 crystal: ">= 1.14.0"
 

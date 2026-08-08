@@ -1,0 +1,18 @@
+version: 2.0
+shards:
+  burl-backend:
+    path: ../backend
+    version: 0.1.0
+
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.14.0
+
+  raylib-cr:
+    git: https://github.com/sol-vin/raylib-cr.git
+    version: 6.0+git.commit.efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
+
+  sqlite3:
+    git: https://github.com/crystal-lang/crystal-sqlite3.git
+    version: 0.23.0
+
