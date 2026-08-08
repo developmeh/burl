@@ -74,11 +74,19 @@ across the ten guarded core files, plus `pglite/src/pglitec/pglitec.c`
   only for the client eventually closing the connection. That's the actual
   mechanism behind "PostgresMain expects to be driven message-by-message from
   JS": whatever epoll-wakeup path stock Postgres relies on for "client socket
-  became readable" isn't firing here. Not yet isolated further — open
-  questions for whoever picks this up: does the same hang reproduce with a
-  client *not* built from this same `-D__PGLITE__` tree (rule out a
-  patched-libpq confound), and does it reproduce identically without `strace`
-  attached (rule out tracer-induced timing changes)? See `HANDOFF.md`.
+  became readable" isn't firing here.
+
+  **Ruled out: this isn't a patched-libpq artifact.** Reproduced the identical
+  hang using a completely independent, unpatched `psql` — nixpkgs'
+  `postgresql` (18.4) — against this native server, with `sslmode=disable`
+  to also rule out SSL-negotiation weirdness. Same result. Control test to
+  validate the methodology: that same stock `psql` against a same-version
+  stock `postgres` instance connects and returns instantly. So this is a
+  genuine server-side bug in the native pglite build, not a client-side one.
+
+  Still open: whether `strace` itself changes the timing enough to matter
+  (i.e. does it reproduce identically with, say, a log line instead of a
+  tracer attached). See `HANDOFF.md`.
 
 So the main-loop rewrite is not inherently WASM-bound — it compiles, boots,
 and forks a backend against real libc. What is missing for a native

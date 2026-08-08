@@ -64,7 +64,11 @@ Not verified / not done:
   non-blocking read of the client socket legitimately races the client's
   write (normal), it re-arms `epoll` for `EPOLLIN` — and then never wakes up
   for the data that arrives, only for the client eventually disconnecting.
-  Full syscall trace and open questions in `db/REBASE-NOTES.md`.
+  Confirmed genuinely server-side, not a client artifact: reproduced with a
+  completely independent, unpatched `psql` (nixpkgs' postgresql 18.4), with
+  a stock-client-vs-stock-server control test to validate the methodology.
+  Full syscall trace and the one remaining open question (whether `strace`
+  itself shifts the timing) in `db/REBASE-NOTES.md`.
 - **The actual point of the project — the improved DB schema/design for
   notes+links+attachments — hasn't started.** Everything above is
   scaffolding. `db/sql/kb_demo.sql` and `db/sql/kb_supported.sql` are the
@@ -81,9 +85,8 @@ Not verified / not done:
    before it blocks a real build.
 4. Actually run `ui/src/ui.cr` on a machine with a display to confirm the
    raylib window opens.
-5. If picking `--native` back up: isolate the epoll-wakeup hang. Two
-   confounds to rule out first — the `psql` used to reproduce it was built
-   from the same `-D__PGLITE__` tree (test against a normal, unpatched
-   client); and `strace` itself can shift syscall timing (test without it
-   attached, e.g. by adding a log line instead). `db/REBASE-NOTES.md` has
-   the full trace.
+5. If picking `--native` back up: isolate the epoll-wakeup hang itself
+   (patched-libpq is ruled out — see `db/REBASE-NOTES.md`). One remaining
+   confound: `strace` itself can shift syscall timing, worth testing without
+   it attached (e.g. a log line instead). `db/REBASE-NOTES.md` has the full
+   trace.
