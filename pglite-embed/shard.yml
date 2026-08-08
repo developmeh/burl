@@ -1,0 +1,23 @@
+name: pglite-embed
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+description: |
+  Spike: hosting ElectricSQL's PGlite (Postgres compiled to WASM) in-process
+  via wasmer-crystal, for genuinely embedded Postgres. Research track, see
+  docs/adr/0009-wasm-embedded-postgres.md — not the backend's Postgres
+  connection (that's ADR-0005/0008, an app-managed stock server).
+
+targets:
+  pglite-embed:
+    main: src/pglite_embed.cr
+
+dependencies:
+  wasmer:
+    github: naqvis/wasmer-crystal
+
+crystal: ">= 1.0.0"
+
+license: MIT

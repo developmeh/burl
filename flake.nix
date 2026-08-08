@@ -14,6 +14,7 @@
         ./db/flake-module.nix
         ./backend/flake-module.nix
         ./ui/flake-module.nix
+        ./pglite-embed/flake-module.nix
       ];
 
       perSystem = { config, pkgs, ... }: {
@@ -22,11 +23,15 @@
             config.devShells.db
             config.devShells.backend
             config.devShells.ui
+            config.devShells.pglite-embed
           ];
           # inputsFrom merges package lists, not env vars, so the ui
-          # shell's raylib linker paths need restating here too.
-          LIBRARY_PATH = "${pkgs.raylib}/lib";
-          C_INCLUDE_PATH = "${pkgs.raylib}/include";
+          # shell's raylib linker paths and pglite-embed's wasmer linker
+          # paths both need restating here too.
+          LIBRARY_PATH = "${pkgs.raylib}/lib:${pkgs.wasmer}/lib";
+          C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.wasmer}/include";
+          LD_LIBRARY_PATH = "${pkgs.wasmer}/lib";
+          WASMER_DIR = pkgs.wasmer;
         };
       };
     };

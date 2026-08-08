@@ -35,6 +35,12 @@ shape of the project:
   condition [0006](docs/adr/0006-graph-traversal.md) predicted: the native
   `libpglite` driver didn't materialize quickly, and nothing burl needs is
   19-specific.
+- [`docs/adr/0009`](docs/adr/0009-wasm-embedded-postgres.md) — **Proposed**,
+  not yet accepted. A second look at genuinely embedded Postgres, this time
+  via ElectricSQL's real, shipped WASM build hosted in-process through
+  `wasmer-crystal`, instead of trying to fix the native (non-WASM) build's
+  epoll bug. Real instantiation of the real 10 MB `pglite.wasm` is verified;
+  running an actual query is not. Doesn't replace ADR-0005/0008 yet.
 
 ## Current state
 
@@ -63,17 +69,30 @@ Verified working this session:
   `lo_get`, with `lo_manage()` confirmed to actually delete the large object
   when its row is deleted, not just the row) and `shortcut`. Every behavior
   checked against real output, not assumed from the DDL reading correctly.
+- **`pglite-embed/` — real WASM instantiation of PGlite, reproducibly, via
+  nix.** `pglite-embed/src/pglite_embed.cr` loads the real, pinned
+  `pglite.wasm` (10.1 MB, ElectricSQL's actual shipped artifact, fetched by
+  content hash — no `emsdk`), auto-generates type-correct stubs for all 135
+  of its imports by enumerating them programmatically (not hand-transcribed),
+  and successfully instantiates it via `wasmer-crystal`. `nix build
+  .#pglite-embed-spike` reproduces this from a clean build, not just a local
+  run — also had to solve Crystal shard vendoring under nix to get there
+  (`fetchFromGitHub` pinned to the exact commit, copied into `lib/` by hand,
+  since `shards install` needs network access a nix sandbox denies). See
+  [ADR-0009](docs/adr/0009-wasm-embedded-postgres.md) for what this does and
+  doesn't prove — instantiation, not execution.
 
 Not verified / not done:
 
 - The `ui` binary was never actually **run** — no display in this
   environment. Compiling/linking is confirmed, opening a window isn't.
 - No `packages.burl-ui` — packaging the `raylib-cr` shard dependency
-  reproducibly (vs. the devShell's approach of just pointing the linker at
-  nixpkgs' raylib) is unsolved. Same open question applies to `backend/`
-  the moment it gains a real shard dependency: there's no established
-  nixpkgs convention for Crystal shard vendoring (no `cargoLock`/
-  `buildGoModule`-equivalent), so this needs its own research pass.
+  reproducibly is still unsolved, though `pglite-embed/flake-module.nix` now
+  has a working pattern for exactly this problem (`fetchFromGitHub` pinned
+  to the commit `shards install` resolves to outside the sandbox, vendored
+  into `lib/<name>/` in `buildPhase`) — just not applied to `ui/` yet. Still
+  no *established* nixpkgs convention (no `cargoLock`/`buildGoModule`
+  equivalent), so each shard dependency needs this done by hand.
 - Backend web framework unpicked (Kemal / Lucky / Amber / raw
   `HTTP::Server`).
 - **`--native` mode (the real `libpglite` question) was pushed on this
@@ -115,12 +134,15 @@ Not verified / not done:
 2. Pick a Crystal Postgres client (ADR-0005 named `crystal-pg`; confirm
    that's still the pick) and wire `backend.cr` to actually `initdb`/start/
    apply `schema.sql` per ADR-0005's app-managed-server model.
-3. Resolve Crystal shard vendoring for nix (`packages.burl-ui`,
-   `packages.burl-backend` once it has deps) — worth a short research spike
-   before it blocks a real build.
+3. Apply `pglite-embed/`'s shard-vendoring pattern to `ui/flake-module.nix`
+   so `packages.burl-ui` actually builds (currently devShell-only).
 4. Actually run `ui/src/ui.cr` on a machine with a display to confirm the
    raylib window opens.
 5. `db/`'s native-`libpglite` epoll hang is fully isolated (server-side,
    not client, not `strace`) but still unsolved — optional follow-up, not
    on burl's critical path anymore. `db/REBASE-NOTES.md` has the full trace
    for whoever picks it up.
+6. If continuing `pglite-embed/`: real relocation globals (not zero),
+   real syscall implementations behind the stubs, real `invoke_*`
+   trampolines, then attempt the actual `pgl_startPGlite` /
+   `PostgresMainLoopOnce` driving sequence. ADR-0009 has the concrete list.

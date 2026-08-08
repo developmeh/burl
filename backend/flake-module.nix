@@ -8,14 +8,22 @@
 # binaries (initdb, postgres, pg_ctl, psql) are on PATH both in the devShell
 # and wrapped into the packaged binary — even though backend.cr doesn't
 # shell out to them yet, the wiring shouldn't need revisiting once it does.
+#
+# See pglite-embed/flake-module.nix for the (still Proposed, ADR-0009)
+# WASM-hosted-embedded-Postgres spike — that's a separate research track,
+# same relationship to backend/ as db/ has, not wired in here.
 { ... }:
 {
   perSystem = { pkgs, ... }: {
-    devShells.backend = pkgs.mkShellNoCC {
+    # mkShell, not mkShellNoCC: a shell with no compiler falls through to
+    # the host's /usr/bin/cc, which silently mismatches glibc versions
+    # against anything here that links against a nix-built .so — the same
+    # bug found and fixed in ui/flake-module.nix earlier.
+    devShells.backend = pkgs.mkShell {
       packages = with pkgs; [ crystal shards postgresql ];
     };
 
-    packages.burl-backend = pkgs.stdenvNoCC.mkDerivation {
+    packages.burl-backend = pkgs.stdenv.mkDerivation {
       pname = "burl-backend";
       version = "0.1.0";
       src = ./.;
