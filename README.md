@@ -42,8 +42,3 @@ original myBase interface and translates it into what burl should build.
     nix build .#burl-backend   # builds the (currently stub) backend binary
 
     cd db && ./setup.sh --demo   # PG19 + SQL/PGQ demo — see db/README.md
-
-Note: `nix develop` (the default shell) does not currently carry the `ui`
-shell's `LIBRARY_PATH` / `C_INCLUDE_PATH` — `inputsFrom` merges package lists
-but not environment variables — so building the UI needs `nix develop .#ui`
-until that is fixed.
