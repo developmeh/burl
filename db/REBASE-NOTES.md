@@ -53,18 +53,41 @@ across the ten guarded core files, plus `pglite/src/pglitec/pglitec.c`
       LOG:  listening on Unix socket "/tmp/.s.PGSQL.5434"
       LOG:  database system is ready to accept connections
 
-* **Client connections then hang** — zero completed handshakes. PGlite's
-  `PostgresMain` is a re-entrant loop (`PostgresMainLoopOnce`, `initDummyPort`,
-  `pgl_sendConnData`) meant to be driven message-by-message from JS; it never
-  finishes a normal wire-protocol startup.
+* **Client connections then hang** — zero completed handshakes. Confirmed
+  with a real client, not just inferred: `strace -f` on the postmaster during
+  a `psql` connection attempt shows it working exactly as designed up to a
+  point — `accept()` succeeds, `clone()` forks a backend, the backend does
+  its normal per-connection setup, then:
 
-So the main-loop rewrite is not inherently WASM-bound — it compiles and boots
-against real libc. What is missing for a native `libpglite` is a driver that
-calls `PostgresMainLoopOnce()` and feeds it messages, plus a decision about
-which of `build-pglite.sh`'s libc overrides (`system` → `pgl_system`,
-`poll` → `pgl_poll`, `shmget` → `pgl_shmget`, `longjmp` → `pgl_longjmp`, …) a
-native build should keep. That is the real work, and it is design work rather
-than porting work.
+      recvfrom(8, ..., 8192, 0, NULL, NULL) = -1 EAGAIN
+      epoll_ctl(6, EPOLL_CTL_MOD, 8, {events=EPOLLIN|EPOLLERR|EPOLLHUP, ...}) = 0
+      epoll_wait(6, <unfinished ...>
+      # ...5 seconds pass, nothing...
+      <... epoll_wait resumed>[{events=EPOLLIN|EPOLLHUP, ...}], 1, -1) = 1
+      recvfrom(8, "", 8192, 0, NULL, NULL) = 0        # only wakes on client EOF
+      exit_group(0)
+
+  So: the backend's first non-blocking read of the client socket legitimately
+  finds nothing yet (a completely normal race — the client's first write
+  hasn't landed at that exact microsecond), it correctly re-arms epoll for
+  `EPOLLIN` and waits — and then **never wakes up for the data that arrives**,
+  only for the client eventually closing the connection. That's the actual
+  mechanism behind "PostgresMain expects to be driven message-by-message from
+  JS": whatever epoll-wakeup path stock Postgres relies on for "client socket
+  became readable" isn't firing here. Not yet isolated further — open
+  questions for whoever picks this up: does the same hang reproduce with a
+  client *not* built from this same `-D__PGLITE__` tree (rule out a
+  patched-libpq confound), and does it reproduce identically without `strace`
+  attached (rule out tracer-induced timing changes)? See `HANDOFF.md`.
+
+So the main-loop rewrite is not inherently WASM-bound — it compiles, boots,
+and forks a backend against real libc. What is missing for a native
+`libpglite` is: first, root-causing why the epoll wakeup for incoming client
+data doesn't fire (above); then a driver that calls `PostgresMainLoopOnce()`
+and feeds it messages; then a decision about which of `build-pglite.sh`'s
+libc overrides (`system` → `pgl_system`, `poll` → `pgl_poll`, `shmget` →
+`pgl_shmget`, `longjmp` → `pgl_longjmp`, …) a native build should keep. That
+is the real work, and it is design work rather than porting work.
 
 ## Two bugs worth reporting upstream
 
@@ -80,9 +103,23 @@ than porting work.
    today (the flag comes from `build-pglite.sh`), but it will complicate the
    announced native `libpglite` target, which presumably wants both.
 
-3. **`pglitec.c` uses `bool` without including `<stdbool.h>`** (and `free`
-   without `<stdlib.h>`). It compiles only because the Emscripten toolchain
-   pulls those in implicitly; a native build needs `-include stdbool.h`.
+3. **`pglitec.c` uses `bool` without including `<stdbool.h>`** (and `exit`/
+   `malloc`/`free` without `<stdlib.h>`). It compiles only because the
+   Emscripten toolchain pulls those in implicitly; a native build needs
+   `-include stdbool.h -include stdlib.h` — but scoped to just that one
+   compile unit (see #4).
+
+4. **Not a patch bug, a `setup.sh` one — but worth recording since it broke
+   `initdb` outright.** Passing those same `-include` flags through
+   `EXTRA_CFLAGS` into `./configure`'s own `CFLAGS` poisons configure's own
+   test programs. Its `-Wl,--export-dynamic` probe declares its own
+   `extern void exit();` stub; `-include stdlib.h` makes that conflict with
+   the real prototype and turns into a hard error under gcc 15's stricter
+   defaults. Configure then silently records "no", the built `postgres`
+   binary never exports its own symbols, and every extension `.so` that
+   needs to resolve a backend symbol fails to load — including
+   `dict_snowball.so`, which `initdb` loads unconditionally. `-D__PGLITE__`
+   needs to reach the whole tree; the `-include` flags must not.
 
 ## Bottom line
 

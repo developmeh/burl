@@ -21,6 +21,13 @@ shape of the project:
   were each considered and set aside. Also documents two nix/raylib
   integration bugs found and fixed this session (host-toolchain leakage in
   the `ui` devShell, and avoiding `raylib-cr`'s non-nix install script).
+- [`docs/adr/0004`](docs/adr/0004-postgres-as-the-storage-engine.md),
+  [`0005`](docs/adr/0005-embedding-postgres.md),
+  [`0006`](docs/adr/0006-graph-traversal.md) — storage engine, the
+  embedded-server model, and recursive-CTE graph traversal.
+- [`docs/adr/0007`](docs/adr/0007-pin-pg19-source-via-nix.md) — `db/`'s
+  PostgreSQL source is now fetched via `nix build .#pg19-src`, pinned to an
+  exact commit, not cloned by `setup.sh` itself.
 
 ## Current state
 
@@ -43,11 +50,21 @@ Not verified / not done:
   the moment it gains a real shard dependency: there's no established
   nixpkgs convention for Crystal shard vendoring (no `cargoLock`/
   `buildGoModule`-equivalent), so this needs its own research pass.
-- `db/` has no nix package, only a devShell with its build deps
-  (`setup.sh` still clones/patches/builds Postgres itself, outside the nix
-  store — see `db/README.md`).
 - Backend web framework unpicked (Kemal / Lucky / Amber / raw
   `HTTP::Server`).
+- **`--native` mode (the real `libpglite` question) was pushed on this
+  session and got further than before, but isn't solved.** Found and fixed
+  two build bugs that were blocking it outright (`pglitec.c` missing
+  `<stdlib.h>`; that fix's `-include` flags leaking into `./configure`'s own
+  CFLAGS and silently disabling `--export-dynamic`, which broke `initdb`
+  itself via `dict_snowball.so` failing to load — see
+  `db/REBASE-NOTES.md`). With those fixed, `initdb` and server startup both
+  succeed, and a real `psql` connection was traced end to end with
+  `strace -f`: the postmaster forks a backend correctly, the backend's first
+  non-blocking read of the client socket legitimately races the client's
+  write (normal), it re-arms `epoll` for `EPOLLIN` — and then never wakes up
+  for the data that arrives, only for the client eventually disconnecting.
+  Full syscall trace and open questions in `db/REBASE-NOTES.md`.
 - **The actual point of the project — the improved DB schema/design for
   notes+links+attachments — hasn't started.** Everything above is
   scaffolding. `db/sql/kb_demo.sql` and `db/sql/kb_supported.sql` are the
@@ -64,3 +81,9 @@ Not verified / not done:
    before it blocks a real build.
 4. Actually run `ui/src/ui.cr` on a machine with a display to confirm the
    raylib window opens.
+5. If picking `--native` back up: isolate the epoll-wakeup hang. Two
+   confounds to rule out first — the `psql` used to reproduce it was built
+   from the same `-D__PGLITE__` tree (test against a normal, unpatched
+   client); and `strace` itself can shift syscall timing (test without it
+   attached, e.g. by adding a log line instead). `db/REBASE-NOTES.md` has
+   the full trace.

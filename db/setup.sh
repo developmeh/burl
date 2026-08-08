@@ -157,14 +157,21 @@ fi
 # -------------------------------------------------------------------- build
 
 if [ "$MODE" = "native" ]; then
-    # pglitec.c relies on the Emscripten toolchain's implicit includes for
-    # bool/true/false, so force stdbool in.
-    EXTRA_CFLAGS="-D__PGLITE__ -include stdbool.h"
+    # -D__PGLITE__ needs to reach the whole tree (it's what selects PGlite's
+    # code paths throughout postgres.c and friends), but the -include flags
+    # below must NOT: they're only for pglitec.c's own missing includes
+    # (see below), and forcing them into configure's CFLAGS poisons its own
+    # test programs — e.g. its "-Wl,--export-dynamic" probe declares its own
+    # conflicting `extern void exit();` stub, which -include stdlib.h turns
+    # into a hard error under modern gcc, silently disabling
+    # --export-dynamic and breaking every extension .so that needs to
+    # resolve backend symbols (dict_snowball.so at initdb time, for one).
+    EXTRA_CFLAGS="-D__PGLITE__"
     export PGLITE_NATIVE=yes
 
     if [ ! -f pglite/src/pglitec/pglitec.o ]; then
         say "Compiling the PGlite glue layer (pglitec.c)"
-        gcc -c -O1 -fPIC -include stdbool.h -I src/include \
+        gcc -c -O1 -fPIC -include stdbool.h -include stdlib.h -I src/include \
             -o pglite/src/pglitec/pglitec.o pglite/src/pglitec/pglitec.c \
             || die "could not compile pglitec.c"
         echo "built pglite/src/pglitec/pglitec.o"
