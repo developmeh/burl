@@ -1,148 +1,124 @@
-# Handoff — 2026-08-08
+# Handoff — end of 2026-08-08 session
 
-## What happened this session
+Written for context recovery, not as a chronological log — read this first,
+then follow the links for detail. If something here disagrees with an ADR
+or the code, trust the ADR/code; this file summarizes, it isn't the source
+of truth.
 
-Started as "create a sr.ht repo for the pg19 research." Turned into: that
-research becomes the seed of a bigger project, a personal FOSS successor to
-myBase. Repo renamed `pg19` → **burl** (sr.ht: `~ninjapanzer/burl`, public),
-restructured into a monorepo, and the backend/UI stack got picked and
-scaffolded.
+## What burl is
 
-Decisions, in order, are recorded as ADRs — read these before changing the
-shape of the project:
+A personal FOSS successor to [myBase](https://www.wjjsoft.com/mybase_desktop.html)
+— a tree/outline knowledge base where every node is both folder and note,
+with rich attachments, cross-links, and export. This rewrite's actual point
+is "get the DB design right," which is why so much of this session is DB
+work, not UI work.
 
-- [`docs/adr/0001`](docs/adr/0001-monorepo-nix-flake-parts.md) — monorepo,
-  one root flake, flake-parts, one `flake-module.nix` per component.
-- [`docs/adr/0002`](docs/adr/0002-crystal-for-backend-and-ui.md) — Crystal
-  for both backend and UI (started as Rust backend + Rust-GUI UI, converged
-  to all-Crystal once raylib's Crystal binding removed the GUI blocker).
-- [`docs/adr/0003`](docs/adr/0003-ui-crystal-raylib.md) — UI is
-  Crystal + `raylib-cr` + `raygui`, after Tauri, egui/iced, and raw Vulkan
-  were each considered and set aside. Also documents two nix/raylib
-  integration bugs found and fixed this session (host-toolchain leakage in
-  the `ui` devShell, and avoiding `raylib-cr`'s non-nix install script).
-- [`docs/adr/0004`](docs/adr/0004-postgres-as-the-storage-engine.md),
-  [`0005`](docs/adr/0005-embedding-postgres.md),
-  [`0006`](docs/adr/0006-graph-traversal.md) — storage engine, the
-  embedded-server model, and recursive-CTE graph traversal.
-- [`docs/adr/0007`](docs/adr/0007-pin-pg19-source-via-nix.md) — `db/`'s
-  PostgreSQL source is now fetched via `nix build .#pg19-src`, pinned to an
-  exact commit, not cloned by `setup.sh` itself.
-- [`docs/adr/0008`](docs/adr/0008-ship-on-postgresql-18.md) — burl ships on
-  **PostgreSQL 18** (nixpkgs' `postgresql`, in nixpkgs already, no beta
-  churn), not 19. `db/` is unaffected — it stays exactly as it is, as
-  research and an option, not the shipping path. Triggered by exactly the
-  condition [0006](docs/adr/0006-graph-traversal.md) predicted: the native
-  `libpglite` driver didn't materialize quickly, and nothing burl needs is
-  19-specific.
-- [`docs/adr/0009`](docs/adr/0009-wasm-embedded-postgres.md) — **Proposed**,
-  not yet accepted. A second look at genuinely embedded Postgres, this time
-  via ElectricSQL's real, shipped WASM build hosted in-process through
-  `wasmer-crystal`, instead of trying to fix the native (non-WASM) build's
-  epoll bug. Real instantiation of the real 10 MB `pglite.wasm` is verified;
-  running an actual query is not. Doesn't replace ADR-0005/0008 yet.
+## Current architecture (the state now, not the history of how we got here)
 
-## Current state
+| Axis | Decision | ADR |
+|------|----------|-----|
+| Repo layout | Monorepo, one root nix flake, flake-parts, one `flake-module.nix` per component | [0001](docs/adr/0001-monorepo-nix-flake-parts.md) |
+| Backend + UI language | Crystal, both | [0002](docs/adr/0002-crystal-for-backend-and-ui.md) |
+| UI toolkit | `raylib-cr` + `raygui`, native desktop, no webview | [0003](docs/adr/0003-ui-crystal-raylib.md) |
+| DB engine | PostgreSQL (not SQLite, not Datalog) | [0004](docs/adr/0004-postgres-as-the-storage-engine.md) |
+| DB embedding | **App-managed server** (bundle Postgres, private postmaster on a Unix socket) — this is the current shipping path | [0005](docs/adr/0005-embedding-postgres.md) |
+| DB version | **PostgreSQL 18** (nixpkgs' `postgresql`, latest stable) — not the 19 beta `db/` researches | [0008](docs/adr/0008-ship-on-postgresql-18.md) |
+| Graph traversal | Recursive CTEs, not `GRAPH_TABLE`/SQL-PGQ | [0006](docs/adr/0006-graph-traversal.md) |
+| DB embedding, take 2 | **Proposed, not decided** — WASM-hosted PGlite spike, real instantiation verified, execution not yet attempted | [0009](docs/adr/0009-wasm-embedded-postgres.md) |
 
-Verified working this session:
+Full index with status: [`docs/adr/README.md`](docs/adr/README.md). Design
+docs that elaborate (not just decide): [`0001-ui-overview.md`](docs/design/0001-ui-overview.md)
+(what to build, in what order) and [`0002-schema.md`](docs/design/0002-schema.md)
+(the note/link/attachment schema's rationale).
 
-- `nix flake check` passes; `nix flake show` lists `devShells.{db,backend,ui,default}`
-  and `packages.burl-backend` for `x86_64-linux`.
-- `nix build .#burl-backend` builds and runs (`backend/src/backend.cr` is a
-  one-line stub).
-- `nix develop .#ui` → `shards install` → `crystal build src/ui.cr` compiles
-  and links cleanly against nixpkgs' `raylib`.
-- `nix develop .#backend` and the packaged `burl-backend` both have
-  PostgreSQL 18 on `PATH` (nixpkgs' `postgresql`, wrapped in via
-  `makeWrapper` for the package) — `backend.cr` doesn't shell out to it yet,
-  but the wiring is verified.
-- **The note/link/attachment schema exists and is tested, not just
-  written.** `backend/db/schema.sql` (DDL) + `backend/db/queries.sql`
-  (the ADR-0006 traversal interface, worked examples) + rationale in
-  [`docs/design/0002-schema.md`](docs/design/0002-schema.md), which resolves
-  the two open questions [0001](docs/design/0001-ui-overview.md) left
-  pending. Applied to a real scratch PostgreSQL 18 cluster and exercised end
-  to end: tree subtree/ancestor/cycle-check queries, `ref`/`tag`/`symlink`
-  links (backlinks, tag membership, symlink-as-virtual-child), self-link
-  rejection, the `updated_at` trigger, weighted full-text search, regex
-  search, and attachments — both `embedded` (large object via `lo_import`/
-  `lo_get`, with `lo_manage()` confirmed to actually delete the large object
-  when its row is deleted, not just the row) and `shortcut`. Every behavior
-  checked against real output, not assumed from the DDL reading correctly.
-- **`pglite-embed/` — real WASM instantiation of PGlite, reproducibly, via
-  nix.** `pglite-embed/src/pglite_embed.cr` loads the real, pinned
-  `pglite.wasm` (10.1 MB, ElectricSQL's actual shipped artifact, fetched by
-  content hash — no `emsdk`), auto-generates type-correct stubs for all 135
-  of its imports by enumerating them programmatically (not hand-transcribed),
-  and successfully instantiates it via `wasmer-crystal`. `nix build
-  .#pglite-embed-spike` reproduces this from a clean build, not just a local
-  run — also had to solve Crystal shard vendoring under nix to get there
-  (`fetchFromGitHub` pinned to the exact commit, copied into `lib/` by hand,
-  since `shards install` needs network access a nix sandbox denies). See
-  [ADR-0009](docs/adr/0009-wasm-embedded-postgres.md) for what this does and
-  doesn't prove — instantiation, not execution.
+**`db/` is a separate research track**, not the shipping path: PG19 rebase
+of PGlite's patchset, SQL/PGQ findings, and a native-`libpglite` epoll-bug
+investigation. Kept because it's real, cheap-to-maintain work, not because
+burl depends on it. Don't confuse it with `pglite-embed/`, which is a
+*different* PGlite integration attempt (WASM-hosted, not native).
 
-Not verified / not done:
+## What's real vs what's a stub
 
-- The `ui` binary was never actually **run** — no display in this
-  environment. Compiling/linking is confirmed, opening a window isn't.
-- No `packages.burl-ui` — packaging the `raylib-cr` shard dependency
-  reproducibly is still unsolved, though `pglite-embed/flake-module.nix` now
-  has a working pattern for exactly this problem (`fetchFromGitHub` pinned
-  to the commit `shards install` resolves to outside the sandbox, vendored
-  into `lib/<name>/` in `buildPhase`) — just not applied to `ui/` yet. Still
-  no *established* nixpkgs convention (no `cargoLock`/`buildGoModule`
-  equivalent), so each shard dependency needs this done by hand.
-- Backend web framework unpicked (Kemal / Lucky / Amber / raw
-  `HTTP::Server`).
-- **`--native` mode (the real `libpglite` question) was pushed on this
-  session and got further than before, but isn't solved.** Found and fixed
-  two build bugs that were blocking it outright (`pglitec.c` missing
-  `<stdlib.h>`; that fix's `-include` flags leaking into `./configure`'s own
-  CFLAGS and silently disabling `--export-dynamic`, which broke `initdb`
-  itself via `dict_snowball.so` failing to load — see
-  `db/REBASE-NOTES.md`). With those fixed, `initdb` and server startup both
-  succeed, and a real `psql` connection was traced end to end with
-  `strace -f`: the postmaster forks a backend correctly, the backend's first
-  non-blocking read of the client socket legitimately races the client's
-  write (normal), it re-arms `epoll` for `EPOLLIN` — and then never wakes up
-  for the data that arrives, only for the client eventually disconnecting.
-  Confirmed genuinely server-side, not a client artifact: reproduced with a
-  completely independent, unpatched `psql` (nixpkgs' postgresql 18.4), with
-  a stock-client-vs-stock-server control test to validate the methodology —
-  and reproduces identically with no `strace` attached at all, ruling out
-  tracer-timing effects too. Root cause of the epoll-never-wakes behavior is
-  still unfound. This isn't blocking anything now that burl ships on 18
-  ([0008](docs/adr/0008-ship-on-postgresql-18.md)) — `db/` stays research.
-  Full syscall trace in `db/REBASE-NOTES.md`.
-- Nothing yet reads `backend/db/schema.sql` at runtime — no migration
-  tool wired up, `backend.cr` doesn't `initdb`/apply it/connect. The schema
-  is designed and tested standalone; hooking it into the actual backend
-  process is still ahead. (`db/sql/kb_demo.sql`/`kb_supported.sql` are the
-  *prior* session's SQL/PGQ-era exploratory schema, now superseded by
-  `backend/db/schema.sql` — left in place since `db/` is research, not
-  rewritten.)
+**Built and verified this session** (each of these was actually run, not
+just written — see the commit history / `db/REBASE-NOTES.md` for the
+verification detail):
 
-## Suggested next steps
+- The flake: `nix flake check` passes; every component's devShell and
+  package builds.
+- `backend/db/schema.sql` + `queries.sql` — the real note/link/attachment
+  schema, applied to a scratch PostgreSQL 18 cluster and exercised
+  end to end (tree traversal, cycle detection, all three link kinds,
+  full-text search, both attachment kinds including large-object cleanup).
+  **Nothing in `backend.cr` reads this yet.**
+- `pglite-embed/` — real, pinned `pglite.wasm` (ElectricSQL's actual
+  shipped artifact) instantiates via `wasmer-crystal`, reproducibly via
+  `nix build .#pglite-embed-spike`. Instantiation only — no query has been
+  run.
+- `ui/src/ui.cr` compiles and links against nixpkgs' `raylib` — never
+  actually run (no display in this environment). Opening a window is
+  unverified.
+- `nix develop .#backend` and `packages.burl-backend` both have PostgreSQL
+  18 on `PATH` — `backend.cr` doesn't shell out to it yet.
 
-1. Pick the backend web framework (blocks writing real `backend/` code that
-   actually connects to Postgres, applies `schema.sql`, and serves the
-   traversal queries in `queries.sql` — Kemal / Lucky / Amber / raw
-   `HTTP::Server`, or the in-process-library question
-   [0001](docs/design/0001-ui-overview.md) §7 still flags, which needs its
-   own ADR).
-2. Pick a Crystal Postgres client (ADR-0005 named `crystal-pg`; confirm
-   that's still the pick) and wire `backend.cr` to actually `initdb`/start/
-   apply `schema.sql` per ADR-0005's app-managed-server model.
-3. Apply `pglite-embed/`'s shard-vendoring pattern to `ui/flake-module.nix`
-   so `packages.burl-ui` actually builds (currently devShell-only).
-4. Actually run `ui/src/ui.cr` on a machine with a display to confirm the
-   raylib window opens.
-5. `db/`'s native-`libpglite` epoll hang is fully isolated (server-side,
-   not client, not `strace`) but still unsolved — optional follow-up, not
-   on burl's critical path anymore. `db/REBASE-NOTES.md` has the full trace
-   for whoever picks it up.
-6. If continuing `pglite-embed/`: real relocation globals (not zero),
-   real syscall implementations behind the stubs, real `invoke_*`
-   trampolines, then attempt the actual `pgl_startPGlite` /
-   `PostgresMainLoopOnce` driving sequence. ADR-0009 has the concrete list.
+**Still stubs / not started:**
+
+- `backend/src/backend.cr` is a one-line placeholder. No web framework
+  picked (Kemal / Lucky / Amber / raw `HTTP::Server`), no Postgres client
+  picked (ADR-0005 named `crystal-pg`, unconfirmed), no code that
+  `initdb`s/applies `schema.sql`/connects/serves anything.
+- `packages.burl-ui` doesn't build — `raylib-cr`'s shard dependency isn't
+  vendored for nix yet. `pglite-embed/` solved this exact problem
+  (`fetchFromGitHub` pinned to the commit `shards` resolves to, vendored
+  into `lib/` by hand, since `shards install` needs network access a nix
+  build sandbox denies) — the pattern just hasn't been copied to `ui/` yet.
+- `pglite-embed/` doesn't run Postgres, only instantiates the WASM module.
+  Real relocation globals, real syscalls behind the 60-ish stubs, real
+  `invoke_*` trampolines, and the actual `pgl_startPGlite`/
+  `PostgresMainLoopOnce` driving sequence are all unwritten. ADR-0009 has
+  the concrete list.
+- `db/`'s native-`libpglite` hangs on real client connections — root
+  cause fully isolated to an unfixed epoll-wakeup bug (not client, not
+  `strace`), not resolved. Not on burl's critical path; optional.
+
+## Immediate next steps, roughly in order
+
+1. **Decide the backend/UI process boundary** — separate service with an
+   API, or the data layer linked into the UI as a Crystal library
+   ([0001 §7](docs/design/0001-ui-overview.md)). This blocks the web
+   framework choice and needs its own ADR.
+2. **Make `backend.cr` real**: pick the Postgres client, `initdb`/start a
+   private postmaster per ADR-0005, apply `schema.sql`, expose the
+   `queries.sql` traversal interface.
+3. **Unblock `packages.burl-ui`**: copy `pglite-embed/`'s shard-vendoring
+   pattern into `ui/flake-module.nix`.
+4. **Run the UI for real** on a machine with a display — the outline tree
+   is flagged in [0001 §6](docs/design/0001-ui-overview.md) as the real
+   risk to spike before anything else UI-side is promised.
+5. **If continuing `pglite-embed/`**: it's genuinely optional, not blocking
+   the app-managed-server path already working. Only pick this up if
+   embedding (vs. a managed server process) actually matters enough to
+   justify the remaining work in ADR-0009.
+
+## Gotchas worth knowing before you hit them again
+
+- **`mkShellNoCC` silently leaks to the host toolchain.** Found and fixed
+  three times this session (`ui/`, `backend/`, and it would've recurred in
+  `pglite-embed/` if not applied preemptively): a devShell with no compiler
+  falls through to the *host's* `/usr/bin/cc`/`ld`, which mismatches glibc
+  versions against anything that links a nix-built `.so`. Every devShell
+  that links a C library now uses `pkgs.mkShell`, not `mkShellNoCC`. If you
+  add a new one that links against something, use `mkShell`.
+- **Crystal shard vendoring under nix has no established convention.**
+  `shards install` needs network access, which a nix build sandbox denies.
+  Working pattern (not an official nixpkgs idiom, just what worked):
+  `pkgs.fetchFromGitHub` pinned to the exact commit `shards install`
+  resolves to outside the sandbox, copied into `lib/<name>/` by hand in
+  `buildPhase`. See `pglite-embed/flake-module.nix`.
+- **Nix flakes only see git-tracked files.** `git add` before `nix build`/
+  `nix flake check` will pick up new files — a recurring surprise when
+  scaffolding.
+- **`db/` vs `pglite-embed/`**: both touch PGlite, for different reasons.
+  `db/` is 19-specific research (SQL/PGQ, native-mode rebase). `pglite-embed/`
+  is version-agnostic (whatever Postgres version ElectricSQL's published
+  WASM build tracks) and is about the *embedding mechanism*, not the SQL
+  features. Don't conflate them.
