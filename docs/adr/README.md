@@ -5,27 +5,44 @@
 | [0001](0001-monorepo-nix-flake-parts.md) | Monorepo layout with a flake-parts nix flake | Accepted |
 | [0002](0002-crystal-for-backend-and-ui.md) | Crystal for both backend and UI | Accepted |
 | [0003](0003-ui-crystal-raylib.md) | Native desktop UI: Crystal + raylib-cr | Accepted |
-| [0004](0004-postgres-as-the-storage-engine.md) | PostgreSQL as the storage engine | Accepted |
-| [0005](0005-embedding-postgres.md) | Embedding Postgres: an app-managed server | Accepted |
+| [0004](0004-postgres-as-the-storage-engine.md) | PostgreSQL as the storage engine | Accepted — in-process framing superseded by 0009 |
+| [0005](0005-embedding-postgres.md) | Embedding Postgres: an app-managed server | Superseded by 0009/0010 — kept as fallback |
 | [0006](0006-graph-traversal.md) | Graph traversal: recursive CTEs, not SQL/PGQ | Accepted |
-| [0007](0007-pin-pg19-source-via-nix.md) | Pin the PG19 source via nix `fetchgit`, not a git submodule | Accepted |
-| [0008](0008-ship-on-postgresql-18.md) | Ship on PostgreSQL 18 (latest stable), not 19 | Accepted |
-| [0009](0009-wasm-embedded-postgres.md) | WASM-hosted PGlite for genuinely embedded Postgres | **Proposed** |
+| [0007](0007-pin-pg19-source-via-nix.md) | Pin the PG19 source via nix `fetchgit`, not a git submodule | Accepted (`db/` research track) |
+| [0008](0008-ship-on-postgresql-18.md) | Ship on PostgreSQL 18 (latest stable), not 19 | Superseded by 0009 |
+| [0009](0009-wasm-embedded-postgres.md) | WASM-hosted PGlite for genuinely embedded Postgres | **Accepted** |
+| [0010](0010-single-portable-file.md) | One database is one portable file | **Accepted** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
 [`0002`](../design/0002-schema.md).
 
+## Where the storage decision landed
+
+0004 → 0005 → 0008 → 0009 → 0010 is one argument, not five. Postgres was
+chosen (0004); Postgres has no in-process mode, so a bundled server was the
+plan (0005); the version pin moved from 19 to 18 when 19 bought nothing
+(0008); then hosting ElectricSQL's WASM build turned out to make in-process
+Postgres real after all (0009), which in turn makes one-database-one-file
+possible (0010) — the myBase property burl exists to reproduce.
+
+0005 stays live as the fallback. 0009 is accepted on what it makes possible,
+not on what has been proven; only instantiation is verified, and execution
+is untried. If that work stalls, the server model is a known-good retreat
+that costs the single-file property and nothing else.
+
 ## Decisions still unrecorded
 
 - **Backend/UI process boundary** — separate service with an API, or the
-  data layer linked into the UI as a Crystal library. Blocks the web
-  framework choice; see `HANDOFF.md`.
-- **Whether 0009's WASM-embedded Postgres replaces the app-managed server
-  model (0005/0008)** — instantiation is verified, execution isn't. See
-  0009's own "next steps."
+  data layer linked into the UI as a Crystal library. With 0009 the database
+  is in-process, which weighs heavily toward a library. Blocks the web
+  framework question; see `HANDOFF.md` track A.
+- **Attachment size ceiling** — 0010 keeps the whole database resident in
+  memory, attachments included. Either burl accepts a practical ceiling or
+  large files move outside the archive, compromising the single-file
+  property. Settle before the attachment UI is built.
 - **Crystal shard vendoring under nix** — still no *established* nixpkgs
-  convention, but `pglite-embed/flake-module.nix` now has a working pattern
+  convention, but `pglite-embed/flake-module.nix` has a working pattern
   (`fetchFromGitHub` pinned to the exact commit `shards` resolves to, copied
   into `lib/<name>/` by hand in `buildPhase`) that `packages.burl-ui`
   (raylib-cr) hasn't adopted yet.

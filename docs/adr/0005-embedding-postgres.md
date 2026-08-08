@@ -6,8 +6,17 @@ Accepted — 2026-08-08. Was Proposed pending confirmation that the PGlite
 fork could be demoted to research (see "Where the PGlite work fits") — since
 resolved: `db/REBASE-NOTES.md` narrowed the native-mode hang to an exact
 syscall and ruled out client/tooling artifacts, closing that question.
-The version pin below ("stock PostgreSQL 19 server") is superseded by
-[0008](0008-ship-on-postgresql-18.md); everything else here still stands.
+The version pin below ("stock PostgreSQL 19 server") was superseded by
+[0008](0008-ship-on-postgresql-18.md).
+
+**Superseded — 2026-08-08 by [0009](0009-wasm-embedded-postgres.md) and
+[0010](0010-single-portable-file.md).** Burl embeds PGlite's WASM build
+in-process and stores a database as one portable file; there is no bundled
+server, no postmaster, and no Unix socket. This ADR is kept as the record of
+why the server model was chosen, and it remains the fallback if 0009's
+execution work fails. Its analysis of *why native PGlite was rejected* is
+still correct and is exactly what 0009 routes around — a different build, not
+a different conclusion about the same one.
 
 ## Context
 

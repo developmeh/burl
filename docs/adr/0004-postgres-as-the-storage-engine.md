@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted — 2026-08-08
+Accepted — 2026-08-08. The engine choice stands. Its framing that Postgres
+"cannot be embedded in-process" is superseded by
+[0009](0009-wasm-embedded-postgres.md): burl hosts ElectricSQL's WASM build
+in-process, so the consequence below about managing a server process no
+longer applies to the shipping path.
 
 ## Context
 

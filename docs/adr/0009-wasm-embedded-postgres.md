@@ -2,10 +2,24 @@
 
 ## Status
 
-**Proposed** — 2026-08-08. Instantiation is verified; running an actual
-query is not. Does not yet supersede [0005](0005-embedding-postgres.md)/
-[0008](0008-ship-on-postgresql-18.md) — those remain the working, shipping
-path unless and until this proves out further.
+**Accepted** — 2026-08-08. Supersedes [0005](0005-embedding-postgres.md)
+(app-managed server) and [0008](0008-ship-on-postgresql-18.md) (ship on
+PG18), and supersedes [0004](0004-postgres-as-the-storage-engine.md)'s
+framing that Postgres "cannot be embedded in-process." Storage of the
+resulting database as one portable file is [0010](0010-single-portable-file.md).
+
+Accepted on the strength of what it makes possible — genuinely in-process
+Postgres and therefore a single portable file, which is the myBase property
+burl exists to reproduce — **not** on the strength of what has been proven.
+Be clear-eyed about that: only instantiation is verified. Execution has never
+been attempted, the relocation globals are wrong, ~60 syscalls are
+zero-returning stubs, and the 56 `invoke_*` trampolines are unwritten. This
+is now simultaneously the critical path and the highest-risk item in the
+project.
+
+[0005](0005-embedding-postgres.md) is kept as the documented fallback. If the
+execution work in "next steps" stalls, reinstating the server model is a
+known-good retreat that costs the single-file property and nothing else.
 
 ## Context
 

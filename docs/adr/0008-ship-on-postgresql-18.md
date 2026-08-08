@@ -2,10 +2,17 @@
 
 ## Status
 
-Accepted — 2026-08-08. Supersedes the version pin in
-[0005](0005-embedding-postgres.md) ("Bundle a stock PostgreSQL 19 server");
-its reasoning about *how* Postgres gets embedded (app-managed server,
-Unix socket, PGlite rejected for this target) still stands unchanged.
+Accepted — 2026-08-08. Superseded the version pin in
+[0005](0005-embedding-postgres.md) ("Bundle a stock PostgreSQL 19 server").
+
+**Superseded — 2026-08-08 by [0009](0009-wasm-embedded-postgres.md).** Burl
+no longer bundles a Postgres server of any version; it hosts ElectricSQL's
+published `pglite.wasm`, so the Postgres major version is whatever that
+artifact tracks (currently 17.x via `@electric-sql/pglite@0.5.4`) and is
+pinned by content hash rather than chosen. The reasoning below — that 19
+bought burl nothing and cost packaging pain — is what made abandoning the
+19 pin easy, and still holds. This ADR remains live if the server model is
+ever reinstated per 0005.
 
 ## Context
 

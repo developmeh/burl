@@ -209,10 +209,12 @@ hand-rollable line editor rather than a document engine, and it renders to
 HTML/PDF for export for free. Rich rendering can arrive later, or never, and
 the app is still the thing people wanted.
 
-If, once the outline and a plain editor exist, the editor work still looks
-like the bulk of the project, that is the moment to revisit ADR 0003 with
-real evidence rather than speculation — a webview-based editor pane inside
-an otherwise native shell is the obvious hybrid.
+A webview editor pane is explicitly not the escape hatch here: [ADR
+0003](../adr/0003-ui-crystal-raylib.md) chose native raylib over a webview
+deliberately, and burl is a single-toolchain Crystal application. If the
+editor work turns out to dominate, the answer is to narrow what the editor
+does — plain text for longer, formatting later — not to bring a browser
+engine back in.
 
 ---
 
