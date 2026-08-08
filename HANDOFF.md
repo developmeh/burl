@@ -102,12 +102,12 @@ verification detail):
 ## Gotchas worth knowing before you hit them again
 
 - **`mkShellNoCC` silently leaks to the host toolchain.** Found and fixed
-  three times this session (`ui/`, `backend/`, and it would've recurred in
-  `pglite-embed/` if not applied preemptively): a devShell with no compiler
-  falls through to the *host's* `/usr/bin/cc`/`ld`, which mismatches glibc
-  versions against anything that links a nix-built `.so`. Every devShell
-  that links a C library now uses `pkgs.mkShell`, not `mkShellNoCC`. If you
-  add a new one that links against something, use `mkShell`.
+  in every `flake-module.nix` this session (`ui/`, `backend/`, `db/`, and
+  it would've recurred in `pglite-embed/` if not applied preemptively): a
+  devShell with no compiler falls through to the *host's* `/usr/bin/cc`/
+  `ld`, which mismatches glibc versions against anything that links a
+  nix-built `.so`. Every devShell now uses `pkgs.mkShell`, not
+  `mkShellNoCC` — none left. If you add a new component, use `mkShell`.
 - **Crystal shard vendoring under nix has no established convention.**
   `shards install` needs network access, which a nix build sandbox denies.
   Working pattern (not an official nixpkgs idiom, just what worked):

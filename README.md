@@ -36,9 +36,12 @@ instead of SQL/PGQ, and why burl ships on PostgreSQL 18 rather than the 19
 beta `db/` is built against.
 
 [`docs/design/`](docs/design/) holds longer design documents that elaborate on
-those decisions — starting with
-[the UI overview](docs/design/0001-ui-overview.md), which documents the
-original myBase interface and translates it into what burl should build.
+those decisions — [the UI overview](docs/design/0001-ui-overview.md), which
+documents the original myBase interface and translates it into what burl
+should build, [UI patterns](docs/design/0003-ui-patterns.md), grounding that
+in IA/interaction-design literature with a companion
+[HTML mockup](docs/design/mockups.html) drawn only in what raygui can
+actually render, and [the schema](docs/design/0002-schema.md).
 
 ## Quick start
 
