@@ -4,10 +4,14 @@
 -- docs/design/0002-schema.md. SQLite dialect (ADR-0011).
 --
 -- Named parameters (:id, :depth, ...) throughout, not positional ?NNN --
--- SQLite lets the same named parameter appear more than once in a
--- statement and be bound exactly once, which is what these queries need
--- (the equivalent of Postgres's repeatable $1). crystal-db's SQLite driver
--- binds named parameters the same way crystal-pg binds $1/$2.
+-- SQLite itself (not the Crystal driver) is what parses `:name` and
+-- assigns one bind slot per *distinct* name, repeats included, which is
+-- what these queries need (the equivalent of Postgres's repeatable $1).
+-- crystal-db/crystal-sqlite3 only bind positionally (args[0] -> slot 1,
+-- args[1] -> slot 2, ...), so the Crystal caller passes exactly one value
+-- per distinct name, in the order each name *first* appears in the SQL
+-- text -- not one value per occurrence. Verified against the actual
+-- driver, not assumed; see `backend/src/burl/notes.cr`.
 
 -- ---------------------------------------------------- tree: subtree/depth
 
@@ -132,9 +136,11 @@ WHERE title LIKE '%' || :query || '%' ESCAPE '\'
 ORDER BY title
 LIMIT 20;
 
--- For *real* regex, crystal-sqlite3 must register a REGEXP scalar function
--- (sqlite3_create_function -- SQLite calls it for the built-in REGEXP
--- operator but ships no implementation itself); once registered:
+-- For *real* regex: SQLite calls a `regexp` scalar function for the `REGEXP`
+-- operator but ships no implementation itself -- crystal-sqlite3 already
+-- registers one (backed by Crystal's own `Regex`) on every connection it
+-- opens, verified against the actual driver, so no extra app-level setup
+-- is needed here despite what an earlier draft of this comment said:
 --
 -- SELECT id, title FROM notes WHERE title REGEXP :query OR body REGEXP :query
 -- ORDER BY title LIMIT 20;

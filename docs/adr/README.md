@@ -12,7 +12,8 @@
 | [0008](0008-ship-on-postgresql-18.md) | Ship on PostgreSQL 18 (latest stable), not 19 | Superseded by 0009 (and 0009 in turn by 0011) |
 | [0009](0009-wasm-embedded-postgres.md) | WASM-hosted PGlite for genuinely embedded Postgres | Superseded by 0011 — kept as research record |
 | [0010](0010-single-portable-file.md) | One database is one portable file | Superseded by 0011 — goal carried forward, mechanism changed |
-| [0011](0011-sqlite-lean-tail-polyglot.md) | SQLite + lean-tail ZIP polyglot as storage engine and file format | **Accepted** |
+| [0011](0011-sqlite-lean-tail-polyglot.md) | SQLite + lean-tail ZIP polyglot as storage engine and file format | Accepted |
+| [0012](0012-single-process-data-library.md) | Backend/UI process boundary: one process, data layer as a library | **Accepted** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
@@ -47,15 +48,19 @@ none of that work is wasted even though the ADR it served isn't the
 shipping decision — `pglite-embed/` stays in the tree, specs green,
 demoted out of the critical path alongside `db/`.
 
+0011 also settled the backend/UI process boundary that every ADR since 0005
+had been carrying forward as unresolved: with the database a linked C
+library, a separate service had nothing left recommending it. 0012 records
+that — one process, the data layer as a Crystal library `ui/` depends on
+via a local `path:` shard dependency, no wire protocol.
+
 ## Decisions still unrecorded
 
-- **Backend/UI process boundary** — separate service with an API, or the
-  data layer linked into the UI as a Crystal library. With 0011 the database
-  is a linked C library (SQLite), which weighs even more heavily toward a
-  library than 0009's in-process WASM Postgres did. Blocks the web
-  framework question; see `HANDOFF.md` track A.
 - **Crystal shard vendoring under nix** — still no *established* nixpkgs
   convention, but `pglite-embed/flake-module.nix` has a working pattern
   (`fetchFromGitHub` pinned to the exact commit `shards` resolves to, copied
-  into `lib/<name>/` by hand in `buildPhase`) that neither `packages.burl-ui`
-  (raylib-cr) nor the still-unwired `crystal-sqlite3` (0011) has adopted yet.
+  into `lib/<name>/` by hand in `buildPhase`) that `backend/flake-module.nix`
+  has now adopted for `crystal-sqlite3`/`crystal-db` (0011/0012) too.
+  `packages.burl-ui` (raylib-cr) hasn't adopted it yet, and per 0012 it will
+  also need to vendor `backend/`'s local `path:` dependency at build time —
+  worth resolving together when that package is written.

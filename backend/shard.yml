@@ -4,6 +4,11 @@ version: 0.1.0
 authors:
   - Paul Scarrone <paul@scarrone.co>
 
+dependencies:
+  sqlite3:
+    github: crystal-lang/crystal-sqlite3
+    version: ~> 0.23.0
+
 targets:
   burl-backend:
     main: src/backend.cr
