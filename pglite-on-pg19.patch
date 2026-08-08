@@ -1,0 +1,3706 @@
+diff --git a/.gitignore b/.gitignore
+index 4e911395fe..2a4b919c69 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -43,3 +43,13 @@ lib*.pc
+ /Release/
+ /tmp_install/
+ /portlock/
++
++# emscripten build excludes
++*.js
++*.data
++*.cjs
++*.wasm
++*.map
++dist
++*.defs.txt
++*.undef.txt
+\ No newline at end of file
+diff --git a/.gitmodules b/.gitmodules
+new file mode 100644
+index 0000000000..7510d1a707
+--- /dev/null
++++ b/.gitmodules
+@@ -0,0 +1,31 @@
++[submodule "pglite/other_extensions/vector"]
++	path = pglite/other_extensions/vector
++	url = https://github.com/pgvector/pgvector.git
++[submodule "pglite/other_extensions/pgtap"]
++	path = pglite/other_extensions/pgtap
++	url = https://github.com/theory/pgtap.git
++[submodule "pglite/other_extensions/pg_ivm"]
++	path = pglite/other_extensions/pg_ivm
++	url = https://github.com/sraoss/pg_ivm.git
++[submodule "pglite/other_extensions/pg_uuidv7"]
++	path = pglite/other_extensions/pg_uuidv7
++	url = https://github.com/fboulnois/pg_uuidv7/
++[submodule "pglite/other_extensions/pg_hashids"]
++	path = pglite/other_extensions/pg_hashids
++	url = https://github.com/iCyberon/pg_hashids
++[submodule "pglite/other_extensions/pgvector"]
++	path = pglite/other_extensions/pgvector
++	url = https://github.com/pgvector/pgvector.git
++[submodule "pglite/other_extensions/age"]
++	path = pglite/other_extensions/age
++	url = https://github.com/apache/age.git
++	branch = PG18
++[submodule "pglite/other_extensions/postgis"]
++	path = pglite/other_extensions/postgis
++	url = https://github.com/postgis/postgis.git
++[submodule "pglite/other_extensions/pg_textsearch"]
++	path = pglite/other_extensions/pg_textsearch
++	url = https://github.com/timescale/pg_textsearch/
++[submodule "pglite/other_extensions/pgmq"]
++	path = pglite/other_extensions/pgmq
++	url = https://github.com/pgmq/pgmq
+diff --git a/README-PGLITE-DEV.md b/README-PGLITE-DEV.md
+new file mode 100644
+index 0000000000..1b06ddd8ec
+--- /dev/null
++++ b/README-PGLITE-DEV.md
+@@ -0,0 +1,118 @@
++# PGlite
++
++This is an overview of the changes to the upstream PostgreSQL code needed for PGlite - Postgres in WASM. We aim to keep this changes to a minimum, to rely as much as possible on the original code to make maintenance easier.
++
++## Convention
++
++All our changes to the upstream PostgreSQL code are marked with a `__PGLITE__` definition, most often like this:
++
++```
++#ifdef __PGLITE__
++...
++#endif
++```
++
++A search for `__PGLITE__` should reveal all the points where we intervened.
++
++In addition, we added a top-level folder called `pglite` that contains additional backend code (see `pglitec.c`) as well as git submodules for external extensions, helper scripts and static data. Additionally, see `build-with-docker.sh` and `build-pglite.sh` scripts at the top level for entry points into the build process.
++
++## Loop unrolling
++
++When there is no more data to process, Postgres blocks waiting for more. PGlite on the other hand, needs to be able to exit the processing loop. This is achieve by "unrolling the main loop". Specifically, in `src/backend/tcop/postgres.c` we extracted the processing logic out from the main loop to a separate function:
++
++```
++	for (;;)
++	{
++		PostgresMainLoopOnce(); // new function containing logic between brackets in original
++	}
++```
++
++This allows us to directly call `PostgresMainLoopOnce()` whenever we receive a new query. Exiting this function is handled in such a way as to allow a real process exit (when PGlite is not active) or a fake exit (which keeps the process alive, doesn't run any `atexit`s etc.):
++
++
++```
++	#ifdef __PGLITE__
++	if (is_pglite_active != 0)
++		exit(PGLITE_EXIT_ALIVE);
++	else 
++		proc_exit(0);
++	#else
++	proc_exit(0);
++	#endif
++```                
++
++We also want to be able to call `main()` and let Postgres behave as a native deployment. This is useful, for example, when running `initdb` against PGlite.
++
++## Exception handling
++
++PostgreSQL relies on a top-level `sigsetjmp()` to catch any exception that might occur (ie code that triggers the `siglongjmp()` to the top). We extracted the logic to handle the longjmp to a separate function, again to enable us to call it directly:
++
++```
++	if (sigsetjmp(postgresmain_sigjmp_buf, 1) != 0)
++	{
++		PostgresMainLongJmp();
++	}
++```
++
++This allows us to handle catching exceptions manually. We did this for keeping code changes to a minimum and not having to set the jump every time we process a query. In keeping with the original code, setting the jump is only done once, on startup.
++
++To handle the longjmp, we override the `siglongjmp()` call, which calls `exit()` (while keeping the environment alive) with a specific code. We push this to the frontend to allow it to call `PostgresMainLongJmp()` and continue processing:
++
++```
++void EMSCRIPTEN_KEEPALIVE pgl_longjmp(jmp_buf env, int val) {
++    if (is_pglite_active && memcmp(env, (void*)postgresmain_sigjmp_buf, sizeof(jmp_buf)) == 0) {
++        // reset this as it is expected
++        if (!ignore_till_sync)
++		    send_ready_for_query = true;	/* initially, or after error */
++        exit(POSTGRES_MAIN_LONGJMP);
++    }
++    longjmp(env, val);
++}
++```
++
++This is also what happens in a regular Postgres implementation, albeit with a bit more indirection.
++
++## Data exchange
++
++To exchange data between the backend and frontend of PGlite, we override the libc socket functions:
++
++```
++...
++-Drecv=pgl_recv -Dsend=pgl_send -Dconnect=pgl_connect -Dsetsockopt=pgl_setsockopt -Dgetsockopt=pgl_getsockopt -Dgetsockname=pgl_getsockname
++```
++
++See `build-pglite.sh`. This makes it appear as if PostgreSQL is sending data to a socket, but we just push the data to the frontend:
++
++```
++ssize_t EMSCRIPTEN_KEEPALIVE pgl_send(int __fd, const void *__buf, size_t __n, int __flags) {
++	ssize_t wrote = pgl_write(__buf, __n);
++	return wrote;
++}
++```
++
++Here `pgl_write()` is a callback function that should be set at startup.
++
++## Emscripten specific flags
++
++We aim to keep all wasm/emscripten-specific flags outside of the main code. Most of these are consolidated in `build-pglite.sh`, with some exceptions spread throughout the code, like in `pgxs.mk`:
++
++```
++ifeq ($(PORTNAME), emscripten)
++...
++endif
++```
++
++## Other
++
++As seen in `pglite/src/pglitec/pglitec.c` we override other `libc` functions for various reasons:
++
++- `popen`, `system`, `popen` to intercept calls to create/close processes (eg `initdb` will call these multiple times to set up a new database).
++- `munmap` because this atm [it is not supported by emscripten](https://github.com/emscripten-core/emscripten/issues/21816).
++- `freopen` for redirecting the stdin<->stdout communication between `initdb` and PGlite.
++- `atexit` to be able to run the cleanup code upon closing PGlite (ie when calling `pg.close()`)
++- various functions related to user rights, which are not supported by emscripten or the returned values do not match what Postgres is expecting.
++- various other functions for which the return value and/or behavior is not relevant in a WASM environment
++
++Overriding these functions allows us to limit the intervention on the original code and restrict them to a single file.
++
++There are a few changes needed to make PostgreSQL "single-user mode" to behave as a normal backend (see `pgl_startPGlite` inside `postgres-pglite/src/backend/tcop/postgres.c`) or to allow us to handle the faked socket.
+diff --git a/build-pglite.sh b/build-pglite.sh
+new file mode 100755
+index 0000000000..16f9ed3d46
+--- /dev/null
++++ b/build-pglite.sh
+@@ -0,0 +1,181 @@
++#!/bin/bash
++
++### NOTES ###
++# $INSTALL_PREFIX is expected to point to the installation folder of various libraries built to wasm (see pglite-builder)
++#############
++
++emcc --clear-cache
++
++# final output folder
++INSTALL_FOLDER=${INSTALL_FOLDER:-"/pglite"}
++
++# build with optimizations by default aka release
++PGLITE_CFLAGS="-m32 -sWASM_BIGINT -fpic -sENVIRONMENT=node,web,worker -sSUPPORT_LONGJMP=emscripten -Wno-declaration-after-statement -Wno-macro-redefined -Wno-unused-function -Wno-missing-prototypes -Wno-incompatible-pointer-types"
++if [ "$DEBUG" = true ]
++then
++    echo "pglite: building debug version."
++    PGLITE_CFLAGS="$PGLITE_CFLAGS -g -gsource-map --no-wasm-opt"
++else
++    echo "pglite: building release version."
++    PGLITE_CFLAGS="$PGLITE_CFLAGS -O2"
++    # we shouldn't need to do this, but there's a bug somewhere that prevents a successful build if this is set
++    unset DEBUG
++fi
++
++# PGLITE_OTHER_FLAGS="-sUSE_PTHREADS=0 -fPIC -m32 -mno-bulk-memory -mnontrapping-fptoint -mno-reference-types -mno-sign-ext -mno-extended-const -mno-atomics -mno-tail-call -mno-multivalue -mno-relaxed-simd -mno-simd128 -mno-multimemory -mno-exception-handling -Wno-unused-command-line-argument -Wno-unreachable-code-fallthrough -Wno-unused-function -Wno-invalid-noreturn -Wno-declaration-after-statement -Wno-invalid-noreturn"
++# PGLITE_CFLAGS="$PGLITE_CFLAGS"
++
++# first build pglite-libc object WITHOUT the overriding flags
++# pushd pglite/src/pglitec && emcc -g --no-wasm-opt -gsource-map -static -fPIC -o pglitec.o -c pglitec.c && popd
++pushd pglite/src/pglitec && emcc $PGLITE_CFLAGS -static -fpic -o pglitec.o -c pglitec.c && popd
++
++# -Dread=pgl_read -Dwrite=pgl_write
++PGLITE_CFLAGS="$PGLITE_CFLAGS \
++-D__PGLITE__ \
++-Dsystem=pgl_system -Dpopen=pgl_popen -Dpclose=pgl_pclose \
++-Dgeteuid=pgl_geteuid -Dgetuid=pgl_getuid -Dgetpwuid=pgl_getpwuid \
++-Dexit=pgl_exit \
++-Dmunmap=pgl_munmap \
++-Dfcntl=pgl_fcntl \
++-Datexit=pgl_atexit \
++-Dsetsockopt=pgl_setsockopt -Dgetsockopt=pgl_getsockopt -Dgetsockname=pgl_getsockname \
++-Drecv=pgl_recv -Dsend=pgl_send -Dconnect=pgl_connect \
++-Dpoll=pgl_poll \
++-Dshmget=pgl_shmget -Dshmat=pgl_shmat -Dshmdt=pgl_shmdt -Dshmctl=pgl_shmctl \
++-Dlongjmp=pgl_longjmp -Dsiglongjmp=pgl_siglongjmp"
++# we don't want to override sigsetjmp and setjmp!
++# -Dsigsetjmp=pgl_sigsetjmp -Dsiglongjmp=pgl_siglongjmp \
++# -Dsetjmp=pgl_setjmp -Dlongjmp=pgl_longjmp"
++
++echo "pglite: PGLITE_CFLAGS=$PGLITE_CFLAGS"
++
++# run ./configure only if config.status is older than this file
++# TODO: we should ALSO check if any of the PGLITE_CFLAGS have changed and trigger a ./configure if they did!!!
++REF_FILE="build-pglite.sh"
++CONFIG_STATUS="config.status"
++RUN_CONFIGURE=false
++
++if [ ! -f "$CONFIG_STATUS" ]; then
++    echo "$CONFIG_STATUS does not exist, need to run ./configure"
++    RUN_CONFIGURE=true
++elif [ "$REF_FILE" -nt "$CONFIG_STATUS" ]; then
++    echo "$CONFIG_STATUS is older than $REF_FILE. Need to run ./configure."
++    RUN_CONFIGURE=true
++else
++    echo "$CONFIG_STATUS exists and is newer than $REF_FILE. ./configure will NOT be run."
++fi
++
++PGLITE_LDFLAGS="-sWASM_BIGINT -sUSE_PTHREADS=0"
++PGLITE_LDFLAGS_SL="-shared -sSIDE_MODULE=1 -Wno-unused-function"
++
++# we define here "all" emscripten flags in order to allow native builds (like libpglite)
++EXPORTED_RUNTIME_METHODS="addFunction,removeFunction,FS,MEMFS,PROXYFS,callMain,ENV,UTF8ToString,stringToNewUTF8,stringToUTF8OnStack"
++PGLITE_LDFLAGS_EX="\
++-sINITIAL_MEMORY=64MB \
++-sWASM_BIGINT \
++-sSUPPORT_LONGJMP=emscripten \
++-sFORCE_FILESYSTEM=1 \
++-sUSE_PTHREADS=0 \
++-sEXIT_RUNTIME=1 -sENVIRONMENT=node,web,worker \
++-sMAIN_MODULE=2 -sMODULARIZE=1 -sEXPORT_ES6=1 \
++-sEXPORT_NAME=Module -sALLOW_TABLE_GROWTH -sALLOW_MEMORY_GROWTH \
++-sERROR_ON_UNDEFINED_SYMBOLS=0 \
++-sEXPORTED_RUNTIME_METHODS=$EXPORTED_RUNTIME_METHODS \
++-sINVOKE_RUN=0 \
++-sEXPORTED_FUNCTIONS=_main,_fgets,_fputs,_pclose,_fopen,_fclose,_fflush,___errno_location,_strerror \
++$(pwd)/pglite/src/pglitec/pglitec.o \
++-lproxyfs.js"
++
++# --with-blocksize=16 
++# --disable-largefile 
++# --with-blocksize=1 
++
++CONFIGURE_PARAMS="\
++ac_cv_exeext=.js \
++--host wasm32-unknown-linux-gnu \
++--disable-spinlocks \
++--without-llvm  \
++--without-pam \
++--disable-largefile \
++--with-openssl=no \
++--without-readline \
++--with-icu \
++--with-includes=$INSTALL_PREFIX/include:$INSTALL_PREFIX/include/libxml2 \
++--with-libraries=$INSTALL_PREFIX/lib \
++--with-uuid=ossp \
++--with-zlib \
++--with-libxml \
++--with-libxslt \
++--with-template=emscripten \
++--prefix=$INSTALL_FOLDER"
++
++# Step 1: configure the project
++if [ "$RUN_CONFIGURE" = true ]; then
++    LDFLAGS=$PGLITE_LDFLAGS \
++    LDFLAGS_SL=$PGLITE_LDFLAGS_SL \
++    LDFLAGS_EX=$PGLITE_LDFLAGS_EX \
++    ICU_CFLAGS="-I/install/libs/include" \
++    ICU_LIBS="-L/install/libs/lib -licui18n -licuuc -licudata" \
++    CFLAGS=${PGLITE_CFLAGS} emconfigure ./configure $CONFIGURE_PARAMS || { echo 'error: emconfigure failed' ; exit 11; }
++else
++    echo "Warning: configure has not been run because RUN_CONFIGURE=${RUN_CONFIGURE}"
++fi
++
++# Step 2: make and install all
++emmake make PORTNAME=emscripten -j || { echo 'error: emmake make PORTNAME=emscripten -j' ; exit 21; }
++emmake make PORTNAME=emscripten install || { echo 'error: emmake make PORTNAME=emscripten install' ; exit 23; }
++
++# Step 3.1: make ported contrib extensions - do not install
++emmake make PORTNAME=emscripten -C contrib/ -j || { echo 'error: emmake make PORTNAME=emscripten -C contrib/ -j' ; exit 31; }
++
++# Step 3.2 pgcrypto - special case
++cd ./pglite && ./build-pgcrypto.sh && cd ../
++
++# Step 3.3: make dist contrib extensions - this will create an archive for each extension
++PGLITE_WITH_PGCRYPTO=1 emmake make PORTNAME=emscripten -C contrib/ dist || { echo 'error: emmake make PORTNAME=emscripten -C contrib/ dist' ; exit 32; }
++# the above will also create a file with the imports that each extension needs - we pass these as input in the next step for emscripten to keep alive
++
++# Step 4: make and dist other extensions
++SAVE_PATH=$PATH
++PATH=$PATH:$INSTALL_FOLDER/bin
++emmake make OPTFLAGS="" PORTNAME=emscripten -C pglite/other_extensions -j || { echo 'emmake make OPTFLAGS="" PORTNAME=emscripten -j -C pglite/other_extensions' ; exit 41; }
++# Step 4.1: special case: make PostGIS
++cd ./pglite/ && ./build-postgis.sh && cd ../
++emmake make OPTFLAGS="" PORTNAME=emscripten -C pglite/other_extensions dist || { echo 'emmake make OPTFLAGS="" PORTNAME=emscripten -C pglite/other_extensions dist' ; exit 42; }
++emmake make OPTFLAGS="" PORTNAME=emscripten -C pglite/other_extensions dist-postgis || { echo 'emmake make OPTFLAGS="" PORTNAME=emscripten -C pglite/ dist-postgis' ; exit 43; }
++PATH=$SAVE_PATH
++
++# Step 5: get exported functions
++emmake make PORTNAME=emscripten -j -C src/backend pglite-exported-functions || { echo 'emmake make PORTNAME=emscripten -j -C src/backend pglite-exported-functions' ; exit 51; }
++
++# Step 6: make and install pglite
++PGROOT=/pglite
++# PG_IMPORTS_DIR=$PGROOT/imports
++PGPRELOAD="\
++--preload-file $(pwd)/pglite/static/PGPASSFILE@/home/postgres/.pgpass \
++--preload-file $(pwd)/pglite/static/empty@/pglite/bin/initdb \
++--preload-file $(pwd)/pglite/static/empty@/pglite/bin/pg_dump \
++--preload-file $(pwd)/pglite/static/empty@/pglite/bin/postgres \
++--preload-file $PGROOT/share/postgresql@/pglite/share/postgresql \
++--preload-file $PGROOT/lib/postgresql@/pglite/lib/postgresql \
++--preload-file $(pwd)/pglite/static/password@/pglite/password \
++--preload-file $(pwd)/pglite/static/empty@/pglite/pgstdin \
++--preload-file $(pwd)/pglite/static/empty@/pglite/pgstdout \
++--preload-file $(pwd)/pglite/static/locale-a@/pglite/locale-a \
++--preload-file $(pwd)/pglite/static/minimal-icu/76.1@/pglite/icu"
++
++PGLITE_EXPORTED_RUNTIME_METHODS="MEMFS,IDBFS,FS,PROXYFS,setValue,getValue,UTF8ToString,stringToNewUTF8,stringToUTF8OnStack,addFunction,removeFunction,callMain,ENV"
++
++# -sDYLINK_DEBUG=2 use this for debugging missing exported symbols (ex when an extension calls a pgcore function that hasn't been exported)
++POSTGRES_PGLITE_FLAGS="\
++-sSTACK_SIZE=8MB \
++-sINITIAL_MEMORY=128MB \
++-sIMPORTED_MEMORY=1 \
++-sEXPORTED_RUNTIME_METHODS=$PGLITE_EXPORTED_RUNTIME_METHODS \
++-sEXPORTED_FUNCTIONS=@/install/pglite/exported_functions.txt \
++$PGPRELOAD \
++-lnodefs.js -lidbfs.js"
++
++# Building pglite itself needs to be the last step because of the PRELOAD_FILES parameter (a list of files and folders) need to be available.
++POSTGRES_PGLITE_FLAGS="$PGLITE_CFLAGS $POSTGRES_PGLITE_FLAGS" emmake make PORTNAME=emscripten -C src/backend/ -j pglite || { echo 'emmake make OPTFLAGS="" PORTNAME=emscripten -j -C pglite' ; exit 61; }
++emmake make PORTNAME=emscripten -C src/backend/ install-pglite || { echo 'emmake make PORTNAME=emscripten -C src/backend/ install-pglite' ; exit 62; }
+\ No newline at end of file
+diff --git a/build-with-docker.sh b/build-with-docker.sh
+new file mode 100755
+index 0000000000..e397261a05
+--- /dev/null
++++ b/build-with-docker.sh
+@@ -0,0 +1,15 @@
++# although we could use any path inside docker, using the same path as on the host
++# allows the DWARF info (when building in DEBUG) to contain the correct file paths
++DOCKER_WORKSPACE=$(pwd)
++echo "PGLITE_VERSION=${PGLITE_VERSION}"
++echo "DEBUG=${DEBUG}"
++
++docker run $@ \
++  --rm \
++  -e DEBUG=${DEBUG:-false} \
++  -e PGLITE_VERSION=${PGLITE_VERSION} \
++  --workdir=${DOCKER_WORKSPACE} \
++  -v .:${DOCKER_WORKSPACE}:rw \
++  -v ./dist:/pglite:rw \
++  electricsql/pglite-builder:3.1.74-7 \
++  ./build-pglite.sh
+diff --git a/configure b/configure
+index 33f11dbc8f..4effc1c557 100755
+--- a/configure
++++ b/configure
+@@ -19753,7 +19753,7 @@ fi
+ 
+ 
+ cat >>confdefs.h <<_ACEOF
+-#define PG_VERSION_STR "PostgreSQL $PG_VERSION on $host, compiled by $cc_string, `expr $ac_cv_sizeof_void_p \* 8`-bit"
++#define PG_VERSION_STR "PostgreSQL $PG_VERSION (PGlite $PGLITE_VERSION) on $host, compiled by $cc_string, `expr $ac_cv_sizeof_void_p \* 8`-bit"
+ _ACEOF
+ 
+ 
+diff --git a/contrib/Makefile b/contrib/Makefile
+index 7d91fe77db..d8be533252 100644
+--- a/contrib/Makefile
++++ b/contrib/Makefile
+@@ -61,6 +61,10 @@ else
+ ALWAYS_SUBDIRS += pgcrypto sslinfo
+ endif
+ 
++ifeq ($(PGLITE_WITH_PGCRYPTO), 1)
++SUBDIRS += pgcrypto
++endif
++
+ ifneq ($(with_uuid),no)
+ SUBDIRS += uuid-ossp
+ else
+@@ -94,6 +98,8 @@ endif
+ # Missing:
+ #		start-scripts	\ (does not have a makefile)
+ 
++include ./dist.mk
++
+ 
+ $(recurse)
+ $(recurse_always)
+diff --git a/contrib/dist.mk b/contrib/dist.mk
+new file mode 100644
+index 0000000000..de948a6af3
+--- /dev/null
++++ b/contrib/dist.mk
+@@ -0,0 +1,27 @@
++# contrib/dist.mk
++#
++# Package each contrib extension into its own .tar.gz archive
++
++prefix ?= /pglite
++CONTRIB_BUILD_ROOT := /tmp/extensions/build
++ARCHIVE_DIR := /pglite/extensions
++
++CONTRIBS := $(SUBDIRS)
++
++# Default target: build tarballs for all contribs
++dist: $(addsuffix .tar.gz,$(CONTRIBS))
++
++# Pattern rule: build $(EXT).tar.gz for each contrib
++%.tar.gz:
++	@echo "=== Staging $* ==="
++	rm -rf $(CONTRIB_BUILD_ROOT)/$*
++	bash -c 'mkdir -p $(CONTRIB_BUILD_ROOT)/$*/$(prefix)/{bin,lib,share/extension,share/doc,share/postgresql/extension,share/postgresql/tsearch_data,include}'
++	$(MAKE) -C $* install DESTDIR=$(CONTRIB_BUILD_ROOT)/$*
++	@echo "=== Packaging $* ==="
++	mkdir -p $(ARCHIVE_DIR)
++	cd $(CONTRIB_BUILD_ROOT)/$*/$(prefix) && \
++	files=$$(find . -type f -o -type l | sed 's|^\./||') && \
++	tar -czf $(ARCHIVE_DIR)/$*.tar.gz $$files
++# 	tar -C $(CONTRIB_BUILD_ROOT)/$*/$(prefix) -czf $(ARCHIVE_DIR)/$*.tar.gz .
++
++.PHONY: dist
+\ No newline at end of file
+diff --git a/pglite/build-pgcrypto.sh b/pglite/build-pgcrypto.sh
+new file mode 100755
+index 0000000000..a145daa2b8
+--- /dev/null
++++ b/pglite/build-pgcrypto.sh
+@@ -0,0 +1,6 @@
++#!/bin/bash
++pushd ../contrib/pgcrypto
++# these flags are used in pgxs.mk (postgresql extension makefile) and passed to the build process of that extension
++emmake make LDFLAGS_SL="-sWASM_BIGINT -sSIDE_MODULE=1 -Wl,--whole-archive -lssl -lcrypto -Wl,--no-whole-archive" CFLAGS_SL="$PGLITE_CFLAGS -sWASM_BIGINT" -j
++# emmake make PORTNAME=emscripten dist
++popd
+\ No newline at end of file
+diff --git a/pglite/build-postgis.sh b/pglite/build-postgis.sh
+new file mode 100755
+index 0000000000..c3915c4dd8
+--- /dev/null
++++ b/pglite/build-postgis.sh
+@@ -0,0 +1,30 @@
++#!/bin/bash
++echo "=== Building postgis ==="
++pushd other_extensions/postgis
++# hack - building loader/pgsql2shp.wasm fails, we don't need it anyway
++sed -i 's/SUBDIRS += @RASTER@ loader/SUBDIRS += @RASTER@/' GNUmakefile.in
++# hack - building raster loader fails, but anyway, we don't need it
++sed -i 's/$(MAKE) @RT_LOADER@/#$(MAKE) @RT_LOADER@/' ./raster/Makefile.in
++sed -i 's/$(MAKE) -C loader install/#$(MAKE) -C loader install/' ./raster/Makefile.in
++./autogen.sh
++# LDFLAGS="-L/install/libs/lib" emconfigure ./configure --with-pic --with-xml2config=/install/libs/bin/xml2-config --with-geosconfig=/install/libs/bin/geos-config --with-projdir=/install/libs/ --with-jsondir=/install/libs/ --without-protobuf --with-gdalconfig=/install/libs/bin/gdal-config
++# emconfigure ./configure --with-pic --with-geosconfig=/install/libs/bin/geos-config --with-projdir=/install/libs/ --with-xml2config=/install/libs/bin/xml2-config --with-jsondir=/install/libs/ --without-protobuf --without-raster --enable-static=no --enable-shared=yes
++PROJ_VERSION=9.7.0 LDFLAGS="-L/install/libs/lib $PGLITE_CFLAGS" CFLAGS="${PGLITE_CFLAGS} -fPIC" CXXFLAGS="${PGLITE_CFLAGS} -fPIC" emconfigure ./configure \
++--with-pic \
++--without-protobuf \
++--enable-static=no \
++--enable-shared=yes \
++--with-geosconfig=/install/libs/bin/geos-config \
++--with-xml2config=/install/libs/bin/xml2-config \
++--with-gdalconfig=/install/libs/bin/gdal-config \
++--with-projdir=/install/libs \
++--with-jsondir=/install/libs \
++--host=wasm32-unknown-linux-gnu
++emmake make raster-sql || true
++# these flags are used in pgxs.mk (postgresql extension makefile) and passed to the build process of that extension
++emmake make LDFLAGS_SL="$PGLITE_CFLAGS-sWASM_BIGINT -sSIDE_MODULE=1 -Wl,--whole-archive -lstdc++ -lsqlite3 -lgeos -ljson-c -lgdal -Wl,--no-whole-archive" \
++CFLAGS_SL="-sWASM_BIGINT $PGLITE_CFLAGS" \
++CXXFLAGS_SL="-sWASM_BIGINT $PGLITE_CFLAGS" -j1 || { echo 'emmake make postgis failed' ; exit 442; }
++# emmake make PG_LDFLAGS="-L/install/libs/lib -lpgport -lpgcommon -sSIDE_MODULE=1" -j
++
++popd
+\ No newline at end of file
+diff --git a/pglite/builder/Dockerfile b/pglite/builder/Dockerfile
+new file mode 100644
+index 0000000000..78cf57766c
+--- /dev/null
++++ b/pglite/builder/Dockerfile
+@@ -0,0 +1,243 @@
++ARG EMSDK_VER=3.1.74
++ARG BUILDPLATFORM
++# we only need to build on one platform, since we're interested in the WASM output
++# building on the native (BUILDPLATFORM) is much faster, so use that
++# remove "-arm64" suffix if building on x86_64
++FROM --platform=$BUILDPLATFORM emscripten/emsdk:${EMSDK_VER} AS builder
++
++ENV LLVM_NM=/emsdk/upstream/bin/llvm-nm
++
++RUN apt update && apt upgrade -y && apt install -y \
++    xz-utils autoconf libtool automake pkgconf bison flex
++
++SHELL ["/bin/bash", "-c"]
++
++RUN mkdir -p /install/libs /install/exports /install/imports
++
++WORKDIR /install/libs
++
++# zlib CAN be installed by using the emsdk like this
++# RUN embuilder --pic --verbose build zlib
++
++WORKDIR /src
++
++# ENV EMCC_COMMON_FLAGS="-fPIC -sWASM_BIGINT -sMIN_SAFARI_VERSION=150000 -O2 -m32 -D_FILE_OFFSET_BITS=64 -sSUPPORT_LONGJMP=emscripten -mno-bulk-memory -mnontrapping-fptoint -mno-reference-types -mno-sign-ext -mno-extended-const -mno-atomics -mno-tail-call -mno-multivalue -mno-relaxed-simd -mno-simd128 -mno-multimemory -mno-exception-handling -Wno-unused-command-line-argument -Wno-unreachable-code-fallthrough -Wno-unused-function -Wno-invalid-noreturn -Wno-declaration-after-statement -Wno-invalid-noreturn"
++ENV EMCC_COMMON_FLAGS="-O2 -fPIC -sWASM_BIGINT"
++
++WORKDIR /src
++RUN curl -L https://www.zlib.net/zlib-1.3.1.tar.gz | tar -xz
++WORKDIR /src/zlib-1.3.1
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS}" emconfigure ./configure --static --prefix=/install/libs
++RUN emmake make -j && emmake make install
++RUN ${LLVM_NM} /install/libs/lib/libz.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libz.exports
++
++WORKDIR /src
++RUN curl -L https://gitlab.gnome.org/GNOME/libxml2/-/archive/v2.14.5/libxml2-v2.14.5.tar.gz | tar -xz
++WORKDIR /src/libxml2-v2.14.5
++RUN ./autogen.sh --with-python=no --with-threads=no
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS}" emconfigure ./configure --enable-shared=no --enable-static=yes --with-python=no --prefix=/install/libs
++RUN emmake make -j && emmake make install
++# extract exported symbols - useful for passing them to emscripten as EXPORTED_FUNCTIONS 
++RUN ${LLVM_NM} /install/libs/lib/libxml2.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libxml2.exports
++
++WORKDIR /src
++RUN curl -L https://gitlab.gnome.org/GNOME/libxslt/-/archive/v1.1.43/libxslt-v1.1.43.tar.gz | tar -xz
++WORKDIR /src/libxslt-v1.1.43
++RUN ./autogen.sh --with-python=no
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS}" emconfigure ./configure --enable-shared=no --enable-static=yes --with-python=no --prefix=/install/libs --with-libxml-src=/src/libxml2-v2.14.5/ --with-pic=yes
++RUN emmake make -j && emmake make install
++# extract exported symbols - useful for passing them to emscripten as EXPORTED_FUNCTIONS 
++RUN ${LLVM_NM} /install/libs/lib/libxslt.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libxslt.exports
++
++WORKDIR /src
++RUN curl -L https://github.com/openssl/openssl/releases/download/openssl-3.0.17/openssl-3.0.17.tar.gz | tar xz
++WORKDIR /src/openssl-3.0.17
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS}" emconfigure ./config no-sse2 no-hw no-asm no-tests no-threads no-shared linux-generic32 --prefix=/install/libs
++RUN sed -i 's|^CROSS_COMPILE.*$|CROSS_COMPILE=|g' Makefile # see https://github.com/emscripten-core/emscripten/issues/19597#issue-1754476454
++RUN emmake make -j && emmake make install_sw install_ssldirs
++# extract exported symbols - useful for passing them to emscripten as EXPORTED_FUNCTIONS 
++RUN ${LLVM_NM} /install/libs/lib/libssl.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libssl.exports
++RUN ${LLVM_NM} /install/libs/lib/libcrypto.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libcrypto.exports
++
++WORKDIR /src
++RUN curl -L ftp://ftp.ossp.org/pkg/lib/uuid/uuid-1.6.2.tar.gz | tar xz
++# COPY . .
++# RUN tar xvf uuid-1.6.2.tar.gz
++WORKDIR /src/uuid-1.6.2
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS}" \
++emconfigure ./configure \
++  ac_cv_header_ifaddrs_h=no \
++  ac_cv_header_net_if_h=no \
++  ac_cv_header_net_if_dl_h=no \
++  ac_cv_header_net_if_arp_h=no \
++  ac_cv_header_sys_ioctl_h=no \
++  ac_cv_func_getifaddrs=no \
++  --build=wasm32-unknown-linux-gnu --enable-shared=no --enable-static=yes --with-perl=no --with-perl-compat=no --prefix=/install/libs --with-php=no --with-pic=yes
++RUN emmake make -j && emmake make install || true # install tries to strip the wasm, but it doesnt recognize the format, so ignore atm
++WORKDIR /install/libs/lib
++RUN ln -s libuuid.a libossp-uuid.a # contrib extensions use -lossp-uuid
++RUN ${LLVM_NM} /install/libs/lib/libossp-uuid.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libossp-uuid.exports
++
++# Build ICU from source
++WORKDIR /src
++RUN curl -L https://github.com/unicode-org/icu/releases/download/release-76-1/icu4c-76_1-src.tgz | tar -xz
++
++# Step 1: Build native ICU (needed for cross-compilation tools like icupkg, gencnval)
++WORKDIR /src/icu/source
++RUN mkdir /src/icu-native
++RUN cd /src/icu-native && \
++    /src/icu/source/configure --disable-shared --enable-static --disable-tests --disable-samples && \
++    make -j
++
++RUN mkdir -p /install/libs/share/icu/76.1/icudt76l/brkitr /install/libs/share/icu/76.1/icudt76l/coll /install/libs/share/icu/76.1/icudt76l/curr /install/libs/share/icu/76.1/icudt76l/lang /install/libs/share/icu/76.1/icudt76l/rbnf /install/libs/share/icu/76.1/icudt76l/region /install/libs/share/icu/76.1/icudt76l/translit /install/libs/share/icu/76.1/icudt76l/unit /install/libs/share/icu/76.1/icudt76l/zone
++
++# Step 2: Build wasm ICU
++# --with-data-packaging: https://unicode-org.github.io/icu/userguide/icu_data/#building-and-linking-against-icu-data
++WORKDIR /src/icu-wasm
++RUN CFLAGS="${EMCC_COMMON_FLAGS}" CXXFLAGS="${EMCC_COMMON_FLAGS} -std=c++17" \
++    emconfigure /src/icu/source/configure \
++    --host=wasm32-unknown-linux-gnu \
++    --with-cross-build=/src/icu-native \
++    --with-data-packaging=archive \
++    --disable-shared \
++    --enable-static \
++    --disable-tests \
++    --disable-samples \
++    --disable-extras \
++    --disable-icuio \
++    --disable-layoutex \
++    --prefix=/install/libs
++RUN emmake make -j PKGDATA_OPTS="--without-assembly -O $(pwd)/data/icupkg.inc"
++RUN emmake make install
++
++# for postgis
++WORKDIR /src
++RUN git clone --depth 1 --single-branch --branch=json-c-0.18-20240915 https://github.com/json-c/json-c.git
++WORKDIR /src/json-c/build
++RUN emcmake cmake \
++-DCMAKE_BUILD_TYPE=Release \
++-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++-DCMAKE_INSTALL_PREFIX=/install/libs \
++-DENABLE_THREADING=OFF -DBUILD_SHARED_LIBS=OFF -DDISABLE_EXTRA_LIBS=ON -DBUILD_APPS=OFF -DBUILD_TESTING=OFF ..
++RUN cmake --build . -j && cmake --build . --target install
++RUN ${LLVM_NM} /install/libs/lib/libjson-c.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libjson-c.exports
++
++WORKDIR /src
++RUN git clone --depth 1 --single-branch --branch=v1.24 https://github.com/ebiggers/libdeflate.git
++WORKDIR /src/libdeflate/build
++RUN emcmake cmake \
++-DCMAKE_BUILD_TYPE=Release \
++-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++-DCMAKE_INSTALL_PREFIX=/install/libs \
++-DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_TESTS=OFF ..
++RUN cmake --build . -j && cmake --build . --target install
++RUN ${LLVM_NM} /install/libs/lib/libdeflate.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libdeflate.exports
++
++WORKDIR /src
++RUN curl -L https://gitlab.com/libtiff/libtiff/-/archive/v4.7.1/libtiff-v4.7.1.tar.gz | tar xz
++# RUN tar -xvf libtiff-v4.7.1.tar.gz
++WORKDIR /src/libtiff-v4.7.1
++RUN ./autogen.sh
++# we're disabling jpeg here but gdal uses jpeg (internal build if not specified - so it would make sense to enable it here as well)
++RUN emconfigure ./configure \
++--with-pic --disable-webp --disable-zstd --disable-lzma --disable-jbig --disable-old-jpeg \
++--disable-jpeg --disable-pixarlog --disable-mdi --disable-opengl --disable-win32-io \
++--with-zlib-include-dir=/install/libs/include --with-zlib-lib-dir=/install/libs/lib \
++--with-libdeflate-include-dir=/install/libs/include --with-libdeflate-lib-dir=/install/libs/lib/ \
++--prefix=/install/libs --enable-shared=no
++RUN emmake make -j && emmake make install
++RUN ${LLVM_NM} /install/libs/lib/libtiff.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libtiff.exports
++
++WORKDIR /src
++RUN wget https://www.sqlite.org/2025/sqlite-src-3500400.zip 
++RUN unzip sqlite-src-3500400.zip
++# RUN unzip sqlite-src-3500400.zip
++WORKDIR /src/sqlite-src-3500400
++RUN emconfigure ./configure --disable-shared --disable-threadsafe --prefix=/install/libs --with-emsdk
++RUN emmake make -j && emmake make install 
++# we need a sqlite3 executable for the system on which we're building (needed by https://proj.org/en/stable/install.html#build-requirements)
++RUN emmake make clean && ./configure --disable-shared && make -j && cp sqlite3 /tmp/sqlite3
++RUN ${LLVM_NM} /install/libs/lib/libsqlite3.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libsqlite3.exports
++
++WORKDIR /src
++RUN wget https://download.osgeo.org/proj/proj-9.7.0.tar.gz
++RUN tar -xvf proj-9.7.0.tar.gz
++WORKDIR /src/proj-9.7.0
++RUN emcmake cmake \
++-DCMAKE_BUILD_TYPE=Release \
++-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++-DCMAKE_INSTALL_PREFIX:PATH=/install/libs \
++-DEMBED_RESOURCE_FILES=OFF \
++-DBUILD_SHARED_LIBS=OFF \
++-DSQLite3_INCLUDE_DIR=/install/libs/include/ -DSQLite3_LIBRARY=/install/libs/lib/libsqlite3.a -DEXE_SQLITE3=/tmp/sqlite3 \
++-DTIFF_LIBRARY=/install/libs/lib/libtiff.a -DTIFF_INCLUDE_DIR=/install/libs/include/ \
++-DENABLE_CURL=OFF -DBUILD_APPS=OFF -DBUILD_TESTING=OFF
++RUN cmake --build . -j && cmake --build . --target install
++RUN ${LLVM_NM} /install/libs/lib/libproj.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libproj.exports
++
++WORKDIR /src
++RUN wget https://download.osgeo.org/geos/geos-3.14.0.tar.bz2
++RUN tar -xvf geos-3.14.0.tar.bz2
++WORKDIR /src/geos-3.14.0/build
++RUN emcmake cmake \
++-DCMAKE_BUILD_TYPE=Release \
++-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++-DCMAKE_INSTALL_PREFIX=/install/libs \
++-DBUILD_TESTING=OFF -DBUILD_SHARED_LIBS=OFF -DBUILD_GEOSOP=OFF ..
++RUN emmake make -j && emmake make install
++RUN ${LLVM_NM} /install/libs/lib/libgeos.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libgeos.exports
++
++WORKDIR /src
++RUN wget https://github.com/OSGeo/gdal/releases/download/v3.11.4/gdal-3.11.4.tar.gz
++RUN tar -xvf gdal-3.11.4.tar.gz
++WORKDIR /src/gdal-3.11.4/build
++# Docs: https://gdal.org/en/stable/development/building_from_source.html
++RUN emcmake cmake \
++-DCMAKE_C_FLAGS="-fPIC" \
++-DCMAKE_CXX_FLAGS="-fPIC" \
++-DCMAKE_BUILD_TYPE=Release \
++-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++-DCMAKE_INSTALL_PREFIX=/install/libs \
++-DLIBXML2_INCLUDE_DIR=/install/libs/include/libxml2 -DLIBXML2_LIBRARY=/install/libs/lib/libxml2.a \
++-DGEOS_INCLUDE_DIR=/install/libs/include/geos -DGEOS_LIBRARY=/install/libs/lib/libgeos.a \
++-DTIFF_INCLUDE_DIR=/install/libs/include/ -DTIFF_LIBRARY=/install/libs/lib/libtiff.a \
++-DSQLite3_INCLUDE_DIR=/install/libs/include/ -DSQLite3_LIBRARY=/install/libs/lib/libsqlite3.a -DEXE_SQLITE3=/tmp/sqlite3 \
++-DZLIB_LIBRARY=/install/libs/lib/libz.a -DZLIB_INCLUDE_DIR=/install/libs/include \
++-DOPENSSL_ROOT_DIR=/install/libs \
++-DPROJ_LIBRARY=/install/libs/lib/libproj.a -DPROJ_INCLUDE_DIR=/install/libs/include/ \
++-DJSONC_LIBRARY=/install/libs/lib/libjson-c.a -DJSONC_INCLUDE_DIR=/install/libs/include/json-c -DGDAL_USE_JSONC=ON -DGDAL_USE_JSONC_INTERNAL=OFF \
++-DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DGDAL_BUILD_OPTIONAL_DRIVERS=OFF -DOGR_BUILD_OPTIONAL_DRIVERS=OFF \
++-DGDAL_USE_HDFS=OFF \
++-DACCEPT_MISSING_SQLITE3_MUTEX_ALLOC:BOOL=ON \
++..
++RUN cmake --build . -j && cmake --build . --target install
++RUN ${LLVM_NM} /install/libs/lib/libgdal.a | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /install/exports/libgdal.exports
++RUN find . -type f \( -name "*.o" -o -name "*.so" \) -exec ${LLVM_NM} --defined-only {} \; | awk '$2 ~ /^[TDB]$/ {print $3}' | sed '/^$/d' | sort -u > /tmp/libgdal.defs.txt
++RUN find . -name "*.o" -exec ${LLVM_NM} --undefined-only {} \; | awk '{print $2}' | sed '/^$/d' | sort -u > /tmp/libgdal.undef.txt
++RUN comm -23 /tmp/libgdal.undef.txt /tmp/libgdal.defs.txt > /install/imports/libgdal.imports
++
++ARG TARGETARCH
++FROM emscripten/emsdk:${EMSDK_VER} AS base-amd64
++FROM emscripten/emsdk:${EMSDK_VER}-arm64 AS base-arm64
++FROM base-${TARGETARCH} AS runner
++
++SHELL ["/bin/bash", "-c"]
++
++RUN apt update && apt upgrade -y && apt install -y \
++    xz-utils autoconf libtool automake pkgconf bison flex
++
++# this is where the libraries will be installed and subsequently where the LIBS and INCLUDES can be found
++ARG INSTALL_PREFIX=/install/libs
++ENV INSTALL_PREFIX=${INSTALL_PREFIX}
++
++ARG LIB_EXPORTS_DIR=/install/exports
++ENV LIB_EXPORTS_DIR=${LIB_EXPORTS_DIR}
++
++COPY --from=builder /install/libs ${INSTALL_PREFIX}
++COPY --from=builder /install/exports ${LIB_EXPORTS_DIR}
++
++# allow access to anyone 
++RUN chmod -R 777 /install
++
++# needed in building pglite.wasm
++ENV LLVM_NM=/emsdk/upstream/bin/llvm-nm
+\ No newline at end of file
+diff --git a/pglite/other_extensions/Makefile b/pglite/other_extensions/Makefile
+new file mode 100644
+index 0000000000..601f0ffb12
+--- /dev/null
++++ b/pglite/other_extensions/Makefile
+@@ -0,0 +1,62 @@
++top_builddir = ../..
++include $(top_builddir)/src/Makefile.global
++
++SUBDIRS = \
++		pg_ivm \
++		vector \
++		pgtap \
++		age \
++		pg_uuidv7 \
++		pg_hashids \
++		pg_textsearch \
++		pgmq/pgmq-extension
++
++prefix ?= /pglite
++EXTENSIONS_BUILD_ROOT := /tmp/extensions/build
++ARCHIVE_DIR := /pglite/extensions/other
++
++EXTENSIONS := $(SUBDIRS)
++EXTENSIONS += postgis
++
++# Default target: build tarballs for all contribs
++dist: $(addsuffix .tar.gz,$(EXTENSIONS))
++
++# Pattern rule: build $(EXT).tar.gz for each extra extension
++%.tar.gz:
++	@echo "=== Staging $* ==="
++	rm -rf $(EXTENSIONS_BUILD_ROOT)/$*
++	bash -c 'mkdir -p $(EXTENSIONS_BUILD_ROOT)/$*/$(prefix)/{bin,lib,share/extension,share/doc,share/postgresql/extension,share/postgresql/tsearch_data,include,share/postgresql/contrib/postgis-3.6}'
++	$(MAKE) -C $* install DESTDIR=$(EXTENSIONS_BUILD_ROOT)/$*
++	@echo "=== Packaging $* ==="
++	mkdir -p $(ARCHIVE_DIR)
++	cd $(EXTENSIONS_BUILD_ROOT)/$*/$(prefix) && \
++	files=$$(find . -type f -o -type l | sed 's|^\./||') && \
++	tar -czf $(ARCHIVE_DIR)/$$(basename $*)\.tar.gz $$files
++
++# AGE requires SIZEOF_DATUM=4 for 32-bit WASM compatibility (strips PASSEDBYVALUE from graphid)
++age.tar.gz:
++	@echo "=== Staging age (with 32-bit support) ==="
++	rm -rf $(EXTENSIONS_BUILD_ROOT)/age
++	bash -c 'mkdir -p $(EXTENSIONS_BUILD_ROOT)/age/$(prefix)/{bin,lib,share/extension,share/doc,share/postgresql/extension,share/postgresql/tsearch_data,include}'
++	rm -f age/age--*.sql
++	$(MAKE) -C age install DESTDIR=$(EXTENSIONS_BUILD_ROOT)/age SIZEOF_DATUM=4
++	@echo "=== Packaging age ==="
++	mkdir -p $(ARCHIVE_DIR)
++	cd $(EXTENSIONS_BUILD_ROOT)/age/$(prefix) && \
++	files=$$(find . -type f -o -type l | sed 's|^\./||') && \
++	tar -czf $(ARCHIVE_DIR)/age.tar.gz $$files
++
++dist-postgis:
++	@echo "=== Adding proj data to postgis archive ==="
++	gunzip $(ARCHIVE_DIR)/postgis.tar.gz
++	tar -rf $(ARCHIVE_DIR)/postgis.tar -C /install/libs share/proj
++	gzip $(ARCHIVE_DIR)/postgis.tar
++
++.PHONY: dist
++
++archive_clean:
++	@echo "=== Cleaning $* ==="
++	rm -rf $(EXTENSIONS_BUILD_ROOT)/$*
++	rm -rf $(ARCHIVE_DIR)
++
++$(recurse)
+\ No newline at end of file
+diff --git a/pglite/other_extensions/age b/pglite/other_extensions/age
+new file mode 160000
+index 0000000000..806fa2ebdb
+--- /dev/null
++++ b/pglite/other_extensions/age
+@@ -0,0 +1 @@
++Subproject commit 806fa2ebdb300b3e76ef30cdba61803babbf2683
+diff --git a/pglite/other_extensions/pg_hashids b/pglite/other_extensions/pg_hashids
+new file mode 160000
+index 0000000000..8c404dd864
+--- /dev/null
++++ b/pglite/other_extensions/pg_hashids
+@@ -0,0 +1 @@
++Subproject commit 8c404dd86408f3a987a3ff6825ac7e42bd618b98
+diff --git a/pglite/other_extensions/pg_ivm b/pglite/other_extensions/pg_ivm
+new file mode 160000
+index 0000000000..b66487f7a6
+--- /dev/null
++++ b/pglite/other_extensions/pg_ivm
+@@ -0,0 +1 @@
++Subproject commit b66487f7a6f8deee3998e858d773e19923e4bd4b
+diff --git a/pglite/other_extensions/pg_textsearch b/pglite/other_extensions/pg_textsearch
+new file mode 160000
+index 0000000000..578ff52989
+--- /dev/null
++++ b/pglite/other_extensions/pg_textsearch
+@@ -0,0 +1 @@
++Subproject commit 578ff529894992fb9e67cae4c69424e65c84868e
+diff --git a/pglite/other_extensions/pg_uuidv7 b/pglite/other_extensions/pg_uuidv7
+new file mode 160000
+index 0000000000..c707aae241
+--- /dev/null
++++ b/pglite/other_extensions/pg_uuidv7
+@@ -0,0 +1 @@
++Subproject commit c707aae2411181be4802f5fa565b44d9c0bcbc29
+diff --git a/pglite/other_extensions/pgmq b/pglite/other_extensions/pgmq
+new file mode 160000
+index 0000000000..885251cf4d
+--- /dev/null
++++ b/pglite/other_extensions/pgmq
+@@ -0,0 +1 @@
++Subproject commit 885251cf4dcb4853d7fa253f56e382d84d5f0821
+diff --git a/pglite/other_extensions/pgtap b/pglite/other_extensions/pgtap
+new file mode 160000
+index 0000000000..b89585a64f
+--- /dev/null
++++ b/pglite/other_extensions/pgtap
+@@ -0,0 +1 @@
++Subproject commit b89585a64ffef012ff0f219de9197c669aa8485b
+diff --git a/pglite/other_extensions/postgis b/pglite/other_extensions/postgis
+new file mode 160000
+index 0000000000..08d9b9f749
+--- /dev/null
++++ b/pglite/other_extensions/postgis
+@@ -0,0 +1 @@
++Subproject commit 08d9b9f749fa3531591055db2a736bfb6df47006
+diff --git a/pglite/other_extensions/vector b/pglite/other_extensions/vector
+new file mode 160000
+index 0000000000..778dacf20c
+--- /dev/null
++++ b/pglite/other_extensions/vector
+@@ -0,0 +1 @@
++Subproject commit 778dacf20c07caf904557a88705142631818d8cb
+diff --git a/pglite/out/.gitignore b/pglite/out/.gitignore
+new file mode 100644
+index 0000000000..c96a04f008
+--- /dev/null
++++ b/pglite/out/.gitignore
+@@ -0,0 +1,2 @@
++*
++!.gitignore
+\ No newline at end of file
+diff --git a/pglite/scripts/run_pg_cmd.mjs b/pglite/scripts/run_pg_cmd.mjs
+new file mode 100644
+index 0000000000..a1faed72fe
+--- /dev/null
++++ b/pglite/scripts/run_pg_cmd.mjs
+@@ -0,0 +1,40 @@
++#!/usr/bin/env node
++import { basename, dirname, join } from "path";
++
++const invokedPath = process.argv[1];
++const invokedName = basename(invokedPath);
++const moduleName = invokedName + ".mjs";
++const modulePath = join(dirname(invokedPath), moduleName);
++const { default: Module } = await import(modulePath);
++
++// If the module has a `main()` (or similar) method, call it:
++if (typeof Module.main === "function") {
++  await Module.main();
++} else if (typeof Module === "function") {
++  const mod = await Module();
++
++  // postgres executables (like pg_config etc.) complain if they cannot find their respective executables
++  const nodePath = process.argv.shift();
++  const exePath = process.argv.shift();
++  ensureExePath(mod.FS, exePath);
++
++  mod.callMain(process.argv)
++} else {
++  console.error("⚠️ Module has no callable entry point");
++}
++
++function ensureExePath(FS, fullPath) {
++  const exeInfo = FS.analyzePath(fullPath);
++  if (!exeInfo.exists) {
++    const exePathArray = fullPath.split('/');
++    const exeName = exePathArray.pop();
++    const dirPath = exePathArray.join('/');
++    const pathInfo = FS.analyzePath(dirPath);
++    if (!pathInfo.exists) {
++      FS.mkdirTree(dirPath);
++    }
++    const view = new Int32Array(new ArrayBuffer(0));
++    FS.createDataFile(dirPath, exeName, view, true, false, true);
++    FS.chmod(fullPath, 0o0755);
++  }
++}
+\ No newline at end of file
+diff --git a/pglite/src/pglitec/pglitec.c b/pglite/src/pglitec/pglitec.c
+new file mode 100644
+index 0000000000..1614ac9164
+--- /dev/null
++++ b/pglite/src/pglitec/pglitec.c
+@@ -0,0 +1,481 @@
++/*-------------------------------------------------------------------------
++ *
++ * pglitec.c
++ *	  PGlite libc overrides
++ *
++ *
++ *
++ * NOTES
++ *    this file contains "libc" function wrappers for PGlite, as well as 
++ *    other flags used by PostgreSQL and needed by PGlite. These are 
++ *    needed in order to emulate some system calls related to sockets, 
++ *    user management etc.
++ *
++ *-------------------------------------------------------------------------
++ */
++
++#include <unistd.h>
++#include <stdio.h>
++#include <sys/shm.h>
++#include <errno.h>
++#include <time.h>
++#include <pwd.h>
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <sys/time.h>
++#include <setjmp.h>
++#include <string.h>
++
++#if defined(__EMSCRIPTEN__)
++#include <emscripten/emscripten.h>
++#else
++#define EMSCRIPTEN_KEEPALIVE
++// TODO: an include for libpglite
++#endif
++
++volatile int is_pglite_active = 0;
++
++void EMSCRIPTEN_KEEPALIVE clear_setitimer(void) {
++    struct itimerval zero = {{0, 0}, {0, 0}};
++    setitimer(ITIMER_REAL, &zero, NULL);
++}
++
++int pgl_setPGliteActive(int newValue) {
++	int current = is_pglite_active;
++	is_pglite_active = newValue;
++    if (newValue == 0) {
++        clear_setitimer();
++    }
++	return current;
++}
++
++/* ========== Top level exception handling ==========
++*
++* In Postgres, the top level sigsetjmp handles exceptions encountered during executions
++* In PGlite, we handle the top level sigsetjmp manually by exiting on the corresponding longjmp 
++* with a predefined exit code (POSTGRES_MAIN_LONGJMP). We only need to override the longjmp 
++* because setjmp already behaves as expected.
++* This keeps the code changes cleaner.
++*/
++
++#define POSTGRES_MAIN_LONGJMP 100
++
++volatile sigjmp_buf	postgresmain_sigjmp_buf;
++
++volatile bool ignore_till_sync = false;
++volatile bool send_ready_for_query = false;
++
++/*
++* This wraps the libc longjmp() to enable us to intercept and handle the main longjmp manually
++*/
++void EMSCRIPTEN_KEEPALIVE pgl_longjmp(jmp_buf env, int val) {
++    if (is_pglite_active && memcmp(env, (void*)postgresmain_sigjmp_buf, sizeof(jmp_buf)) == 0) {
++        // reset this as it is expected
++        if (!ignore_till_sync)
++		    send_ready_for_query = true;	/* initially, or after error */
++        exit(POSTGRES_MAIN_LONGJMP);
++    }
++    longjmp(env, val);
++}
++
++// emscripten defines siglongjmp as longjmp
++void EMSCRIPTEN_KEEPALIVE pgl_siglongjmp(sigjmp_buf env, int val) {
++    pgl_longjmp(env, val);
++}
++
++/* ========== Process handling functions ==========
++*
++* We wrap some process handling functions to emulate 
++* the behavior of an OS when instantiating a new process.
++* This is not available in emscripten atm, so we handle it manually
++* See pglite.ts in the frontend on how we emulate this instantiation.
++*/
++typedef ssize_t (*pglite_system_t)(const char *command);
++pglite_system_t pglite_system = NULL;
++
++void EMSCRIPTEN_KEEPALIVE
++pgl_set_system_fn(pglite_system_t system_fn) {
++    pglite_system = system_fn;
++}
++
++int EMSCRIPTEN_KEEPALIVE
++pgl_system(const char *command) {
++    if (pglite_system) {
++        return pglite_system(command);
++    }
++    // if pglite_system is not set, we assume we cannot exec that command and return != 0
++    // we could also just call system() and let it crash, but this leads to some stderr messages on Windows
++    return 123;
++}
++
++typedef FILE* (*pglite_popen_t)(const char *command, const char *mode);
++pglite_popen_t pglite_popen = NULL;
++
++void EMSCRIPTEN_KEEPALIVE
++pgl_set_popen_fn(pglite_popen_t popen_fn) {
++    pglite_popen = popen_fn;
++}
++
++FILE* EMSCRIPTEN_KEEPALIVE
++pgl_popen(const char *command, const char *mode) {
++    if (pglite_popen) {
++        return pglite_popen(command, mode);
++    }
++    return popen(command, mode);
++}
++
++typedef int (*pglite_pclose_t)(FILE* stream);
++pglite_pclose_t pglite_pclose = NULL;
++
++void EMSCRIPTEN_KEEPALIVE
++pgl_set_pclose_fn(pglite_pclose_t pclose_fn) {
++    pglite_pclose = pclose_fn;
++}
++
++int EMSCRIPTEN_KEEPALIVE
++pgl_pclose(FILE* stream) {
++    if (pglite_pclose) {
++        return pglite_pclose(stream);
++    }
++    return pclose(stream);
++}
++
++/* ========== User related functions ==========
++*
++* PostgreSQL code expects the current user to fulfill certain criteria to be allowed to run the process, otherwise it exits. 
++* This is irrelevant in WASM/emscripten, so we fake the expected data to match what Postgres wants.
++*/
++
++#define PGLITE_UID 123
++
++uid_t EMSCRIPTEN_KEEPALIVE
++pgl_geteuid(void) {
++    return PGLITE_UID;
++}
++
++uid_t EMSCRIPTEN_KEEPALIVE
++pgl_getuid(void) {
++    return PGLITE_UID;
++}
++
++struct passwd* EMSCRIPTEN_KEEPALIVE
++pgl_getpwuid(uid_t uid) {
++    static struct passwd pw;
++    static char name[] = "postgres";
++    static char passwd[] = "x";
++    static char gecos[] = "Static User";
++    static char dir[] = "/home/postgres";
++    static char shell[] = "/bin/sh";
++
++    pw.pw_name   = name;
++    pw.pw_passwd = passwd;
++    pw.pw_uid    = uid;
++    pw.pw_gid    = uid;
++    pw.pw_gecos  = gecos;
++    pw.pw_dir    = dir;
++    pw.pw_shell  = shell;
++
++    return &pw;
++}
++
++/* ========== atexit functions ==========
++*
++* atexit registered functions provide important functionality in Postgres
++* we need to be able to run them when closing PGlite.
++*/
++#define MAX_ATEXIT_FUNCS 32
++
++static void (*atexit_funcs[MAX_ATEXIT_FUNCS])(void);
++static int atexit_func_count = 0;
++
++int EMSCRIPTEN_KEEPALIVE pgl_atexit(void (*function)(void)) {
++    if (atexit_func_count >= MAX_ATEXIT_FUNCS) {
++        // According to the C standard, atexit returns nonzero on failure.
++        return -1;
++    }
++    atexit_funcs[atexit_func_count++] = function;
++    return 0;
++}
++
++void EMSCRIPTEN_KEEPALIVE pgl_run_atexit_funcs(void) {
++    // Call in reverse registration order
++    for (int i = atexit_func_count - 1; i >= 0; --i) {
++        if (atexit_funcs[i]) {
++            atexit_funcs[i]();
++        }
++    }
++    atexit_func_count = 0;
++}
++
++/* ========== streams functions ==========
++*
++* initdb communicates with postgres via stdin<->stdout redirection
++* we need to handle this manually mainly because we're also handling processes manually
++*/
++
++FILE* pgl_stdin = NULL;
++FILE* pgl_stdout = NULL;
++
++/*
++* we override exit() to make sure we cleanup the stdin/stdout file descriptors
++*/
++void EMSCRIPTEN_KEEPALIVE
++pgl_exit(int status) {
++    if (pgl_stdin != NULL) {
++        fclose(pgl_stdin);
++        pgl_stdin = NULL;
++    }
++    if (pgl_stdout != NULL) {
++        fflush(pgl_stdout);
++        fclose(pgl_stdout);
++        pgl_stdout = NULL;
++    }
++    optind = 1;
++    exit(status);
++}
++
++/*
++* Overrides freopen() libc function to allow initdb<->PGlite comm via standard streams (see initdb.ts in frontend)
++*/
++FILE * EMSCRIPTEN_KEEPALIVE
++pgl_freopen(const char *pathname, const char *mode, int streamid) {
++    if (streamid == 0) {
++        pgl_stdin = freopen(pathname, mode, stdin);
++        return pgl_stdin;
++    }
++    if (streamid == 1) {
++        pgl_stdout = freopen(pathname, mode, stdout);
++        return pgl_stdout;
++    }
++    if (streamid == 2) {
++        return freopen(pathname, mode, stderr);
++    }
++    return NULL;
++}
++
++// ============ SHM ===============
++
++typedef struct ShmSegment {
++    int shmid;
++    key_t key;
++    size_t size;
++    void *addr;
++    int shmflg;
++    struct ShmSegment *next;
++} ShmSegment;
++
++static ShmSegment *shm_list = NULL;
++static unsigned int next_shmid = 1;
++
++// shmget replacement
++int EMSCRIPTEN_KEEPALIVE
++pgl_shmget(key_t key, size_t size, int shmflg) {
++    ShmSegment *seg = shm_list;
++
++    // Search for existing segment
++    while (seg) {
++        if (seg->key == key) return seg->shmid;
++        seg = seg->next;
++    }
++
++    // If IPC_CREAT is set, create new segment
++    if (shmflg & IPC_CREAT) {
++        int pagesize = getpagesize();
++        while (pagesize < size) pagesize += pagesize;
++        void *mem = malloc(pagesize);
++        if (!mem) {
++            errno = ENOMEM;
++            return -1;
++        }
++
++        ShmSegment *new_seg = malloc(sizeof(ShmSegment));
++        if (!new_seg) {
++            free(mem);
++            errno = ENOMEM;
++            return -1;
++        }
++
++        new_seg->shmid = next_shmid++;
++        new_seg->key = key;
++        new_seg->size = size;
++        new_seg->addr = mem;
++        new_seg->shmflg = shmflg;
++        new_seg->next = shm_list;
++        shm_list = new_seg;
++
++        return new_seg->shmid;
++    }
++
++    errno = ENOENT;
++    return -1;
++}
++
++// shmat replacement
++void EMSCRIPTEN_KEEPALIVE
++*pgl_shmat(int shmid, const void *shmaddr, int shmflg) {
++    ShmSegment *seg = shm_list;
++
++    while (seg) {
++        if (seg->shmid == shmid) {
++            return seg->addr;
++        }
++        seg = seg->next;
++    }
++
++    errno = EINVAL;
++    return (void *)-1;
++}
++
++// shmdt replacement
++int EMSCRIPTEN_KEEPALIVE
++pgl_shmdt(const void *shmaddr) {
++    ShmSegment *seg = shm_list;
++
++    while (seg) {
++        if (seg->addr == shmaddr) {
++            return 0;
++        }
++        seg = seg->next;
++    }
++
++    errno = EINVAL;
++    return -1;
++}
++
++// shmctl replacement
++int EMSCRIPTEN_KEEPALIVE
++pgl_shmctl(int shmid, int cmd, struct shmid_ds *buf) {
++    ShmSegment *seg = shm_list;
++    ShmSegment *prev = NULL;
++
++    while (seg) {
++        if (seg->shmid == shmid) {
++            if (cmd == IPC_RMID) {
++                free(seg->addr);
++                if (prev) prev->next = seg->next;
++                else shm_list = seg->next;
++                free(seg);
++                return 0;
++            } else if (cmd == IPC_STAT && buf != NULL) {
++                buf->shm_segsz = seg->size;
++                buf->shm_perm.__key = seg->key;
++                buf->shm_nattch = 0;
++                buf->shm_atime = buf->shm_dtime = buf->shm_ctime = time(NULL);
++                return 0;
++            } else if (cmd == IPC_SET && buf != NULL) {
++                seg->size = buf->shm_segsz;
++                return 0;
++            } else {
++                fprintf(stderr, "pglitec: shmctl: no such cmd %d\n", cmd);
++                errno = EINVAL;
++                return -1;
++            }
++        }
++        prev = seg;
++        seg = seg->next;
++    }
++
++    fprintf(stderr, "pglitec: shmctl: no such segment %d\n", shmid);
++    errno = EINVAL;
++    return -1;
++}
++
++/* ========== MMAP/MUNMAP ==========
++ * Dummy munmap implementation for emscripten.
++ * Emscripten's munmap can corrupt unrelated files in MEMFS,
++ * so we just return success without doing anything.
++ * Memory will be reclaimed when the WASM instance terminates.
++ */
++int EMSCRIPTEN_KEEPALIVE
++pgl_munmap(void *addr, size_t length) {
++    (void)addr;
++    (void)length;
++    // dummy
++    return 0;
++}
++
++/* ============ SOCKET EMULATION =============
++*
++* To exchange data between the backend (Postgres) and frontend (JS part of PGlite),
++* we emulate a socket by overriding the following libc functions.
++*/
++
++/* 
++* read FROM JS
++* Callback used for reading data from the frontend
++*/
++typedef ssize_t (*pgl_read_t)(void *buffer, size_t max_length);
++pgl_read_t pgl_read;
++
++/* write TO JS
++* Callback used for writing data to the frontend
++*/
++typedef ssize_t (*pgl_write_t)(void *buffer, size_t length);
++pgl_write_t pgl_write;
++
++/*
++* Set the above callbacks
++*/
++void EMSCRIPTEN_KEEPALIVE
++pgl_set_rw_cbs(pgl_read_t read_cb, pgl_write_t write_cb) {
++    pgl_read = read_cb;
++    pgl_write = write_cb;
++}
++
++int EMSCRIPTEN_KEEPALIVE pgl_fcntl(int __fd, int __cmd, ...) {
++	// dummy 
++	return 0;
++}
++
++int EMSCRIPTEN_KEEPALIVE pgl_setsockopt(int __fd, int __level, int __optname,
++	const void *__optval, socklen_t __optlen) {
++	// dummy 
++	return 0;
++}
++
++int EMSCRIPTEN_KEEPALIVE pgl_getsockopt(int __fd, int __level, int __optname,
++	void *__restrict __optval,
++	socklen_t *__restrict __optlen) {
++	// dummy 
++	return 0;
++}
++
++int EMSCRIPTEN_KEEPALIVE pgl_getsockname(int __fd, struct sockaddr * __addr,
++	socklen_t *__restrict __len) {
++	// dummy 
++	return 0;
++}
++
++/*
++* Overrides the recv() libc function
++*/
++
++ssize_t EMSCRIPTEN_KEEPALIVE pgl_recv(int __fd, void *__buf, size_t __n, int __flags) {
++	ssize_t got = pgl_read(__buf, __n);
++	return got;
++}
++
++/*
++* Overrides the send() libc function
++*/
++
++ssize_t EMSCRIPTEN_KEEPALIVE pgl_send(int __fd, const void *__buf, size_t __n, int __flags) {
++	ssize_t wrote = pgl_write(__buf, __n);
++	return wrote;
++}
++
++int EMSCRIPTEN_KEEPALIVE pgl_connect(int socket, const struct sockaddr *address, socklen_t address_len) {
++	// dummy
++	return 0;
++}
++
++struct pollfd {
++    int   fd;         /* file descriptor */
++    short events;     /* requested events */
++	short revents;    /* returned events */
++};
++
++int EMSCRIPTEN_KEEPALIVE pgl_poll(struct pollfd fds[], ssize_t nfds, int timeout) {
++    // dummy
++	return nfds;
++}
+\ No newline at end of file
+diff --git a/src/Makefile.shlib b/src/Makefile.shlib
+index cd1543550c..53b8a146c8 100644
+--- a/src/Makefile.shlib
++++ b/src/Makefile.shlib
+@@ -238,6 +238,20 @@ ifeq ($(SHLIB_EXPORTS),)
+   override CXXFLAGS += $(CXXFLAGS_SL_MODULE)
+ endif
+ 
++ifeq ($(PORTNAME), emscripten)
++  LINK.shared       = $(COMPILER)
++  ifdef soname
++    # emscripten uses unversioned shared libraries
++    shlib     = $(shlib_bare)
++    soname    = $(shlib_bare)
++  endif
++  BUILD.exports     = ( $(AWK) '/^[^\#]/ {printf "%s\n",$$1}' $< ) | sort -u >$@
++#  BUILD.exports     = ( echo '{ global:'; $(AWK) '/^[^\#]/ {printf "%s;\n",$$1}' $<; echo ' local: *; };' ) >$@
++  exports_file      = $(SHLIB_EXPORTS:%.txt=%.list)
++#  ifneq (,$(exports_file))
++#    LINK.shared     += -Wl,--version-script=$(exports_file)
++#  endif
++endif
+ 
+ ##
+ ## BUILD
+diff --git a/src/backend/Makefile b/src/backend/Makefile
+index 162d3f1f2a..847e484209 100644
+--- a/src/backend/Makefile
++++ b/src/backend/Makefile
+@@ -59,6 +59,11 @@ LOCALOBJS += utils/probes.o
+ endif
+ endif
+ 
++# native libpglite: link the PGlite glue layer into the backend
++ifeq ($(PGLITE_NATIVE), yes)
++LOCALOBJS += $(top_builddir)/pglite/src/pglitec/pglitec.o
++endif
++
+ OBJS = \
+ 	$(LOCALOBJS) \
+ 	$(SUBDIROBJS) \
+@@ -83,6 +88,7 @@ override LDFLAGS := $(LDFLAGS) $(LDFLAGS_EX) $(LDFLAGS_EX_BE)
+ 
+ all: submake-libpgport submake-catalog-headers submake-utils-headers postgres $(POSTGRES_IMP)
+ 
++ifneq ($(PORTNAME), emscripten)
+ ifneq ($(PORTNAME), cygwin)
+ ifneq ($(PORTNAME), win32)
+ ifneq ($(PORTNAME), aix)
+@@ -93,6 +99,45 @@ postgres: $(OBJS)
+ endif
+ endif
+ endif
++endif
++
++ifeq ($(PORTNAME), emscripten)
++
++postgres: $(OBJS)
++	$(CC) $(CFLAGS) $(call expand_subsys,$^) $(LDFLAGS) $(LIBS) -o $@$(X)
++
++# Extensions use functions from the core PG. These need to be exported by the emscripten compiler.
++# The following target gathers all extension imports + the default ones (included.pglite.imports),
++# excludes the one in excluded.pglite.imports and adds a leading _ to each.
++pglite-exported-functions:
++	$(MKDIR_P) /install/pglite
++	cat $(top_builddir)/pglite/static/excluded.pglite.exports \
++	$(top_builddir)/src/interfaces/libpq/exports.list \
++	$(LIB_EXPORTS_DIR)/libossp-uuid.exports \
++	$(LIB_EXPORTS_DIR)/libssl.exports \
++	$(LIB_EXPORTS_DIR)/libcrypto.exports \
++	$(LIB_EXPORTS_DIR)/libjson-c.exports \
++	$(LIB_EXPORTS_DIR)/libdeflate.exports \
++	$(LIB_EXPORTS_DIR)/libtiff.exports \
++	$(LIB_EXPORTS_DIR)/libsqlite3.exports \
++	$(LIB_EXPORTS_DIR)/libproj.exports \
++	$(LIB_EXPORTS_DIR)/libgeos.exports \
++	| sort -u > '/install/pglite/excluded.imports.gen'
++	cat $(DESTDIR)$(emscripten_extension_imports_dir)/*.imports '$(top_builddir)/pglite/static/included.pglite.exports' | \
++	sort -u | \
++	grep -v -E '^(invoke_|__indirect_function_table)' | \
++	grep -Fvx -f '/install/pglite/excluded.imports.gen' | \
++	awk NF | \
++	sed 's/^/_/' \
++	> '/install/pglite/exported_functions.txt'
++
++pglite: $(OBJS)
++	$(CC) $(CFLAGS) $(call expand_subsys,$^) $(LDFLAGS) $(LIBS) $(POSTGRES_PGLITE_FLAGS) -o $@$(X)
++
++pglite-libc:
++	$(CC) $(CFLAGS) 
++
++endif
+ 
+ ifeq ($(PORTNAME), cygwin)
+ 
+@@ -257,6 +302,14 @@ ifeq ($(MAKE_EXPORTS), true)
+ 	$(MKDIR_P) '$(DESTDIR)$(pgxsdir)/$(MKLDEXPORT_DIR)'
+ endif
+ 
++ifeq ($(PORTNAME), emscripten)
++install-pglite:
++	$(INSTALL_PROGRAM) pglite.wasm '$(DESTDIR)$(bindir)/pglite.wasm'
++	$(INSTALL_PROGRAM) pglite.js '$(DESTDIR)$(bindir)/pglite.js'
++	$(INSTALL_PROGRAM) pglite.data '$(DESTDIR)$(bindir)/pglite.data'
++endif
++
++.PHONY: install-pglite
+ 
+ ##########################################################################
+ 
+diff --git a/src/backend/access/transam/xlog.c b/src/backend/access/transam/xlog.c
+index 254bb15856..ec183631ab 100644
+--- a/src/backend/access/transam/xlog.c
++++ b/src/backend/access/transam/xlog.c
+@@ -2517,12 +2517,14 @@ XLogWrite(XLogwrtRqst WriteRqst, TimeLineID tli, bool flexible)
+ 				 * like a checkpoint is needed, forcibly update RedoRecPtr and
+ 				 * recheck.
+ 				 */
++#ifndef __PGLITE__					
+ 				if (IsUnderPostmaster && XLogCheckpointNeeded(openLogSegNo))
+ 				{
+ 					(void) GetRedoRecPtr();
+ 					if (XLogCheckpointNeeded(openLogSegNo))
+ 						RequestCheckpoint(CHECKPOINT_CAUSE_XLOG);
+ 				}
++#endif				
+ 			}
+ 		}
+ 
+diff --git a/src/backend/port/posix_sema.c b/src/backend/port/posix_sema.c
+index 53e4a7a5c3..c5fc39ad50 100644
+--- a/src/backend/port/posix_sema.c
++++ b/src/backend/port/posix_sema.c
+@@ -287,6 +287,10 @@ PGSemaphoreCreate(void)
+ void
+ PGSemaphoreReset(PGSemaphore sema)
+ {
++#ifdef __PGLITE__
++    sem_trywait(PG_SEM_REF(sema));
++    return;
++#else
+ 	/*
+ 	 * There's no direct API for this in POSIX, so we have to ratchet the
+ 	 * semaphore down to 0 with repeated trywait's.
+@@ -302,6 +306,7 @@ PGSemaphoreReset(PGSemaphore sema)
+ 			elog(FATAL, "sem_trywait failed: %m");
+ 		}
+ 	}
++#endif	
+ }
+ 
+ /*
+diff --git a/src/backend/postmaster/checkpointer.c b/src/backend/postmaster/checkpointer.c
+index 087120db09..07ff108735 100644
+--- a/src/backend/postmaster/checkpointer.c
++++ b/src/backend/postmaster/checkpointer.c
+@@ -1075,7 +1075,9 @@ RequestCheckpoint(int flags)
+ 	/*
+ 	 * If in a standalone backend, just do it ourselves.
+ 	 */
++#ifndef __PGLITE__	
+ 	if (!IsPostmasterEnvironment)
++#endif
+ 	{
+ 		/*
+ 		 * There's no point in doing slow checkpoints in a standalone backend,
+diff --git a/src/backend/storage/file/fd.c b/src/backend/storage/file/fd.c
+index 4cf4717f76..f5f6ca64b3 100644
+--- a/src/backend/storage/file/fd.c
++++ b/src/backend/storage/file/fd.c
+@@ -525,6 +525,10 @@ pg_file_exists(const char *name)
+ void
+ pg_flush_data(int fd, pgoff_t offset, pgoff_t nbytes)
+ {
++#ifdef __PGLITE__
++    //int res = sync_file_range(fd, offset, nbytes, SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER);
++    (void)fsync(fd);
++#else
+ 	/*
+ 	 * Right now file flushing is primarily used to avoid making later
+ 	 * fsync()/fdatasync() calls have less impact. Thus don't trigger flushes
+@@ -695,6 +699,7 @@ retry:
+ 		return;
+ 	}
+ #endif
++#endif // ifdef __PGLITE__
+ }
+ 
+ /*
+diff --git a/src/backend/tcop/backend_startup.c b/src/backend/tcop/backend_startup.c
+index 25205cee0f..21d66fd6d1 100644
+--- a/src/backend/tcop/backend_startup.c
++++ b/src/backend/tcop/backend_startup.c
+@@ -42,6 +42,10 @@
+ #include "utils/timeout.h"
+ #include "utils/varlena.h"
+ 
++#if defined(__EMSCRIPTEN__)
++#include "emscripten.h"
++#endif
++
+ /* GUCs */
+ bool		Trace_connection_negotiation = false;
+ uint32		log_connections = 0;
+@@ -59,7 +63,11 @@ ConnectionTiming conn_timing = {.ready_for_use = TIMESTAMP_MINUS_INFINITY};
+ 
+ static void BackendInitialize(ClientSocket *client_sock, CAC_state cac);
+ static int	ProcessSSLStartup(Port *port);
++#if defined(__EMSCRIPTEN__)
++int	ProcessStartupPacket(Port *port);
++#else
+ static int	ProcessStartupPacket(Port *port);
++#endif
+ static void ProcessCancelRequestPacket(Port *port, void *pkt, int pktlen);
+ static void SendNegotiateProtocolVersion(List *unrecognized_protocol_options);
+ static void process_startup_packet_die(SIGNAL_ARGS);
+@@ -482,7 +490,11 @@ reject:
+  * if we detect a communications failure.)
+  *
+  */
++#if defined(__EMSCRIPTEN__)
++int EMSCRIPTEN_KEEPALIVE
++#else
+ static int
++#endif
+ ProcessStartupPacket(Port *port)
+ {
+ 	int32		len;
+diff --git a/src/backend/tcop/postgres.c b/src/backend/tcop/postgres.c
+index dbef734a93..06e68072ff 100644
+--- a/src/backend/tcop/postgres.c
++++ b/src/backend/tcop/postgres.c
+@@ -155,7 +155,11 @@ static bool DoingCommandRead = false;
+  * the extended query protocol.
+  */
+ static bool doing_extended_query_message = false;
++#ifdef __PGLITE__
++extern bool ignore_till_sync;
++#else
+ static bool ignore_till_sync = false;
++#endif
+ 
+ /*
+  * If an unnamed prepared statement exists, it's stored here.
+@@ -199,6 +203,101 @@ static void log_disconnections(int code, Datum arg);
+ static void enable_statement_timeout(void);
+ static void disable_statement_timeout(void);
+ 
++/* these must be volatile to ensure state is preserved across longjmp: */
++#ifdef __PGLITE__
++extern bool send_ready_for_query;
++#else
++bool send_ready_for_query = false;
++#endif
++
++static volatile bool idle_in_transaction_timeout_enabled = false;
++static volatile bool idle_session_timeout_enabled = false;
++
++#ifdef __PGLITE__
++#define PGLITE_EXIT_ALIVE 99
++
++extern sigjmp_buf postgresmain_sigjmp_buf;
++extern int pgl_sigsetjmp(sigjmp_buf env, int savesigs);
++extern int is_pglite_active;
++
++void initDummyPort() {
++	ClientSocket s;
++	struct sockaddr_in *addr;
++	MemoryContext oldcontext;
++
++	/* Switch to TopMemoryContext so the Port survives MessageContext resets */
++	oldcontext = MemoryContextSwitchTo(TopMemoryContext);
++
++	s.sock = 1;
++
++	/* Set up a valid-looking localhost address */
++	memset(&s.raddr, 0, sizeof(s.raddr));
++	addr = (struct sockaddr_in *) &s.raddr.addr;
++	addr->sin_family = AF_INET;
++	addr->sin_port = htons(5432);
++	addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++	s.raddr.salen = sizeof(struct sockaddr_in);
++
++	MyProcPort = pq_init(&s);
++
++	MemoryContextSwitchTo(oldcontext);
++}
++
++void pgl_startPGlite() {
++	initDummyPort();
++	whereToSendOutput = DestRemote;
++	// initdb execs postgres in single mode, which sets this to true
++    // and this doesn't play well with out our longjmp trick
++    // so set it to false
++    ExitOnAnyError = false;
++    MyBackendType = B_BACKEND;
++	IsPostmasterEnvironment = true;
++	IsUnderPostmaster = true;
++
++	if (!load_hba())
++	{
++		/*
++		 * It makes no sense to continue if we fail to load the HBA file,
++		 * since there is no way to connect to the database in this case.
++		 */
++		ereport(FATAL,
++		/* translator: %s is a configuration file */
++				(errmsg("could not load %s", HbaFileName)));
++	}
++
++}
++
++void pgl_pq_flush() {
++	pq_flush();
++}
++
++struct Port* pgl_getMyProcPort() {
++	return MyProcPort;
++}
++
++void pgl_sendConnData() {
++	ClientAuthInProgress = false;
++
++    {
++        StringInfoData buf;
++        pq_beginmessage(&buf, 'R');
++        pq_sendint32(&buf, (int32) AUTH_REQ_OK);
++        pq_endmessage(&buf);
++    }
++
++    BeginReportingGUCOptions();
++    pgstat_report_connect(MyDatabaseId);
++    {
++        StringInfoData buf;
++        pq_beginmessage(&buf, 'K');
++        pq_sendint32(&buf, (int32) MyProcPid);
++        pq_sendint32(&buf, (int32) MyCancelKey);
++        pq_endmessage(&buf);
++    }
++	ReadyForQuery(DestRemote);
++}
++
++#endif // ifdef __PGLITE__
+ 
+ /* ----------------------------------------------------------------
+  *		infrastructure for valgrind debugging
+@@ -4258,401 +4357,164 @@ PostgresSingleUserMain(int argc, char *argv[],
+ 	PostgresMain(dbname, username);
+ }
+ 
++void PostgresSendReadyForQueryIfNecessary() {
++	/*
++		 * (1) If we've reached idle state, tell the frontend we're ready for
++		 * a new query.
++		 *
++		 * Note: this includes fflush()'ing the last of the prior output.
++		 *
++		 * This is also a good time to flush out collected statistics to the
++		 * cumulative stats system, and to update the PS stats display.  We
++		 * avoid doing those every time through the message loop because it'd
++		 * slow down processing of batched messages, and because we don't want
++		 * to report uncommitted updates (that confuses autovacuum).  The
++		 * notification processor wants a call too, if we are not in a
++		 * transaction block.
++		 *
++		 * Also, if an idle timeout is enabled, start the timer for that.
++		 */
++		if (send_ready_for_query)
++		{
++			if (IsAbortedTransactionBlockState())
++			{
++				set_ps_display("idle in transaction (aborted)");
++				pgstat_report_activity(STATE_IDLEINTRANSACTION_ABORTED, NULL);
+ 
+-/* ----------------------------------------------------------------
+- * PostgresMain
+- *	   postgres main loop -- all backends, interactive or otherwise loop here
+- *
+- * dbname is the name of the database to connect to, username is the
+- * PostgreSQL user name to be used for the session.
+- *
+- * NB: Single user mode specific setup should go to PostgresSingleUserMain()
+- * if reasonably possible.
+- * ----------------------------------------------------------------
+- */
+-void
+-PostgresMain(const char *dbname, const char *username)
+-{
+-	sigjmp_buf	local_sigjmp_buf;
++				/* Start the idle-in-transaction timer */
++				if (IdleInTransactionSessionTimeout > 0
++					&& (IdleInTransactionSessionTimeout < TransactionTimeout || TransactionTimeout == 0))
++				{
++					idle_in_transaction_timeout_enabled = true;
++					enable_timeout_after(IDLE_IN_TRANSACTION_SESSION_TIMEOUT,
++										 IdleInTransactionSessionTimeout);
++				}
++			}
++			else if (IsTransactionOrTransactionBlock())
++			{
++				set_ps_display("idle in transaction");
++				pgstat_report_activity(STATE_IDLEINTRANSACTION, NULL);
+ 
+-	/* these must be volatile to ensure state is preserved across longjmp: */
+-	volatile bool send_ready_for_query = true;
+-	volatile bool idle_in_transaction_timeout_enabled = false;
+-	volatile bool idle_session_timeout_enabled = false;
++				/* Start the idle-in-transaction timer */
++				if (IdleInTransactionSessionTimeout > 0
++					&& (IdleInTransactionSessionTimeout < TransactionTimeout || TransactionTimeout == 0))
++				{
++					idle_in_transaction_timeout_enabled = true;
++					enable_timeout_after(IDLE_IN_TRANSACTION_SESSION_TIMEOUT,
++										 IdleInTransactionSessionTimeout);
++				}
++			}
++			else
++			{
++				long		stats_timeout;
+ 
+-	Assert(dbname != NULL);
+-	Assert(username != NULL);
++				/*
++				 * Process incoming notifies (including self-notifies), if
++				 * any, and send relevant messages to the client.  Doing it
++				 * here helps ensure stable behavior in tests: if any notifies
++				 * were received during the just-finished transaction, they'll
++				 * be seen by the client before ReadyForQuery is.
++				 */
++				if (notifyInterruptPending)
++					ProcessNotifyInterrupt(false);
+ 
+-	Assert(GetProcessingMode() == InitProcessing);
++				/*
++				 * Check if we need to report stats. If pgstat_report_stat()
++				 * decides it's too soon to flush out pending stats / lock
++				 * contention prevented reporting, it'll tell us when we
++				 * should try to report stats again (so that stats updates
++				 * aren't unduly delayed if the connection goes idle for a
++				 * long time). We only enable the timeout if we don't already
++				 * have a timeout in progress, because we don't disable the
++				 * timeout below. enable_timeout_after() needs to determine
++				 * the current timestamp, which can have a negative
++				 * performance impact. That's OK because pgstat_report_stat()
++				 * won't have us wake up sooner than a prior call.
++				 */
++				stats_timeout = pgstat_report_stat(false);
++				if (stats_timeout > 0)
++				{
++					if (!get_timeout_active(IDLE_STATS_UPDATE_TIMEOUT))
++						enable_timeout_after(IDLE_STATS_UPDATE_TIMEOUT,
++											 stats_timeout);
++				}
++				else
++				{
++					/* all stats flushed, no need for the timeout */
++					if (get_timeout_active(IDLE_STATS_UPDATE_TIMEOUT))
++						disable_timeout(IDLE_STATS_UPDATE_TIMEOUT, false);
++				}
+ 
+-	/*
+-	 * Set up signal handlers.  (InitPostmasterChild or InitStandaloneProcess
+-	 * has already set up BlockSig and made that the active signal mask.)
+-	 *
+-	 * Note that postmaster blocked all signals before forking child process,
+-	 * so there is no race condition whereby we might receive a signal before
+-	 * we have set up the handler.
+-	 *
+-	 * Also note: it's best not to use any signals that are SIG_IGNored in the
+-	 * postmaster.  If such a signal arrives before we are able to change the
+-	 * handler to non-SIG_IGN, it'll get dropped.  Instead, make a dummy
+-	 * handler in the postmaster to reserve the signal. (Of course, this isn't
+-	 * an issue for signals that are locally generated, such as SIGALRM and
+-	 * SIGPIPE.)
+-	 */
+-	if (am_walsender)
+-		WalSndSignals();
+-	else
+-	{
+-		pqsignal(SIGHUP, SignalHandlerForConfigReload);
+-		pqsignal(SIGINT, StatementCancelHandler);	/* cancel current query */
+-		pqsignal(SIGTERM, die); /* cancel current query and exit */
++				set_ps_display("idle");
++				pgstat_report_activity(STATE_IDLE, NULL);
++
++				/* Start the idle-session timer */
++				if (IdleSessionTimeout > 0)
++				{
++					idle_session_timeout_enabled = true;
++					enable_timeout_after(IDLE_SESSION_TIMEOUT,
++										 IdleSessionTimeout);
++				}
++			}
++
++			/* Report any recently-changed GUC options */
++			ReportChangedGUCOptions();
++
++			ReadyForQuery(whereToSendOutput);
++			send_ready_for_query = false;
++		}
++}
++
++void PostgresMainLoopOnce() {
++
++		int			firstchar;
++		StringInfoData input_message;
+ 
+ 		/*
+-		 * In a postmaster child backend, replace SignalHandlerForCrashExit
+-		 * with quickdie, so we can tell the client we're dying.
+-		 *
+-		 * In a standalone backend, SIGQUIT can be generated from the keyboard
+-		 * easily, while SIGTERM cannot, so we make both signals do die()
+-		 * rather than quickdie().
++		 * At top of loop, reset extended-query-message flag, so that any
++		 * errors encountered in "idle" state don't provoke skip.
+ 		 */
+-		if (IsUnderPostmaster)
+-			pqsignal(SIGQUIT, quickdie);	/* hard crash time */
+-		else
+-			pqsignal(SIGQUIT, die); /* cancel current query and exit */
+-		InitializeTimeouts();	/* establishes SIGALRM handler */
++		doing_extended_query_message = false;
+ 
+ 		/*
+-		 * Ignore failure to write to frontend. Note: if frontend closes
+-		 * connection, we will notice it and exit cleanly when control next
+-		 * returns to outer loop.  This seems safer than forcing exit in the
+-		 * midst of output during who-knows-what operation...
++		 * For valgrind reporting purposes, the "current query" begins here.
+ 		 */
+-		pqsignal(SIGPIPE, PG_SIG_IGN);
+-		pqsignal(SIGUSR1, procsignal_sigusr1_handler);
+-		pqsignal(SIGUSR2, PG_SIG_IGN);
+-		pqsignal(SIGFPE, FloatExceptionHandler);
++#ifdef USE_VALGRIND
++		old_valgrind_error_count = VALGRIND_COUNT_ERRORS;
++#endif
+ 
+ 		/*
+-		 * Reset some signals that are accepted by postmaster but not by
+-		 * backend
++		 * Release storage left over from prior query cycle, and create a new
++		 * query input buffer in the cleared MessageContext.
+ 		 */
+-		pqsignal(SIGCHLD, PG_SIG_DFL);	/* system() requires this on some
+-										 * platforms */
+-	}
+-
+-	/* Early initialization */
+-	BaseInit();
++		MemoryContextSwitchTo(MessageContext);
++		MemoryContextReset(MessageContext);
+ 
+-	/* We need to allow SIGINT, etc during the initial transaction */
+-	sigprocmask(SIG_SETMASK, &UnBlockSig, NULL);
++		initStringInfo(&input_message);
+ 
+-	/*
+-	 * Generate a random cancel key, if this is a backend serving a
+-	 * connection. InitPostgres() will advertise it in shared memory.
+-	 */
+-	Assert(MyCancelKeyLength == 0);
+-	if (whereToSendOutput == DestRemote)
+-	{
+-		int			len;
++		/*
++		 * Also consider releasing our catalog snapshot if any, so that it's
++		 * not preventing advance of global xmin while we wait for the client.
++		 */
++		InvalidateCatalogSnapshotConditionally();
+ 
+-		len = (MyProcPort == NULL || MyProcPort->proto >= PG_PROTOCOL(3, 2))
+-			? MAX_CANCEL_KEY_LENGTH : 4;
+-		if (!pg_strong_random(&MyCancelKey, len))
+-		{
+-			ereport(ERROR,
+-					(errcode(ERRCODE_INTERNAL_ERROR),
+-					 errmsg("could not generate random cancel key")));
+-		}
+-		MyCancelKeyLength = len;
+-	}
+-
+-	/*
+-	 * General initialization.
+-	 *
+-	 * NOTE: if you are tempted to add code in this vicinity, consider putting
+-	 * it inside InitPostgres() instead.  In particular, anything that
+-	 * involves database access should be there, not here.
+-	 *
+-	 * Honor session_preload_libraries if not dealing with a WAL sender.
+-	 */
+-	InitPostgres(dbname, InvalidOid,	/* database to connect to */
+-				 username, InvalidOid,	/* role to connect as */
+-				 (!am_walsender) ? INIT_PG_LOAD_SESSION_LIBS : 0,
+-				 NULL);			/* no out_dbname */
+-
+-	/*
+-	 * If the PostmasterContext is still around, recycle the space; we don't
+-	 * need it anymore after InitPostgres completes.
+-	 */
+-	if (PostmasterContext)
+-	{
+-		MemoryContextDelete(PostmasterContext);
+-		PostmasterContext = NULL;
+-	}
+-
+-	SetProcessingMode(NormalProcessing);
+-
+-	/*
+-	 * Now all GUC states are fully set up.  Report them to client if
+-	 * appropriate.
+-	 */
+-	BeginReportingGUCOptions();
+-
+-	/*
+-	 * Also set up handler to log session end; we have to wait till now to be
+-	 * sure Log_disconnections has its final value.
+-	 */
+-	if (IsUnderPostmaster && Log_disconnections)
+-		on_proc_exit(log_disconnections, 0);
+-
+-	pgstat_report_connect(MyDatabaseId);
+-
+-	/* Perform initialization specific to a WAL sender process. */
+-	if (am_walsender)
+-		InitWalSender();
+-
+-	/*
+-	 * Send this backend's cancellation info to the frontend.
+-	 */
+-	if (whereToSendOutput == DestRemote)
+-	{
+-		StringInfoData buf;
+-
+-		Assert(MyCancelKeyLength > 0);
+-		pq_beginmessage(&buf, PqMsg_BackendKeyData);
+-		pq_sendint32(&buf, (int32) MyProcPid);
+-
+-		pq_sendbytes(&buf, MyCancelKey, MyCancelKeyLength);
+-		pq_endmessage(&buf);
+-		/* Need not flush since ReadyForQuery will do it. */
+-	}
+-
+-	/* Welcome banner for standalone case */
+-	if (whereToSendOutput == DestDebug)
+-		printf("\nPostgreSQL stand-alone backend %s\n", PG_VERSION);
+-
+-	/*
+-	 * Create the memory context we will use in the main loop.
+-	 *
+-	 * MessageContext is reset once per iteration of the main loop, ie, upon
+-	 * completion of processing of each command message from the client.
+-	 */
+-	MessageContext = AllocSetContextCreate(TopMemoryContext,
+-										   "MessageContext",
+-										   ALLOCSET_DEFAULT_SIZES);
+-
+-	/*
+-	 * Create memory context and buffer used for RowDescription messages. As
+-	 * SendRowDescriptionMessage(), via exec_describe_statement_message(), is
+-	 * frequently executed for every single statement, we don't want to
+-	 * allocate a separate buffer every time.
+-	 */
+-	row_description_context = AllocSetContextCreate(TopMemoryContext,
+-													"RowDescriptionContext",
+-													ALLOCSET_DEFAULT_SIZES);
+-	MemoryContextSwitchTo(row_description_context);
+-	initStringInfo(&row_description_buf);
+-	MemoryContextSwitchTo(TopMemoryContext);
+-
+-	/* Fire any defined login event triggers, if appropriate */
+-	EventTriggerOnLogin();
+-
+-	/*
+-	 * POSTGRES main processing loop begins here
+-	 *
+-	 * If an exception is encountered, processing resumes here so we abort the
+-	 * current transaction and start a new one.
+-	 *
+-	 * You might wonder why this isn't coded as an infinite loop around a
+-	 * PG_TRY construct.  The reason is that this is the bottom of the
+-	 * exception stack, and so with PG_TRY there would be no exception handler
+-	 * in force at all during the CATCH part.  By leaving the outermost setjmp
+-	 * always active, we have at least some chance of recovering from an error
+-	 * during error recovery.  (If we get into an infinite loop thereby, it
+-	 * will soon be stopped by overflow of elog.c's internal state stack.)
+-	 *
+-	 * Note that we use sigsetjmp(..., 1), so that this function's signal mask
+-	 * (to wit, UnBlockSig) will be restored when longjmp'ing to here.  This
+-	 * is essential in case we longjmp'd out of a signal handler on a platform
+-	 * where that leaves the signal blocked.  It's not redundant with the
+-	 * unblock in AbortTransaction() because the latter is only called if we
+-	 * were inside a transaction.
+-	 */
+-
+-	if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+-	{
+-		/*
+-		 * NOTE: if you are tempted to add more code in this if-block,
+-		 * consider the high probability that it should be in
+-		 * AbortTransaction() instead.  The only stuff done directly here
+-		 * should be stuff that is guaranteed to apply *only* for outer-level
+-		 * error recovery, such as adjusting the FE/BE protocol status.
+-		 */
+-
+-		/* Since not using PG_TRY, must reset error stack by hand */
+-		error_context_stack = NULL;
+-
+-		/* Prevent interrupts while cleaning up */
+-		HOLD_INTERRUPTS();
+-
+-		/*
+-		 * Forget any pending QueryCancel request, since we're returning to
+-		 * the idle loop anyway, and cancel any active timeout requests.  (In
+-		 * future we might want to allow some timeout requests to survive, but
+-		 * at minimum it'd be necessary to do reschedule_timeouts(), in case
+-		 * we got here because of a query cancel interrupting the SIGALRM
+-		 * interrupt handler.)	Note in particular that we must clear the
+-		 * statement and lock timeout indicators, to prevent any future plain
+-		 * query cancels from being misreported as timeouts in case we're
+-		 * forgetting a timeout cancel.
+-		 */
+-		disable_all_timeouts(false);	/* do first to avoid race condition */
+-		QueryCancelPending = false;
+-		idle_in_transaction_timeout_enabled = false;
+-		idle_session_timeout_enabled = false;
+-
+-		/* Not reading from the client anymore. */
+-		DoingCommandRead = false;
+-
+-		/* Make sure libpq is in a good state */
+-		pq_comm_reset();
+-
+-		/* Report the error to the client and/or server log */
+-		EmitErrorReport();
+-
+-		/*
+-		 * If Valgrind noticed something during the erroneous query, print the
+-		 * query string, assuming we have one.
+-		 */
+-		valgrind_report_error_query(debug_query_string);
+-
+-		/*
+-		 * Make sure debug_query_string gets reset before we possibly clobber
+-		 * the storage it points at.
+-		 */
+-		debug_query_string = NULL;
+-
+-		/*
+-		 * Abort the current transaction in order to recover.
+-		 */
+-		AbortCurrentTransaction();
+-
+-		if (am_walsender)
+-			WalSndErrorCleanup();
+-
+-		PortalErrorCleanup();
+-
+-		/*
+-		 * We can't release replication slots inside AbortTransaction() as we
+-		 * need to be able to start and abort transactions while having a slot
+-		 * acquired. But we never need to hold them across top level errors,
+-		 * so releasing here is fine. There also is a before_shmem_exit()
+-		 * callback ensuring correct cleanup on FATAL errors.
+-		 */
+-		if (MyReplicationSlot != NULL)
+-			ReplicationSlotRelease();
+-
+-		/* We also want to cleanup temporary slots on error. */
+-		ReplicationSlotCleanup(false);
+-
+-		jit_reset_after_error();
+-
+-		/*
+-		 * Now return to normal top-level context and clear ErrorContext for
+-		 * next time.
+-		 */
+-		MemoryContextSwitchTo(MessageContext);
+-		FlushErrorState();
+-
+-		/*
+-		 * If we were handling an extended-query-protocol message, initiate
+-		 * skip till next Sync.  This also causes us not to issue
+-		 * ReadyForQuery (until we get Sync).
+-		 */
+-		if (doing_extended_query_message)
+-			ignore_till_sync = true;
+-
+-		/* We don't have a transaction command open anymore */
+-		xact_started = false;
+-
+-		/*
+-		 * If an error occurred while we were reading a message from the
+-		 * client, we have potentially lost track of where the previous
+-		 * message ends and the next one begins.  Even though we have
+-		 * otherwise recovered from the error, we cannot safely read any more
+-		 * messages from the client, so there isn't much we can do with the
+-		 * connection anymore.
+-		 */
+-		if (pq_is_reading_msg())
+-			ereport(FATAL,
+-					(errcode(ERRCODE_PROTOCOL_VIOLATION),
+-					 errmsg("terminating connection because protocol synchronization was lost")));
+-
+-		/* Now we can allow interrupts again */
+-		RESUME_INTERRUPTS();
+-	}
+-
+-	/* We can now handle ereport(ERROR) */
+-	PG_exception_stack = &local_sigjmp_buf;
+-
+-	if (!ignore_till_sync)
+-		send_ready_for_query = true;	/* initially, or after error */
+-
+-	/*
+-	 * Non-error queries loop here.
+-	 */
+-
+-	for (;;)
+-	{
+-		int			firstchar;
+-		StringInfoData input_message;
+-
+-		/*
+-		 * At top of loop, reset extended-query-message flag, so that any
+-		 * errors encountered in "idle" state don't provoke skip.
+-		 */
+-		doing_extended_query_message = false;
+-
+-		/*
+-		 * For valgrind reporting purposes, the "current query" begins here.
+-		 */
+-#ifdef USE_VALGRIND
+-		old_valgrind_error_count = VALGRIND_COUNT_ERRORS;
+-#endif
+-
+-		/*
+-		 * Release storage left over from prior query cycle, and create a new
+-		 * query input buffer in the cleared MessageContext.
+-		 */
+-		MemoryContextSwitchTo(MessageContext);
+-		MemoryContextReset(MessageContext);
+-
+-		initStringInfo(&input_message);
+-
+-		/*
+-		 * Also consider releasing our catalog snapshot if any, so that it's
+-		 * not preventing advance of global xmin while we wait for the client.
+-		 */
+-		InvalidateCatalogSnapshotConditionally();
+-
+-		/*
+-		 * (1) If we've reached idle state, tell the frontend we're ready for
+-		 * a new query.
+-		 *
+-		 * Note: this includes fflush()'ing the last of the prior output.
+-		 *
+-		 * This is also a good time to flush out collected statistics to the
+-		 * cumulative stats system, and to update the PS stats display.  We
+-		 * avoid doing those every time through the message loop because it'd
+-		 * slow down processing of batched messages, and because we don't want
+-		 * to report uncommitted updates (that confuses autovacuum).  The
+-		 * notification processor wants a call too, if we are not in a
+-		 * transaction block.
+-		 *
+-		 * Also, if an idle timeout is enabled, start the timer for that.
+-		 */
+-		if (send_ready_for_query)
++		/*
++		 * (1) If we've reached idle state, tell the frontend we're ready for
++		 * a new query.
++		 *
++		 * Note: this includes fflush()'ing the last of the prior output.
++		 *
++		 * This is also a good time to flush out collected statistics to the
++		 * cumulative stats system, and to update the PS stats display.  We
++		 * avoid doing those every time through the message loop because it'd
++		 * slow down processing of batched messages, and because we don't want
++		 * to report uncommitted updates (that confuses autovacuum).  The
++		 * notification processor wants a call too, if we are not in a
++		 * transaction block.
++		 *
++		 * Also, if an idle timeout is enabled, start the timer for that.
++		 */
++		if (send_ready_for_query)
+ 		{
+ 			if (IsAbortedTransactionBlockState())
+ 			{
+@@ -4833,7 +4695,7 @@ PostgresMain(const char *dbname, const char *username)
+ 		 * Sync.
+ 		 */
+ 		if (ignore_till_sync && firstchar != EOF)
+-			continue;
++			return;
+ 
+ 		switch (firstchar)
+ 		{
+@@ -4855,259 +4717,620 @@ PostgresMain(const char *dbname, const char *username)
+ 					else
+ 						exec_simple_query(query_string);
+ 
+-					valgrind_report_error_query(query_string);
++					valgrind_report_error_query(query_string);
++
++					send_ready_for_query = true;
++				}
++				break;
++
++			case PqMsg_Parse:
++				{
++					const char *stmt_name;
++					const char *query_string;
++					int			numParams;
++					Oid		   *paramTypes = NULL;
++
++					forbidden_in_wal_sender(firstchar);
++
++					/* Set statement_timestamp() */
++					SetCurrentStatementStartTimestamp();
++
++					stmt_name = pq_getmsgstring(&input_message);
++					query_string = pq_getmsgstring(&input_message);
++					numParams = pq_getmsgint(&input_message, 2);
++					if (numParams > 0)
++					{
++						paramTypes = palloc_array(Oid, numParams);
++						for (int i = 0; i < numParams; i++)
++							paramTypes[i] = pq_getmsgint(&input_message, 4);
++					}
++					pq_getmsgend(&input_message);
++
++					exec_parse_message(query_string, stmt_name,
++									   paramTypes, numParams);
++
++					valgrind_report_error_query(query_string);
++				}
++				break;
++
++			case PqMsg_Bind:
++				forbidden_in_wal_sender(firstchar);
++
++				/* Set statement_timestamp() */
++				SetCurrentStatementStartTimestamp();
++
++				/*
++				 * this message is complex enough that it seems best to put
++				 * the field extraction out-of-line
++				 */
++				exec_bind_message(&input_message);
++
++				/* exec_bind_message does valgrind_report_error_query */
++				break;
++
++			case PqMsg_Execute:
++				{
++					const char *portal_name;
++					int			max_rows;
++
++					forbidden_in_wal_sender(firstchar);
++
++					/* Set statement_timestamp() */
++					SetCurrentStatementStartTimestamp();
++
++					portal_name = pq_getmsgstring(&input_message);
++					max_rows = pq_getmsgint(&input_message, 4);
++					pq_getmsgend(&input_message);
++
++					exec_execute_message(portal_name, max_rows);
++
++					/* exec_execute_message does valgrind_report_error_query */
++				}
++				break;
++
++			case PqMsg_FunctionCall:
++				forbidden_in_wal_sender(firstchar);
++
++				/* Set statement_timestamp() */
++				SetCurrentStatementStartTimestamp();
++
++				/* Report query to various monitoring facilities. */
++				pgstat_report_activity(STATE_FASTPATH, NULL);
++				set_ps_display("<FASTPATH>");
++
++				/* start an xact for this function invocation */
++				start_xact_command();
++
++				/*
++				 * Note: we may at this point be inside an aborted
++				 * transaction.  We can't throw error for that until we've
++				 * finished reading the function-call message, so
++				 * HandleFunctionRequest() must check for it after doing so.
++				 * Be careful not to do anything that assumes we're inside a
++				 * valid transaction here.
++				 */
++
++				/* switch back to message context */
++				MemoryContextSwitchTo(MessageContext);
++
++				HandleFunctionRequest(&input_message);
++
++				/* commit the function-invocation transaction */
++				finish_xact_command();
++
++				valgrind_report_error_query("fastpath function call");
++
++				send_ready_for_query = true;
++				break;
++
++			case PqMsg_Close:
++				{
++					int			close_type;
++					const char *close_target;
++
++					forbidden_in_wal_sender(firstchar);
++
++					close_type = pq_getmsgbyte(&input_message);
++					close_target = pq_getmsgstring(&input_message);
++					pq_getmsgend(&input_message);
++
++					switch (close_type)
++					{
++						case 'S':
++							if (close_target[0] != '\0')
++								DropPreparedStatement(close_target, false);
++							else
++							{
++								/* special-case the unnamed statement */
++								drop_unnamed_stmt();
++							}
++							break;
++						case 'P':
++							{
++								Portal		portal;
++
++								portal = GetPortalByName(close_target);
++								if (PortalIsValid(portal))
++									PortalDrop(portal, false);
++							}
++							break;
++						default:
++							ereport(ERROR,
++									(errcode(ERRCODE_PROTOCOL_VIOLATION),
++									 errmsg("invalid CLOSE message subtype %d",
++											close_type)));
++							break;
++					}
++
++					if (whereToSendOutput == DestRemote)
++						pq_putemptymessage(PqMsg_CloseComplete);
++
++					valgrind_report_error_query("CLOSE message");
++				}
++				break;
++
++			case PqMsg_Describe:
++				{
++					int			describe_type;
++					const char *describe_target;
++
++					forbidden_in_wal_sender(firstchar);
++
++					/* Set statement_timestamp() (needed for xact) */
++					SetCurrentStatementStartTimestamp();
++
++					describe_type = pq_getmsgbyte(&input_message);
++					describe_target = pq_getmsgstring(&input_message);
++					pq_getmsgend(&input_message);
++
++					switch (describe_type)
++					{
++						case 'S':
++							exec_describe_statement_message(describe_target);
++							break;
++						case 'P':
++							exec_describe_portal_message(describe_target);
++							break;
++						default:
++							ereport(ERROR,
++									(errcode(ERRCODE_PROTOCOL_VIOLATION),
++									 errmsg("invalid DESCRIBE message subtype %d",
++											describe_type)));
++							break;
++					}
++
++					valgrind_report_error_query("DESCRIBE message");
++				}
++				break;
++
++			case PqMsg_Flush:
++				pq_getmsgend(&input_message);
++				if (whereToSendOutput == DestRemote)
++					pq_flush();
++				break;
++
++			case PqMsg_Sync:
++				pq_getmsgend(&input_message);
++
++				/*
++				 * If pipelining was used, we may be in an implicit
++				 * transaction block. Close it before calling
++				 * finish_xact_command.
++				 */
++				EndImplicitTransactionBlock();
++				finish_xact_command();
++				valgrind_report_error_query("SYNC message");
++				send_ready_for_query = true;
++				break;
++
++				/*
++				 * PqMsg_Terminate means that the frontend is closing down the
++				 * socket. EOF means unexpected loss of frontend connection.
++				 * Either way, perform normal shutdown.
++				 */
++			case EOF:
++
++				/* for the cumulative statistics system */
++				pgStatSessionEndCause = DISCONNECT_CLIENT_EOF;
++
++				pg_fallthrough;
++
++			case PqMsg_Terminate:
++
++				/*
++				 * Reset whereToSendOutput to prevent ereport from attempting
++				 * to send any more messages to client.
++				 */
++				if (whereToSendOutput == DestRemote)
++					whereToSendOutput = DestNone;
++
++				/*
++				 * NOTE: if you are tempted to add more code here, DON'T!
++				 * Whatever you had in mind to do should be set up as an
++				 * on_proc_exit or on_shmem_exit callback, instead. Otherwise
++				 * it will fail to be called during other backend-shutdown
++				 * scenarios.
++				 */
++				#ifdef __PGLITE__
++				if (is_pglite_active != 0)
++					exit(PGLITE_EXIT_ALIVE);
++				else 
++					proc_exit(0);
++				#else
++				proc_exit(0);
++				#endif
++
++			case PqMsg_CopyData:
++			case PqMsg_CopyDone:
++			case PqMsg_CopyFail:
+ 
+-					send_ready_for_query = true;
+-				}
++				/*
++				 * Accept but ignore these messages, per protocol spec; we
++				 * probably got here because a COPY failed, and the frontend
++				 * is still sending data.
++				 */
+ 				break;
+ 
+-			case PqMsg_Parse:
+-				{
+-					const char *stmt_name;
+-					const char *query_string;
+-					int			numParams;
+-					Oid		   *paramTypes = NULL;
++			default:
++				ereport(FATAL,
++						(errcode(ERRCODE_PROTOCOL_VIOLATION),
++						 errmsg("invalid frontend message type %d",
++								firstchar)));
++		}
++}
+ 
+-					forbidden_in_wal_sender(firstchar);
++void PostgresMainLongJmp() {
++/*
++		 * NOTE: if you are tempted to add more code in this if-block,
++		 * consider the high probability that it should be in
++		 * AbortTransaction() instead.  The only stuff done directly here
++		 * should be stuff that is guaranteed to apply *only* for outer-level
++		 * error recovery, such as adjusting the FE/BE protocol status.
++		 */
+ 
+-					/* Set statement_timestamp() */
+-					SetCurrentStatementStartTimestamp();
++		/* Since not using PG_TRY, must reset error stack by hand */
++		error_context_stack = NULL;
+ 
+-					stmt_name = pq_getmsgstring(&input_message);
+-					query_string = pq_getmsgstring(&input_message);
+-					numParams = pq_getmsgint(&input_message, 2);
+-					if (numParams > 0)
+-					{
+-						paramTypes = palloc_array(Oid, numParams);
+-						for (int i = 0; i < numParams; i++)
+-							paramTypes[i] = pq_getmsgint(&input_message, 4);
+-					}
+-					pq_getmsgend(&input_message);
++		/* Prevent interrupts while cleaning up */
++		HOLD_INTERRUPTS();
+ 
+-					exec_parse_message(query_string, stmt_name,
+-									   paramTypes, numParams);
++		/*
++		 * Forget any pending QueryCancel request, since we're returning to
++		 * the idle loop anyway, and cancel any active timeout requests.  (In
++		 * future we might want to allow some timeout requests to survive, but
++		 * at minimum it'd be necessary to do reschedule_timeouts(), in case
++		 * we got here because of a query cancel interrupting the SIGALRM
++		 * interrupt handler.)	Note in particular that we must clear the
++		 * statement and lock timeout indicators, to prevent any future plain
++		 * query cancels from being misreported as timeouts in case we're
++		 * forgetting a timeout cancel.
++		 */
++		disable_all_timeouts(false);	/* do first to avoid race condition */
++		QueryCancelPending = false;
++		idle_in_transaction_timeout_enabled = false;
++		idle_session_timeout_enabled = false;
+ 
+-					valgrind_report_error_query(query_string);
+-				}
+-				break;
++		/* Not reading from the client anymore. */
++		DoingCommandRead = false;
+ 
+-			case PqMsg_Bind:
+-				forbidden_in_wal_sender(firstchar);
++		/* Make sure libpq is in a good state */
++		pq_comm_reset();
+ 
+-				/* Set statement_timestamp() */
+-				SetCurrentStatementStartTimestamp();
++		/* Report the error to the client and/or server log */
++		EmitErrorReport();
+ 
+-				/*
+-				 * this message is complex enough that it seems best to put
+-				 * the field extraction out-of-line
+-				 */
+-				exec_bind_message(&input_message);
++		/*
++		 * If Valgrind noticed something during the erroneous query, print the
++		 * query string, assuming we have one.
++		 */
++		valgrind_report_error_query(debug_query_string);
+ 
+-				/* exec_bind_message does valgrind_report_error_query */
+-				break;
++		/*
++		 * Make sure debug_query_string gets reset before we possibly clobber
++		 * the storage it points at.
++		 */
++		debug_query_string = NULL;
+ 
+-			case PqMsg_Execute:
+-				{
+-					const char *portal_name;
+-					int			max_rows;
++		/*
++		 * Abort the current transaction in order to recover.
++		 */
++		AbortCurrentTransaction();
+ 
+-					forbidden_in_wal_sender(firstchar);
++		if (am_walsender)
++			WalSndErrorCleanup();
+ 
+-					/* Set statement_timestamp() */
+-					SetCurrentStatementStartTimestamp();
++		PortalErrorCleanup();
+ 
+-					portal_name = pq_getmsgstring(&input_message);
+-					max_rows = pq_getmsgint(&input_message, 4);
+-					pq_getmsgend(&input_message);
++		/*
++		 * We can't release replication slots inside AbortTransaction() as we
++		 * need to be able to start and abort transactions while having a slot
++		 * acquired. But we never need to hold them across top level errors,
++		 * so releasing here is fine. There also is a before_shmem_exit()
++		 * callback ensuring correct cleanup on FATAL errors.
++		 */
++		if (MyReplicationSlot != NULL)
++			ReplicationSlotRelease();
+ 
+-					exec_execute_message(portal_name, max_rows);
++		/* We also want to cleanup temporary slots on error. */
++		ReplicationSlotCleanup(false);
+ 
+-					/* exec_execute_message does valgrind_report_error_query */
+-				}
+-				break;
++		jit_reset_after_error();
+ 
+-			case PqMsg_FunctionCall:
+-				forbidden_in_wal_sender(firstchar);
++		/*
++		 * Now return to normal top-level context and clear ErrorContext for
++		 * next time.
++		 */
++		MemoryContextSwitchTo(MessageContext);
++		FlushErrorState();
+ 
+-				/* Set statement_timestamp() */
+-				SetCurrentStatementStartTimestamp();
++		/*
++		 * If we were handling an extended-query-protocol message, initiate
++		 * skip till next Sync.  This also causes us not to issue
++		 * ReadyForQuery (until we get Sync).
++		 */
++		if (doing_extended_query_message)
++			ignore_till_sync = true;
+ 
+-				/* Report query to various monitoring facilities. */
+-				pgstat_report_activity(STATE_FASTPATH, NULL);
+-				set_ps_display("<FASTPATH>");
++		/* We don't have a transaction command open anymore */
++		xact_started = false;
+ 
+-				/* start an xact for this function invocation */
+-				start_xact_command();
++		/*
++		 * If an error occurred while we were reading a message from the
++		 * client, we have potentially lost track of where the previous
++		 * message ends and the next one begins.  Even though we have
++		 * otherwise recovered from the error, we cannot safely read any more
++		 * messages from the client, so there isn't much we can do with the
++		 * connection anymore.
++		 */
++		if (pq_is_reading_msg())
++			ereport(FATAL,
++					(errcode(ERRCODE_PROTOCOL_VIOLATION),
++					 errmsg("terminating connection because protocol synchronization was lost")));
+ 
+-				/*
+-				 * Note: we may at this point be inside an aborted
+-				 * transaction.  We can't throw error for that until we've
+-				 * finished reading the function-call message, so
+-				 * HandleFunctionRequest() must check for it after doing so.
+-				 * Be careful not to do anything that assumes we're inside a
+-				 * valid transaction here.
+-				 */
++		/* Now we can allow interrupts again */
++		RESUME_INTERRUPTS();
++}
+ 
+-				/* switch back to message context */
+-				MemoryContextSwitchTo(MessageContext);
++/* ----------------------------------------------------------------
++ * PostgresMain
++ *	   postgres main loop -- all backends, interactive or otherwise loop here
++ *
++ * dbname is the name of the database to connect to, username is the
++ * PostgreSQL user name to be used for the session.
++ *
++ * NB: Single user mode specific setup should go to PostgresSingleUserMain()
++ * if reasonably possible.
++ * ----------------------------------------------------------------
++ */
++void
++PostgresMain(const char *dbname, const char *username)
++{
++#ifndef __PGLITE__
++	sigjmp_buf	local_sigjmp_buf;
++#endif
++	/* these must be volatile to ensure state is preserved across longjmp: */
++	volatile bool send_ready_for_query = true;
++	volatile bool idle_in_transaction_timeout_enabled = false;
++	volatile bool idle_session_timeout_enabled = false;
+ 
+-				HandleFunctionRequest(&input_message);
++	Assert(dbname != NULL);
++	Assert(username != NULL);
+ 
+-				/* commit the function-invocation transaction */
+-				finish_xact_command();
++	Assert(GetProcessingMode() == InitProcessing);
+ 
+-				valgrind_report_error_query("fastpath function call");
++	/*
++	 * Set up signal handlers.  (InitPostmasterChild or InitStandaloneProcess
++	 * has already set up BlockSig and made that the active signal mask.)
++	 *
++	 * Note that postmaster blocked all signals before forking child process,
++	 * so there is no race condition whereby we might receive a signal before
++	 * we have set up the handler.
++	 *
++	 * Also note: it's best not to use any signals that are SIG_IGNored in the
++	 * postmaster.  If such a signal arrives before we are able to change the
++	 * handler to non-SIG_IGN, it'll get dropped.  Instead, make a dummy
++	 * handler in the postmaster to reserve the signal. (Of course, this isn't
++	 * an issue for signals that are locally generated, such as SIGALRM and
++	 * SIGPIPE.)
++	 */
++	if (am_walsender)
++		WalSndSignals();
++	else
++	{
++		pqsignal(SIGHUP, SignalHandlerForConfigReload);
++		pqsignal(SIGINT, StatementCancelHandler);	/* cancel current query */
++		pqsignal(SIGTERM, die); /* cancel current query and exit */
+ 
+-				send_ready_for_query = true;
+-				break;
++		/*
++		 * In a postmaster child backend, replace SignalHandlerForCrashExit
++		 * with quickdie, so we can tell the client we're dying.
++		 *
++		 * In a standalone backend, SIGQUIT can be generated from the keyboard
++		 * easily, while SIGTERM cannot, so we make both signals do die()
++		 * rather than quickdie().
++		 */
++		if (IsUnderPostmaster)
++			pqsignal(SIGQUIT, quickdie);	/* hard crash time */
++		else
++			pqsignal(SIGQUIT, die); /* cancel current query and exit */
++		InitializeTimeouts();	/* establishes SIGALRM handler */
+ 
+-			case PqMsg_Close:
+-				{
+-					int			close_type;
+-					const char *close_target;
++		/*
++		 * Ignore failure to write to frontend. Note: if frontend closes
++		 * connection, we will notice it and exit cleanly when control next
++		 * returns to outer loop.  This seems safer than forcing exit in the
++		 * midst of output during who-knows-what operation...
++		 */
++		pqsignal(SIGPIPE, PG_SIG_IGN);
++		pqsignal(SIGUSR1, procsignal_sigusr1_handler);
++		pqsignal(SIGUSR2, PG_SIG_IGN);
++		pqsignal(SIGFPE, FloatExceptionHandler);
+ 
+-					forbidden_in_wal_sender(firstchar);
++		/*
++		 * Reset some signals that are accepted by postmaster but not by
++		 * backend
++		 */
++		pqsignal(SIGCHLD, PG_SIG_DFL); /* system() requires this on some
++									 * platforms */
++	}
+ 
+-					close_type = pq_getmsgbyte(&input_message);
+-					close_target = pq_getmsgstring(&input_message);
+-					pq_getmsgend(&input_message);
++	/* Early initialization */
++	BaseInit();
+ 
+-					switch (close_type)
+-					{
+-						case 'S':
+-							if (close_target[0] != '\0')
+-								DropPreparedStatement(close_target, false);
+-							else
+-							{
+-								/* special-case the unnamed statement */
+-								drop_unnamed_stmt();
+-							}
+-							break;
+-						case 'P':
+-							{
+-								Portal		portal;
++	/* We need to allow SIGINT, etc during the initial transaction */
++	sigprocmask(SIG_SETMASK, &UnBlockSig, NULL);
+ 
+-								portal = GetPortalByName(close_target);
+-								if (PortalIsValid(portal))
+-									PortalDrop(portal, false);
+-							}
+-							break;
+-						default:
+-							ereport(ERROR,
+-									(errcode(ERRCODE_PROTOCOL_VIOLATION),
+-									 errmsg("invalid CLOSE message subtype %d",
+-											close_type)));
+-							break;
+-					}
++	/*
++	 * Generate a random cancel key, if this is a backend serving a
++	 * connection. InitPostgres() will advertise it in shared memory.
++	 */
++	Assert(MyCancelKeyLength == 0);
++	if (whereToSendOutput == DestRemote)
++	{
++		int			len;
+ 
+-					if (whereToSendOutput == DestRemote)
+-						pq_putemptymessage(PqMsg_CloseComplete);
++		len = (MyProcPort == NULL || MyProcPort->proto >= PG_PROTOCOL(3, 2))
++			? MAX_CANCEL_KEY_LENGTH : 4;
++		if (!pg_strong_random(&MyCancelKey, len))
++		{
++			ereport(ERROR,
++					(errcode(ERRCODE_INTERNAL_ERROR),
++					 errmsg("could not generate random cancel key")));
++		}
++		MyCancelKeyLength = len;
++	}
+ 
+-					valgrind_report_error_query("CLOSE message");
+-				}
+-				break;
++	/*
++	 * General initialization.
++	 *
++	 * NOTE: if you are tempted to add code in this vicinity, consider putting
++	 * it inside InitPostgres() instead.  In particular, anything that
++	 * involves database access should be there, not here.
++	 *
++	 * Honor session_preload_libraries if not dealing with a WAL sender.
++	 */
++	InitPostgres(dbname, InvalidOid,	/* database to connect to */
++				 username, InvalidOid,	/* role to connect as */
++				 (!am_walsender) ? INIT_PG_LOAD_SESSION_LIBS : 0,
++				 NULL);			/* no out_dbname */
+ 
+-			case PqMsg_Describe:
+-				{
+-					int			describe_type;
+-					const char *describe_target;
++	/*
++	 * If the PostmasterContext is still around, recycle the space; we don't
++	 * need it anymore after InitPostgres completes.
++	 */
++	if (PostmasterContext)
++	{
++		MemoryContextDelete(PostmasterContext);
++		PostmasterContext = NULL;
++	}
+ 
+-					forbidden_in_wal_sender(firstchar);
++	SetProcessingMode(NormalProcessing);
+ 
+-					/* Set statement_timestamp() (needed for xact) */
+-					SetCurrentStatementStartTimestamp();
++	/*
++	 * Now all GUC states are fully set up.  Report them to client if
++	 * appropriate.
++	 */
++	BeginReportingGUCOptions();
+ 
+-					describe_type = pq_getmsgbyte(&input_message);
+-					describe_target = pq_getmsgstring(&input_message);
+-					pq_getmsgend(&input_message);
++	/*
++	 * Also set up handler to log session end; we have to wait till now to be
++	 * sure Log_disconnections has its final value.
++	 */
++	if (IsUnderPostmaster && Log_disconnections)
++		on_proc_exit(log_disconnections, 0);
+ 
+-					switch (describe_type)
+-					{
+-						case 'S':
+-							exec_describe_statement_message(describe_target);
+-							break;
+-						case 'P':
+-							exec_describe_portal_message(describe_target);
+-							break;
+-						default:
+-							ereport(ERROR,
+-									(errcode(ERRCODE_PROTOCOL_VIOLATION),
+-									 errmsg("invalid DESCRIBE message subtype %d",
+-											describe_type)));
+-							break;
+-					}
++	pgstat_report_connect(MyDatabaseId);
+ 
+-					valgrind_report_error_query("DESCRIBE message");
+-				}
+-				break;
++	/* Perform initialization specific to a WAL sender process. */
++	if (am_walsender)
++		InitWalSender();
+ 
+-			case PqMsg_Flush:
+-				pq_getmsgend(&input_message);
+-				if (whereToSendOutput == DestRemote)
+-					pq_flush();
+-				break;
++	/*
++	 * Send this backend's cancellation info to the frontend.
++	 */
++	if (whereToSendOutput == DestRemote)
++	{
++		StringInfoData buf;
+ 
+-			case PqMsg_Sync:
+-				pq_getmsgend(&input_message);
++		Assert(MyCancelKeyLength > 0);
++		pq_beginmessage(&buf, PqMsg_BackendKeyData);
++		pq_sendint32(&buf, (int32) MyProcPid);
+ 
+-				/*
+-				 * If pipelining was used, we may be in an implicit
+-				 * transaction block. Close it before calling
+-				 * finish_xact_command.
+-				 */
+-				EndImplicitTransactionBlock();
+-				finish_xact_command();
+-				valgrind_report_error_query("SYNC message");
+-				send_ready_for_query = true;
+-				break;
++		pq_sendbytes(&buf, MyCancelKey, MyCancelKeyLength);
++		pq_endmessage(&buf);
++		/* Need not flush since ReadyForQuery will do it. */
++	}
+ 
+-				/*
+-				 * PqMsg_Terminate means that the frontend is closing down the
+-				 * socket. EOF means unexpected loss of frontend connection.
+-				 * Either way, perform normal shutdown.
+-				 */
+-			case EOF:
++	/* Welcome banner for standalone case */
++	if (whereToSendOutput == DestDebug)
++		printf("\nPostgreSQL stand-alone backend %s\n", PG_VERSION);
+ 
+-				/* for the cumulative statistics system */
+-				pgStatSessionEndCause = DISCONNECT_CLIENT_EOF;
++	/*
++	 * Create the memory context we will use in the main loop.
++	 *
++	 * MessageContext is reset once per iteration of the main loop, ie, upon
++	 * completion of processing of each command message from the client.
++	 */
++	MessageContext = AllocSetContextCreate(TopMemoryContext,
++										   "MessageContext",
++										   ALLOCSET_DEFAULT_SIZES);
+ 
+-				pg_fallthrough;
++	/*
++	 * Create memory context and buffer used for RowDescription messages. As
++	 * SendRowDescriptionMessage(), via exec_describe_statement_message(), is
++	 * frequently executed for every single statement, we don't want to
++	 * allocate a separate buffer every time.
++	 */
++	row_description_context = AllocSetContextCreate(TopMemoryContext,
++													"RowDescriptionContext",
++													ALLOCSET_DEFAULT_SIZES);
++	MemoryContextSwitchTo(row_description_context);
++	initStringInfo(&row_description_buf);
++	MemoryContextSwitchTo(TopMemoryContext);
+ 
+-			case PqMsg_Terminate:
++	/* Fire any defined login event triggers, if appropriate */
++	EventTriggerOnLogin();
+ 
+-				/*
+-				 * Reset whereToSendOutput to prevent ereport from attempting
+-				 * to send any more messages to client.
+-				 */
+-				if (whereToSendOutput == DestRemote)
+-					whereToSendOutput = DestNone;
++	/*
++	 * POSTGRES main processing loop begins here
++	 *
++	 * If an exception is encountered, processing resumes here so we abort the
++	 * current transaction and start a new one.
++	 *
++	 * You might wonder why this isn't coded as an infinite loop around a
++	 * PG_TRY construct.  The reason is that this is the bottom of the
++	 * exception stack, and so with PG_TRY there would be no exception handler
++	 * in force at all during the CATCH part.  By leaving the outermost setjmp
++	 * always active, we have at least some chance of recovering from an error
++	 * during error recovery.  (If we get into an infinite loop thereby, it
++	 * will soon be stopped by overflow of elog.c's internal state stack.)
++	 *
++	 * Note that we use sigsetjmp(..., 1), so that this function's signal mask
++	 * (to wit, UnBlockSig) will be restored when longjmp'ing to here.  This
++	 * is essential in case we longjmp'd out of a signal handler on a platform
++	 * where that leaves the signal blocked.  It's not redundant with the
++	 * unblock in AbortTransaction() because the latter is only called if we
++	 * were inside a transaction.
++	 */
+ 
+-				/*
+-				 * NOTE: if you are tempted to add more code here, DON'T!
+-				 * Whatever you had in mind to do should be set up as an
+-				 * on_proc_exit or on_shmem_exit callback, instead. Otherwise
+-				 * it will fail to be called during other backend-shutdown
+-				 * scenarios.
+-				 */
+-				proc_exit(0);
++	if (sigsetjmp(postgresmain_sigjmp_buf, 1) != 0)
++	{
++		PostgresMainLongJmp();
++	}
+ 
+-			case PqMsg_CopyData:
+-			case PqMsg_CopyDone:
+-			case PqMsg_CopyFail:
++	/* We can now handle ereport(ERROR) */
++	PG_exception_stack = &postgresmain_sigjmp_buf;
+ 
+-				/*
+-				 * Accept but ignore these messages, per protocol spec; we
+-				 * probably got here because a COPY failed, and the frontend
+-				 * is still sending data.
+-				 */
+-				break;
++	if (!ignore_till_sync)
++		send_ready_for_query = true;	/* initially, or after error */
+ 
+-			default:
+-				ereport(FATAL,
+-						(errcode(ERRCODE_PROTOCOL_VIOLATION),
+-						 errmsg("invalid frontend message type %d",
+-								firstchar)));
+-		}
++	/*
++	 * Non-error queries loop here.
++	 */
++
++	for (;;)
++	{
++		PostgresMainLoopOnce();
+ 	}							/* end of input-reading loop */
+ }
+ 
+diff --git a/src/backend/utils/init/miscinit.c b/src/backend/utils/init/miscinit.c
+index 7ffc808073..bf47909057 100644
+--- a/src/backend/utils/init/miscinit.c
++++ b/src/backend/utils/init/miscinit.c
+@@ -330,7 +330,7 @@ checkDataDir(void)
+ 	 *
+ 	 * XXX can we safely enable this check on Windows?
+ 	 */
+-#if !defined(WIN32) && !defined(__CYGWIN__)
++#if !defined(WIN32) && !defined(__CYGWIN__) && !defined(__PGLITE__)
+ 	if (stat_buf.st_uid != geteuid())
+ 		ereport(FATAL,
+ 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+@@ -350,7 +350,7 @@ checkDataDir(void)
+ 	 * be proper support for Unix-y file permissions.  Need to think of a
+ 	 * reasonable check to apply on Windows.
+ 	 */
+-#if !defined(WIN32) && !defined(__CYGWIN__)
++#if !defined(WIN32) && !defined(__CYGWIN__) && !defined(__PGLITE__)
+ 	if (stat_buf.st_mode & PG_MODE_MASK_GROUP)
+ 		ereport(FATAL,
+ 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+@@ -371,7 +371,7 @@ checkDataDir(void)
+ 	 * Suppress when on Windows, because there may not be proper support for
+ 	 * Unix-y file permissions.
+ 	 */
+-#if !defined(WIN32) && !defined(__CYGWIN__)
++#if !defined(WIN32) && !defined(__CYGWIN__) && !defined(__PGLITE__)
+ 	SetDataDirectoryCreatePerm(stat_buf.st_mode);
+ 
+ 	umask(pg_mode_mask);
+diff --git a/src/backend/utils/init/postinit.c b/src/backend/utils/init/postinit.c
+index 3d8c9bdebd..1941a093af 100644
+--- a/src/backend/utils/init/postinit.c
++++ b/src/backend/utils/init/postinit.c
+@@ -718,6 +718,12 @@ BaseInit(void)
+  *		Be very careful with the order of calls in the InitPostgres function.
+  * --------------------------------
+  */
++
++// force the name used with --single
++#if !defined(WASM_USERNAME)
++#define WASM_USERNAME "postgres"
++#endif
++
+ void
+ InitPostgres(const char *in_dbname, Oid dboid,
+ 			 const char *username, Oid useroid,
+@@ -918,8 +924,18 @@ InitPostgres(const char *in_dbname, Oid dboid,
+ 	}
+ 	else if (!IsUnderPostmaster)
+ 	{
++#if defined(__EMSCRIPTEN__)
++if (!strcmp( username , WASM_USERNAME )) {
++#endif		
+ 		InitializeSessionUserIdStandalone();
+ 		am_superuser = true;
++#if defined(__EMSCRIPTEN__)
++} else {
++        //puts("# 894: switching session id");
++        InitializeSessionUserId(username, InvalidOid, false);
++		am_superuser = superuser();
++}
++#endif		
+ 		if (!ThereIsAtLeastOneRole())
+ 			ereport(WARNING,
+ 					(errcode(ERRCODE_UNDEFINED_OBJECT),
+diff --git a/src/backend/utils/misc/guc.c b/src/backend/utils/misc/guc.c
+index 774bbc9be5..ff61203e86 100644
+--- a/src/backend/utils/misc/guc.c
++++ b/src/backend/utils/misc/guc.c
+@@ -2552,6 +2552,7 @@ ReportGUCOption(struct config_generic *record)
+ 		pq_sendstring(&msgbuf, val);
+ 		pq_endmessage(&msgbuf);
+ 
++#ifndef __PGLITE__		
+ 		/*
+ 		 * We need a long-lifespan copy.  If guc_strdup() fails due to OOM,
+ 		 * we'll set last_reported to NULL and thereby possibly make a
+@@ -2559,6 +2560,7 @@ ReportGUCOption(struct config_generic *record)
+ 		 */
+ 		guc_free(record->last_reported);
+ 		record->last_reported = guc_strdup(LOG, val);
++#endif		
+ 	}
+ 
+ 	pfree(val);
+diff --git a/src/bin/initdb/Makefile b/src/bin/initdb/Makefile
+index 21b755025a..20e4b7f8d4 100644
+--- a/src/bin/initdb/Makefile
++++ b/src/bin/initdb/Makefile
+@@ -47,16 +47,25 @@ localtime.c: % : $(top_srcdir)/src/timezone/%
+ 
+ install: all installdirs
+ 	$(INSTALL_PROGRAM) initdb$(X) '$(DESTDIR)$(bindir)/initdb$(X)'
++ifeq ($(PORTNAME), emscripten)
++	$(INSTALL_PROGRAM) initdb.wasm '$(DESTDIR)$(bindir)/initdb.wasm'
++endif
+ 
+ installdirs:
+ 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+ 
+ uninstall:
+ 	rm -f '$(DESTDIR)$(bindir)/initdb$(X)'
++ifeq ($(PORTNAME), emscripten)
++	rm -f $(addprefix '$(DESTDIR)$(bindir)'/, initdb.wasm)
++endif
+ 
+ clean distclean:
+ 	rm -f initdb$(X) $(OBJS) localtime.c
+ 	rm -rf tmp_check
++ifeq ($(PORTNAME), emscripten)
++	rm -f initdb.wasm
++endif
+ 
+ # ensure that changes in datadir propagate into object file
+ initdb.o: initdb.c $(top_builddir)/src/Makefile.global
+diff --git a/src/bin/pg_config/Makefile b/src/bin/pg_config/Makefile
+index ce78a14d38..1d56a7af4b 100644
+--- a/src/bin/pg_config/Makefile
++++ b/src/bin/pg_config/Makefile
+@@ -24,18 +24,39 @@ all: pg_config
+ pg_config: $(OBJS) | submake-libpgport
+ 	$(CC) $(CFLAGS) $(OBJS) $(LDFLAGS) $(LDFLAGS_EX) $(LIBS) -o $@$(X)
+ 
++# the emscripten build generates multiple "runnable" files (.cjs/.mjs + .wasm)
++# but other postgres tools expect exacly 'pg_config' as an executable 
++# we create a pg_config link to run_pg_cmd.mjs, which in turn calls pg_config.cjs/.mjs
++# pg_config.wasm is implicitly expected to be in the same folder
++
+ install: all installdirs
+ 	$(INSTALL_SCRIPT) pg_config$(X) '$(DESTDIR)$(bindir)/pg_config$(X)'
++ifeq ($(PORTNAME), emscripten)
++	$(INSTALL_PROGRAM) pg_config.wasm '$(DESTDIR)$(bindir)/pg_config.wasm'
++	$(INSTALL_PROGRAM) pg_config$(X) '$(DESTDIR)$(bindir)/pg_config.mjs'
++	$(INSTALL_PROGRAM) $(top_srcdir)/pglite/scripts/run_pg_cmd.mjs '$(DESTDIR)$(bindir)/run_pg_cmd.mjs'
++	(cd '$(DESTDIR)$(bindir)' && ln -sf 'run_pg_cmd.mjs' 'pg_config')
++endif
+ 
+ installdirs:
+ 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+ 
+ uninstall:
+ 	rm -f '$(DESTDIR)$(bindir)/pg_config$(X)'
++ifeq ($(PORTNAME), emscripten)
++	rm -f '$(DESTDIR)$(bindir)/pg_config.wasm'
++	rm -f '$(DESTDIR)$(bindir)/pg_config.mjs'
++	rm -f '$(DESTDIR)$(bindir)/run_pg_cmd.mjs'
++	rm -f '$(DESTDIR)$(bindir)/pg_config'
++endif
+ 
+ clean distclean:
+ 	rm -f pg_config$(X) $(OBJS)
+ 	rm -rf tmp_check
++ifeq ($(PORTNAME), emscripten)
++	rm -f pg_config.wasm
++	rm -f pg_config
++endif
+ 
+ check:
+ 	$(prove_check)
+diff --git a/src/bin/pg_ctl/Makefile b/src/bin/pg_ctl/Makefile
+index 5c2d418098..566f4ed892 100644
+--- a/src/bin/pg_ctl/Makefile
++++ b/src/bin/pg_ctl/Makefile
+@@ -35,12 +35,23 @@ pg_ctl: $(OBJS) | submake-libpgport $(SUBMAKE_LIBPQ)
+ 
+ install: all installdirs
+ 	$(INSTALL_PROGRAM) pg_ctl$(X) '$(DESTDIR)$(bindir)/pg_ctl$(X)'
++ifeq ($(PORTNAME), emscripten)
++	$(INSTALL_PROGRAM) pg_ctl.wasm '$(DESTDIR)$(bindir)/pg_ctl.wasm'
++	$(INSTALL_PROGRAM) pg_ctl$(X) '$(DESTDIR)$(bindir)/pg_ctl.mjs'
++	$(INSTALL_PROGRAM) $(top_srcdir)/pglite/scripts/run_pg_cmd.mjs '$(DESTDIR)$(bindir)/run_pg_cmd.mjs'
++	(cd '$(DESTDIR)$(bindir)' && ln -sf 'run_pg_cmd.mjs' 'pg_ctl')
++endif
+ 
+ installdirs:
+ 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+ 
+ uninstall:
+ 	rm -f '$(DESTDIR)$(bindir)/pg_ctl$(X)'
++ifeq ($(PORTNAME), emscripten)
++	rm -f '$(DESTDIR)$(bindir)/pg_ctl.wasm'
++	rm -f '$(DESTDIR)$(bindir)/pg_ctl.mjs'
++	rm -f '$(DESTDIR)$(bindir)/pg_ctl'
++endif
+ 
+ clean distclean:
+ 	rm -f pg_ctl$(X) $(OBJS)
+diff --git a/src/bin/pg_dump/Makefile b/src/bin/pg_dump/Makefile
+index 79073b0a0e..9cd8b58777 100644
+--- a/src/bin/pg_dump/Makefile
++++ b/src/bin/pg_dump/Makefile
+@@ -58,6 +58,11 @@ install: all installdirs
+ 	$(INSTALL_PROGRAM) pg_dump$(X) '$(DESTDIR)$(bindir)'/pg_dump$(X)
+ 	$(INSTALL_PROGRAM) pg_restore$(X) '$(DESTDIR)$(bindir)'/pg_restore$(X)
+ 	$(INSTALL_PROGRAM) pg_dumpall$(X) '$(DESTDIR)$(bindir)'/pg_dumpall$(X)
++ifeq ($(PORTNAME), emscripten)
++	$(INSTALL_PROGRAM) pg_dump.wasm '$(DESTDIR)$(bindir)/pg_dump.wasm'
++	$(INSTALL_PROGRAM) pg_restore.wasm '$(DESTDIR)$(bindir)/pg_restore.wasm'
++	$(INSTALL_PROGRAM) pg_dumpall.wasm '$(DESTDIR)$(bindir)/pg_dumpall.wasm'
++endif
+ 
+ installdirs:
+ 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+@@ -70,7 +75,13 @@ installcheck:
+ 
+ uninstall:
+ 	rm -f $(addprefix '$(DESTDIR)$(bindir)'/, pg_dump$(X) pg_restore$(X) pg_dumpall$(X))
++ifeq ($(PORTNAME), emscripten)
++	rm -f $(addprefix '$(DESTDIR)$(bindir)'/, pg_dump.wasm pg_restore.wasm pg_dumpall.wasm)
++endif
+ 
+ clean distclean:
+ 	rm -f pg_dump$(X) pg_restore$(X) pg_dumpall$(X) $(OBJS) pg_dump.o common.o pg_dump_sort.o pg_restore.o pg_dumpall.o
+ 	rm -rf tmp_check
++ifeq ($(PORTNAME), emscripten)
++	rm -f pg_dump.wasm pg_restore.wasm pg_dumpall.wasm
++endif
+\ No newline at end of file
+diff --git a/src/bin/pg_dump/pg_backup_archiver.c b/src/bin/pg_dump/pg_backup_archiver.c
+index 46f4c51834..eeb5d6d321 100644
+--- a/src/bin/pg_dump/pg_backup_archiver.c
++++ b/src/bin/pg_dump/pg_backup_archiver.c
+@@ -53,6 +53,28 @@
+ #define TOC_PREFIX_DATA		"Data for "
+ #define TOC_PREFIX_STATS	"Statistics for "
+ 
++#ifdef __PGLITE__
++extern int	pg_char_to_encoding_private(const char *name);
++extern const char *pg_encoding_to_char_private(int encoding);
++extern int	pg_valid_server_encoding_id_private(int encoding);
++
++
++#if defined(pg_char_to_encoding)
++#undef pg_char_to_encoding
++#endif
++#define pg_char_to_encoding(encoding) pg_char_to_encoding_private(encoding)
++
++#if defined(pg_encoding_to_char)
++#undef pg_encoding_to_char
++#endif
++#define pg_encoding_to_char(encoding) pg_encoding_to_char_private(encoding)
++
++#if defined(pg_valid_server_encoding_id)
++#undef pg_valid_server_encoding_id
++#endif
++#define pg_valid_server_encoding_id(encoding) pg_valid_server_encoding_id_private(encoding)
++#endif
++
+ static ArchiveHandle *_allocAH(const char *FileSpec, const ArchiveFormat fmt,
+ 							   const pg_compress_specification compression_spec,
+ 							   bool dosync, ArchiveMode mode,
+diff --git a/src/bin/pg_dump/pg_dump.c b/src/bin/pg_dump/pg_dump.c
+index 41b9531e41..5300773ff0 100644
+--- a/src/bin/pg_dump/pg_dump.c
++++ b/src/bin/pg_dump/pg_dump.c
+@@ -74,6 +74,28 @@
+ #include "statistics/statistics_format.h"
+ #include "storage/block.h"
+ 
++#ifdef __PGLITE__
++extern int	pg_char_to_encoding_private(const char *name);
++extern const char *pg_encoding_to_char_private(int encoding);
++extern int	pg_valid_server_encoding_id_private(int encoding);
++
++
++#if defined(pg_char_to_encoding)
++#undef pg_char_to_encoding
++#endif
++#define pg_char_to_encoding(encoding) pg_char_to_encoding_private(encoding)
++
++#if defined(pg_encoding_to_char)
++#undef pg_encoding_to_char
++#endif
++#define pg_encoding_to_char(encoding) pg_encoding_to_char_private(encoding)
++
++#if defined(pg_valid_server_encoding_id)
++#undef pg_valid_server_encoding_id
++#endif
++#define pg_valid_server_encoding_id(encoding) pg_valid_server_encoding_id_private(encoding)
++#endif
++
+ typedef struct
+ {
+ 	Oid			roleoid;		/* role's OID */
+diff --git a/src/include/port/emscripten.h b/src/include/port/emscripten.h
+new file mode 100644
+index 0000000000..369dea61a8
+--- /dev/null
++++ b/src/include/port/emscripten.h
+@@ -0,0 +1,16 @@
++#ifndef I_WASM
++#define I_WASM
++
++// #include "port/wasm_common.h"
++
++#define WAIT_USE_POLL 1
++
++#define HAVE_LINUX_EIDRM_BUG
++
++#define PLATFORM_DEFAULT_WAL_SYNC_METHOD	WAL_SYNC_METHOD_FDATASYNC
++
++#define COPY_OFF
++#define PGDLLIMPORT
++#define PG_FORCE_DISABLE_INLINE
++
++#endif // I_WASM
+\ No newline at end of file
+diff --git a/src/interfaces/libpq/fe-exec.c b/src/interfaces/libpq/fe-exec.c
+index 7b8edacbfd..8204b15c7c 100644
+--- a/src/interfaces/libpq/fe-exec.c
++++ b/src/interfaces/libpq/fe-exec.c
+@@ -29,6 +29,28 @@
+ #include "libpq-int.h"
+ #include "mb/pg_wchar.h"
+ 
++#ifdef __PGLITE__
++extern int	pg_char_to_encoding_private(const char *name);
++extern const char *pg_encoding_to_char_private(int encoding);
++extern int	pg_valid_server_encoding_id_private(int encoding);
++
++
++#if defined(pg_char_to_encoding)
++#undef pg_char_to_encoding
++#endif
++#define pg_char_to_encoding(encoding) pg_char_to_encoding_private(encoding)
++
++#if defined(pg_encoding_to_char)
++#undef pg_encoding_to_char
++#endif
++#define pg_encoding_to_char(encoding) pg_encoding_to_char_private(encoding)
++
++#if defined(pg_valid_server_encoding_id)
++#undef pg_valid_server_encoding_id
++#endif
++#define pg_valid_server_encoding_id(encoding) pg_valid_server_encoding_id_private(encoding)
++#endif
++
+ /* keep this in same order as ExecStatusType in libpq-fe.h */
+ char	   *const pgresStatus[] = {
+ 	"PGRES_EMPTY_QUERY",
+diff --git a/src/makefiles/Makefile.emscripten b/src/makefiles/Makefile.emscripten
+new file mode 100644
+index 0000000000..a2b97d7c02
+--- /dev/null
++++ b/src/makefiles/Makefile.emscripten
+@@ -0,0 +1,22 @@
++# Use --enable-new-dtags to generate DT_RUNPATH instead of DT_RPATH.
++# This allows LD_LIBRARY_PATH to still work when needed.
++rpath = 
++AROPT = crs
++
++# Rule for building a shared library from a single .o file
++%.so: %.o
++	$(CC) $(CFLAGS) $< $(LDFLAGS) $(LDFLAGS_SL) -shared -o $@
++# Use --enable-new-dtags to generate DT_RUNPATH instead of DT_RPATH.
++# This allows LD_LIBRARY_PATH to still work when needed.
++rpath = 
++AROPT = crs
++
++# Rule for building a shared library from a single .o file
++%.so: %.o
++	$(CC) $(CFLAGS) $< $(LDFLAGS) $(LDFLAGS_SL) -shared -o $@
++
++emscripten_include_dir := $(pkgincludedir)/emscripten
++emscripten_base_dir := $(emscripten_include_dir)/base
++emscripten_imports_dir := /install/pglite/imports
++emscripten_extension_dir := $(emscripten_include_dir)/extension
++emscripten_extension_imports_dir := $(emscripten_extension_dir)/imports
+\ No newline at end of file
+diff --git a/src/makefiles/pgxs.mk b/src/makefiles/pgxs.mk
+index 039cee3dfe..d1e223213e 100644
+--- a/src/makefiles/pgxs.mk
++++ b/src/makefiles/pgxs.mk
+@@ -249,6 +249,11 @@ ifdef MODULES
+ ifeq ($(with_llvm), yes)
+ 	$(foreach mod, $(MODULES), $(call install_llvm_module,$(mod),$(mod).bc))
+ endif # with_llvm
++ifeq ($(PORTNAME), emscripten)
++	find . -name "*.o" -exec $(LLVM_NM) --undefined-only {} \; | awk '{print $$2}' | sed '/^$$/d' | sort -u > '$(MODULES).undef.txt'
++	find . -type f \( -name "*.o" -o -name "*.so" \) -exec $(LLVM_NM) --defined-only {} \;   | awk '$$2 ~ /^[TDB]$$/ {print $$3}' | sed '/^$$/d' | sort -u > '$(MODULES).defs.txt'
++	comm -23 '$(MODULES).undef.txt' '$(MODULES).defs.txt' > '$(emscripten_extension_imports_dir)/$(MODULES).imports'
++endif # PORTNAME=emscripten
+ endif # MODULES
+ ifdef DOCS
+ ifdef docdir
+@@ -271,6 +276,11 @@ ifdef MODULE_big
+ ifeq ($(with_llvm), yes)
+ 	$(call install_llvm_module,$(MODULE_big),$(OBJS))
+ endif # with_llvm
++ifeq ($(PORTNAME), emscripten)
++	find . -name "*.o" -exec $(LLVM_NM) --undefined-only {} \; | awk '{print $$2}' | sed '/^$$/d' | sort -u > '$(MODULE_big).undef.txt'
++	find . -type f \( -name "*.o" -o -name "*.so" \) -exec $(LLVM_NM) --defined-only   {} \; | awk '$$2 ~ /^[TDB]$$/ {print $$3}' | sed '/^$$/d' | sort -u > '$(MODULE_big).defs.txt'
++	comm -23 '$(MODULE_big).undef.txt' '$(MODULE_big).defs.txt' > '$(emscripten_extension_imports_dir)/$(MODULE_big).imports'
++endif # PORTNAME=emscripten
+ 
+ install: install-lib
+ endif # MODULE_big
+@@ -297,6 +307,9 @@ endif # DOCS
+ ifneq (,$(PROGRAM)$(SCRIPTS)$(SCRIPTS_built))
+ 	$(MKDIR_P) '$(DESTDIR)$(bindir)'
+ endif
++ifeq ($(PORTNAME), emscripten)
++	$(MKDIR_P) '$(DESTDIR)$(emscripten_extension_imports_dir)'
++endif
+ 
+ ifdef MODULE_big
+ installdirs: installdirs-lib
+@@ -318,6 +331,9 @@ ifdef MODULES
+ ifeq ($(with_llvm), yes)
+ 	$(foreach mod, $(MODULES), $(call uninstall_llvm_module,$(mod)))
+ endif # with_llvm
++ifeq ($(PORTNAME), emscripten)
++	rm -f '$(DESTDIR)$(emscripten_extension_imports_dir)/$(MODULES).imports'
++endif
+ endif # MODULES
+ ifdef DOCS
+ 	rm -f $(addprefix '$(DESTDIR)$(docdir)/$(docmoduledir)'/, $(DOCS))
+@@ -339,6 +355,9 @@ ifdef MODULE_big
+ ifeq ($(with_llvm), yes)
+ 	$(call uninstall_llvm_module,$(MODULE_big))
+ endif # with_llvm
++ifeq ($(PORTNAME), emscripten)
++	rm -f '$(DESTDIR)$(emscripten_extension_imports_dir)/$(MODULE_big).imports'
++endif
+ 
+ uninstall: uninstall-lib
+ endif # MODULE_big
+diff --git a/src/pl/plpgsql/src/Makefile b/src/pl/plpgsql/src/Makefile
+index 63cb96fae3..7bdf2cd3f1 100644
+--- a/src/pl/plpgsql/src/Makefile
++++ b/src/pl/plpgsql/src/Makefile
+@@ -53,11 +53,20 @@ install: all install-lib install-data install-headers
+ installdirs: installdirs-lib
+ 	$(MKDIR_P) '$(DESTDIR)$(datadir)/extension'
+ 	$(MKDIR_P) '$(DESTDIR)$(includedir_server)'
++ifeq ($(PORTNAME), emscripten)
++	$(MKDIR_P) '$(DESTDIR)$(emscripten_extension_imports_dir)'
++endif
+ 
+ uninstall: uninstall-lib uninstall-data uninstall-headers
+ 
+ install-data: installdirs
+ 	$(INSTALL_DATA) $(addprefix $(srcdir)/, $(DATA)) '$(DESTDIR)$(datadir)/extension/'
++ifeq ($(PORTNAME), emscripten)
++	$(LLVM_NM) -u $(OBJS)    | awk '{print $$2}'              | sed '/^$$/d' | sort -u > undef.txt
++	$(LLVM_NM)    $(OBJS)    | awk '$$2 ~ /^[TDB]$$/ {print $$3}' | sed '/^$$/d' | sort -u > defs.txt
++	comm -23 undef.txt defs.txt > '$(DESTDIR)$(emscripten_extension_imports_dir)/$(NAME).imports'
++	rm -f undef.txt defs.txt
++endif
+ 
+ # The plpgsql.h header file is needed by instrumentation plugins
+ install-headers: installdirs
+@@ -65,6 +74,9 @@ install-headers: installdirs
+ 
+ uninstall-data:
+ 	rm -f $(addprefix '$(DESTDIR)$(datadir)/extension'/, $(notdir $(DATA)))
++ifeq ($(PORTNAME), emscripten)
++	rm -f '$(DESTDIR)$(emscripten_extension_imports_dir)/$(NAME).imports'
++endif
+ 
+ uninstall-headers:
+ 	rm -f '$(DESTDIR)$(includedir_server)/plpgsql.h'
+diff --git a/src/template/emscripten b/src/template/emscripten
+new file mode 100644
+index 0000000000..78edf48a06
+--- /dev/null
++++ b/src/template/emscripten
+@@ -0,0 +1,55 @@
++# src/template/emscripten
++
++# Prefer unnamed POSIX semaphores if available, unless user overrides choice
++if test x"$PREFERRED_SEMAPHORES" = x"" ; then
++  PREFERRED_SEMAPHORES=UNNAMED_POSIX
++fi
++
++# Force _GNU_SOURCE on; plperl is broken with Perl 5.8.0 otherwise
++# This is also required for ppoll(2), and perhaps other things
++CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE"
++
++# Extra CFLAGS for code that will go into a shared library
++CFLAGS_SL="-fPIC"
++
++# src/template/emscripten
++
++# Prefer unnamed POSIX semaphores if available, unless user overrides choice
++if test x"$PREFERRED_SEMAPHORES" = x"" ; then
++  PREFERRED_SEMAPHORES=UNNAMED_POSIX
++fi
++
++# Force _GNU_SOURCE on; plperl is broken with Perl 5.8.0 otherwise
++# This is also required for ppoll(2), and perhaps other things
++CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE"
++
++# Extra CFLAGS for code that will go into a shared library
++CFLAGS_SL="-fPIC"
++
++# src/template/emscripten
++
++# Prefer unnamed POSIX semaphores if available, unless user overrides choice
++if test x"$PREFERRED_SEMAPHORES" = x"" ; then
++  PREFERRED_SEMAPHORES=UNNAMED_POSIX
++fi
++
++# Force _GNU_SOURCE on; plperl is broken with Perl 5.8.0 otherwise
++# This is also required for ppoll(2), and perhaps other things
++CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE"
++
++# Extra CFLAGS for code that will go into a shared library
++CFLAGS_SL="-fPIC"
++
++# src/template/emscripten
++
++# Prefer unnamed POSIX semaphores if available, unless user overrides choice
++if test x"$PREFERRED_SEMAPHORES" = x"" ; then
++  PREFERRED_SEMAPHORES=UNNAMED_POSIX
++fi
++
++# Force _GNU_SOURCE on; plperl is broken with Perl 5.8.0 otherwise
++# This is also required for ppoll(2), and perhaps other things
++CPPFLAGS="$CPPFLAGS -D_GNU_SOURCE"
++
++# Extra CFLAGS for code that will go into a shared library
++CFLAGS_SL="-fPIC"
+\ No newline at end of file
+diff --git a/src/timezone/Makefile b/src/timezone/Makefile
+index c85e831247..d871b67582 100644
+--- a/src/timezone/Makefile
++++ b/src/timezone/Makefile
+@@ -48,8 +48,12 @@ endif
+ # but GNU make versions <= 3.78.1 or perhaps later have a bug
+ # that causes a segfault;  GNU make 3.81 or later fixes this.
+ ifeq (,$(ZIC))
++ifeq ($(PORTNAME), emscripten)
++ZIC= /usr/sbin/zic
++else
+ ZIC= ./zic
+ endif
++endif
+ 
+ zic: $(ZICOBJS) | submake-libpgport
+ 	$(CC) $(CFLAGS) $(ZICOBJS) $(LDFLAGS) $(LDFLAGS_EX) $(LIBS) -o $@$(X)
+@@ -77,3 +81,6 @@ endif
+ 
+ clean distclean:
+ 	rm -f zic$(X) $(ZICOBJS) abbrevs.txt
++ifeq ($(PORTNAME), emscripten)
++	rm -f zic.wasm
++endif
+\ No newline at end of file
