@@ -67,12 +67,13 @@ die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 say "Checking build dependencies"
 missing=()
-for t in git gcc make bison flex perl; do
+for t in nix git gcc make bison flex perl; do
     command -v "$t" >/dev/null 2>&1 || missing+=("$t")
 done
 if [ ${#missing[@]} -gt 0 ]; then
     die "missing: ${missing[*]}
-Install on Debian/Ubuntu with:
+nix: https://nixos.org/download (used to fetch the pinned PG19 source)
+The rest, on Debian/Ubuntu:
   sudo apt install build-essential bison flex libreadline-dev zlib1g-dev libicu-dev pkg-config"
 fi
 echo "all present"
@@ -81,14 +82,19 @@ if [ "$(id -u)" = "0" ]; then
     warn "running as root — initdb refuses to run as root, so --demo will not work"
 fi
 
-# --------------------------------------------------------------------- clone
+# --------------------------------------------------------------------- fetch
 
 mkdir -p "$BUILD"
 
 if [ ! -d "$SRC/.git" ]; then
-    say "Cloning PostgreSQL $TAG (blobless — a few minutes)"
-    git clone --filter=blob:none --branch "$TAG" --single-branch \
-        https://github.com/postgres/postgres.git "$SRC"
+    say "Fetching the pinned PostgreSQL $TAG source (nix build .#pg19-src)"
+    NIX_SRC="$(nix build "$HERE/..#pg19-src" --no-link --print-out-paths)" \
+        || die "nix build of pg19-src failed"
+    cp -r "$NIX_SRC" "$SRC"
+    chmod -R u+w "$SRC"
+    # fetchgit strips .git/index (it's not reproducible — stat/mtime cache),
+    # so rebuild it from HEAD before anything tries to diff or apply against it.
+    (cd "$SRC" && git reset -q)
 else
     echo
     echo "PostgreSQL checkout already present at build/postgres"
@@ -131,11 +137,11 @@ fi
 TCOP=(src/backend/tcop/postgres.c src/backend/tcop/backend_startup.c)
 if [ "$MODE" = "server" ]; then
     say "Restoring upstream tcop files (server mode)"
-    git checkout -q "$TAG" -- "${TCOP[@]}"
+    git checkout -q HEAD -- "${TCOP[@]}"
     echo "postgres.c and backend_startup.c reverted to stock $TAG"
 else
     say "Keeping PGlite's rewritten tcop files (native mode)"
-    git checkout -q "$TAG" -- "${TCOP[@]}" 2>/dev/null || true
+    git checkout -q HEAD -- "${TCOP[@]}" 2>/dev/null || true
     git apply --3way --whitespace=nowarn --include='src/backend/tcop/*' \
         "$PATCH" > /dev/null 2>&1 || true
     grep -q '__PGLITE__' src/backend/tcop/postgres.c \

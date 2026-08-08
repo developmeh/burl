@@ -8,6 +8,7 @@
 | [0004](0004-postgres-as-the-storage-engine.md) | PostgreSQL as the storage engine | Accepted |
 | [0005](0005-embedding-postgres.md) | Embedding Postgres: an app-managed server | **Proposed** |
 | [0006](0006-graph-traversal.md) | Graph traversal: recursive CTEs, not SQL/PGQ | Accepted |
+| [0007](0007-pin-pg19-source-via-nix.md) | Pin the PG19 source via nix `fetchgit`, not a git submodule | Accepted |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/).

@@ -12,12 +12,17 @@ checkout with zero conflicts, the tree builds, and the resulting server reports
 ## Quick start
 
     chmod +x setup.sh
-    ./setup.sh --demo       # clone PG19 beta2, patch, build, and run the demo
+    ./setup.sh --demo       # fetch PG19 beta2 via nix, patch, build, and run the demo
     ./setup.sh --native     # build the full PGlite patchset instead
     ./setup.sh --help
 
-The script is idempotent — re-running will not re-clone or re-apply. Everything
+The script is idempotent — re-running will not re-fetch or re-apply. Everything
 lives under `build/`; nothing touches your system directories.
+
+PostgreSQL itself is fetched via `nix build .#pg19-src`
+([`flake-module.nix`](flake-module.nix)), pinned to the exact commit
+`REL_19_BETA2` resolves to rather than the movable tag — see
+[`docs/adr/0007`](../docs/adr/0007-pin-pg19-source-via-nix.md).
 
 ### Two build modes
 
@@ -34,7 +39,7 @@ be driven message-by-message from JS, and it never completes a normal
 wire-protocol handshake. That is the expected result, and it is exactly the gap
 a real `libpglite` has to close.
 
-Requires: `git`, `gcc`, `make`, `bison`, `flex`, `perl`, and ~2 GB of disk.
+Requires: `nix`, `git`, `gcc`, `make`, `bison`, `flex`, `perl`, and ~2 GB of disk.
 On Debian/Ubuntu:
 
     sudo apt install build-essential bison flex libreadline-dev zlib1g-dev libicu-dev pkg-config
