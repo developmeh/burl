@@ -2,9 +2,12 @@
 
 ## Status
 
-**Proposed** — 2026-08-08. The core decision (bundle a stock server, manage
-it from the app) is settled; what needs confirming is the demotion of the
-PGlite fork to research, described under "Where the PGlite work fits."
+Accepted — 2026-08-08. Was Proposed pending confirmation that the PGlite
+fork could be demoted to research (see "Where the PGlite work fits") — since
+resolved: `db/REBASE-NOTES.md` narrowed the native-mode hang to an exact
+syscall and ruled out client/tooling artifacts, closing that question.
+The version pin below ("stock PostgreSQL 19 server") is superseded by
+[0008](0008-ship-on-postgresql-18.md); everything else here still stands.
 
 ## Context
 
@@ -36,7 +39,8 @@ embedded-postgres (Java), pg-embed (Rust), and similar libraries do.
 
 ## Decision
 
-Bundle a stock PostgreSQL 19 server and manage its lifecycle from burl.
+Bundle a stock PostgreSQL server and manage its lifecycle from burl. (Which
+major version: see [0008](0008-ship-on-postgresql-18.md) — 18, not 19.)
 
 Requiring a system Postgres is rejected outright: it contradicts the entire
 premise of a portable personal knowledge base.
@@ -83,9 +87,9 @@ is why the recommendation is to keep it as an option.
 
 - **Install size grows by 40–60 MB per platform.** Acceptable for a desktop
   app; worth stating because it was not a cost SQLite would have imposed.
-- **Packaging becomes the hard part of shipping.** Postgres 19 is not in
-  nixpkgs yet (it is still beta), so the flake needs an overlay or a source
-  build until it lands. Each target platform needs its own binaries.
+- **Packaging becomes the hard part of shipping.** Moot for the version
+  actually shipping ([0008](0008-ship-on-postgresql-18.md): 18 is in
+  nixpkgs already), but each target platform still needs its own binaries.
 - **Process lifecycle is now application logic**, with real failure modes:
   a crash leaving a running postmaster, a data directory on a filesystem that
   does not support the required locking, a version mismatch between bundled

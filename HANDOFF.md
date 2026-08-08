@@ -28,6 +28,13 @@ shape of the project:
 - [`docs/adr/0007`](docs/adr/0007-pin-pg19-source-via-nix.md) — `db/`'s
   PostgreSQL source is now fetched via `nix build .#pg19-src`, pinned to an
   exact commit, not cloned by `setup.sh` itself.
+- [`docs/adr/0008`](docs/adr/0008-ship-on-postgresql-18.md) — burl ships on
+  **PostgreSQL 18** (nixpkgs' `postgresql`, in nixpkgs already, no beta
+  churn), not 19. `db/` is unaffected — it stays exactly as it is, as
+  research and an option, not the shipping path. Triggered by exactly the
+  condition [0006](docs/adr/0006-graph-traversal.md) predicted: the native
+  `libpglite` driver didn't materialize quickly, and nothing burl needs is
+  19-specific.
 
 ## Current state
 
@@ -66,9 +73,12 @@ Not verified / not done:
   for the data that arrives, only for the client eventually disconnecting.
   Confirmed genuinely server-side, not a client artifact: reproduced with a
   completely independent, unpatched `psql` (nixpkgs' postgresql 18.4), with
-  a stock-client-vs-stock-server control test to validate the methodology.
-  Full syscall trace and the one remaining open question (whether `strace`
-  itself shifts the timing) in `db/REBASE-NOTES.md`.
+  a stock-client-vs-stock-server control test to validate the methodology —
+  and reproduces identically with no `strace` attached at all, ruling out
+  tracer-timing effects too. Root cause of the epoll-never-wakes behavior is
+  still unfound. This isn't blocking anything now that burl ships on 18
+  ([0008](docs/adr/0008-ship-on-postgresql-18.md)) — `db/` stays research.
+  Full syscall trace in `db/REBASE-NOTES.md`.
 - **The actual point of the project — the improved DB schema/design for
   notes+links+attachments — hasn't started.** Everything above is
   scaffolding. `db/sql/kb_demo.sql` and `db/sql/kb_supported.sql` are the
@@ -76,17 +86,20 @@ Not verified / not done:
 
 ## Suggested next steps
 
-1. Pick the backend web framework (blocks writing real `backend/` code).
-2. Design the actual node/link/attachment schema against the SQL/PGQ
-   findings in `db/REBASE-NOTES.md` — recursive CTEs for variable-length
-   traversal, not `GRAPH_TABLE` quantifiers (PG19 doesn't support them).
+1. Pick the backend web framework (blocks writing real `backend/` code);
+   wire nixpkgs' `postgresql` (18) into whichever `flake-module.nix` ends up
+   owning the app-managed server, per
+   [0008](docs/adr/0008-ship-on-postgresql-18.md) — not yet done, only
+   decided.
+2. Design the actual node/link/attachment schema — recursive CTEs for
+   variable-length traversal (`GRAPH_TABLE` isn't used regardless of
+   version; see [0006](docs/adr/0006-graph-traversal.md)).
 3. Resolve Crystal shard vendoring for nix (`packages.burl-ui`,
    `packages.burl-backend` once it has deps) — worth a short research spike
    before it blocks a real build.
 4. Actually run `ui/src/ui.cr` on a machine with a display to confirm the
    raylib window opens.
-5. If picking `--native` back up: isolate the epoll-wakeup hang itself
-   (patched-libpq is ruled out — see `db/REBASE-NOTES.md`). One remaining
-   confound: `strace` itself can shift syscall timing, worth testing without
-   it attached (e.g. a log line instead). `db/REBASE-NOTES.md` has the full
-   trace.
+5. `db/`'s native-`libpglite` epoll hang is fully isolated (server-side,
+   not client, not `strace`) but still unsolved — optional follow-up, not
+   on burl's critical path anymore. `db/REBASE-NOTES.md` has the full trace
+   for whoever picks it up.

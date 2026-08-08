@@ -9,14 +9,17 @@ Monorepo, one nix flake, three components:
 
 | Path | What it is | Stack |
 |------|-----------|-------|
-| [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ research — the DB-design foundation | C (Postgres fork) |
+| [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — kept as an option, not the shipping path | C (Postgres fork) |
 | `backend/` | Service talking to Postgres | Crystal |
 | `ui/` | Native desktop UI | Crystal + [raylib](https://www.raylib.com/) |
 
 `backend/` and `ui/` are currently stubs — see [`HANDOFF.md`](HANDOFF.md) for
-where things stand and what's next. `db/` is further along: a verified
-rebase of PGlite's Postgres fork onto PG19, evaluating SQL/PGQ as the graph
-query layer for a note/link schema.
+where things stand and what's next. Burl actually ships on **PostgreSQL 18**
+(nixpkgs' `postgresql`, the latest stable release —
+[0008](docs/adr/0008-ship-on-postgresql-18.md)); `db/` is a separate,
+further-along research track — a verified rebase of PGlite's Postgres fork
+onto 19, its SQL/PGQ findings, and a native-`libpglite` investigation — kept
+around as an option, not wired into the shipping build.
 
 ## Why decisions were made the way they were
 
@@ -24,8 +27,8 @@ query layer for a note/link schema.
 monorepo/flake-parts layout, why both backend and UI ended up in Crystal, why
 the UI is raylib rather than web-based or Rust-native, why the storage engine
 is PostgreSQL rather than an embedded Datalog engine, how Postgres gets
-embedded, and why graph traversal uses recursive CTEs instead of PG19's
-SQL/PGQ.
+embedded, why graph traversal uses recursive CTEs instead of SQL/PGQ, and why
+burl ships on PostgreSQL 18 rather than the 19 beta `db/` is built against.
 
 [`docs/design/`](docs/design/) holds longer design documents that elaborate on
 those decisions — starting with

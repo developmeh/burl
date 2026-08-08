@@ -84,9 +84,12 @@ across the ten guarded core files, plus `pglite/src/pglitec/pglitec.c`
   stock `postgres` instance connects and returns instantly. So this is a
   genuine server-side bug in the native pglite build, not a client-side one.
 
-  Still open: whether `strace` itself changes the timing enough to matter
-  (i.e. does it reproduce identically with, say, a log line instead of a
-  tracer attached). See `HANDOFF.md`.
+  **Ruled out: this isn't a `strace` timing artifact either.** Reproduced
+  the identical hang (stock 18.4 `psql`, `sslmode=disable`, full timeout
+  hit) with no tracer attached at all — same behavior, same result. Root
+  cause of the epoll-never-wakes behavior is still unfound, but it is now
+  fully isolated to the server, independent of any tooling used to observe
+  it. See `HANDOFF.md`.
 
 So the main-loop rewrite is not inherently WASM-bound — it compiles, boots,
 and forks a backend against real libc. What is missing for a native
