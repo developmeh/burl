@@ -94,3 +94,42 @@ into the core of the product.
 - [Design 0001 §7](../design/0001-ui-overview.md)'s `.nyf` import question
   gets a natural shape: read a `.nyf`, write a `.burl`, one file in and one
   file out.
+
+## Progress
+
+### 2026-08-08 — the format exists and round-trips
+
+`pglite-embed/src/burl_file.cr` implements it, and
+`checks.pglite-embed-spec` exercises it. Concretely a `.burl` file is:
+
+```
+burl.meta                     burl_format / pg_version / pglite_version
+data/                         the PGlite data directory, verbatim
+data/PG_VERSION
+data/global/pg_control
+data/base/...
+```
+
+Three things settled while writing it that this ADR had left implicit:
+
+- **The metadata member comes first**, so a mismatch is diagnosable with
+  `tar tzf` and without burl. It carries the Postgres major version read
+  from the datadir's own `PG_VERSION`, which is the check E4 asked for: a
+  `pglite.wasm` upgrade that moves the Postgres major version is caught on
+  open rather than discovered as corruption.
+- **Only the data directory goes in.** The Postgres *installation*
+  (`/pglite/{bin,lib,share,icu}`, about 6 MB) is remounted from the pinned
+  `pglite.data` on every open, so a file carries the user's data and nothing
+  else — an empty database is ~30 KB, not 6 MB.
+- **A corrupt file cannot destroy a loaded database.** `load` clears the
+  destination only once the archive has proved readable, so a failure part
+  way through leaves what was already open untouched. There is a spec for
+  exactly that.
+
+It really is an ordinary archive: a spec makes GNU tar list and extract a
+`.burl` file and checks the contents, modes and symlinks survive. Nothing
+about the format needs burl to read it, which is the point — "one portable
+file" is not worth much if only one program can open it.
+
+Not yet settled: E2's save/load performance at realistic sizes (nothing big
+enough to measure has existed until now), and E1's autosave.

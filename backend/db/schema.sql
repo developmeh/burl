@@ -1,10 +1,17 @@
 -- burl schema: notes, links, attachments.
 --
 -- Design rationale: docs/design/0002-schema.md. Traversal query examples:
--- backend/db/queries.sql. Targets PostgreSQL 18 (ADR-0008), applied
--- directly for now — no migration tool wired up yet.
-
-CREATE EXTENSION IF NOT EXISTS lo;
+-- backend/db/queries.sql. Applied directly for now — no migration tool wired
+-- up yet.
+--
+-- Runs on stock PostgreSQL and on PGlite (ADR-0009) alike, which is a real
+-- constraint rather than a nicety: PGlite's base image ships exactly one
+-- extension, plpgsql. Every contrib module — `lo` included — is a separately
+-- downloaded bundle whose .so is a WASM *side module*, and loading one means
+-- implementing Emscripten's dynamic linker in the host, which ADR-0009
+-- explicitly scoped out. So: no CREATE EXTENSION beyond what initdb already
+-- installed. Large objects themselves are core server functionality
+-- (lo_creat/lo_unlink/loread/lowrite, pg_largeobject) and are unaffected.
 
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $$
 BEGIN
@@ -92,7 +99,27 @@ CREATE INDEX attachments_note_id_idx ON attachments (note_id);
 -- Ties each large object's lifecycle to attachments.content_oid: deleting
 -- or updating the row (to a different oid) also deletes the orphaned large
 -- object, instead of leaking it in pg_largeobject forever.
+--
+-- This is contrib `lo`'s lo_manage() trigger reimplemented in plpgsql, for
+-- the reason given at the top of this file: `lo` is not available to us on
+-- PGlite. Deliberately the same semantics — unlink the *old* oid on DELETE,
+-- and on UPDATE only when the column actually changed — with one deviation:
+-- lo_manage() raises if the large object is already gone, which would make a
+-- half-cleaned-up row impossible to delete. Missing is treated as
+-- already-done instead.
+CREATE OR REPLACE FUNCTION attachments_unlink_content() RETURNS trigger AS $$
+BEGIN
+    IF OLD.content_oid IS NOT NULL
+       AND (TG_OP = 'DELETE' OR OLD.content_oid IS DISTINCT FROM NEW.content_oid)
+       AND EXISTS (SELECT 1 FROM pg_largeobject_metadata WHERE oid = OLD.content_oid)
+    THEN
+        PERFORM lo_unlink(OLD.content_oid);
+    END IF;
+    RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$ LANGUAGE plpgsql;
+
 CREATE TRIGGER attachments_content_oid_cleanup
     BEFORE UPDATE OR DELETE ON attachments
     FOR EACH ROW
-    EXECUTE FUNCTION lo_manage(content_oid);
+    EXECUTE FUNCTION attachments_unlink_content();

@@ -26,10 +26,20 @@ plan (0005); the version pin moved from 19 to 18 when 19 bought nothing
 Postgres real after all (0009), which in turn makes one-database-one-file
 possible (0010) — the myBase property burl exists to reproduce.
 
-0005 stays live as the fallback. 0009 is accepted on what it makes possible,
-not on what has been proven; only instantiation is verified, and execution
-is untried. If that work stalls, the server model is a known-good retreat
-that costs the single-file property and nothing else.
+0005 stays live as the fallback. 0009 was accepted on what it makes possible,
+not on what had been proven; its
+[Progress](0009-wasm-embedded-postgres.md#progress) section is the real
+state. Postgres now executes in-process — `postgres --check` and
+`postgres --boot`, the catalog bootstrap, both succeed — on a filesystem
+Crystal owns, which is also 0010's file format and now round-trips.
+
+`initdb` still does not finish. Postgres loads WASM **side modules** during
+`initdb` itself, so a dynamic linker is required after all — 0009 explicitly
+assumed one would not be. A loader now exists and loads `dict_snowball.so`;
+what remains is one symbol-resolution rule for the next module it reaches.
+The cost 0009 counted at zero is therefore real but bounded, and anyone
+re-weighing 0009 against 0005's server model should count it, along with the
+~320 MiB the runtime holds at rest.
 
 ## Decisions still unrecorded
 

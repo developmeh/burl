@@ -114,9 +114,27 @@ they're Postgres's actual streaming-blob facility (`lo_import`/`lo_open`/
 `loread`/`lowrite`), not `bytea` (which is a single column value: the whole
 attachment gets read into memory to touch any of it, and has a soft ceiling
 well under myBase's 2 GB attachments). Large objects don't reference-count
-or auto-delete when the row referencing them is deleted — the `lo` contrib
-module's `lo_manage()` trigger handles that (in `schema.sql`), tying the
-large object's lifecycle to the `attachments` row.
+or auto-delete when the row referencing them is deleted, so `schema.sql` has
+a `BEFORE UPDATE OR DELETE` trigger that unlinks the old one, tying the large
+object's lifecycle to the `attachments` row.
+
+That trigger used to be the `lo` contrib module's `lo_manage()`. It is now
+plpgsql, doing the same thing, because **PGlite cannot run contrib**: its
+base image ships exactly one extension (plpgsql), and every contrib module
+is a separate bundle whose `.so` is a WASM *side module* — loading one means
+implementing Emscripten's dynamic linker in the host, which
+[ADR-0009](../adr/0009-wasm-embedded-postgres.md) scoped out on the premise
+of a single main module that never loads a side module. Large objects
+themselves are core server functionality and are unaffected; verified by
+inspecting the pinned `pglite.data` filesystem image (`lo_creat`,
+`lo_unlink`, `loread`, `lowrite`, `pg_largeobject_metadata` all present;
+`lo_manage` absent, along with every other contrib symbol).
+
+The practical rule this sets for the whole schema: **no `CREATE EXTENSION`
+beyond what `initdb` already installed.** Anything a contrib module would
+have provided has to be written in plpgsql or SQL, or done in Crystal. Worth
+remembering before reaching for `pg_trgm` for fuzzy search or `uuid-ossp`
+for ids.
 
 `kind = 'shortcut'` (myBase's `[Attachments - Add shortcuts]`, Alt-drag) is
 just a filesystem path, no large object at all — `CHECK` enforces exactly
