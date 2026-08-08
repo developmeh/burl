@@ -1,0 +1,17 @@
+name: burl-ui
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+targets:
+  burl-ui:
+    main: src/ui.cr
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+
+crystal: ">= 1.14.0"
+
+license: MIT

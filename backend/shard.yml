@@ -1,0 +1,13 @@
+name: burl-backend
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+targets:
+  burl-backend:
+    main: src/backend.cr
+
+crystal: ">= 1.14.0"
+
+license: MIT
