@@ -46,6 +46,23 @@ Verified working this session:
   one-line stub).
 - `nix develop .#ui` → `shards install` → `crystal build src/ui.cr` compiles
   and links cleanly against nixpkgs' `raylib`.
+- `nix develop .#backend` and the packaged `burl-backend` both have
+  PostgreSQL 18 on `PATH` (nixpkgs' `postgresql`, wrapped in via
+  `makeWrapper` for the package) — `backend.cr` doesn't shell out to it yet,
+  but the wiring is verified.
+- **The note/link/attachment schema exists and is tested, not just
+  written.** `backend/db/schema.sql` (DDL) + `backend/db/queries.sql`
+  (the ADR-0006 traversal interface, worked examples) + rationale in
+  [`docs/design/0002-schema.md`](docs/design/0002-schema.md), which resolves
+  the two open questions [0001](docs/design/0001-ui-overview.md) left
+  pending. Applied to a real scratch PostgreSQL 18 cluster and exercised end
+  to end: tree subtree/ancestor/cycle-check queries, `ref`/`tag`/`symlink`
+  links (backlinks, tag membership, symlink-as-virtual-child), self-link
+  rejection, the `updated_at` trigger, weighted full-text search, regex
+  search, and attachments — both `embedded` (large object via `lo_import`/
+  `lo_get`, with `lo_manage()` confirmed to actually delete the large object
+  when its row is deleted, not just the row) and `shortcut`. Every behavior
+  checked against real output, not assumed from the DDL reading correctly.
 
 Not verified / not done:
 
@@ -79,21 +96,25 @@ Not verified / not done:
   still unfound. This isn't blocking anything now that burl ships on 18
   ([0008](docs/adr/0008-ship-on-postgresql-18.md)) — `db/` stays research.
   Full syscall trace in `db/REBASE-NOTES.md`.
-- **The actual point of the project — the improved DB schema/design for
-  notes+links+attachments — hasn't started.** Everything above is
-  scaffolding. `db/sql/kb_demo.sql` and `db/sql/kb_supported.sql` are the
-  prior session's exploratory schema/queries, not a real design.
+- Nothing yet reads `backend/db/schema.sql` at runtime — no migration
+  tool wired up, `backend.cr` doesn't `initdb`/apply it/connect. The schema
+  is designed and tested standalone; hooking it into the actual backend
+  process is still ahead. (`db/sql/kb_demo.sql`/`kb_supported.sql` are the
+  *prior* session's SQL/PGQ-era exploratory schema, now superseded by
+  `backend/db/schema.sql` — left in place since `db/` is research, not
+  rewritten.)
 
 ## Suggested next steps
 
-1. Pick the backend web framework (blocks writing real `backend/` code);
-   wire nixpkgs' `postgresql` (18) into whichever `flake-module.nix` ends up
-   owning the app-managed server, per
-   [0008](docs/adr/0008-ship-on-postgresql-18.md) — not yet done, only
-   decided.
-2. Design the actual node/link/attachment schema — recursive CTEs for
-   variable-length traversal (`GRAPH_TABLE` isn't used regardless of
-   version; see [0006](docs/adr/0006-graph-traversal.md)).
+1. Pick the backend web framework (blocks writing real `backend/` code that
+   actually connects to Postgres, applies `schema.sql`, and serves the
+   traversal queries in `queries.sql` — Kemal / Lucky / Amber / raw
+   `HTTP::Server`, or the in-process-library question
+   [0001](docs/design/0001-ui-overview.md) §7 still flags, which needs its
+   own ADR).
+2. Pick a Crystal Postgres client (ADR-0005 named `crystal-pg`; confirm
+   that's still the pick) and wire `backend.cr` to actually `initdb`/start/
+   apply `schema.sql` per ADR-0005's app-managed-server model.
 3. Resolve Crystal shard vendoring for nix (`packages.burl-ui`,
    `packages.burl-backend` once it has deps) — worth a short research spike
    before it blocks a real build.

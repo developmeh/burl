@@ -271,12 +271,11 @@ not part of it.
   does the UI link the data layer directly as a Crystal library? For a
   single-user desktop app, in-process is simpler and removes the framework
   question in `HANDOFF.md` entirely. This needs its own ADR.
-- Are attachments streamed from Postgres large objects, or read into memory?
-  myBase supported files over 2 GB, and its performance complaints were
-  media-related — worth designing for rather than discovering.
-- How is tree order stored? Adjacency plus an explicit sort key is the
-  obvious start, but re-parenting and reordering are the operations users
-  perform constantly, so this deserves thought before the schema lands.
+- ~~Are attachments streamed from Postgres large objects, or read into
+  memory?~~ Resolved: large objects — see
+  [0002](0002-schema.md#attachments--embedded-by-default-shortcuts-as-the-alternative).
+- ~~How is tree order stored?~~ Resolved: `parent_id` + a `numeric`
+  `sort_key` — see [0002](0002-schema.md#notes--every-node-is-both-folder-and-note).
 - Is there an import path from real `.nyf` files? Migrating one's own myBase
   data is the difference between a project and a replacement. Clean-room
   format work only.
