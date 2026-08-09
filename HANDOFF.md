@@ -336,6 +336,33 @@ the old count now that `TreeView`/`TextEditor` specs live in
 `checks.raylib-widgets-spec` instead — 69 examples there), and
 `checks.burl-ui-render` (16 scenarios now, up from 14).
 
+## `ui.cr` split, 714 lines → 155
+
+Grew to 714 lines this session (mouse input, resize, the render-harness
+manifest support all landed in one file) mixing app setup, the actions/
+scripting table, per-mode input, drawing, and JSON manifest generation.
+Checked before splitting, not assumed: Crystal does not share top-level
+local variables across `require`d files, only `def`s/classes/constants
+(confirmed with a two-file repro) — so the ~15 loose locals `ui.cr` held
+(`mode`, `tree`, `body_editor`, `splitter`, the autosavers, ...) needed
+somewhere to actually live, not just a mechanical file shuffle.
+
+`Burl::UI::App` (`ui/src/burl_ui/app.cr`) now owns that state, with
+`app_draw.cr` and `app_manifest.cr` reopening the same class for
+`#draw` and `#write_manifest` respectively — split by concern, not by
+arbitrary line count. `ui.cr` itself is down to a thin entrypoint: env
+vars, window setup, the frame loop's `begin_drawing`/`end_drawing`
+bracket around `app.update`/`app.draw`, nothing else.
+
+Verified as a pure refactor, not assumed: all 16 render-harness scenarios
+came back byte-identical (0 pixels differ) against the pre-split
+goldens, `crystal spec` stayed 21/21, and the actual compiled binary was
+smoke-tested live on the real display (full GL/shader/font init, no
+crash). If more mouse/chrome work (context menu, drag-to-reparent,
+settings) pushes `app.cr` past a few hundred lines again, the same
+reopened-class pattern is the way to keep splitting it — e.g. a future
+`app_context_menu.cr`.
+
 ## Next (carried forward)
 
 - **D5–D8** (attachments panel, search, links/backlinks over `Notes`,
