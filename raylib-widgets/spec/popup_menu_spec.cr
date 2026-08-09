@@ -1,0 +1,67 @@
+require "./spec_helper"
+require "../src/raylib-widgets/popup_menu"
+
+private alias Entry = RaylibWidgets::PopupMenu::Entry
+
+describe RaylibWidgets::PopupMenu do
+  it "starts closed with no entries" do
+    m = RaylibWidgets::PopupMenu.new
+    m.open?.should be_false
+    m.entries.should be_empty
+  end
+
+  it "opens at a position with the given entries" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    entries = [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")]
+    m.open_at(50, 60, entries)
+    m.open?.should be_true
+    m.entries.should eq(entries)
+    m.menu_bounds.should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, 40))
+  end
+
+  it "stacks entry bounds vertically by row_height" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("A", "a"), Entry.new("B", "b"), Entry.new("C", "c")])
+    m.bounds_for(0).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, 20))
+    m.bounds_for(1).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 80, 100, 20))
+    m.bounds_for(2).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 100, 100, 20))
+  end
+
+  it "index_at finds which entry a point falls in" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("A", "a"), Entry.new("B", "b")])
+    m.index_at(75, 65).should eq(0)   # inside row 0 (y 60..80)
+    m.index_at(75, 85).should eq(1)   # inside row 1 (y 80..100)
+    m.index_at(75, 200).should be_nil # below every entry
+    m.index_at(10, 65).should be_nil  # left of the menu entirely
+  end
+
+  it "index_at is always nil while closed" do
+    m = RaylibWidgets::PopupMenu.new
+    m.index_at(0, 0).should be_nil
+  end
+
+  it "click resolves to the clicked entry's action and closes the menu" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")])
+    action = m.click(75, 85) # row 1
+    action.should eq("delete")
+    m.open?.should be_false
+  end
+
+  it "click-away returns nil and still closes the menu (dismiss)" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Rename", "rename")])
+    action = m.click(500, 500)
+    action.should be_nil
+    m.open?.should be_false
+  end
+
+  it "close clears entries so a stale menu can't be hit-tested by accident" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Rename", "rename")])
+    m.close
+    m.entries.should be_empty
+    m.index_at(55, 65).should be_nil
+  end
+end

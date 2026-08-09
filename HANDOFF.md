@@ -1,14 +1,19 @@
-# Handoff — end of 2026-08-08 (sixth session): GL FIX MERGED, APP RUN LIVE, MOUSE/CHROME PLANNED
+# Handoff — end of 2026-08-08/09 (sixth session): GL FIX MERGED, MOUSE INPUT LANDED, raylib-widgets EXTRACTED
 
 Written for context recovery after a `/clear`. Read this first. If this file
 disagrees with an ADR or the code, trust the ADR/code.
 
-This session: merged the `raylib-gl` worktree (ADR-0013 GL fix + render
-harness) to `master` and pushed it, then — for the first time — actually
-ran `packages.burl-ui` interactively on a real display and used it. That's
-what the two new sections below ("actually run interactively" and "mouse,
-resizing, settings, and UI chrome") are about; everything above them is
-unchanged from the fifth session's handoff.
+This session, in order: merged the `raylib-gl` worktree (ADR-0013 GL fix +
+render harness) to `master` and pushed it; ran `packages.burl-ui`
+interactively on a real display for the first time; on the strength of what
+that surfaced (no mouse, no resize, a real CPU bug), planned the mouse/
+chrome work; then — asked to actually build it — extracted `TreeView`/
+`TextEditor` plus three new widgets (`Splitter`, `Scrollbar`, `PopupMenu`)
+into a standalone zero-dependency shard, `raylib-widgets/`, and wired
+mouse input (resizable window, draggable pane divider, click-to-select/
+expand, wheel scrolling, click/drag text selection) into `ui.cr` on top of
+it. See "Mouse input and raylib-widgets" below for the real state; the
+"planned, not started" section that used to be here is superseded by it.
 
 ## What burl is
 
@@ -247,40 +252,89 @@ That surfaced two things a golden-image harness can't:
   assume it and patch around it — matching how ADR-0013's own GPU
   misdiagnosis went wrong.
 
-## Next: mouse, resizing, settings, and UI chrome — planned, not started
+## Mouse input and raylib-widgets — Phase 1/2 of the plan, actually built
 
-A full plan exists for this (mouse input, resizable window, draggable
-pane divider, drag-to-reparent, a settings system with font size as its
-first setting, real scrollbars, a toolbar, a hand-built right-click
-context menu and minimal top menu) but **no code has been written for any
-of it** — the user asked for a plan, not implementation, this session.
-Read it before starting: it sequences the work into four independently
-shippable phases, grounds every claim in the actual raylib-cr/raygui API
-surface (checked, not assumed — e.g. raygui has no context-menu or
-menu-bar widget, confirmed by reading `raygui.cr`), names the exact
-existing methods each phase reuses rather than rebuilds
-(`TextEditor#position_at`, `EditController#move_selected_to`,
-`Notes#search`, the `actions` table in `ui.cr`), and includes an explicit
-gap-to-`docs/design/mockups.html` accounting of what's deliberately *not*
-covered (the context column, find-as-you-type, markdown syntax
-highlighting, a file picker) so scope doesn't quietly creep.
+The plan two sections up got followed through, not just written: Phase 1
+(mouse + resizable window + pane drag + a CPU-fix attempt) and Phase 2
+(body-editor click/drag-select) are done, real, and specced. Phase 3
+(settings/fonts) and the rest of Phase 4 (toolbar wired up, context menu
+*wired in* — the widget itself exists) are not — see "Next" below for the
+honest line between done and not.
 
-The plan file itself is session-local
-(`~/.claude/plans/abstract-waddling-manatee.md`, not in this repo) — the
-summary above plus this paragraph is what survives a `/clear`. If that
-file is gone, the shape to reconstruct is: **Phase 1** mouse + resizable
-window + pane drag + the CPU fix (foundation everything else needs);
-**Phase 2** body-editor click/drag-select (reuses `TextEditor#position_at`);
-**Phase 3** settings system, XDG-style app-level config (not inside
-`.burl` — font size isn't document data), which is also what finally
-turns `BODY_WRAP_COLUMNS` from a placeholder into a real
-`Raylib.measure_text` measurement; **Phase 4** one reusable hand-built
-popup-menu primitive powering both the right-click context menu and a
-minimal top menu, plus a toolbar wired into the existing `actions` table.
-Each phase gets its own `ui/spec/render/scenarios.tsv` entries via a small
-extension to `BURL_UI_SCRIPT` (`"click:x,y"`, `"drag:x1,y1:x2,y2"`) so
-mouse-driven behaviour stays test-covered through the same dispatch table
-keyboard bindings already use, not a back door.
+**`raylib-widgets/` is a new top-level shard**, not a `ui/`-internal
+module: `TreeView` and `TextEditor` moved out of `ui/src/burl_ui/` (they
+had zero burl-specific code in them already — this session just made that
+official) and three new widgets joined them, all with the same "pure
+Crystal, zero dependencies including on raylib-cr itself, caller does all
+drawing" discipline `TreeView`/`TextEditor` already had:
+
+- **`Splitter`** — a draggable-divider state machine (press-near/drag/
+  release), used for the tree/body pane divider.
+- **`Scrollbar`** — offset-over-total/visible with `ensure_visible`
+  (auto-scroll, replaces the hand-rolled `scroll_offset` arithmetic both
+  panes used to inline separately) and thumb-drag geometry math. Wiring
+  this up caught a real latent bug: the body pane was drawing *every*
+  wrapped line unconditionally before this session, harmless with the
+  demo seed's short bodies, a real problem the moment one grew past the
+  window. Now virtualised the same way the tree pane always was.
+- **`PopupMenu`** — a hand-built floating action menu (raygui has no
+  context-menu or menu-bar widget at all, confirmed by reading
+  `raygui.cr`). Built and specced (`raylib-widgets/spec/popup_menu_spec.cr`)
+  but **not yet wired into `ui.cr`** — no right-click context menu, no top
+  menu exist in the running app yet, only the reusable primitive they'll
+  both use.
+
+`TreeView` is now `TreeView(T)`, generic over anything with `id`,
+`parent_id`, `sort_key` (duck-typed, checked at instantiation) instead of
+hardcoded to `Burl::Note` — `ui/` instantiates `TreeView(Burl::Note)`.
+Two renames came with the move, applied everywhere: `Row#note` →
+`Row#item`, `#select_note`/`#replace_notes` → `#select_item`/
+`#replace_items`. `TextEditor` also gained `#move_to(pos, extending)` —
+mouse clicks need to jump the cursor to an arbitrary position, which none
+of the existing relative `move_*` methods provided.
+
+**Mouse input actually wired into `ui.cr`**: resizable window
+(`Raylib::ConfigFlags::WindowResizable`, panes reflow from
+`get_screen_width/height` every frame instead of fixed constants), the
+divider drags (`Splitter`), tree rows are click-to-select and click-the-
+marker-to-toggle-expand (`handle_tree_click`, called identically by real
+mouse input and a `BURL_UI_SCRIPT` `"click:x:y"` step — same "no back
+door" rule the `actions` table already followed, now extended to mouse),
+mouse wheel scrolls both panes, and the body pane supports click-to-
+position-cursor and click-drag-to-select. Two new render scenarios prove
+the click path actually works end to end (`click-selects-second-root`,
+`click-toggles-expand` in `ui/spec/render/scenarios.tsv`) — both goldens
+were visually reviewed, not just diffed against themselves.
+
+**The CPU bug is not fixed.** `Raylib::ConfigFlags::VSyncHint` was added
+on the theory that a missing vsync signal was why `EndDrawing` had
+nothing to block on, but the same live-process measurement (`ps -o %cpu`,
+sampled repeatedly, ~101% of one core) came back identical after adding
+it. Left in anyway — still correct practice, does no harm — but the
+comment in `ui.cr` says plainly that the theory didn't pan out rather
+than claiming a fix. `strace`/`ptrace` are blocked in this sandbox
+(`ptrace_scope`), and `/proc/<pid>/stat` timing looked unreliable over
+short sampling windows here, so this needs a real profiler (`perf top`,
+or `strace -c`) on a machine without that restriction — don't re-guess a
+second cause without measuring first, the way the "no GPU" misdiagnosis
+went wrong twice already this project.
+
+**Two bugs the render harness caught by actually running the new
+scenarios**, not by reading the code:
+
+- `"click:100,35"` (comma inside the coordinate pair) silently
+  fragmented into two garbage steps, because the outer `BURL_UI_SCRIPT`
+  parser also splits on comma. Fixed by using a colon inside the pair:
+  `"click:100:35"`.
+- A `Proc(Nil)`-typed closure holding a stray no-op branch
+  (`body_editor.move_right(true) if false`) was dead code left over from
+  an intermediate draft — cleaned up once `TextEditor#move_to` made it
+  unnecessary, not shipped.
+
+`nix flake check` is green: `checks.burl-ui-spec` (21 examples, down from
+the old count now that `TreeView`/`TextEditor` specs live in
+`checks.raylib-widgets-spec` instead — 69 examples there), and
+`checks.burl-ui-render` (16 scenarios now, up from 14).
 
 ## Next (carried forward)
 
@@ -290,10 +344,31 @@ keyboard bindings already use, not a back door.
   next one — `save_perf_bench.cr` already exercises the `sqlar`/
   `files`/`file_chunks`/`note_files` tables directly with raw SQL because
   no Crystal API for them exists yet; that's D5's actual scope.
-- **Font metrics for the body editor.** `BODY_WRAP_COLUMNS` needs to
-  become a real pixel-width measurement once there's a display to
-  measure against (`Raylib.measure_text` against whatever font the app
-  actually uses) — see "What still couldn't be verified" above.
+- **Drag-to-reparent** (mockup #3, "the operation users perform
+  constantly") — still not wired up. `EditController#move_selected_to`
+  and `Notes#sort_key_between` already exist and are exactly what it
+  needs; what's missing is the mouse-down/drag/up state machine in
+  `ui.cr` and the insertion-line visual. Natural next mouse item.
+- **`PopupMenu` isn't wired into `ui.cr` yet** — the widget and its specs
+  exist (`raylib-widgets/spec/popup_menu_spec.cr`), but there's no
+  right-click context menu and no top menu in the running app. Wiring it
+  in is also where the "what happens when a click could hit the menu or
+  the tree underneath it" question (raised mid-session — no event
+  propagation system exists anywhere here, every widget is a flat
+  independent state machine `ui.cr` routes to by hand) actually needs an
+  answer: a simple "did this consume the click" boolean checked in
+  z-order, not a general bubbling/capture system nobody else needs.
+- **Settings/fonts (plan Phase 3) — not started.** Recommended shape from
+  the plan still stands: an XDG-style app-level config file (not inside
+  `.burl` — font size isn't document data), a small `Settings` struct,
+  and a settings panel reusing the `PopupMenu` floating-panel mechanism
+  once it exists. This is also what would finally turn
+  `body_wrap_columns` (in `ui.cr` — recomputed from the body pane's pixel
+  width each frame now, no longer the flat `48` constant it used to be,
+  but still a `pane_width / 10` guess, not a real `Raylib.measure_text`
+  measurement) into an actual font metric.
+- **The CPU bug** — see "Mouse input and raylib-widgets" above. Needs a
+  real profiler, not another guess.
 - **Soft-wrap-aware Home/End** in `TextEditor` — currently logical-line
   only, a documented simplification in `text_editor.cr`, not a bug.
 - **Real OS clipboard.** `TextEditor#copy`/`cut`/`paste` use an
@@ -332,7 +407,28 @@ keyboard bindings already use, not a back door.
 
 - **Nix flakes only see git-tracked files.** `git add` before any
   `nix build`/`nix flake check`. Bit again this session (new spec/source
-  files invisible to the sandboxed build until staged).
+  files invisible to the sandboxed build until staged) — twice, the
+  second time for the render harness's own goldens specifically:
+  `nix run .#update-render-golden` writes PNGs to the working tree, and
+  `git add` has to happen *again* after that before `nix flake check`
+  can see them, not just once at the start of a session.
+- **A Crystal shard's `require "shard-name/sub/path"` needs its `src/`
+  subdirectory to literally match the shard name, hyphen included** —
+  not the underscored form Crystal identifiers use. `raylib-cr` itself
+  already showed this (`src/raylib-cr/raygui.cr`, not
+  `src/raylib_cr/raygui.cr`) but it wasn't connected to a rule until
+  `raylib-widgets/src/raylib_widgets/` (underscored, wrong) failed to
+  resolve `require "raylib-widgets/tree_view"` while `burl-backend`'s
+  flat `src/burl.cr` (no subdirectory at all) resolves
+  `require "burl-backend/burl"` fine — both patterns are valid, the
+  underscored-subdirectory one is not. Renaming the directory (not the
+  require) fixed it.
+- **`mkShellNoCC` leaks to the host toolchain** — every devShell uses
+  `pkgs.mkShell`; keep it that way for new components.
+- **A single-header C library (raygui) needs its own compiled artifact
+  under nix** — nixpkgs shipping `raygui.h` does not mean there is
+  anything to link against; see "A real nix packaging gap" above before
+  adding a second such dependency and hitting the same surprise.
 - **`mkShellNoCC` leaks to the host toolchain** — every devShell uses
   `pkgs.mkShell`; keep it that way for new components.
 - **A single-header C library (raygui) needs its own compiled artifact

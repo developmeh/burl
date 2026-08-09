@@ -109,20 +109,22 @@
         rev = "271a1314a6c64e6c3d98942a39bf1b3e8326b190"; # v0.23.0
         hash = "sha256-Tg3E99bFKI3dgBfWdz2x6rGgyweB9KE/bGGVnAJvrqk=";
       };
-      # backend/ itself, as the shard.yml `path: ../backend` dependency
-      # expects — a plain directory copy, nothing to fetch. ADR-0012
-      # flagged this as the one thing its packaging note didn't resolve
-      # ahead of time; this is that resolution.
+      # backend/ and raylib-widgets/, as the shard.yml `path:` dependencies
+      # expect — a plain directory copy, nothing to fetch. ADR-0012
+      # flagged backend/'s as the one thing its packaging note didn't
+      # resolve ahead of time; this is that resolution, now covering both
+      # path deps the same way.
       #
-      # All four land in ui/'s own top-level lib/, flat, not nested under
+      # All five land in ui/'s own top-level lib/, flat, not nested under
       # lib/burl-backend/lib/ — verified by running `shards install` for
       # real and inspecting the result: shards always flattens transitive
       # dependencies into the root project's lib/, regardless of which
       # shard actually declared them.
       vendorShards = ''
-        mkdir -p lib/raylib-cr lib/burl-backend lib/db lib/sqlite3
+        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3
         cp -r ${raylib-cr-src}/. lib/raylib-cr/
         cp -r ${../backend}/. lib/burl-backend/
+        cp -r ${../raylib-widgets}/. lib/raylib-widgets/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
       '';
@@ -256,20 +258,23 @@
       });
 
       checks = {
-        # The widget logic — tree flattening/expand/collapse/selection,
-        # editing and undo, the text editor's cursor/selection/wrap —
-        # kept independent of raylib so it runs in `nix flake check` with
-        # no display and no GPU, the same way pglite-embed-spec does. No
-        # raylib-cr vendoring needed: nothing under spec/ requires it.
-        # burl-ui-render below covers the half this cannot: the pixels.
+        # burl's own editing/undo/autosave logic (EditController, Autosaver)
+        # — the actual widget algorithms (tree flattening, text cursor/
+        # selection/wrap) moved to raylib-widgets/ and are checked by
+        # checks.raylib-widgets-spec instead. Kept independent of raylib so
+        # this runs in `nix flake check` with no display and no GPU, the
+        # same way pglite-embed-spec does. No raylib-cr vendoring needed:
+        # nothing under spec/ requires it. burl-ui-render below covers the
+        # half this cannot: the pixels.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
           src = ./.;
           nativeBuildInputs = [ pkgs.crystal pkgs.sqlite ];
           buildPhase = ''
             export HOME=$TMPDIR
-            mkdir -p lib/burl-backend lib/db lib/sqlite3
+            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3
             cp -r ${../backend}/. lib/burl-backend/
+            cp -r ${../raylib-widgets}/. lib/raylib-widgets/
             cp -r ${crystal-db-src}/. lib/db/
             cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
             crystal spec --no-color

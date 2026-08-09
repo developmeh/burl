@@ -25,6 +25,7 @@
       imports = [
         ./db/flake-module.nix
         ./backend/flake-module.nix
+        ./raylib-widgets/flake-module.nix
         ./ui/flake-module.nix
         ./pglite-embed/flake-module.nix
       ];
@@ -37,6 +38,7 @@
           inputsFrom = [
             config.devShells.db
             config.devShells.backend
+            config.devShells.raylib-widgets
             config.devShells.ui
             config.devShells.pglite-embed
           ];

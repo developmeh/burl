@@ -1,5 +1,5 @@
 require "burl-backend/burl"
-require "./tree_view"
+require "raylib-widgets/tree_view"
 
 module Burl
   module UI
@@ -21,9 +21,9 @@ module Burl
     class EditController
       record Edit, do_it : Proc(Nil), undo_it : Proc(Nil)
 
-      getter tree : TreeView
+      getter tree : RaylibWidgets::TreeView(Note)
 
-      def initialize(@notes : Notes, @tree : TreeView)
+      def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
       end
@@ -57,14 +57,14 @@ module Burl
       # (empty tree), creates a first root note instead.
       def create_sibling_after_selected(title : String = "New note") : Note?
         row = @tree.selected_row
-        parent_id = row.try(&.note.parent_id)
+        parent_id = row.try(&.item.parent_id)
         siblings = @notes.children(parent_id)
-        after_key = row.try(&.note.sort_key)
-        idx = row ? siblings.index { |n| n.id == row.note.id } : nil
+        after_key = row.try(&.item.sort_key)
+        idx = row ? siblings.index { |n| n.id == row.item.id } : nil
         following_key = (idx && siblings[idx + 1]?) ? siblings[idx + 1].sort_key : nil
         key = @notes.sort_key_between(after_key, following_key)
         note = perform_create(parent_id, key, title)
-        @tree.select_note(note.id)
+        @tree.select_item(note.id)
         note
       end
 
@@ -75,17 +75,17 @@ module Burl
       def create_child_of_selected(title : String = "New note") : Note?
         row = @tree.selected_row
         return nil unless row
-        note = perform_create(row.note.id, @notes.next_sort_key(row.note.id), title)
-        @tree.expand(row.note.id)
-        @tree.select_note(note.id)
+        note = perform_create(row.item.id, @notes.next_sort_key(row.item.id), title)
+        @tree.expand(row.item.id)
+        @tree.select_item(note.id)
         note
       end
 
       def rename_selected(new_title : String) : Nil
         row = @tree.selected_row
         return unless row
-        id = row.note.id
-        old_title = row.note.title
+        id = row.item.id
+        old_title = row.item.title
         return if old_title == new_title
         @notes.rename(id, new_title)
         push_edit(Edit.new(->{ @notes.rename(id, new_title) }, ->{ @notes.rename(id, old_title) }))
@@ -97,13 +97,13 @@ module Burl
       def indent_selected : Nil
         row = @tree.selected_row
         return unless row
-        siblings = @notes.children(row.note.parent_id)
-        idx = siblings.index { |n| n.id == row.note.id }
+        siblings = @notes.children(row.item.parent_id)
+        idx = siblings.index { |n| n.id == row.item.id }
         return unless idx && idx > 0
         new_parent = siblings[idx - 1]
-        perform_move(row.note, new_parent.id, @notes.next_sort_key(new_parent.id))
+        perform_move(row.item, new_parent.id, @notes.next_sort_key(new_parent.id))
         @tree.expand(new_parent.id)
-        @tree.select_note(row.note.id)
+        @tree.select_item(row.item.id)
       end
 
       # Shift-Tab: outdent -- the selected row becomes its parent's next
@@ -112,7 +112,7 @@ module Burl
       def outdent_selected : Nil
         row = @tree.selected_row
         return unless row
-        parent_id = row.note.parent_id
+        parent_id = row.item.parent_id
         return unless parent_id
         parent = @notes.find(parent_id)
         return unless parent
@@ -120,8 +120,8 @@ module Burl
         idx = grandparent_siblings.index { |n| n.id == parent.id }
         following_key = (idx && grandparent_siblings[idx + 1]?) ? grandparent_siblings[idx + 1].sort_key : nil
         key = @notes.sort_key_between(parent.sort_key, following_key)
-        perform_move(row.note, parent.parent_id, key)
-        @tree.select_note(row.note.id)
+        perform_move(row.item, parent.parent_id, key)
+        @tree.select_item(row.item.id)
       end
 
       # General reparent/reorder -- the hook a future drag-to-re-parent
@@ -136,7 +136,7 @@ module Burl
       def move_selected_to(new_parent_id : Int64?, sort_key : Float64) : Nil
         row = @tree.selected_row
         return unless row
-        perform_move(row.note, new_parent_id, sort_key)
+        perform_move(row.item, new_parent_id, sort_key)
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's
@@ -149,7 +149,7 @@ module Burl
       def delete_selected : Nil
         row = @tree.selected_row
         return unless row
-        note = row.note
+        note = row.item
         captured = [note] + @notes.subtree(note.id, UNBOUNDED_DEPTH)
         id = note.id
         @notes.delete(id)
@@ -199,7 +199,7 @@ module Burl
       end
 
       private def refresh : Nil
-        @tree.replace_notes(@notes.all)
+        @tree.replace_items(@notes.all)
       end
     end
   end

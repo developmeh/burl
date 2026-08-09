@@ -12,6 +12,10 @@ shards:
     git: https://github.com/sol-vin/raylib-cr.git
     version: 6.0+git.commit.efaf862aa45a3b0f76b2a27f7b7968feb2c469e5
 
+  raylib-widgets:
+    path: ../raylib-widgets
+    version: 0.1.0
+
   sqlite3:
     git: https://github.com/crystal-lang/crystal-sqlite3.git
     version: 0.23.0

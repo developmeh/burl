@@ -33,3 +33,14 @@ renaming	expand-all,down,rename
 body-open	expand-all,edit-body
 body-open-nested	expand-all,down,down,down,edit-body
 body-closed-again	expand-all,edit-body,escape
+
+# Mouse (this session) — `click:x:y` calls the same `handle_tree_click`
+# a real mouse press does (see ui.cr), not a back door. Colon, not comma,
+# between the coordinates -- the outer script splits on comma, so a step
+# containing one would silently fragment (found by running the first
+# attempt at this exact scenario, not by reading it). Coordinates are
+# against the demo tree's default (collapsed) layout: row 0 ("Welcome",
+# has children) spans y 8-30 with its marker in x 0-16; row 1 ("Second
+# root note", no children) spans y 30-52.
+click-selects-second-root	click:100:35
+click-toggles-expand	click:8:15

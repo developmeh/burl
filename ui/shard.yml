@@ -21,6 +21,12 @@ dependencies:
   # service ui/ talks to over a wire protocol.
   burl-backend:
     path: ../backend
+  # TreeView/TextEditor/Splitter/Scrollbar/PopupMenu -- raylib-cr/raygui
+  # gaps burl needed, none of them actually burl-specific. Pulled out
+  # into its own zero-dependency shard once that became obvious; see its
+  # own shard.yml.
+  raylib-widgets:
+    path: ../raylib-widgets
 
 crystal: ">= 1.14.0"
 

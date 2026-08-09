@@ -3,7 +3,7 @@ require "../src/burl_ui/edit_controller"
 
 private def controller_over(db : Burl::Database) : Burl::UI::EditController
   notes = Burl::Notes.new(db.db)
-  tree = Burl::UI::TreeView.new(notes.all)
+  tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
   Burl::UI::EditController.new(notes, tree)
 end
 
@@ -13,8 +13,8 @@ describe Burl::UI::EditController do
       ctl = controller_over(db)
       note = ctl.create_sibling_after_selected("Root")
       note.should_not be_nil
-      ctl.tree.visible_rows.map(&.note.title).should eq(["Root"])
-      ctl.tree.selected_row.try(&.note.id).should eq(note.not_nil!.id)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root"])
+      ctl.tree.selected_row.try(&.item.id).should eq(note.not_nil!.id)
     end
   end
 
@@ -23,15 +23,15 @@ describe Burl::UI::EditController do
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A")
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(a.id)
+      tree.select_item(a.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       inserted = ctl.create_sibling_after_selected("B")
 
       rows = ctl.tree.visible_rows
-      rows.map(&.note.title).should eq(["Root", "A", "B"])
+      rows.map(&.item.title).should eq(["Root", "A", "B"])
       inserted.not_nil!.parent_id.should eq(root.id)
     end
   end
@@ -40,15 +40,15 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       child = ctl.create_child_of_selected("Child")
 
       ctl.tree.expanded?(root.id).should be_true
-      ctl.tree.visible_rows.map(&.note.title).should eq(["Root", "Child"])
-      ctl.tree.selected_row.try(&.note.id).should eq(child.not_nil!.id)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "Child"])
+      ctl.tree.selected_row.try(&.item.id).should eq(child.not_nil!.id)
     end
   end
 
@@ -56,13 +56,13 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Old")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.rename_selected("New")
 
-      ctl.tree.visible_rows.map(&.note.title).should eq(["New"])
+      ctl.tree.visible_rows.map(&.item.title).should eq(["New"])
     end
   end
 
@@ -72,16 +72,16 @@ describe Burl::UI::EditController do
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A", sort_key: 1.0)
       b = notes.create(root.id, "B", sort_key: 2.0)
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(b.id)
+      tree.select_item(b.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.indent_selected
 
       notes.find(b.id).try(&.parent_id).should eq(a.id)
       ctl.tree.expanded?(a.id).should be_true
-      ctl.tree.visible_rows.map(&.note.title).should eq(["Root", "A", "B"])
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "B"])
     end
   end
 
@@ -90,9 +90,9 @@ describe Burl::UI::EditController do
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A")
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(a.id)
+      tree.select_item(a.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.indent_selected
@@ -108,9 +108,9 @@ describe Burl::UI::EditController do
       root = notes.create(nil, "Root")
       child = notes.create(root.id, "Child")
       trailing_root = notes.create(nil, "Trailing root", sort_key: root.sort_key + 10.0)
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(child.id)
+      tree.select_item(child.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.outdent_selected
@@ -126,8 +126,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.outdent_selected
@@ -142,9 +142,9 @@ describe Burl::UI::EditController do
       root = notes.create(nil, "Root")
       child = notes.create(root.id, "Child")
       grandchild = notes.create(child.id, "Grandchild")
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(child.id)
+      tree.select_item(child.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.delete_selected
@@ -162,9 +162,9 @@ describe Burl::UI::EditController do
       root = notes.create(nil, "Root")
       child = notes.create(root.id, "Child", body: "child body")
       grandchild = notes.create(child.id, "Grandchild")
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(child.id)
+      tree.select_item(child.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.delete_selected
@@ -185,8 +185,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       created = ctl.create_child_of_selected("Child").not_nil!
@@ -203,8 +203,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Old")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.rename_selected("New")
@@ -222,9 +222,9 @@ describe Burl::UI::EditController do
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A", sort_key: 1.0)
       b = notes.create(root.id, "B", sort_key: 2.0)
-      tree = Burl::UI::TreeView.new(notes.all)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
-      tree.select_note(b.id)
+      tree.select_item(b.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.indent_selected
@@ -242,8 +242,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      tree = Burl::UI::TreeView.new(notes.all)
-      tree.select_note(root.id)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
       ctl = Burl::UI::EditController.new(notes, tree)
 
       ctl.rename_selected("First")

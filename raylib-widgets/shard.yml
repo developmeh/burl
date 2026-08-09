@@ -1,0 +1,23 @@
+name: raylib-widgets
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+description: >
+  Immediate-mode UI widgets for raylib-cr/raygui that neither provides --
+  a virtualised outline tree, a hand-built text editor (cursor, selection,
+  word wrap, undo, clipboard), and interaction primitives (draggable
+  splitter, scrollbar, popup menu). Zero dependencies, including on
+  raylib-cr itself: every widget's actual logic (hit-testing, layout,
+  state transitions) is plain Crystal over plain records, deliberately
+  kept independent of any renderer -- callers own drawing, the same
+  "virtualising is the caller's job" split every widget here documents on
+  itself. This makes every widget testable with `crystal spec` alone, no
+  GPU, no display, no raylib link step. Pulled out of burl
+  (github.com/ninjapanzer/burl) once it became clear this part of that
+  project had no burl-specific code in it at all.
+
+crystal: ">= 1.14.0"
+
+license: MIT

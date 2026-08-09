@@ -1,24 +1,23 @@
 require "./spec_helper"
-require "../src/burl_ui/text_editor"
 
-private alias Pos = Burl::UI::TextEditor::Pos
+private alias Pos = RaylibWidgets::TextEditor::Pos
 
-describe Burl::UI::TextEditor do
+describe RaylibWidgets::TextEditor do
   it "round-trips text through lines" do
-    ed = Burl::UI::TextEditor.new("first\nsecond\nthird")
+    ed = RaylibWidgets::TextEditor.new("first\nsecond\nthird")
     ed.line_count.should eq(3)
     ed.line(1).should eq("second")
     ed.text.should eq("first\nsecond\nthird")
   end
 
   it "starts with the cursor at the very beginning" do
-    ed = Burl::UI::TextEditor.new("abc")
+    ed = RaylibWidgets::TextEditor.new("abc")
     ed.cursor.should eq(Pos.new(0, 0))
   end
 
   describe "movement" do
     it "moves left and right within and across lines" do
-      ed = Burl::UI::TextEditor.new("ab\ncd")
+      ed = RaylibWidgets::TextEditor.new("ab\ncd")
       ed.move_right
       ed.move_right
       ed.cursor.should eq(Pos.new(0, 2))
@@ -29,7 +28,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "does nothing moving left at the very start or right at the very end" do
-      ed = Burl::UI::TextEditor.new("ab")
+      ed = RaylibWidgets::TextEditor.new("ab")
       ed.move_left
       ed.cursor.should eq(Pos.new(0, 0))
       ed.move_right
@@ -39,7 +38,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "moves home and end" do
-      ed = Burl::UI::TextEditor.new("hello")
+      ed = RaylibWidgets::TextEditor.new("hello")
       ed.move_right
       ed.move_right
       ed.move_end
@@ -48,19 +47,40 @@ describe Burl::UI::TextEditor do
       ed.cursor.should eq(Pos.new(0, 0))
     end
 
+    it "move_to jumps directly to an arbitrary position" do
+      ed = RaylibWidgets::TextEditor.new("abc\ndef")
+      ed.move_to(Pos.new(1, 2))
+      ed.cursor.should eq(Pos.new(1, 2))
+    end
+
+    it "move_to clamps row and col into range" do
+      ed = RaylibWidgets::TextEditor.new("ab\ncdef")
+      ed.move_to(Pos.new(99, 99))
+      ed.cursor.should eq(Pos.new(1, 4)) # last row, clamped to its length
+      ed.move_to(Pos.new(0, 99))
+      ed.cursor.should eq(Pos.new(0, 2)) # row 0 clamped to its own length
+    end
+
+    it "move_to with extending: true extends the selection" do
+      ed = RaylibWidgets::TextEditor.new("hello world")
+      3.times { ed.move_right }
+      ed.move_to(Pos.new(0, 8), extending: true)
+      ed.selected_text.should eq("lo wo")
+    end
+
     it "moves up/down across wrapped visual lines, not just logical ones" do
       # "one two three" wrapped at width 8 -> "one two " / "three" (see
       # the wrapping spec below for the exact split); moving down from
       # inside the first visual segment should land in the second.
-      ed = Burl::UI::TextEditor.new("one two three")
+      ed = RaylibWidgets::TextEditor.new("one two three")
       3.times { ed.move_right } # cursor at col 3, inside "one "
       ed.move_down(8)
-      ed.cursor.row.should eq(0) # still logical row 0 -- one long wrapped line
+      ed.cursor.row.should eq(0)  # still logical row 0 -- one long wrapped line
       ed.cursor.col.should be > 7 # moved into the second visual segment
     end
 
     it "keeps a sticky desired column across multiple vertical moves" do
-      ed = Burl::UI::TextEditor.new("longer line\nhi\nlonger line")
+      ed = RaylibWidgets::TextEditor.new("longer line\nhi\nlonger line")
       5.times { ed.move_right } # col 5 on "longer line"
       ed.move_down(80)
       ed.cursor.should eq(Pos.new(1, 2)) # clamped to "hi"'s length
@@ -71,13 +91,13 @@ describe Burl::UI::TextEditor do
 
   describe "selection" do
     it "has no selection until movement extends it" do
-      ed = Burl::UI::TextEditor.new("hello")
+      ed = RaylibWidgets::TextEditor.new("hello")
       ed.selecting?.should be_false
       ed.selection_range.should be_nil
     end
 
     it "extends a selection across characters and reports it normalized" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       5.times { ed.move_right }
       3.times { ed.move_right(extending: true) }
       ed.selected_text.should eq(" wo")
@@ -87,7 +107,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "clears the selection on a plain (non-extending) move" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       3.times { ed.move_right(extending: true) }
       ed.selecting?.should be_true
       ed.move_right
@@ -95,7 +115,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "spans multiple lines" do
-      ed = Burl::UI::TextEditor.new("abc\ndef")
+      ed = RaylibWidgets::TextEditor.new("abc\ndef")
       2.times { ed.move_right }
       # From (0,2): ->(0,3) ->(1,0) [crossing the newline is one step] ->(1,1)
       3.times { ed.move_right(extending: true) }
@@ -105,7 +125,7 @@ describe Burl::UI::TextEditor do
 
   describe "editing" do
     it "inserts typed characters at the cursor" do
-      ed = Burl::UI::TextEditor.new("ac")
+      ed = RaylibWidgets::TextEditor.new("ac")
       ed.move_right
       ed.insert_char('b')
       ed.text.should eq("abc")
@@ -113,7 +133,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "splits a line on newline and moves the cursor to the new line's start" do
-      ed = Burl::UI::TextEditor.new("abcd")
+      ed = RaylibWidgets::TextEditor.new("abcd")
       2.times { ed.move_right }
       ed.insert_newline
       ed.text.should eq("ab\ncd")
@@ -121,7 +141,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "pastes multi-line text, splicing it into the current line" do
-      ed = Burl::UI::TextEditor.new("start-end")
+      ed = RaylibWidgets::TextEditor.new("start-end")
       5.times { ed.move_right } # after "start"
       ed.insert_text("1\n2\n3")
       ed.text.should eq("start1\n2\n3-end")
@@ -129,7 +149,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "deletes backward, joining lines at a line start" do
-      ed = Burl::UI::TextEditor.new("ab\ncd")
+      ed = RaylibWidgets::TextEditor.new("ab\ncd")
       ed.move_down(80)
       ed.delete_backward
       ed.text.should eq("abcd")
@@ -137,7 +157,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "deletes forward, joining lines at a line end" do
-      ed = Burl::UI::TextEditor.new("ab\ncd")
+      ed = RaylibWidgets::TextEditor.new("ab\ncd")
       ed.move_end
       ed.delete_forward
       ed.text.should eq("abcd")
@@ -145,7 +165,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "deletes an active selection instead of a single character" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       5.times { ed.move_right }
       6.times { ed.move_right(extending: true) }
       ed.delete_backward
@@ -154,7 +174,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "typing over a selection replaces it" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       6.times { ed.move_right }
       5.times { ed.move_right(extending: true) }
       ed.insert_char('!')
@@ -164,7 +184,7 @@ describe Burl::UI::TextEditor do
 
   describe "undo/redo" do
     it "coalesces a run of typed characters into a single undo step" do
-      ed = Burl::UI::TextEditor.new("")
+      ed = RaylibWidgets::TextEditor.new("")
       "abc".each_char { |c| ed.insert_char(c) }
       ed.text.should eq("abc")
       ed.undo
@@ -172,7 +192,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "does not coalesce typing across a cursor move" do
-      ed = Burl::UI::TextEditor.new("")
+      ed = RaylibWidgets::TextEditor.new("")
       ed.insert_char('a')
       ed.move_left
       ed.insert_char('b')
@@ -184,7 +204,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "gives delete its own undo boundary, separate from typing" do
-      ed = Burl::UI::TextEditor.new("")
+      ed = RaylibWidgets::TextEditor.new("")
       ed.insert_char('a')
       ed.insert_char('b')
       ed.delete_backward
@@ -196,7 +216,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "redoes after an undo, and drops redo history on a new edit" do
-      ed = Burl::UI::TextEditor.new("")
+      ed = RaylibWidgets::TextEditor.new("")
       ed.insert_char('a')
       ed.undo
       ed.can_redo?.should be_true
@@ -212,14 +232,14 @@ describe Burl::UI::TextEditor do
 
   describe "wrapping" do
     it "keeps a short line as a single segment" do
-      ed = Burl::UI::TextEditor.new("hi")
+      ed = RaylibWidgets::TextEditor.new("hi")
       wrapped = ed.wrapped_lines(10)
       wrapped.size.should eq(1)
       wrapped[0].text.should eq("hi")
     end
 
     it "wraps at the last space within the width, keeping the space in the earlier segment" do
-      ed = Burl::UI::TextEditor.new("one two three")
+      ed = RaylibWidgets::TextEditor.new("one two three")
       wrapped = ed.wrapped_lines(8)
       wrapped.map(&.text).should eq(["one two ", "three"])
       # Segments must tile the line exactly: concatenation round-trips.
@@ -227,14 +247,14 @@ describe Burl::UI::TextEditor do
     end
 
     it "hard-breaks a single word longer than the width" do
-      ed = Burl::UI::TextEditor.new("supercalifragilistic")
+      ed = RaylibWidgets::TextEditor.new("supercalifragilistic")
       wrapped = ed.wrapped_lines(6)
       wrapped.map(&.text).join.should eq("supercalifragilistic")
       wrapped.first.text.size.should eq(6)
     end
 
     it "maps a screen row/col back to the right logical position" do
-      ed = Burl::UI::TextEditor.new("one two three")
+      ed = RaylibWidgets::TextEditor.new("one two three")
       pos = ed.position_at(8, 1, 2) # second visual row ("three"), col 2
       pos.should eq(Pos.new(0, 8 + 2))
     end
@@ -242,7 +262,7 @@ describe Burl::UI::TextEditor do
 
   describe "clipboard" do
     it "copies the selection without deleting it" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       6.times { ed.move_right }
       5.times { ed.move_right(extending: true) }
       ed.copy
@@ -253,7 +273,7 @@ describe Burl::UI::TextEditor do
     end
 
     it "cuts the selection, removing it and storing it for paste" do
-      ed = Burl::UI::TextEditor.new("hello world")
+      ed = RaylibWidgets::TextEditor.new("hello world")
       6.times { ed.move_right }
       5.times { ed.move_right(extending: true) }
       ed.cut
