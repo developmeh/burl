@@ -1,0 +1,110 @@
+require "json"
+require "./app_draw"
+
+module Burl
+  module UI
+    # `BURL_UI_MANIFEST` support (ADR-0013), split out from `app_draw.cr`
+    # since it's purely render-harness plumbing, not app behaviour --
+    # reopens `App` for the same reason `app_draw.cr` does: everything
+    # here is state `#draw` just finished computing for the frame that
+    # was actually photographed.
+    class App
+      # Writes a JSON record of what `#draw` actually drew for the
+      # captured frame: every row's text, depth, marker and selection
+      # state, plus the exact rectangles each occupies.
+      #
+      # This is the scene graph a vision model would otherwise have to
+      # infer from the pixels. `ui.cr` owns the renderer, so it can be
+      # emitted as ground truth instead — and the geometry is measured
+      # with raylib's own `MeasureText` rather than recomputed from a
+      # second guess at the layout, so the manifest cannot disagree with
+      # the pixels about *where* things are. That is what makes it
+      # usable as a map for the region rules in `ui/spec/render/rules.cr`.
+      #
+      # Call after the window has closed and one last time from `#draw`'s
+      # last frame -- `ui.cr` writes this from the records captured on
+      # the frame that was actually photographed, so the manifest and
+      # the PNG describe the same frame rather than two adjacent ones.
+      def write_manifest(path : String) : Nil
+        colour = ->(c : Raylib::Color) { [c.r.to_i, c.g.to_i, c.b.to_i] }
+        File.write(path, JSON.build(indent: "  ") do |j|
+          j.object do
+            j.field "window" { j.object { j.field "w", @window_w; j.field "h", @window_h } }
+            j.field "panel" do
+              j.object do
+                j.field "x", PANEL_X; j.field "y", PANEL_Y
+                j.field "w", @panel_w; j.field "h", @panel_h
+              end
+            end
+            # Emitted rather than hardcoded in the rule checker: a theme
+            # change should not quietly turn every colour assertion into
+            # a lie.
+            j.field "colors" do
+              j.object do
+                j.field "background" { j.array { colour.call(BACKGROUND).each { |v| j.number v } } }
+                j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
+              end
+            end
+            # Every region this frame is allowed to have drawn into. The
+            # "no ink outside" rule tests against the union of these
+            # rather than one panel, because D4 made the window
+            # genuinely multi-pane — tree, divider, and (only in
+            # EditBody mode) the body editor. A new pane that forgets to
+            # declare itself here fails that rule, which is the intended
+            # pressure: regions are a claim about the layout, and the
+            # pixels are what audits the claim.
+            j.field "regions" do
+              j.array do
+                emit_region = ->(name : String, x : Int32, y : Int32, w : Int32, h : Int32) do
+                  j.object do
+                    j.field "name", name
+                    j.field "bbox" { j.array { [x, y, w, h].each { |v| j.number v } } }
+                  end
+                  nil
+                end
+                emit_region.call("tree", 0, 0, @tree_pane_width, @window_h)
+                # Two pixels wide for a one-pixel line: `draw_line(380, ...)`
+                # actually rasterises at x=379 here, and which side of
+                # the coordinate a thin line lands on is a GL/driver
+                # detail rather than something raylib pins down.
+                # Spanning both keeps the "divider is drawn" rule
+                # meaningful (it still fails outright if the line
+                # disappears) without asserting a rasterisation
+                # convention we do not control. Measured, not assumed.
+                emit_region.call("divider", @tree_pane_width - 1, 0, 2, @window_h)
+                if @mode == Mode::EditBody
+                  emit_region.call("body", @body_pane_x, 0, @body_pane_width, @window_h)
+                end
+              end
+            end
+            j.field "mode", @mode.to_s
+            j.field "body_lines", @body_lines
+            j.field "selected", @tree.selected
+            j.field "rows" do
+              j.array do
+                @drawn_rows.each do |r|
+                  j.object do
+                    j.field "index", r.index
+                    j.field "depth", r.depth
+                    j.field "marker", r.marker
+                    j.field "title", r.title
+                    j.field "text", r.text
+                    j.field "selected", r.selected
+                    j.field "rendered_as", r.rendered_as
+                    j.field "text_bbox" do
+                      j.array { [r.text_x, r.text_y, r.text_w, r.text_h].each { |v| j.number v } }
+                    end
+                    j.field "band_bbox" do
+                      j.array { [r.band_x, r.band_y, r.band_w, r.band_h].each { |v| j.number v } }
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end)
+        puts "burl: wrote manifest #{path} (#{@drawn_rows.size} rows)"
+      end
+    end
+  end
+end

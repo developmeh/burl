@@ -1,0 +1,109 @@
+require "./app"
+
+module Burl
+  module UI
+    # Drawing, split from `app.cr`'s state/input into its own file --
+    # reopens `App` rather than taking it as a parameter, since every
+    # value here (`@tree`, `@mode`, `@tree_pane_width`, ...) is instance
+    # state `#update` (in `app.cr`) just finished computing for this
+    # exact frame.
+    class App
+      # One drawn tree row's ground truth, recorded at the moment it's
+      # actually drawn -- what `app_manifest.cr` reports as the render
+      # harness's manifest (ADR-0013), not reconstructed afterwards from
+      # tree state, so the manifest cannot disagree with the pixels
+      # about *where* things are.
+      record DrawnRow,
+        index : Int32,
+        depth : Int32,
+        marker : String,
+        title : String,
+        text : String,
+        selected : Bool,
+        rendered_as : String,
+        text_x : Int32,
+        text_y : Int32,
+        text_w : Int32,
+        text_h : Int32,
+        band_x : Int32,
+        band_y : Int32,
+        band_w : Int32,
+        band_h : Int32
+
+      # Draws the tree pane, the divider, and (in `EditBody` mode) the
+      # body pane -- everything between `Raylib.begin_drawing` and
+      # `Raylib.end_drawing`, which `ui.cr` itself brackets this call
+      # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
+      # to report afterwards.
+      def draw : Nil
+        rows = @tree.visible_rows
+        selected = @tree.selected
+        # Keep the selected row inside the visible window -- the
+        # "virtualised" half of D2, delegated to `Scrollbar#ensure_visible`
+        # rather than hand-rolled. `update` first so a resize or an edit
+        # that changed the row count re-clamps `tree_scroll.offset`
+        # before anything reads it this frame.
+        @tree_scroll.update(rows.size, @visible_rows)
+        @tree_scroll.ensure_visible(selected)
+        scroll_offset = @tree_scroll.offset
+
+        @drawn_rows.clear
+        rows.each_with_index do |row, i|
+          next if i < scroll_offset || i >= scroll_offset + @visible_rows
+          y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
+          marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
+          text = "#{"  " * row.depth}#{marker}#{row.item.title}"
+          if i == selected
+            Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
+          end
+          if @mode == Mode::Rename && i == selected
+            bounds = Raylib::Rectangle.new(x: TEXT_X, y: y - 2, width: @tree_pane_width - 20, height: ROW_HEIGHT)
+            Raygui.text_box(bounds, @rename_buffer.to_unsafe.as(Pointer(LibC::Char)), RENAME_BUFFER_SIZE, true)
+          else
+            Raylib.draw_text(text, TEXT_X, y, FONT_SIZE, Raylib::BLACK)
+          end
+
+          # `rendered_as` distinguishes the ordinary text row from the
+          # raygui text box that replaces it during a rename: they
+          # occupy the same band but look nothing alike, so a region
+          # rule that assumed "text" for both would assert the wrong
+          # thing about half of them.
+          renaming = @mode == Mode::Rename && i == selected
+          @drawn_rows << DrawnRow.new(
+            index: i, depth: row.depth, marker: marker.strip, title: row.item.title,
+            text: text, selected: i == selected,
+            rendered_as: renaming ? "text_box" : "text",
+            text_x: TEXT_X, text_y: y,
+            text_w: renaming ? @tree_pane_width - 20 : Raylib.measure_text(text, FONT_SIZE),
+            text_h: renaming ? ROW_HEIGHT : FONT_SIZE,
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+        end
+
+        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
+
+        @body_lines = 0
+        return unless @mode == Mode::EditBody
+
+        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        @body_lines = wrapped.size
+        cursor_idx = @body_editor.visual_index_of(@body_editor.cursor, wrapped) || 0
+        # The body pane drew every wrapped line unconditionally before
+        # this session -- harmless with the demo seed's short bodies, a
+        # real bug the moment a body actually grew past the window. Now
+        # virtualised the same way the tree pane always was.
+        @body_scroll.update(wrapped.size, @visible_rows)
+        @body_scroll.ensure_visible(cursor_idx)
+        wrapped.each_with_index do |wl, i|
+          next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
+          y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
+          if i == cursor_idx
+            cursor_col = @body_editor.cursor.col - wl.start_col
+            cursor_x = @body_pane_x + cursor_col * 10
+            Raylib.draw_rectangle(cursor_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+          end
+          Raylib.draw_text(wl.text, @body_pane_x, y, FONT_SIZE, Raylib::DARKGRAY)
+        end
+      end
+    end
+  end
+end

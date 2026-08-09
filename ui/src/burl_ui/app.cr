@@ -1,0 +1,443 @@
+require "raylib-cr"
+require "raylib-cr/raygui"
+require "burl-backend/burl"
+require "raylib-widgets/tree_view"
+require "raylib-widgets/text_editor"
+require "raylib-widgets/splitter"
+require "raylib-widgets/scrollbar"
+require "./edit_controller"
+require "./autosaver"
+
+module Burl
+  module UI
+    # Everything `ui.cr`'s frame loop needs between one frame and the
+    # next: which mode it's in, the tree/body widgets, the mouse/scroll
+    # state, the layout numbers recomputed every frame. Pulled out of
+    # `ui.cr` into its own class specifically because Crystal does not
+    # share top-level local variables across `require`d files (checked,
+    # not assumed) -- the ~15 loose locals this used to be (`mode`,
+    # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
+    # else to go if `ui.cr` itself was ever going to shrink below one
+    # file holding the whole app.
+    #
+    # `app.cr`/`app_draw.cr`/`app_manifest.cr` all reopen this one class
+    # rather than each owning a fragment of unrelated state -- this file
+    # is construction, the keyboard/mouse-model action table, and per-
+    # frame input handling; `app_draw.cr` is drawing; `app_manifest.cr`
+    # is the ADR-0013 render-harness support. `ui.cr` itself is left as
+    # a thin entrypoint: env vars, window setup, the frame loop's own
+    # begin/end-drawing bracket, nothing else.
+    class App
+      enum Mode
+        Tree
+        Rename
+        EditBody
+      end
+
+      ROW_HEIGHT = 22
+      # Where the tree/body split starts -- `Splitter` (raylib-widgets)
+      # owns this at runtime, but the render harness's committed goldens
+      # were all recorded with the divider here, so moving this default
+      # would be a silent break of every one of them, not just a number.
+      INITIAL_TREE_PANE_WIDTH = 380
+      DIVIDER_GAP             =  20 # px between the divider and the body pane's left edge
+      RENAME_BUFFER_SIZE      = 256
+
+      # Layout constants that don't depend on window size at all --
+      # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
+      # per-frame recompute in `#update`), so those are instance
+      # variables, not constants here.
+      PANEL_X   =  4
+      PANEL_Y   =  8
+      TEXT_X    = 10
+      TEXT_TOP  = 10
+      FONT_SIZE = 18
+
+      BACKGROUND = Raylib::RAYWHITE
+      HIGHLIGHT  = Raylib::SKYBLUE
+
+      getter mode : Mode
+      getter tree : RaylibWidgets::TreeView(Note)
+      getter body_editor : RaylibWidgets::TextEditor
+      getter rename_buffer : Bytes
+
+      # Layout, recomputed every frame by `#update` -- `app_draw.cr` and
+      # `app_manifest.cr` both read these afterwards, so they have to be
+      # instance state, not method-locals of `#update` itself.
+      getter frame : Int32 = 0
+      getter window_w : Int32 = 800
+      getter window_h : Int32 = 450
+      getter tree_pane_width : Int32
+      getter panel_w : Int32
+      getter panel_h : Int32 = 0
+      getter body_pane_x : Int32
+      getter body_pane_width : Int32 = 0
+      getter body_wrap_columns : Int32 = 48
+      getter visible_rows : Int32 = 0
+
+      @ctrl_down : Proc(Bool)
+      @shift_down : Proc(Bool)
+      @actions : Hash(String, Proc(Nil))
+
+      def initialize(@notes : Notes, @db : Database)
+        @tree = RaylibWidgets::TreeView(Note).new(@notes.all)
+        @ctl = EditController.new(@notes, @tree)
+        @mode = Mode::Tree
+        @rename_buffer = Bytes.new(RENAME_BUFFER_SIZE, 0_u8)
+        @body_editor = RaylibWidgets::TextEditor.new
+        @body_note_id = nil.as(Int64?)
+
+        # Mouse widgets (raylib-widgets): the divider drag, and the
+        # tree/body panes' scroll position. Both start life owning
+        # exactly the fixed values `ui.cr` used to hardcode (380, and
+        # the keep-selection-visible arithmetic that used to be inlined
+        # in the draw loop), so a default run's first frame is pixel-
+        # identical to before either widget existed -- verified by the
+        # unchanged golden images, not assumed.
+        @splitter = RaylibWidgets::Splitter.new(position: INITIAL_TREE_PANE_WIDTH, min: 200, max: 700)
+        @tree_scroll = RaylibWidgets::Scrollbar.new
+        @body_scroll = RaylibWidgets::Scrollbar.new
+
+        # Two-tier autosave (HANDOFF.md's previously-open question): a
+        # short debounce flushes the in-memory `TextEditor` buffer into
+        # `Notes#set_body` -- a single cheap `UPDATE`, WAL-protected the
+        # instant it runs -- so an in-progress edit doesn't sit undurable
+        # in memory for minutes just because the user hasn't pressed
+        # Escape yet. A longer debounce drives the actual `Database#save`
+        # (WAL checkpoint + lean-tail ZIP rebuild), which is O(every
+        # note) and not worth paying on every keystroke now that WAL
+        # (not `#save`) is what makes committed writes crash-safe --
+        # `#save`'s remaining job is keeping the derived tail fresh and
+        # bounding WAL file growth.
+        @body_autosaver = Autosaver.new(idle_seconds: 1.5, max_interval_seconds: 15.0)
+        @tail_autosaver = Autosaver.new(idle_seconds: 5.0, max_interval_seconds: 60.0)
+
+        @tree_pane_width = INITIAL_TREE_PANE_WIDTH
+        @panel_w = @tree_pane_width - 8
+        @body_pane_x = @tree_pane_width + DIVIDER_GAP
+
+        # Populated by `#draw` (app_draw.cr), read by `#write_manifest`
+        # (app_manifest.cr) -- declared here rather than in either of
+        # those so a run that closes before ever drawing a frame still
+        # leaves them defined.
+        @drawn_rows = [] of DrawnRow
+        @body_lines = 0
+
+        @ctrl_down = -> { Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down? }
+        @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
+        @actions = build_actions
+      end
+
+      def dirty_needs_save? : Bool
+        @tail_autosaver.dirty?
+      end
+
+      def flush_body! : Nil
+        return unless id = @body_note_id
+        @notes.set_body(id, @body_editor.text)
+        @body_autosaver.saved
+        @tail_autosaver.edited
+      end
+
+      # Named UI actions.
+      #
+      # The keyboard bindings in `#update` and the scripted steps
+      # `#run_script` replays both dispatch through this one table, and
+      # that is the point of it: a harness that poked the widget through
+      # some private back door would be verifying a code path no user
+      # ever takes. Binding a key and making that behaviour testable are
+      # the same act here.
+      #
+      # Anything added to the keyboard model belongs here, and a render
+      # scenario naming it belongs in ui/spec/render/scenarios.tsv.
+      private def build_actions : Hash(String, Proc(Nil))
+        {
+          "up"    => ->{ @tree.move_selection(-1); nil },
+          "down"  => ->{ @tree.move_selection(1); nil },
+          "left"  => ->{ @tree.move_left; nil },
+          "right" => ->{ @tree.move_right; nil },
+
+          # D3 tree editing. The `tail_autosaver.edited` calls live here
+          # rather than at the binding sites, so a scripted run and a
+          # real keypress leave exactly the same state behind, autosave
+          # timers included.
+          "create-sibling" => ->{ @ctl.create_sibling_after_selected; @tail_autosaver.edited },
+          "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
+          "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
+          "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
+          "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
+          "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
+
+          "rename" => ->{
+            if row = @tree.selected_row
+              @mode = Mode::Rename
+              @rename_buffer.fill(0_u8)
+              title_bytes = row.item.title.to_slice
+              copy_len = Math.min(title_bytes.size, RENAME_BUFFER_SIZE - 1)
+              title_bytes[0, copy_len].copy_to(@rename_buffer)
+            end
+            nil
+          },
+
+          # D4. Opens the selected note's body in the editor pane — the
+          # only way a render scenario can reach the second pane at all.
+          "edit-body" => ->{
+            if row = @tree.selected_row
+              flush_body! if @mode == Mode::EditBody
+              @body_note_id = row.item.id
+              @body_editor = RaylibWidgets::TextEditor.new(row.item.body)
+              @mode = Mode::EditBody
+            end
+            nil
+          },
+
+          # "Exactly one way back from every state" (design 0003), so a
+          # scenario can exercise leaving a mode and not only entering it.
+          "escape" => ->{
+            flush_body! if @mode == Mode::EditBody
+            @mode = Mode::Tree
+            nil
+          },
+
+          # Not a keybinding — a harness convenience, so a scenario can
+          # reach a deep tree without spelling out a long path of arrow
+          # presses. Still goes through the same public expand API the
+          # right-arrow does.
+          "expand-all" => ->{
+            loop do
+              collapsed = @tree.visible_rows.select { |r| r.has_children && !r.expanded }
+              break if collapsed.empty?
+              collapsed.each { |r| @tree.expand(r.item.id) }
+            end
+            nil
+          },
+        }
+      end
+
+      # Mouse click on the tree pane at (`px`, `py`) -- a click in the
+      # marker column of a row that has children toggles expand/collapse,
+      # any other click on a row selects it. Real mouse handling (in
+      # `#update`) and `#run_script`'s `"click:x:y"` steps both call this
+      # directly, the same "one path, not a scripted-only back door" rule
+      # `build_actions` follows above, just not foldable into that table
+      # since it takes coordinates rather than being zero-argument.
+      def handle_tree_click(px : Int32, py : Int32) : Nil
+        return if py < PANEL_Y
+        row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
+        rows = @tree.visible_rows
+        return unless row = rows[row_index]?
+        marker_column_width = (row.depth + 1) * 2 * 8 # "  " per depth + the marker glyph, ~8px/char
+        if row.has_children && px < marker_column_width
+          @tree.toggle_expand(row.item.id)
+        else
+          @tree.select_index(row_index)
+        end
+      end
+
+      # Replays a comma-separated action list before the first frame is
+      # drawn, which is how a render scenario reaches a specific view
+      # without an interactive user. Safe to call before the window even
+      # opens: these mutate widget state only, and `#draw` is a pure
+      # function of that state. `"click:x:y"` steps call
+      # `handle_tree_click` directly rather than going through `actions`
+      # -- everything else here is zero-argument by design, and a click
+      # fundamentally isn't. Colon, not comma, between x and y -- the
+      # outer script itself splits on comma, so a step containing one
+      # would silently fragment into two garbage steps instead of one
+      # click. Found by running it: the first attempt used "click:x,y"
+      # and the harness caught it immediately as an IndexError, not a
+      # comment that would have caught it first.
+      def run_script(script : String) : Nil
+        script.split(',').each do |step|
+          step = step.strip
+          next if step.empty?
+          if step.starts_with?("click:")
+            x_s, y_s = step[6..].split(':')
+            handle_tree_click(x_s.to_i, y_s.to_i)
+            next
+          end
+          unless action = @actions[step]?
+            STDERR.puts "burl: unknown script action #{step.inspect}"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y"
+            Raylib.close_window
+            @db.close
+            exit 2
+          end
+          action.call
+        end
+      end
+
+      # One frame's worth of input handling plus the layout recompute
+      # every other method here depends on. Call once per frame, before
+      # `#draw`.
+      def update : Nil
+        @frame += 1
+
+        # Recomputed every frame, first, so both this frame's input
+        # handling (hit-testing a click, wrapping the body editor for
+        # Up/Down) and `#draw` use the same numbers -- resizing the OS
+        # window or dragging the divider takes effect on the very next
+        # frame, not with a one-frame lag against whichever one happened
+        # to read a stale value.
+        @window_w = Raylib.get_screen_width
+        @window_h = Raylib.get_screen_height
+        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
+        @tree_pane_width = @splitter.position
+        @panel_w = @tree_pane_width - 8
+        @visible_rows = {(@window_h - PANEL_Y) // ROW_HEIGHT, 1}.max
+        @panel_h = ROW_HEIGHT * @visible_rows
+        @body_pane_x = @tree_pane_width + DIVIDER_GAP
+        @body_pane_width = {@window_w - @body_pane_x, 1}.max
+        # Still not a real font metric (that needs Raylib.measure_text
+        # against whatever font/size settings eventually control, see
+        # HANDOFF.md) -- just no longer a flat constant blind to how wide
+        # the pane actually is. 10px/char matches the same ratio the
+        # cursor-position math in `app_draw.cr` already assumes.
+        @body_wrap_columns = {@body_pane_width // 10, 1}.max
+
+        case @mode
+        when Mode::Rename
+          update_rename
+        when Mode::EditBody
+          update_edit_body
+        else
+          update_tree
+        end
+
+        dt = Raylib.get_frame_time.to_f64
+        flush_body! if @body_autosaver.tick(dt)
+        if @tail_autosaver.tick(dt)
+          @db.save
+          @tail_autosaver.saved
+        end
+      end
+
+      private def update_rename : Nil
+        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          # rename_buffer is a fixed-capacity, null-padded C string
+          # buffer that GuiTextBox edits in place -- String.new stops at
+          # the first NUL.
+          title = String.new(@rename_buffer.to_unsafe.as(Pointer(UInt8)))
+          @ctl.rename_selected(title) unless title.empty?
+          @tail_autosaver.edited
+          @mode = Mode::Tree
+        elsif Raylib::KeyboardKey::Escape.pressed?
+          @mode = Mode::Tree
+        end
+      end
+
+      private def update_edit_body : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          flush_body!
+          @mode = Mode::Tree
+          return
+        end
+
+        text_before = @body_editor.text
+        extending = @shift_down.call
+        @body_editor.move_left(extending) if Raylib::KeyboardKey::Left.pressed?
+        @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
+        @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
+        @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
+        @body_editor.move_home(extending) if Raylib::KeyboardKey::Home.pressed?
+        @body_editor.move_end(extending) if Raylib::KeyboardKey::End.pressed?
+        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed?
+        @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
+        @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
+
+        # Click (or click-and-drag) to position the cursor --
+        # `TextEditor#position_at` already did the screen-row/col ->
+        # logical-position math and `#move_to` jumps the cursor there
+        # directly. A press sets the cursor; continuing to hold and move
+        # extends the selection to the new point the same way Shift-
+        # arrow does, since both are "move with extending: true" as far
+        # as `TextEditor` is concerned -- a drag has no selection logic
+        # of its own beyond that.
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        clicking = Raylib::MouseButton::Left.pressed?
+        dragging = Raylib::MouseButton::Left.down? && !clicking
+        if (clicking || dragging) && mx >= @body_pane_x && my >= TEXT_TOP
+          visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
+          visual_col = (mx - @body_pane_x) // 10
+          pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
+          @body_editor.move_to(pos, extending: dragging)
+        end
+        # Mouse wheel scrolls the body pane directly -- independent of
+        # where the cursor is, the same "wheel moves the view, arrows
+        # move the cursor" split every text editor makes.
+        wheel = Raylib.get_mouse_wheel_move
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
+
+        if @ctrl_down.call
+          if Raylib::KeyboardKey::Z.pressed?
+            @shift_down.call ? @body_editor.redo : @body_editor.undo
+          elsif Raylib::KeyboardKey::Y.pressed?
+            @body_editor.redo
+          elsif Raylib::KeyboardKey::C.pressed?
+            @body_editor.copy
+          elsif Raylib::KeyboardKey::X.pressed?
+            @body_editor.cut
+          elsif Raylib::KeyboardKey::V.pressed?
+            @body_editor.paste
+          end
+        else
+          # raylib queues typed characters separately from key-press
+          # events specifically so a caller can drain more than one per
+          # frame; GetCharPressed returns 0 once the queue is empty.
+          while (ch = Raylib.get_char_pressed) != 0
+            @body_editor.insert_char(ch.chr)
+          end
+        end
+
+        # A single before/after text compare per frame -- cheap at
+        # single-note-body scale (the same "not worth optimising
+        # further" call this codebase already makes elsewhere) -- is
+        # simpler and just as correct as threading an `edited` call
+        # through every one of the dozen call sites above, including
+        # undo/redo, which change the text without going through any
+        # single "this is an edit" chokepoint.
+        @body_autosaver.edited if @body_editor.text != text_before
+      end
+
+      private def update_tree : Nil
+        # Every tree-mode binding dispatches through `@actions` — see
+        # the note on `build_actions`. Anything reachable only by a
+        # direct call here is unreachable from a render scenario, and so
+        # goes unverified.
+        @actions["up"].call if Raylib::KeyboardKey::Up.pressed?
+        @actions["down"].call if Raylib::KeyboardKey::Down.pressed?
+        @actions["left"].call if Raylib::KeyboardKey::Left.pressed?
+        @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
+
+        # Click-to-select/expand and wheel scrolling -- `handle_tree_click`
+        # is the one code path both a real click and a `"click:x:y"`
+        # script step call, same reasoning as `build_actions` itself.
+        if Raylib::MouseButton::Left.pressed? && Raylib.get_mouse_x < @tree_pane_width
+          handle_tree_click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        end
+        wheel = Raylib.get_mouse_wheel_move
+        @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && Raylib.get_mouse_x < @tree_pane_width
+
+        if @ctrl_down.call
+          if Raylib::KeyboardKey::Z.pressed?
+            @shift_down.call ? @actions["redo"].call : @actions["undo"].call
+          elsif Raylib::KeyboardKey::Y.pressed?
+            @actions["redo"].call
+          elsif Raylib::KeyboardKey::E.pressed?
+            @actions["edit-body"].call
+          end
+        else
+          if Raylib::KeyboardKey::Enter.pressed?
+            @actions["create-sibling"].call
+          elsif Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed?
+            @actions["delete"].call
+          elsif Raylib::KeyboardKey::Tab.pressed?
+            @shift_down.call ? @actions["outdent"].call : @actions["indent"].call
+          elsif Raylib::KeyboardKey::F2.pressed?
+            @actions["rename"].call
+          end
+        end
+      end
+    end
+  end
+end
