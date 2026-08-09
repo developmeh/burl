@@ -204,11 +204,12 @@ nix run .#update-render-golden     # re-record, then review before committing
 ```
 
 **The rule that makes it worth anything**: scenario actions and keyboard
-bindings dispatch through the same `actions` table in `ui/src/ui.cr` —
-every tree-mode binding, D3's editing operations and D4's `edit-body`
-included. Add a key binding there and it is scriptable; add it anywhere
-else and the harness tests a path no user takes. New widgets should
-expose their behaviour the same way.
+bindings dispatch through the same `actions` table
+(`Burl::UI::App#build_actions`, `ui/src/burl_ui/app.cr` since the
+`ui.cr` split below) — every tree-mode binding, D3's editing operations
+and D4's `edit-body` included. Add a key binding there and it is
+scriptable; add it anywhere else and the harness tests a path no user
+takes. New widgets should expose their behaviour the same way.
 
 The manifest also declares the **regions** the frame may draw into
 (`tree`, `divider`, and `body` when the editor is open), and a rule
@@ -363,6 +364,51 @@ settings) pushes `app.cr` past a few hundred lines again, the same
 reopened-class pattern is the way to keep splitting it — e.g. a future
 `app_context_menu.cr`.
 
+## The body editor's cursor was visually broken — found by the user actually using it, not by any harness
+
+After the split above, the user asked to just run the app and reported
+"the text editor doesn't work." None of the 16 render scenarios caught
+it because none of them ever typed anything — `body-open`/
+`body-open-nested`/`body-closed-again` open the editor and stop, so the
+cursor never left column 0, which is exactly the one position a wrong
+per-character pixel width still gets right by accident.
+
+Root cause: `cursor_x` (in what's now `app_draw.cr`) computed the
+cursor's screen position as `body_pane_x + cursor_col * 10` — a flat
+10-pixels-per-character guess. raylib's default font is proportional
+(an 'i' is not as wide as a 'w'), so that guess drifts out of alignment
+with the real glyphs `Raylib.draw_text` actually renders. The same wrong
+assumption was used in reverse for click-to-position (`(mx - body_pane_x)
+// 10`), so mouse clicks landed on the wrong character too. Both existed
+before this session (`BODY_WRAP_COLUMNS`'s placeholder-ness was already
+flagged) but nothing had actually typed multiple characters into a live
+window and looked at the result until now — a mistake worth not
+repeating: "the manifest/render harness passes" and "a human looked at
+it" are not the same claim, and this bug is exactly the gap between them.
+
+Fixed properly, not patched around: both directions now use
+`Raylib.measure_text` against the real line text — `cursor_x` measures
+the actual prefix before the cursor, and a new `App#visual_column_for_pixel`
+(linear scan, `Raylib.measure_text` per candidate column — fine at
+editor-buffer-line scale) does the inverse for clicks. Verified with a
+new `BURL_UI_SCRIPT` primitive added specifically to make this
+reproducible without real X11 input: `"type:text"` calls
+`TextEditor#insert_char` per character, the same call a real keystroke
+makes. A new scenario, `typed-text` (`edit-body,type:hello world`),
+locks in the fix — reviewed by eye, cursor lands exactly between "world"
+and "Start", not two characters into it. All 17 scenarios (16 + this
+one) still pass, `crystal spec` still 21/21.
+
+**Still open**: `body_wrap_columns` (word-wrap width, not cursor
+position) is still the same `pane_width / 10` approximation — this fix
+only corrected pixel-exact positioning *within* a wrapped line, not
+*where* a line wraps in the first place. A long body could still wrap at
+a visually wrong column. Same underlying fix (measure real text instead
+of assuming a flat char width) would apply, just to `TreeView`/
+`TextEditor`'s wrap-width parameter instead of a draw-time pixel — left
+for the settings/font-metrics work in "Next" below, since it's the same
+"real font metrics" project either way.
+
 ## Next (carried forward)
 
 - **D5–D8** (attachments panel, search, links/backlinks over `Notes`,
@@ -390,10 +436,14 @@ reopened-class pattern is the way to keep splitting it — e.g. a future
   `.burl` — font size isn't document data), a small `Settings` struct,
   and a settings panel reusing the `PopupMenu` floating-panel mechanism
   once it exists. This is also what would finally turn
-  `body_wrap_columns` (in `ui.cr` — recomputed from the body pane's pixel
-  width each frame now, no longer the flat `48` constant it used to be,
-  but still a `pane_width / 10` guess, not a real `Raylib.measure_text`
-  measurement) into an actual font metric.
+  `body_wrap_columns` (in `app.cr` — recomputed from the body pane's
+  pixel width each frame, no longer the flat `48` constant it used to
+  be, but still a `pane_width / 10` guess for *where lines wrap*, not a
+  real `Raylib.measure_text` measurement) into an actual font metric.
+  Note this is a narrower gap than it used to be: cursor positioning
+  *within* a line was fixed for real this session (see "The body
+  editor's cursor was visually broken" above) — only wrap-column
+  placement still uses the approximation.
 - **The CPU bug** — see "Mouse input and raylib-widgets" above. Needs a
   real profiler, not another guess.
 - **Soft-wrap-aware Home/End** in `TextEditor` — currently logical-line
@@ -450,12 +500,6 @@ reopened-class pattern is the way to keep splitting it — e.g. a future
   `require "burl-backend/burl"` fine — both patterns are valid, the
   underscored-subdirectory one is not. Renaming the directory (not the
   require) fixed it.
-- **`mkShellNoCC` leaks to the host toolchain** — every devShell uses
-  `pkgs.mkShell`; keep it that way for new components.
-- **A single-header C library (raygui) needs its own compiled artifact
-  under nix** — nixpkgs shipping `raygui.h` does not mean there is
-  anything to link against; see "A real nix packaging gap" above before
-  adding a second such dependency and hitting the same surprise.
 - **`mkShellNoCC` leaks to the host toolchain** — every devShell uses
   `pkgs.mkShell`; keep it that way for new components.
 - **A single-header C library (raygui) needs its own compiled artifact

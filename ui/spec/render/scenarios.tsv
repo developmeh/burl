@@ -1,10 +1,11 @@
 # Render scenarios for the headless UI harness (ADR-0013).
 #
 # Format: <name><TAB><script>, where <script> is the comma-separated
-# action list handed to BURL_UI_SCRIPT. Action names come from the
-# `actions` table in ui/src/ui.cr — the same table the keyboard bindings
-# dispatch through, so a scenario exercises the real path, not a test-only
-# one. Use "-" for an empty script (the view as it opens).
+# action list handed to BURL_UI_SCRIPT. Action names come from
+# Burl::UI::App#build_actions (ui/src/burl_ui/app.cr) — the same table
+# the keyboard bindings dispatch through, so a scenario exercises the
+# real path, not a test-only one. Use "-" for an empty script (the view
+# as it opens).
 #
 # Each scenario renders one PNG and compares it against
 # ui/spec/render/golden/<name>.png. To add one: add a line here, then run
@@ -44,3 +45,15 @@ body-closed-again	expand-all,edit-body,escape
 # root note", no children) spans y 30-52.
 click-selects-second-root	click:100:35
 click-toggles-expand	click:8:15
+
+# `"type:text"` calls TextEditor#insert_char directly, one call per
+# character -- there's no way to script a real X11 keypress, so this is
+# the harness's own typing path (see App#run_script). This scenario
+# exists specifically because none of the body-* scenarios above ever
+# typed anything: they open the editor and stop, so the cursor never
+# leaves column 0 -- exactly the one case where the old flat px-per-char
+# cursor math and the new Raylib.measure_text-based version agree,
+# which is why a real typing bug (cursor rendered two characters into
+# the wrong word after typing "hello world") passed all 16 scenarios
+# clean and was only found by actually typing into the running app.
+typed-text	edit-body,type:hello world

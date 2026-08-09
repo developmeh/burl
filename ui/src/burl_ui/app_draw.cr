@@ -97,8 +97,17 @@ module Burl
           next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
           if i == cursor_idx
+            # Measured against the actual glyphs raylib is about to draw
+            # on the next line, not a flat px-per-char guess -- raylib's
+            # default font is proportional, and a flat divisor drifted
+            # the cursor a full character or more out of alignment with
+            # real text within a single short line. Found by actually
+            # typing into the editor and looking at the result, not by
+            # reading the math (see `App#visual_column_for_pixel`, which
+            # does the same measurement in the other direction for
+            # clicks).
             cursor_col = @body_editor.cursor.col - wl.start_col
-            cursor_x = @body_pane_x + cursor_col * 10
+            cursor_x = @body_pane_x + Raylib.measure_text(wl.text[0, cursor_col], FONT_SIZE)
             Raylib.draw_rectangle(cursor_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
           end
           Raylib.draw_text(wl.text, @body_pane_x, y, FONT_SIZE, Raylib::DARKGRAY)

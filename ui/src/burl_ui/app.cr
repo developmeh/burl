@@ -256,9 +256,18 @@ module Burl
             handle_tree_click(x_s.to_i, y_s.to_i)
             next
           end
+          # "type:hello" -- calls the exact same TextEditor#insert_char
+          # a real keystroke does (see update_edit_body), one call per
+          # character, so a scenario can exercise typed text without a
+          # real keyboard. No-op outside EditBody mode, same as a real
+          # keypress would be (nothing listens for chars in Tree/Rename).
+          if step.starts_with?("type:")
+            step[5..].each_char { |c| @body_editor.insert_char(c) } if @mode == Mode::EditBody
+            next
+          end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / type:text"
             Raylib.close_window
             @db.close
             exit 2
@@ -353,14 +362,28 @@ module Burl
         # arrow does, since both are "move with extending: true" as far
         # as `TextEditor` is concerned -- a drag has no selection logic
         # of its own beyond that.
+        #
+        # The pixel -> character column step uses `Raylib.measure_text`
+        # against the actual visual line's text (`visual_column_for_pixel`
+        # below), not a flat px-per-char division -- raylib's default
+        # font is proportional (an 'i' and a 'w' are not the same width),
+        # so a flat divisor drifts out of alignment with the real glyphs
+        # by more than a full character within a short line. Found by
+        # actually clicking/typing and looking at the cursor, not by
+        # reading the math: a screenshot after scripting `"type:hello
+        # world"` showed the cursor rendered two characters into the
+        # *next* word, not at the end of what was just typed.
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         clicking = Raylib::MouseButton::Left.pressed?
         dragging = Raylib::MouseButton::Left.down? && !clicking
         if (clicking || dragging) && mx >= @body_pane_x && my >= TEXT_TOP
+          wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
           visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
-          visual_col = (mx - @body_pane_x) // 10
-          pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
-          @body_editor.move_to(pos, extending: dragging)
+          if wl = wrapped[visual_row]?
+            visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
+            pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
+            @body_editor.move_to(pos, extending: dragging)
+          end
         end
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
@@ -397,6 +420,23 @@ module Burl
         # undo/redo, which change the text without going through any
         # single "this is an edit" chokepoint.
         @body_autosaver.edited if @body_editor.text != text_before
+      end
+
+      # The character column in `text` whose glyph boundary is closest
+      # to `target_px` pixels from the line's start, measured with
+      # `Raylib.measure_text` against the real font/size rather than a
+      # flat per-character divisor -- see the comment where this is
+      # called for why that matters. A linear scan, not a binary search:
+      # body lines are editor-buffer lines, not megabyte strings (the
+      # same single-user-desktop scale `TreeView`/`Scrollbar` already
+      # assume elsewhere), so this is microseconds, not a hot path worth
+      # more machinery.
+      private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
+        return 0 if target_px <= 0
+        0.upto(text.size) do |i|
+          return i if Raylib.measure_text(text[0, i], FONT_SIZE) >= target_px
+        end
+        text.size
       end
 
       private def update_tree : Nil
