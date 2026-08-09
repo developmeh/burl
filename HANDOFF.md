@@ -307,18 +307,13 @@ the click path actually works end to end (`click-selects-second-root`,
 `click-toggles-expand` in `ui/spec/render/scenarios.tsv`) — both goldens
 were visually reviewed, not just diffed against themselves.
 
-**The CPU bug is not fixed.** `Raylib::ConfigFlags::VSyncHint` was added
-on the theory that a missing vsync signal was why `EndDrawing` had
-nothing to block on, but the same live-process measurement (`ps -o %cpu`,
-sampled repeatedly, ~101% of one core) came back identical after adding
-it. Left in anyway — still correct practice, does no harm — but the
-comment in `ui.cr` says plainly that the theory didn't pan out rather
-than claiming a fix. `strace`/`ptrace` are blocked in this sandbox
-(`ptrace_scope`), and `/proc/<pid>/stat` timing looked unreliable over
-short sampling windows here, so this needs a real profiler (`perf top`,
-or `strace -c`) on a machine without that restriction — don't re-guess a
-second cause without measuring first, the way the "no GPU" misdiagnosis
-went wrong twice already this project.
+**The CPU bug was not fixed by this — `VSyncHint`** was added on the
+theory that a missing vsync signal was why `EndDrawing` had nothing to
+block on, but the same live-process measurement (`ps -o %cpu`, sampled
+repeatedly, ~101% of one core) came back identical after adding it. Left
+in anyway — still correct practice, does no harm. **It was properly
+root-caused and fixed later the same day** — see "The CPU bug, actually
+fixed" further down; don't re-diagnose it, it's done.
 
 **Two bugs the render harness caught by actually running the new
 scenarios**, not by reading the code:
@@ -409,6 +404,49 @@ of assuming a flat char width) would apply, just to `TreeView`/
 for the settings/font-metrics work in "Next" below, since it's the same
 "real font metrics" project either way.
 
+## The CPU bug, actually fixed
+
+Found properly this time, in a parallel worktree
+(`/home/paulscoder/repos/pg19-cpu-debug`, branch `cpu-debug`), rebased
+onto this session's work and merged after independent verification —
+same integration pattern as the `raylib-gl` merge earlier this session:
+check the rebase is clean, run the checks, measure the claim myself, only
+then fast-forward.
+
+Root cause, measured rather than guessed: nixpkgs builds `raylib` with
+`-DINCLUDE_EVERYTHING=TRUE`, which switches on `SUPPORT_BUSY_WAIT_LOOP`
+— `WaitTime` compiles to a pure `while (GetTime() < target) {}` spin,
+no sleep at all, so `EndDrawing`'s frame pacer burned the entire ~16ms
+frame budget on `clock_gettime` every frame regardless of `VSyncHint`.
+Evidence trail: `strace -c` over 6s showed zero `nanosleep` calls
+(0.29s in syscalls total, ~5.5s of userspace spin); `gdb` `SIGINT` stack
+samples landed in `EndDrawing → WaitTime → glfwGetTime` 3/3 times;
+disassembling nixpkgs' `libraylib.so` showed `WaitTime` as two
+`GetTime` calls and a `ret`, no `nanosleep`.
+
+**Worth remembering**: `ptrace_scope` blocks *attaching* to an already-
+running process (`strace -p <pid>` fails with "Operation not
+permitted", confirmed independently this session too), but does not
+block launching a process *under* `strace`/`gdb` from the start
+(`strace -c <command>`, `gdb --args <command>`) — that's a child-tracing
+relationship the same restriction doesn't cover. Don't conclude
+"profiling is impossible here" from the attach form failing; try the
+launch form before giving up.
+
+Fix: a raylib overlay in `flake.nix` (`_module.args.pkgs`, applied to
+the shared `pkgs` so every module and devShell links the same fixed
+build) appends `-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE`, restoring
+raylib's own default pacer (`SUPPORT_PARTIALBUSY_WAIT_LOOP`: `nanosleep`
+~95% of the wait, spin only the last ~5% for precision). `VSyncHint`
+stays set — still correct to request, does no harm, just was never the
+actual fix.
+
+Verified twice, not once: the original fix's own measurement (`top -b`
+sampling, 2.5–6.7% of one core, down from ~100%) and an independent
+re-measurement before merging (`ps -o %cpu`, 4 samples over ~4s, all
+0.0%, against a live process on the real display) agree. `nix flake
+check` green post-merge, all 17 render scenarios included.
+
 ## Next (carried forward)
 
 - **D5–D8** (attachments panel, search, links/backlinks over `Notes`,
@@ -444,23 +482,7 @@ for the settings/font-metrics work in "Next" below, since it's the same
   *within* a line was fixed for real this session (see "The body
   editor's cursor was visually broken" above) — only wrap-column
   placement still uses the approximation.
-- **The CPU bug — likely already fixed, unmerged.** A parallel worktree,
-  `/home/paulscoder/repos/pg19-cpu-debug` (branch `cpu-debug`, one commit
-  `49aea27` on top of this session's "ui.cr split" point), root-caused it
-  properly: `strace -c` (launched fresh under strace, not attached —
-  `ptrace_scope` blocks attach but not that) showed zero `nanosleep`
-  calls, `gdb` stack samples landed in `EndDrawing → WaitTime →
-  glfwGetTime` every time, and disassembling nixpkgs' `libraylib.so`
-  confirmed `WaitTime` compiles to a pure spin because nixpkgs builds
-  raylib with `-DINCLUDE_EVERYTHING=TRUE`, which turns on
-  `SUPPORT_BUSY_WAIT_LOOP`. Fix is a raylib overlay in `flake.nix`
-  forcing `-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE`; measured afterwards at
-  2.5–6.7% of one core instead of ~100%. **Not yet checked whether this
-  branch is rebased onto current `master`** (it wasn't, as of this
-  session's last commit) or reviewed/merged — verify and rebase before
-  trusting it's still clean, the same as the `raylib-gl` merge earlier
-  this session. Don't re-diagnose from scratch; do verify before
-  integrating.
+- ~~The CPU bug~~ — **done**, see "The CPU bug, actually fixed" above.
 - **Soft-wrap-aware Home/End** in `TextEditor` — currently logical-line
   only, a documented simplification in `text_editor.cr`, not a bug.
 - **Real OS clipboard.** `TextEditor#copy`/`cut`/`paste` use an
