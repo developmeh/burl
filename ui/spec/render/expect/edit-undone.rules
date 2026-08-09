@@ -1,0 +1,3 @@
+# Create then undo returns to the original six rows — the multi-level
+# undo design 0003 calls non-negotiable, checked end to end.
+rows 6

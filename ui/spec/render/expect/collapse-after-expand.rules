@@ -1,0 +1,6 @@
+# Left on an expanded row collapses it, hiding its subtree again.
+# Renders identically to `collapsed`; the value here is the path taken.
+rows 2
+selected 0
+row 0 title Welcome
+row 0 marker >

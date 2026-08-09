@@ -1,0 +1,5 @@
+# Four downs reaches the second depth-2 child.
+rows 6
+selected 4
+row 4 title Another one
+row 4 depth 2

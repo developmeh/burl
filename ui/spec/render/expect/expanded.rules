@@ -1,0 +1,16 @@
+# expand-all: every parent open, so depth 2 is reachable.
+rows 6
+selected 0
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 1 marker none
+row 2 title Examples
+row 2 depth 1
+row 2 marker v
+row 3 title A nested note
+row 3 depth 2
+row 4 title Another one
+row 4 depth 2
+row 5 title Second root note
+row 5 depth 0

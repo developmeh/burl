@@ -1,0 +1,431 @@
+# Region rules for the headless render harness (ADR-0013).
+#
+# Reads the render manifest (what the draw loop says it drew) and the
+# rendered frame (what actually reached the framebuffer), and checks
+# rules that span the two.
+#
+# The split matters. The manifest alone proves intent, not display: text
+# drawn in the background colour, a row clipped by its panel, something
+# drawn over it afterwards, or a font that failed to rasterise all pass a
+# purely structural check while the screen shows nothing. Exact-pixel
+# goldens catch those but say only "175 pixels differ" and break on any
+# rasterisation drift. Rules keyed to the manifest's own rectangles catch
+# the same class and say which row is blank -- and, because they assert
+# properties of a region rather than its exact contents, they survive a
+# mesa or font bump that would invalidate every golden.
+#
+# Deliberately no raylib dependency: this is CPU-side image inspection,
+# so it builds and runs without a GPU, a display, or the raylib-cr
+# vendoring the UI package needs. The frame arrives as a PPM because the
+# harness already has ImageMagick to convert it, and P6 is a dozen lines
+# to parse against Crystal's stdlib having no PNG decoder.
+#
+# Usage: render-rules <manifest.json> <frame.ppm> [expectations.rules]
+
+require "json"
+
+record RGB, r : UInt8, g : UInt8, b : UInt8 do
+  def self.from_json_array(any : JSON::Any) : RGB
+    a = any.as_a
+    RGB.new(a[0].as_i.to_u8, a[1].as_i.to_u8, a[2].as_i.to_u8)
+  end
+
+  def to_s(io)
+    io << "rgb(" << r << "," << g << "," << b << ")"
+  end
+end
+
+# A rendered frame, addressable by pixel.
+class Frame
+  getter width : Int32
+  getter height : Int32
+
+  def initialize(@width, @height, @pixels : Bytes)
+  end
+
+  # Minimal P6 reader. Netpbm allows comments anywhere in the header and
+  # any whitespace between tokens, so the header is tokenised rather than
+  # matched against one expected layout.
+  def self.load_ppm(path : String) : Frame
+    bytes = File.open(path, "rb") { |f| f.getb_to_end }
+    pos = 0
+
+    next_token = -> do
+      loop do
+        while pos < bytes.size && bytes[pos].unsafe_chr.ascii_whitespace?
+          pos += 1
+        end
+        break unless pos < bytes.size && bytes[pos] == '#'.ord
+        while pos < bytes.size && bytes[pos] != '\n'.ord
+          pos += 1
+        end
+      end
+      start = pos
+      while pos < bytes.size && !bytes[pos].unsafe_chr.ascii_whitespace?
+        pos += 1
+      end
+      String.new(bytes[start, pos - start])
+    end
+
+    magic = next_token.call
+    raise "#{path}: expected a P6 PPM, got #{magic.inspect}" unless magic == "P6"
+    width = next_token.call.to_i
+    height = next_token.call.to_i
+    maxval = next_token.call.to_i
+    raise "#{path}: only 8-bit PPM is supported (maxval #{maxval})" unless maxval == 255
+    # Exactly one whitespace byte separates the header from the raster.
+    pos += 1
+
+    expected = width * height * 3
+    actual = bytes.size - pos
+    raise "#{path}: truncated raster (#{actual} bytes, expected #{expected})" if actual < expected
+
+    new(width, height, bytes[pos, expected])
+  end
+
+  def at(x : Int32, y : Int32) : RGB
+    i = (y * @width + x) * 3
+    RGB.new(@pixels[i], @pixels[i + 1], @pixels[i + 2])
+  end
+
+  def in_bounds?(x, y)
+    x >= 0 && y >= 0 && x < @width && y < @height
+  end
+
+  # Fraction of pixels in the rectangle that are not the given colour.
+  # Zero means nothing was drawn there; near one means the region is
+  # solid something-else (a filled block, or every glyph rendered as
+  # tofu).
+  def ink_ratio(x, y, w, h, background : RGB) : Float64
+    total = 0
+    inked = 0
+    (y...(y + h)).each do |py|
+      (x...(x + w)).each do |px|
+        next unless in_bounds?(px, py)
+        total += 1
+        inked += 1 unless at(px, py) == background
+      end
+    end
+    return 0.0 if total.zero?
+    inked / total.to_f
+  end
+
+  def most_common(x, y, w, h) : RGB
+    counts = Hash(RGB, Int32).new(0)
+    (y...(y + h)).each do |py|
+      (x...(x + w)).each do |px|
+        counts[at(px, py)] += 1 if in_bounds?(px, py)
+      end
+    end
+    counts.max_by { |_, n| n }[0]
+  end
+end
+
+record Row,
+  index : Int32,
+  depth : Int32,
+  marker : String,
+  title : String,
+  text : String,
+  selected : Bool,
+  rendered_as : String,
+  text_bbox : Array(Int32),
+  band_bbox : Array(Int32)
+
+record Region, name : String, bbox : Array(Int32) do
+  def contains?(x : Int32, y : Int32) : Bool
+    bx, by, bw, bh = bbox
+    x >= bx && y >= by && x < bx + bw && y < by + bh
+  end
+end
+
+class Manifest
+  getter window_w : Int32, window_h : Int32
+  getter panel : Array(Int32)
+  getter background : RGB, highlight : RGB
+  getter selected : Int32
+  getter rows : Array(Row)
+  getter regions : Array(Region)
+  getter mode : String
+  getter body_lines : Int32
+
+  def initialize(path : String)
+    j = JSON.parse(File.read(path))
+    @window_w = j["window"]["w"].as_i
+    @window_h = j["window"]["h"].as_i
+    @panel = ["x", "y", "w", "h"].map { |k| j["panel"][k].as_i }
+    @background = RGB.from_json_array(j["colors"]["background"])
+    @highlight = RGB.from_json_array(j["colors"]["highlight"])
+    @selected = j["selected"].as_i
+    @mode = j["mode"].as_s
+    @body_lines = j["body_lines"].as_i
+    @regions = j["regions"].as_a.map do |r|
+      Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
+    end
+    @rows = j["rows"].as_a.map do |r|
+      Row.new(
+        index: r["index"].as_i,
+        depth: r["depth"].as_i,
+        marker: r["marker"].as_s,
+        title: r["title"].as_s,
+        text: r["text"].as_s,
+        selected: r["selected"].as_bool,
+        rendered_as: r["rendered_as"].as_s,
+        text_bbox: r["text_bbox"].as_a.map(&.as_i),
+        band_bbox: r["band_bbox"].as_a.map(&.as_i))
+    end
+  end
+
+  def row(index : Int32) : Row?
+    @rows.find { |r| r.index == index }
+  end
+end
+
+class Rules
+  getter failures = [] of String
+  getter checked = 0
+
+  def initialize(@manifest : Manifest, @frame : Frame)
+  end
+
+  def check(description : String, &block : -> Bool)
+    @checked += 1
+    ok = begin
+      block.call
+    rescue ex
+      @failures << "#{description} (raised: #{ex.message})"
+      return
+    end
+    @failures << description unless ok
+  end
+
+  # The background a row's text sits on, which is the selection colour
+  # for the selected row. Getting this wrong would make "is anything
+  # drawn here" report the highlight itself as ink.
+  private def row_background(row : Row) : RGB
+    row.selected ? @manifest.highlight : @manifest.background
+  end
+
+  # Invariants that hold for every scenario, so they never have to be
+  # restated in an expectations file. These are the rules that catch the
+  # failures a structural check cannot see.
+  def invariants
+    m = @manifest
+    f = @frame
+
+    check "frame is #{m.window_w}x#{m.window_h} (got #{f.width}x#{f.height})" do
+      f.width == m.window_w && f.height == m.window_h
+    end
+
+    check "at least one row was drawn" { !m.rows.empty? }
+
+    m.rows.each do |row|
+      x, y, w, h = row.text_bbox
+      # Deliberately a name used nowhere else in this method. Crystal
+      # treats a local as method-scoped if it is assigned anywhere at
+      # method level, and a `check` block closing over it then reads a
+      # different cell than the assignment above writes -- so reusing a
+      # bare `ratio` here and again for the divider below silently made
+      # every one of these read 0.0 while the interpolated description
+      # printed the true value. Found by running it.
+      row_ratio = f.ink_ratio(x, y, w, h, row_background(row))
+
+      check "row #{row.index} (#{row.title.inspect}) has visible ink" do
+        row_ratio > 0.0
+      end
+
+      # A fully-inked text box is not text. Catches a solid fill drawn
+      # where a label should be, and the tofu case where a missing font
+      # rasterises every glyph as a filled box.
+      #
+      # Skipped for a row being renamed: that row is a raygui GuiTextBox,
+      # which legitimately paints its own filled background, so the
+      # "looks like text" shape does not apply to it.
+      if row.rendered_as == "text"
+        check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
+          row_ratio < 0.9
+        end
+      end
+
+      px, py, pw, ph = m.panel
+      check "row #{row.index} is inside the panel" do
+        x >= px && y >= py && (x + w) <= (px + pw) && (y + h) <= (py + ph)
+      end
+    end
+
+    # Row order on screen must match row order in the model. Catches a
+    # layout inversion that leaves every individual row perfectly valid.
+    check "rows are drawn top to bottom in index order" do
+      ys = m.rows.sort_by(&.index).map { |r| r.text_bbox[1] }
+      ys.each_cons(2).all? { |(a, b)| b > a }
+    end
+
+    selected = m.rows.select(&.selected)
+    check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+
+    if row = selected.first?
+      x, y, w, h = row.band_bbox
+      actual = f.most_common(x, y, w, h)
+      if row.rendered_as == "text_box"
+        # A row being renamed has raygui's text box drawn over the
+        # selection band, painting it raygui's own focused colour. The
+        # band is still unmistakably "the active row", just not our
+        # highlight, so assert that it is *some* deliberate colour
+        # rather than the page background, and leave the exact shade to
+        # raygui's theme.
+        check "renaming row #{row.index} is visibly active (band is #{actual}, not background)" do
+          actual != m.background
+        end
+      else
+        check "selected row #{row.index} is painted #{m.highlight} (got #{actual})" do
+          actual == m.highlight
+        end
+      end
+    end
+
+    # Nothing may be drawn outside the regions the frame declared.
+    # Catches overflow, stray draws, and a pane escaping its bounds --
+    # and, because a new pane has to declare itself to pass, it catches
+    # a pane that was added without telling the manifest about it.
+    stray = nil
+    (0...f.height).each do |y|
+      next if stray
+      (0...f.width).each do |x|
+        next if m.regions.any?(&.contains?(x, y))
+        if f.at(x, y) != m.background
+          stray = {x, y}
+          break
+        end
+      end
+    end
+    names = m.regions.map(&.name).join(", ")
+    check "nothing is drawn outside the declared regions (#{names})#{stray ? " -- found ink at #{stray}" : ""}" do
+      stray.nil?
+    end
+
+    # D4: an editor pane that opens but renders nothing is the exact
+    # failure a structural check cannot see -- the manifest would report
+    # a mode change and a line count regardless of whether a single
+    # glyph reached the framebuffer.
+    if m.mode == "EditBody"
+      body = m.regions.find { |r| r.name == "body" }
+      check "EditBody mode declares a body region" { !body.nil? }
+      if body
+        bx, by, bw, bh = body.bbox
+        body_ratio = f.ink_ratio(bx, by, bw, bh, m.background)
+        check "body pane has visible content (ink ratio #{body_ratio.round(4)})" do
+          body_ratio > 0.0
+        end
+      end
+      check "body editor reports at least one wrapped line" { m.body_lines > 0 }
+    end
+
+    # The divider is drawn unconditionally, so it is always assertable:
+    # a two-pane layout whose panes are not visually separated is a
+    # regression even when both panes are individually perfect.
+    if divider = m.regions.find { |r| r.name == "divider" }
+      dx, dy, dw, dh = divider.bbox
+      divider_ratio = f.ink_ratio(dx, dy, dw, dh, m.background)
+      # A 1px line inside the 2px-wide region it declares scores exactly
+      # 0.5, so the threshold sits below that. Still far above what a
+      # missing divider scores, which is 0.
+      check "pane divider is actually drawn (ink ratio #{divider_ratio.round(3)})" do
+        divider_ratio > 0.25
+      end
+    end
+  end
+
+  # Per-scenario expectations: a small line-based DSL, so composing a new
+  # rule is editing a text file rather than writing Crystal.
+  #
+  #   rows 6
+  #   selected 2
+  #   row 2 title Examples
+  #   row 2 depth 1
+  #   row 2 marker v
+  #   row 5 marker none
+  #   row 2 text v Examples
+  def expectations(path : String)
+    File.read_lines(path).each_with_index(1) do |line, lineno|
+      line = line.strip
+      next if line.empty? || line.starts_with?('#')
+      parts = line.split(' ')
+
+      case parts[0]
+      when "rows"
+        want = parts[1].to_i
+        check "expected #{want} rows, got #{@manifest.rows.size}" do
+          @manifest.rows.size == want
+        end
+      when "selected"
+        want = parts[1].to_i
+        check "expected row #{want} selected, got #{@manifest.selected}" do
+          @manifest.selected == want
+        end
+      when "row"
+        index = parts[1].to_i
+        field = parts[2]
+        # Rest of line, so titles may contain spaces without quoting.
+        want = parts[3..].join(' ')
+        row = @manifest.row(index)
+        if row.nil?
+          @checked += 1
+          @failures << "#{path}:#{lineno}: no row #{index} was drawn"
+          next
+        end
+        case field
+        when "title"
+          check "row #{index} title: expected #{want.inspect}, got #{row.title.inspect}" do
+            row.title == want
+          end
+        when "text"
+          check "row #{index} text: expected #{want.inspect}, got #{row.text.inspect}" do
+            row.text == want
+          end
+        when "depth"
+          check "row #{index} depth: expected #{want}, got #{row.depth}" do
+            row.depth == want.to_i
+          end
+        when "marker"
+          # "none" spells the empty marker, which is otherwise an
+          # invisible trailing token and easy to write by accident.
+          expected = want == "none" ? "" : want
+          check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
+            row.marker == expected
+          end
+        else
+          @checked += 1
+          @failures << "#{path}:#{lineno}: unknown row field #{field.inspect}"
+        end
+      else
+        @checked += 1
+        @failures << "#{path}:#{lineno}: unknown rule #{parts[0].inspect}"
+      end
+    end
+  end
+end
+
+manifest_path = ARGV[0]?
+frame_path = ARGV[1]?
+expect_path = ARGV[2]?
+
+unless manifest_path && frame_path
+  STDERR.puts "usage: render-rules <manifest.json> <frame.ppm> [expectations.rules]"
+  exit 2
+end
+
+manifest = Manifest.new(manifest_path)
+frame = Frame.load_ppm(frame_path)
+rules = Rules.new(manifest, frame)
+
+rules.invariants
+rules.expectations(expect_path) if expect_path && File.exists?(expect_path)
+
+if rules.failures.empty?
+  puts "    #{rules.checked} rule(s) passed"
+  exit 0
+end
+
+rules.failures.each { |f| puts "    RULE FAIL: #{f}" }
+puts "    #{rules.failures.size} of #{rules.checked} rule(s) failed"
+exit 1

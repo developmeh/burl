@@ -1,0 +1,4 @@
+# Escape returns to the tree, so no body region should be declared and
+# the second pane should be empty again — the "one way back" property.
+rows 6
+selected 0

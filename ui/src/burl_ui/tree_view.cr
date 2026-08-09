@@ -8,11 +8,16 @@ module Burl
     # is D2's spike: the algorithmic core (flattening a tree into visible
     # rows respecting expand/collapse state, and moving a selection
     # through it) kept independent of raylib specifically so it can be
-    # tested without a GPU. That mattered this session: the sandbox this
-    # was written in has no `/dev/dri` access (see HANDOFF.md), so the
-    # actual raylib draw loop in `ui.cr` that uses this class could be
-    # compiled but not visually verified -- this class's own behavior
-    # could be, and was (see `ui/spec/tree_view_spec.cr`).
+    # tested without a GPU -- see `ui/spec/tree_view_spec.cr`.
+    #
+    # That separation is still worth keeping, but it is no longer the
+    # *only* verification: the raylib draw loop in `ui.cr` that consumes
+    # this class is now checked too, by rendering it under llvmpipe and
+    # asserting on the screenshot (`checks.burl-ui-render`, ADR-0013).
+    # An earlier comment here said the surrounding sandbox had no
+    # `/dev/dri` access and so the draw loop could never be seen running;
+    # that turned out to be a nix libglvnd packaging problem rather than a
+    # missing GPU, and it has been fixed.
     #
     # "Virtualised" is the caller's job, not this class's: `visible_rows`
     # returns every currently-expanded row, and the raylib draw loop is

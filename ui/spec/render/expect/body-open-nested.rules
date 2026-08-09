@@ -1,0 +1,6 @@
+# Same, from a depth-2 row, so the pane is reached from a non-trivial
+# selection rather than only the default one.
+rows 6
+selected 3
+row 3 title A nested note
+row 3 depth 2

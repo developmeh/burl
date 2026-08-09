@@ -1,0 +1,4 @@
+# Tab re-parents the selected row under its previous sibling, so its
+# depth increases by one.
+rows 6
+row 2 depth 2

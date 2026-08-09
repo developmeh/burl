@@ -1,0 +1,150 @@
+# Headless render verification
+
+How burl's UI is checked without a human looking at it. The decision and
+its history are [ADR-0013](../../../docs/adr/0013-gl-vendor-path-and-headless-render-verification.md);
+this is the working reference.
+
+```
+scenarios.tsv     name <TAB> action script — what to render
+expect/*.rules    per-scenario expectations — what should be on screen
+golden/*.png      committed reference frames — what it looked like
+harness.sh        renders, checks rules, compares goldens
+rules.cr          the rule checker (no raylib, no GPU, no display)
+```
+
+```
+nix flake check                   # checks.burl-ui-render — hermetic, Linux
+nix run .#verify-render           # any platform, real display, auto-Xvfb
+nix run .#update-render-golden    # re-record goldens, then review them
+```
+
+## Why three layers
+
+Each catches what the others structurally cannot.
+
+| Layer | Source of truth | Catches | Survives font/mesa drift |
+|---|---|---|---|
+| Manifest expectations | `expect/*.rules` vs the manifest | wrong content, depth, marker, selection, mode | yes |
+| Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
+| Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
+
+Fourteen scenarios today: tree navigation (D2), editing — create,
+delete, indent, undo, rename (D3) — and the body editor pane, opened
+from two different selections and closed again (D4).
+
+The middle layer is the one worth explaining, because it is the reason
+this isn't just golden images.
+
+**The manifest records intent, not display.** `ui.cr` writes, for the
+captured frame, every row's text, depth, marker, selection state and the
+exact rectangles it drew into. That is a scene graph a vision model would
+otherwise have to *infer* from pixels — and since we own the renderer, we
+emit it as ground truth instead. Geometry comes from raylib's own
+`MeasureText`, not a second guess at the layout, so the manifest can
+never disagree with the pixels about where something is.
+
+But a manifest alone will happily report `drew "Welcome" at (10,10)` when
+the screen shows nothing there — text in the background colour, a row
+clipped by its panel, something drawn over it afterwards, a font that
+failed to rasterise. Those are display failures, and no structural check
+can see them.
+
+**Region rules bridge the two**: they take each rectangle the manifest
+declares and assert properties of the pixels inside it. That catches the
+display failures *and* survives rasterisation drift, because it asserts
+properties rather than exact contents — a mesa bump that shifts
+anti-aliasing invalidates every golden but does not change "row 2's band
+is SKYBLUE" or "nothing is drawn outside the panel".
+
+Goldens stay as the backstop for regressions nobody anticipated. When
+both fail, the rules are what you read.
+
+## Adding a scenario
+
+1. Add a line to `scenarios.tsv`: a name, a tab, and a comma-separated
+   action script (`-` for none). Actions come from the `actions` table in
+   `ui/src/ui.cr` — **the same table the keyboard bindings dispatch
+   through**, so a scenario exercises the real path. Adding a binding
+   there is what makes it scriptable.
+2. Write `expect/<name>.rules` (see the DSL below).
+3. `nix run .#update-render-golden`, then **look at the image** before
+   committing it. A golden nobody reviewed asserts only that the renderer
+   agrees with itself.
+
+## The expectations DSL
+
+Line-based, `#` comments, one rule per line. Values run to end of line,
+so titles need no quoting.
+
+```
+rows 6                      # how many rows were drawn
+selected 2                  # which row index is selected
+row 2 title Examples        # the note title
+row 2 text v Examples       # the full drawn string, markers and indent included
+row 2 depth 1               # nesting depth
+row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
+```
+
+## Invariants (automatic, every scenario)
+
+Never restate these in an expectations file:
+
+- frame matches the manifest's declared window size
+- every row has visible ink in its text rectangle — against that row's
+  *own* background, so the selected row is checked against the highlight
+  colour rather than the panel colour
+- no row is a solid block (ink ratio < 0.9) — catches a fill drawn where
+  a label belongs, and tofu from a missing font. Skipped for a row being
+  renamed, which is a raygui text box and legitimately paints a filled
+  background
+- every row lies inside the tree panel
+- rows are drawn top to bottom in index order
+- exactly one row is selected, and its band is actually painted the
+  highlight colour (for a row being renamed, that it is at least not the
+  page background — the exact shade is raygui's theme, not ours)
+- the pane divider is actually drawn
+- in `EditBody` mode: a body region is declared, it contains real ink,
+  and the editor reports at least one wrapped line
+- **nothing is drawn outside the declared regions**, reported with
+  coordinates
+
+## Regions
+
+The manifest declares which rectangles the frame was allowed to draw
+into — `tree`, `divider`, and `body` when the editor is open. The
+last invariant tests against their union rather than one panel.
+
+This is deliberate pressure on future work: **a new pane that forgets to
+declare itself fails the rule.** Regions are a claim about the layout,
+and the pixels are what audits the claim.
+
+The divider region is 2px wide for a 1px line, because
+`draw_line(380, …)` measurably rasterises at x=379 here and which side of
+a coordinate a thin line lands on is a GL detail rather than something
+raylib pins down. The rule still fails outright if the divider vanishes.
+
+## Notes
+
+- `rules.cr` deliberately shares nothing with the UI — no raylib, no
+  raylib-cr vendoring, no GPU. It inspects a frame from the outside, and
+  building it that way is what stops it acquiring a dependency on the
+  code it judges. It reads PPM because Crystal's stdlib has no PNG
+  decoder and the harness already has ImageMagick to convert.
+- **Do not reuse a local variable name between a `check` block and
+  anything at method level in `rules.cr`.** Crystal makes a local
+  method-scoped if it is assigned anywhere at method level, and a block
+  closing over it then reads a different cell than the assignment
+  writes. A `ratio` used both inside the per-row loop and later for the
+  divider silently made every row read `0.0` while the interpolated
+  failure message printed the true value — a rule that fails while
+  reporting numbers proving it should pass. Hence `row_ratio`,
+  `body_ratio`, `divider_ratio`.
+- Goldens are exact by default (`MAX_DIFF_PIXELS=0`), which is only
+  reasonable because hardware and llvmpipe renders came out byte
+  identical. `FUZZ` and `MAX_DIFF_PIXELS` exist for when that stops being
+  true; on failure the harness prints the diff bounding box and PSNR, and
+  a frame-spanning box at high PSNR means drift, not a regression.
+- `update-render-golden` refuses to record a frame the rules already
+  reject, so a broken render cannot be blessed as the reference.
+- The harness has been verified to fail, not only to pass — see
+  ADR-0013's Consequences for the three cases it was tested against.

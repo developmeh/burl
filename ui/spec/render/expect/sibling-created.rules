@@ -1,0 +1,4 @@
+# Enter creates a sibling after the selected row and selects it. From
+# row 1 ("Getting started", depth 1) the new row lands at index 2.
+rows 7
+selected 2

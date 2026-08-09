@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Headless render harness for the burl UI (ADR-0013).
+#
+# Renders every scenario in scenarios.tsv through the real binary and
+# compares each result against a committed golden PNG. Used three ways:
+#
+#   checks.burl-ui-render        verify, hermetic, in the nix sandbox
+#   nix run .#verify-render      verify, against this machine's display
+#   nix run .#update-render-golden   rewrite the goldens in the source tree
+#
+# Environment:
+#   BURL_UI          path to the burl-ui binary                (required)
+#   SCENARIOS        path to scenarios.tsv                     (required)
+#   GOLDEN_DIR       directory of committed golden PNGs        (required)
+#   OUT_DIR          where to write actual/diff images         (required)
+#   RENDER_RULES     path to the render-rules binary       (optional)
+#   EXPECT_DIR       directory of per-scenario .rules files    (optional)
+#   UPDATE_GOLDEN    if "1", write goldens instead of comparing
+#   FUZZ             per-pixel colour tolerance, default 1%
+#   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
+#
+# Each scenario is judged on two independent axes, because neither
+# subsumes the other: the region rules (manifest + frame) say whether
+# what is on screen is *correct*, and the golden says whether it changed
+# at all. Rules survive rasterisation drift and name the row at fault;
+# goldens catch regressions nobody wrote a rule for.
+#
+# Exit status is the test result: 0 all scenarios matched, 1 otherwise.
+set -uo pipefail
+
+: "${FUZZ:=1%}"
+: "${MAX_DIFF_PIXELS:=0}"
+: "${UPDATE_GOLDEN:=0}"
+
+mkdir -p "$OUT_DIR"
+[ "$UPDATE_GOLDEN" = "1" ] && mkdir -p "$GOLDEN_DIR"
+
+failed=0
+ran=0
+
+while IFS=$'\t' read -r name script || [ -n "${name:-}" ]; do
+  # Skip comments and blanks. Guard against a scenarios file edited to
+  # use spaces instead of a tab, which would otherwise silently produce a
+  # scenario named "foo bar" with an empty script and a confusing failure.
+  case "$name" in ''|'#'*) continue ;; esac
+  if [ -z "${script:-}" ]; then
+    echo "FAIL $name: no script column (is the separator a real tab?)"
+    failed=$((failed + 1))
+    continue
+  fi
+  [ "$script" = "-" ] && script=""
+
+  ran=$((ran + 1))
+  actual="$OUT_DIR/$name.png"
+  golden="$GOLDEN_DIR/$name.png"
+
+  # A fresh .burl per scenario: the seeded demo tree is the fixture, and
+  # sharing one file between scenarios would let an earlier scenario's
+  # writes leak into a later one's render.
+  demo="$(mktemp -d)/scenario.burl"
+
+  manifest="$OUT_DIR/$name.json"
+
+  if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+       "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
+    echo "FAIL $name: burl-ui exited nonzero"
+    sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20
+    failed=$((failed + 1))
+    continue
+  fi
+
+  if [ ! -s "$actual" ]; then
+    echo "FAIL $name: no screenshot produced"
+    failed=$((failed + 1))
+    continue
+  fi
+
+  # Region rules first: when both fail, "row 3 has no visible ink" is a
+  # better opening line than "412 pixels differ".
+  scenario_failed=0
+  if [ -n "${RENDER_RULES:-}" ] && [ -s "$manifest" ]; then
+    # PPM is just a decode step for the rule checker (Crystal's stdlib
+    # has no PNG reader), so it goes to scratch rather than the output
+    # directory — 1MB per scenario of nothing anyone would look at.
+    ppm="$(mktemp -d)/$name.ppm"
+    magick "$actual" "$ppm"
+    if ! "$RENDER_RULES" "$manifest" "$ppm" \
+         "${EXPECT_DIR:-}/$name.rules"; then
+      echo "FAIL $name: region rules"
+      scenario_failed=1
+    fi
+  fi
+
+  # Independent of any golden: a window that opens but draws nothing
+  # still yields a perfectly valid single-colour PNG. Catch that here so
+  # it reports as "drew nothing" rather than as a golden mismatch.
+  colors=$(magick identify -format '%k' "$actual")
+  if [ "$colors" -lt 2 ]; then
+    echo "FAIL $name: rendered $colors unique colour(s) -- window opened but drew nothing"
+    failed=$((failed + 1))
+    continue
+  fi
+
+  if [ "$UPDATE_GOLDEN" = "1" ]; then
+    # Never record a frame the rules already reject: a golden is supposed
+    # to be the reference, and blessing a known-broken render would bake
+    # the bug in as the expected result.
+    if [ "$scenario_failed" -eq 1 ]; then
+      echo "SKIP $name: rules failed; refusing to record a golden for a frame that is already wrong"
+      failed=$((failed + 1))
+      continue
+    fi
+    cp "$actual" "$golden"
+    echo "WROTE $name ($(magick identify -format '%wx%h, %k colours' "$actual"))"
+    continue
+  fi
+
+  if [ ! -f "$golden" ]; then
+    echo "FAIL $name: no golden at $golden"
+    echo "    run: nix run .#update-render-golden   (then review the image before committing)"
+    failed=$((failed + 1))
+    continue
+  fi
+
+  # `compare` exits nonzero on any difference, so its status cannot
+  # distinguish "images differ" from "compare itself failed" -- the pixel
+  # count it prints is what decides, and a non-numeric result means the
+  # comparison did not happen (mismatched geometry, unreadable file).
+  diff_pixels=$(magick compare -metric AE -fuzz "$FUZZ" \
+    "$golden" "$actual" "$OUT_DIR/$name.diff.png" 2>&1)
+  diff_pixels=${diff_pixels%%[!0-9]*}
+
+  if [ -z "$diff_pixels" ]; then
+    echo "FAIL $name: could not compare against golden (differing geometry?)"
+    echo "    golden: $(magick identify -format '%wx%h' "$golden" 2>&1)"
+    echo "    actual: $(magick identify -format '%wx%h' "$actual" 2>&1)"
+    failed=$((failed + 1))
+    continue
+  fi
+
+  if [ "$diff_pixels" -gt "$MAX_DIFF_PIXELS" ]; then
+    echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
+    echo "    actual: $actual"
+    echo "    diff:   $OUT_DIR/$name.diff.png"
+    # Spatial extent separates the two ways a golden fails: a tight box
+    # is a localised regression, a frame-spanning one at low amplitude is
+    # rasterisation drift after a toolchain bump. Magnitude alone cannot
+    # tell those apart.
+    echo "    diff bbox: $(magick "$golden" "$actual" -compose difference \
+      -composite -threshold 0 -format '%@' info: 2>/dev/null)"
+    echo "    PSNR:      $(magick compare -metric PSNR "$golden" "$actual" \
+      null: 2>&1 >/dev/null)"
+    scenario_failed=1
+  fi
+
+  if [ "$scenario_failed" -eq 1 ]; then
+    failed=$((failed + 1))
+    continue
+  fi
+
+  echo "ok   $name ($diff_pixels pixel(s) differ)"
+done < "$SCENARIOS"
+
+if [ "$ran" -eq 0 ]; then
+  echo "FAIL: no scenarios ran -- $SCENARIOS is empty or unreadable"
+  exit 1
+fi
+
+if [ "$failed" -gt 0 ]; then
+  echo "$failed of $ran render scenario(s) failed"
+  exit 1
+fi
+
+echo "$ran render scenario(s) passed"

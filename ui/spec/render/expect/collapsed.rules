@@ -1,0 +1,9 @@
+# The view as it opens: both roots collapsed, selection on the first.
+rows 2
+selected 0
+row 0 title Welcome
+row 0 depth 0
+row 0 marker >
+row 1 title Second root note
+row 1 depth 0
+row 1 marker none

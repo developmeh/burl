@@ -13,7 +13,8 @@
 | [0009](0009-wasm-embedded-postgres.md) | WASM-hosted PGlite for genuinely embedded Postgres | Superseded by 0011 — kept as research record |
 | [0010](0010-single-portable-file.md) | One database is one portable file | Superseded by 0011 — goal carried forward, mechanism changed |
 | [0011](0011-sqlite-lean-tail-polyglot.md) | SQLite + lean-tail ZIP polyglot as storage engine and file format | Accepted |
-| [0012](0012-single-process-data-library.md) | Backend/UI process boundary: one process, data layer as a library | **Accepted** |
+| [0012](0012-single-process-data-library.md) | Backend/UI process boundary: one process, data layer as a library | Accepted |
+| [0013](0013-gl-vendor-path-and-headless-render-verification.md) | GL vendor path on non-NixOS, and headless render verification | **Accepted** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

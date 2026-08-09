@@ -1,0 +1,35 @@
+# Render scenarios for the headless UI harness (ADR-0013).
+#
+# Format: <name><TAB><script>, where <script> is the comma-separated
+# action list handed to BURL_UI_SCRIPT. Action names come from the
+# `actions` table in ui/src/ui.cr — the same table the keyboard bindings
+# dispatch through, so a scenario exercises the real path, not a test-only
+# one. Use "-" for an empty script (the view as it opens).
+#
+# Each scenario renders one PNG and compares it against
+# ui/spec/render/golden/<name>.png. To add one: add a line here, then run
+#   nix run .#update-render-golden
+# and commit the new golden after looking at it. Reviewing that image is
+# the actual test authorship step — a golden nobody looked at asserts
+# only that the renderer is self-consistent.
+#
+# Lines starting with # and blank lines are ignored.
+
+collapsed	-
+expanded	expand-all
+selection-moved	expand-all,down,down
+deep-selection	expand-all,down,down,down,down
+collapse-after-expand	expand-all,left
+descend-into-child	right,right
+
+# D3 tree editing.
+sibling-created	expand-all,down,create-sibling
+row-deleted	expand-all,down,delete
+indented	expand-all,down,down,indent
+edit-undone	expand-all,down,create-sibling,undo
+renaming	expand-all,down,rename
+
+# D4 body editor — the second pane, reachable only via edit-body.
+body-open	expand-all,edit-body
+body-open-nested	expand-all,down,down,down,edit-body
+body-closed-again	expand-all,edit-body,escape

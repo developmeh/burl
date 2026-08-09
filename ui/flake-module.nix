@@ -5,8 +5,83 @@
 # `backend/flake-module.nix` does: `crystal-sqlite3` links against it.
 { ... }:
 {
-  perSystem = { pkgs, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
+      # Runtime GL vendor path (ADR-0013). Empty on darwin, where Cocoa
+      # provides the context and none of this applies. See ui/gl.nix for
+      # why a nix-built raylib binary otherwise fails to get a framebuffer
+      # config on every Linux distro that isn't NixOS.
+      glLibPath = import ./gl.nix { inherit lib pkgs; };
+      isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
+      # --- headless render harness (ADR-0013) ---------------------------
+      #
+      # One harness, three entry points: the hermetic `burl-ui-render`
+      # check, `nix run .#verify-render`, and `nix run
+      # .#update-render-golden`. They differ only in where the images go
+      # and which display they find, so the logic lives in
+      # spec/render/harness.sh and these just supply the environment.
+      renderDeps = [ pkgs.imagemagick ]
+        ++ lib.optionals isLinux [
+        pkgs.xorg-server # Xvfb, built with glx
+        pkgs.xdpyinfo # to wait for the server and confirm GLX
+      ];
+
+      # Bring up software GL on a throwaway X server when there is no
+      # display to use. Two *different* driver lookups have to be
+      # satisfied, which is what made this look impossible at first:
+      #
+      #   - LD_LIBRARY_PATH, for the *client* — libglvnd inside burl-ui
+      #     dlopening libGLX_mesa.so.0. Normally ui/gl.nix's job via the
+      #     wrapper; repeated here because Xvfb needs it too.
+      #   - LIBGL_DRIVERS_PATH, for the *server* — Xvfb's own GLX module
+      #     dlopening swrast_dri.so. Without it Xvfb starts perfectly
+      #     happily and simply does not advertise GLX, logging nothing
+      #     about it; the client then fails with "GLX extension not
+      #     found", which reads like a client bug and is not one.
+      #
+      # `+iglx` because Xvfb has no DRI, so indirect GLX is the only
+      # thing it can offer, and Xorg has defaulted it off since 1.17.
+      #
+      # Empty on darwin: no Xvfb, no software GL to select, and a Mac
+      # running this has a real window server anyway.
+      softwareGlPreamble = lib.optionalString isLinux ''
+        if [ -z "''${DISPLAY:-}" ]; then
+          echo "no DISPLAY; starting Xvfb with software GL"
+          export LD_LIBRARY_PATH="${pkgs.mesa}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb_log="$(mktemp)"
+          Xvfb :99 -screen 0 1280x1024x24 +extension GLX +iglx >"$xvfb_log" 2>&1 &
+          xvfb_pid=$!
+          trap 'kill $xvfb_pid 2>/dev/null || true' EXIT
+          export DISPLAY=:99
+          # Poll rather than sleep a fixed amount: a fixed sleep is either
+          # flaky on a loaded builder or wasteful on an idle one.
+          for _ in $(seq 1 50); do
+            xdpyinfo >/dev/null 2>&1 && break
+            sleep 0.2
+          done
+          if ! xdpyinfo -queryExtensions | grep -q '^    GLX'; then
+            echo "Xvfb came up without the GLX extension; server log:" >&2
+            cat "$xvfb_log" >&2
+            exit 1
+          fi
+        fi
+      '';
+
+      # `goldenFromArg` leaves GOLDEN_DIR to the caller (the update app
+      # writes into the source tree); otherwise the committed goldens
+      # come from the store copy.
+      harnessInvocation = { outDir, goldenFromArg ? false }: ''
+        BURL_UI=${config.packages.burl-ui}/bin/burl-ui \
+        RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
+        SCENARIOS=${./spec/render/scenarios.tsv} \
+        EXPECT_DIR=${./spec/render/expect} \
+        ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
+        OUT_DIR=${outDir} \
+        bash ${./spec/render/harness.sh}
+      '';
       # Same vendoring reason as backend/flake-module.nix: `shards install`
       # needs network access, which a nix build sandbox denies. Pinned to
       # the exact commit `shards install` itself resolved (ui/shard.lock
@@ -83,11 +158,19 @@
       };
     in
     {
-      devShells.ui = pkgs.mkShell {
-        packages = with pkgs; [ crystal shards raylib raygui sqlite pkg-config ];
+      devShells.ui = pkgs.mkShell ({
+        packages = with pkgs; [ crystal shards raylib raygui sqlite pkg-config ]
+          # Headless verification tooling (ADR-0013), so the render
+          # harness can also be driven by hand here rather than only
+          # through `nix run`. Same set the harness itself gets.
+          ++ renderDeps;
         LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib";
         C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include";
-      };
+      } // lib.optionalAttrs isLinux {
+        # A `crystal run src/ui.cr` in this shell needs the same vendor
+        # library the wrapped package gets, or it dies at InitWindow.
+        LD_LIBRARY_PATH = glLibPath;
+      });
 
       packages.burl-ui = pkgs.stdenv.mkDerivation {
         pname = "burl-ui";
@@ -100,31 +183,117 @@
           ${vendorShards}
           crystal build src/ui.cr -o burl-ui --release
         '';
+        # `--prefix`, not `--set`: on NixOS the wrapper must not shadow a
+        # system driver the user actually has, so /run/opengl-driver/lib
+        # stays ahead of our mesa fallback, and anything the caller
+        # already had on LD_LIBRARY_PATH stays ahead of both.
         installPhase = ''
           mkdir -p $out/bin
           cp burl-ui $out/bin/
+        '' + lib.optionalString isLinux ''
+          wrapProgram $out/bin/burl-ui \
+            --prefix LD_LIBRARY_PATH : "${glLibPath}"
         '';
       };
 
-      # D2's tree-flattening/expand-collapse/selection logic
-      # (src/burl_ui/tree_view.cr), the actual algorithmic risk raygui's
-      # missing tree widget creates — kept independent of raylib so it can
-      # run in `nix flake check` (no display, no GPU) the same way
-      # pglite-embed-spec does. No raylib-cr vendoring needed here: nothing
-      # under spec/ requires it.
-      checks.burl-ui-spec = pkgs.stdenv.mkDerivation {
-        name = "burl-ui-spec";
-        src = ./.;
-        nativeBuildInputs = [ pkgs.crystal pkgs.sqlite ];
+      # The region-rule checker (ADR-0013). Its own package rather than a
+      # second binary in burl-ui, because it deliberately shares nothing
+      # with the UI: no raylib, no raylib-cr vendoring, no GPU, no
+      # display. It inspects a rendered frame from the outside, and
+      # building it that way is what keeps it honest — it cannot acquire
+      # a dependency on the code it is judging.
+      packages.burl-render-rules = pkgs.stdenv.mkDerivation {
+        pname = "burl-render-rules";
+        version = "0.1.0";
+        src = ./spec/render;
+        nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
-          mkdir -p lib/burl-backend lib/db lib/sqlite3
-          cp -r ${../backend}/. lib/burl-backend/
-          cp -r ${crystal-db-src}/. lib/db/
-          cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-          crystal spec --no-color
+          crystal build rules.cr -o render-rules --release --no-debug
         '';
-        installPhase = "touch $out";
+        installPhase = ''
+          mkdir -p $out/bin
+          cp render-rules $out/bin/
+        '';
+      };
+
+      # `nix run .#verify-render` — the whole scenario harness, run
+      # against whatever display this machine has. The burl-ui-render
+      # check below runs the identical harness hermetically, but only on
+      # Linux (it needs Xvfb, which has no macOS equivalent), so this is
+      # the only way to cover the darwin render path at all.
+      apps.verify-render.program = pkgs.lib.getExe (pkgs.writeShellApplication {
+        name = "burl-verify-render";
+        runtimeInputs = renderDeps;
+        text = softwareGlPreamble + ''
+          out_dir="''${1:-$(mktemp -d)}"
+          echo "render output: $out_dir"
+          ${harnessInvocation { outDir = "\"$out_dir\""; }}
+        '';
+      });
+
+      # `nix run .#update-render-golden` — re-record the goldens. Writes
+      # into the source tree, not the store, so it must run from the repo
+      # root; the goldens are reviewed and committed by a human, which is
+      # the step that makes them an assertion rather than a tautology.
+      apps.update-render-golden.program = pkgs.lib.getExe (pkgs.writeShellApplication {
+        name = "burl-update-render-golden";
+        runtimeInputs = renderDeps;
+        text = softwareGlPreamble + ''
+          golden_dir="''${1:-ui/spec/render/golden}"
+          if [ ! -d "$(dirname "$golden_dir")" ]; then
+            echo "no $(dirname "$golden_dir")/ here — run this from the repo root" >&2
+            exit 1
+          fi
+          mkdir -p "$golden_dir"
+          echo "writing goldens to $golden_dir"
+          UPDATE_GOLDEN=1 GOLDEN_DIR="$golden_dir" \
+            ${harnessInvocation { outDir = "\"$(mktemp -d)\""; goldenFromArg = true; }}
+          echo
+          echo "Review the images before committing — an unreviewed golden"
+          echo "asserts only that the renderer agrees with itself."
+        '';
+      });
+
+      checks = {
+        # The widget logic — tree flattening/expand/collapse/selection,
+        # editing and undo, the text editor's cursor/selection/wrap —
+        # kept independent of raylib so it runs in `nix flake check` with
+        # no display and no GPU, the same way pglite-embed-spec does. No
+        # raylib-cr vendoring needed: nothing under spec/ requires it.
+        # burl-ui-render below covers the half this cannot: the pixels.
+        burl-ui-spec = pkgs.stdenv.mkDerivation {
+          name = "burl-ui-spec";
+          src = ./.;
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite ];
+          buildPhase = ''
+            export HOME=$TMPDIR
+            mkdir -p lib/burl-backend lib/db lib/sqlite3
+            cp -r ${../backend}/. lib/burl-backend/
+            cp -r ${crystal-db-src}/. lib/db/
+            cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
+            crystal spec --no-color
+          '';
+          installPhase = "touch $out";
+        };
+      } // lib.optionalAttrs isLinux {
+        # The check HANDOFF.md said could not exist: proof that the draw
+        # loop actually puts pixels on a surface, not just that it links.
+        # burl-ui-spec above covers the tree *logic* without a GPU; this
+        # covers the raylib half, also without a GPU, by giving mesa no
+        # hardware to find and letting it fall back to llvmpipe.
+        #
+        # Hermetic, and therefore Linux-only by nature rather than by
+        # policy: macOS has no X server to emulate and no software GL to
+        # select. `nix run .#verify-render` is the darwin equivalent, and
+        # runs this same harness (see ADR-0013).
+        burl-ui-render = pkgs.runCommand "burl-ui-render"
+          { nativeBuildInputs = renderDeps; } ''
+          export HOME=$TMPDIR
+          ${softwareGlPreamble}
+          mkdir -p $out
+          ${harnessInvocation { outDir = "$out"; }}
+        '';
       };
     };
 }
