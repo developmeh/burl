@@ -444,8 +444,23 @@ for the settings/font-metrics work in "Next" below, since it's the same
   *within* a line was fixed for real this session (see "The body
   editor's cursor was visually broken" above) — only wrap-column
   placement still uses the approximation.
-- **The CPU bug** — see "Mouse input and raylib-widgets" above. Needs a
-  real profiler, not another guess.
+- **The CPU bug — likely already fixed, unmerged.** A parallel worktree,
+  `/home/paulscoder/repos/pg19-cpu-debug` (branch `cpu-debug`, one commit
+  `49aea27` on top of this session's "ui.cr split" point), root-caused it
+  properly: `strace -c` (launched fresh under strace, not attached —
+  `ptrace_scope` blocks attach but not that) showed zero `nanosleep`
+  calls, `gdb` stack samples landed in `EndDrawing → WaitTime →
+  glfwGetTime` every time, and disassembling nixpkgs' `libraylib.so`
+  confirmed `WaitTime` compiles to a pure spin because nixpkgs builds
+  raylib with `-DINCLUDE_EVERYTHING=TRUE`, which turns on
+  `SUPPORT_BUSY_WAIT_LOOP`. Fix is a raylib overlay in `flake.nix`
+  forcing `-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE`; measured afterwards at
+  2.5–6.7% of one core instead of ~100%. **Not yet checked whether this
+  branch is rebased onto current `master`** (it wasn't, as of this
+  session's last commit) or reviewed/merged — verify and rebase before
+  trusting it's still clean, the same as the `raylib-gl` merge earlier
+  this session. Don't re-diagnose from scratch; do verify before
+  integrating.
 - **Soft-wrap-aware Home/End** in `TextEditor` — currently logical-line
   only, a documented simplification in `text_editor.cr`, not a bug.
 - **Real OS clipboard.** `TextEditor#copy`/`cut`/`paste` use an
