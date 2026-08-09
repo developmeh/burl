@@ -1,7 +1,14 @@
-# Handoff — end of 2026-08-08 (fifth session): D3/D4 DONE, AUTOSAVE DECIDED, ADR-0011 PERF CLOSED
+# Handoff — end of 2026-08-08 (sixth session): GL FIX MERGED, APP RUN LIVE, MOUSE/CHROME PLANNED
 
 Written for context recovery after a `/clear`. Read this first. If this file
 disagrees with an ADR or the code, trust the ADR/code.
+
+This session: merged the `raylib-gl` worktree (ADR-0013 GL fix + render
+harness) to `master` and pushed it, then — for the first time — actually
+ran `packages.burl-ui` interactively on a real display and used it. That's
+what the two new sections below ("actually run interactively" and "mouse,
+resizing, settings, and UI chrome") are about; everything above them is
+unchanged from the fifth session's handoff.
 
 ## What burl is
 
@@ -214,7 +221,68 @@ Two things to know before trusting a green run:
 - A golden nobody looked at asserts only that the renderer agrees with
   itself. Review the image when you record it.
 
-## Next
+## The app was actually run interactively this session, for the first time
+
+Not just the headless render harness — a real window, on the real display
+(`DISPLAY=:0.0`, an active X11 session with hardware Intel Iris Xe
+acceleration, not Xvfb/llvmpipe), built via `nix build .#burl-ui` and
+launched by hand. This is the first time anyone has actually looked at and
+used the tree/undo/body-editor UI D2-D4 built.
+
+That surfaced two things a golden-image harness can't:
+
+- **The app is unusable past a keyboard demo.** No mouse at all (click
+  does nothing anywhere), fixed 800×450 window with no resize, nothing
+  adjustable (font size included), no scrollbars, no toolbar, no menus.
+  Functionally complete per the keyboard model in `docs/design/
+  0001-ui-overview.md` SS5; nothing else.
+- **A real CPU bug**: the process pins ~100% of one core continuously —
+  confirmed by sampling `ps -o %cpu` twice, a second apart, both ~99.9% —
+  despite `Raylib.set_target_fps(60)`. On this 8-core machine that's the
+  "13%" a system monitor reports, which is what surfaced it. Not
+  root-caused yet; likely `EndDrawing`'s buffer swap isn't actually
+  getting a vsync signal from this X11/Mesa setup, so raylib's internal
+  frame-pacing has nothing to block on and spins instead of sleeping.
+  Whoever picks this up next should check that *first*, empirically, not
+  assume it and patch around it — matching how ADR-0013's own GPU
+  misdiagnosis went wrong.
+
+## Next: mouse, resizing, settings, and UI chrome — planned, not started
+
+A full plan exists for this (mouse input, resizable window, draggable
+pane divider, drag-to-reparent, a settings system with font size as its
+first setting, real scrollbars, a toolbar, a hand-built right-click
+context menu and minimal top menu) but **no code has been written for any
+of it** — the user asked for a plan, not implementation, this session.
+Read it before starting: it sequences the work into four independently
+shippable phases, grounds every claim in the actual raylib-cr/raygui API
+surface (checked, not assumed — e.g. raygui has no context-menu or
+menu-bar widget, confirmed by reading `raygui.cr`), names the exact
+existing methods each phase reuses rather than rebuilds
+(`TextEditor#position_at`, `EditController#move_selected_to`,
+`Notes#search`, the `actions` table in `ui.cr`), and includes an explicit
+gap-to-`docs/design/mockups.html` accounting of what's deliberately *not*
+covered (the context column, find-as-you-type, markdown syntax
+highlighting, a file picker) so scope doesn't quietly creep.
+
+The plan file itself is session-local
+(`~/.claude/plans/abstract-waddling-manatee.md`, not in this repo) — the
+summary above plus this paragraph is what survives a `/clear`. If that
+file is gone, the shape to reconstruct is: **Phase 1** mouse + resizable
+window + pane drag + the CPU fix (foundation everything else needs);
+**Phase 2** body-editor click/drag-select (reuses `TextEditor#position_at`);
+**Phase 3** settings system, XDG-style app-level config (not inside
+`.burl` — font size isn't document data), which is also what finally
+turns `BODY_WRAP_COLUMNS` from a placeholder into a real
+`Raylib.measure_text` measurement; **Phase 4** one reusable hand-built
+popup-menu primitive powering both the right-click context menu and a
+minimal top menu, plus a toolbar wired into the existing `actions` table.
+Each phase gets its own `ui/spec/render/scenarios.tsv` entries via a small
+extension to `BURL_UI_SCRIPT` (`"click:x,y"`, `"drag:x1,y1:x2,y2"`) so
+mouse-driven behaviour stays test-covered through the same dispatch table
+keyboard bindings already use, not a back door.
+
+## Next (carried forward)
 
 - **D5–D8** (attachments panel, search, links/backlinks over `Notes`,
   markdown rendering/export) are the remaining build-order items from
