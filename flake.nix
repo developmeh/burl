@@ -30,10 +30,34 @@
         ./pglite-embed/flake-module.nix
       ];
 
-      perSystem = { config, pkgs, lib, ... }:
+      perSystem = { config, pkgs, lib, system, ... }:
       let
         glLibPath = import ./ui/gl.nix { inherit lib pkgs; };
       in {
+        # nixpkgs builds raylib with -DINCLUDE_EVERYTHING=TRUE, which
+        # switches on every optional raylib feature — including
+        # SUPPORT_BUSY_WAIT_LOOP, which replaces WaitTime's sleep with a
+        # pure `while (GetTime() < target) {}` spin. That is the CPU bug:
+        # EndDrawing's frame pacer burned the entire ~16ms frame budget
+        # spinning on clock_gettime, pinning one core at ~100% regardless
+        # of vsync (root-caused with strace -c — zero nanosleep calls —
+        # and gdb stack samples all landing in WaitTime → glfwGetTime;
+        # confirmed in the .so: WaitTime disassembles to two GetTime
+        # calls and a ret, no nanosleep). Turning the flag off restores
+        # raylib's own default pacer (SUPPORT_PARTIALBUSY_WAIT_LOOP, also
+        # on via INCLUDE_EVERYTHING): nanosleep ~95% of the wait, spin
+        # only the last 5% for precision.
+        _module.args.pkgs = import inputs.nixpkgs {
+          inherit system;
+          overlays = [
+            (final: prev: {
+              raylib = prev.raylib.overrideAttrs (old: {
+                cmakeFlags = (old.cmakeFlags or [ ])
+                  ++ [ "-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE" ];
+              });
+            })
+          ];
+        };
         devShells.default = pkgs.mkShell {
           inputsFrom = [
             config.devShells.db

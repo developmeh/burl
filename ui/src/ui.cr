@@ -60,17 +60,18 @@ end
 # documented way to ask for it -- SetConfigFlags, not SetWindowState,
 # which only toggles flags that are still changeable post-init).
 #
-# VSyncHint was added on the theory that it would also fix a real bug
-# found this session: this window measured pinning ~100% of a CPU core
-# continuously (`ps -o %cpu`, sampled twice a second apart, both ~99.9%)
-# even with set_target_fps(60) below, suggesting EndDrawing's buffer swap
-# had nothing to actually block on and raylib's frame-pacing was spinning
-# instead of sleeping. That theory did NOT pan out -- the same ~101%
-# reading persisted after adding this flag, re-measured the same way.
-# Left in anyway (it's still correct to request for tearing, and does no
-# harm), but the CPU root cause is still open. Whoever picks this up
-# next should profile it (perf top / strace -c against the live process)
-# rather than guess a second time -- see HANDOFF.md.
+# VSyncHint was added on the theory that it would fix the ~100%-of-a-core
+# CPU pin, and did not -- because the spin was never about vsync. The
+# actual root cause (found by strace -c: zero nanosleep calls; and gdb
+# stack samples: all in EndDrawing -> WaitTime -> glfwGetTime): nixpkgs
+# builds raylib with -DINCLUDE_EVERYTHING=TRUE, which enables
+# SUPPORT_BUSY_WAIT_LOOP, compiling WaitTime into a pure
+# `while (GetTime() < target) {}` spin -- no sleep at all, vsync
+# irrelevant. Fixed by a raylib overlay in flake.nix
+# (-DSUPPORT_BUSY_WAIT_LOOP=FALSE), which restores raylib's default
+# partial-busy pacer (nanosleep ~95% of the wait, spin the last ~5%);
+# measured afterwards at ~2.5-6% of one core, same `ps`/`top` method.
+# VSyncHint stays: still correct to request for tearing, does no harm.
 Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFlags::VSyncHint).value)
 Raylib.init_window(800, 450, "burl")
 
