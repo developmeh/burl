@@ -176,9 +176,15 @@ save path.
 - Save is no longer the single point of durability — WAL mode means crash
   safety is continuous, unlike [0010](0010-single-portable-file.md)'s
   whole-file model. Regenerating the ZIP tail on every save is still
-  required, and still needs to be measured at realistic attachment volumes,
-  but a crash between saves no longer loses unsaved work the way 0010's
-  model did.
+  required, and its cost at realistic attachment volumes is now measured
+  (see Progress below) rather than open. A crash between saves no longer
+  loses unsaved work the way 0010's model did — which is what let the UI
+  track decouple "commit an edit to SQLite" (a debounced `Notes#set_body`,
+  cheap, WAL-protected the instant it runs) from "regenerate the lean
+  tail" (a *longer*-debounced `Database#save`, since it's O(every note)
+  and no longer needed for raw crash safety, only for keeping the tail
+  fresh and bounding WAL growth). Policy and rationale:
+  `ui/src/burl_ui/autosaver.cr`.
 - The version-lock risk [0010](0010-single-portable-file.md) flagged for
   PGlite's datadir-dump format (stranded files on a `pglite.wasm` major
   bump) does not carry over: SQLite's on-disk format has been
@@ -219,3 +225,29 @@ scratchpad and was gone by this session; this one is checked in.
 Not yet done: wiring `crystal-sqlite3` into `backend/`'s flake module, and
 `backend.cr` actually opening/creating a `.burl` (tracked as the A-track
 in `HANDOFF.md`).
+
+### 2026-08-08 — `save` measured at realistic attachment volumes
+
+The "still needs to be measured" gap this ADR's Consequences flagged,
+closed: [`backend/db/save_perf_bench.cr`](../../backend/db/save_perf_bench.cr)
+seeds a real `.burl` (via `Burl::Database`/`Burl::Notes`, not raw SQL
+standing in for them, except for the two attachment tables — tier 1
+`sqlar` and tier 2 `files`/`file_chunks`/`note_files` — since no D5
+attachments-panel code exists yet to seed them through) and times
+`#save` in the two shapes that matter to
+[`ui/src/burl_ui/autosaver.cr`](../../ui/src/burl_ui/autosaver.cr)'s
+two-tier policy: right after a bulk load, and after one small
+incremental edit (the steady-state "debounce fired" case).
+
+At a realistic personal-knowledge-base size — 500 notes, 200 tier-1
+attachments (~10 MB), 10 tier-2 attachments (~30 MB), ~38 MB total file
+size — `save` took **3.6 ms** after the bulk load and **1.1 ms** in the
+steady-state case. At 10x that (5,000 notes, ~140 MB total, run by
+hand with the script's constants bumped, not the checked-in defaults):
+**20.1 ms** and **10.5 ms**. Both scale with total data volume (the WAL
+checkpoint has to flush every dirty page, attachment blobs included) far
+more than with note count (the tail-rebuild's actual `O(notes)` walk),
+but even the 10x-realistic case is imperceptible against the autosaver's
+15-60s debounce — `save`'s cost was never actually the reason not to
+call it on every keystroke; wasted WAL churn and unnecessary disk writes
+were the real argument, and remain one.

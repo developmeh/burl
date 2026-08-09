@@ -1,0 +1,206 @@
+require "burl-backend/burl"
+require "./tree_view"
+
+module Burl
+  module UI
+    # D3: create, rename, move (Tab/Shift-Tab reparent), delete -- wrapping
+    # `Burl::Notes` mutations with the "non-negotiable" multi-level undo
+    # docs/design/0003-ui-patterns.md calls for, since drag-to-re-parent
+    # (and, here, even keyboard indent/outdent) makes an accidental subtree
+    # move both easy to perform and hard to reverse by hand.
+    #
+    # Kept independent of raylib for the same reason `TreeView` is (see its
+    # own comment, and HANDOFF.md): this is the part with real logic worth
+    # testing headlessly. `ui.cr`'s key-handling loop is a thin, mostly
+    # untestable-without-a-GPU adapter on top of the methods here.
+    #
+    # Every mutating method here follows the same shape: apply the change
+    # to `Notes` (the source of truth on disk) right away, push an `Edit`
+    # recording how to redo and undo it, then refresh `@tree`'s projection
+    # of `Notes.all`. `undo`/`redo` replay one step the same way.
+    class EditController
+      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil)
+
+      getter tree : TreeView
+
+      def initialize(@notes : Notes, @tree : TreeView)
+        @undo = [] of Edit
+        @redo = [] of Edit
+      end
+
+      def can_undo? : Bool
+        !@undo.empty?
+      end
+
+      def can_redo? : Bool
+        !@redo.empty?
+      end
+
+      def undo : Nil
+        edit = @undo.pop?
+        return unless edit
+        edit.undo_it.call
+        refresh
+        @redo << edit
+      end
+
+      def redo : Nil
+        edit = @redo.pop?
+        return unless edit
+        edit.do_it.call
+        refresh
+        @undo << edit
+      end
+
+      # Enter: a new sibling right after the selected row, same parent
+      # (docs/design/0001-ui-overview.md SS5). With nothing selected
+      # (empty tree), creates a first root note instead.
+      def create_sibling_after_selected(title : String = "New note") : Note?
+        row = @tree.selected_row
+        parent_id = row.try(&.note.parent_id)
+        siblings = @notes.children(parent_id)
+        after_key = row.try(&.note.sort_key)
+        idx = row ? siblings.index { |n| n.id == row.note.id } : nil
+        following_key = (idx && siblings[idx + 1]?) ? siblings[idx + 1].sort_key : nil
+        key = @notes.sort_key_between(after_key, following_key)
+        note = perform_create(parent_id, key, title)
+        @tree.select_note(note.id)
+        note
+      end
+
+      # myBase's `[Outline - New child item]`: a new first child of the
+      # selected row. No-op (returns nil) with nothing selected -- callers
+      # should fall back to `create_sibling_after_selected` for an empty
+      # tree.
+      def create_child_of_selected(title : String = "New note") : Note?
+        row = @tree.selected_row
+        return nil unless row
+        note = perform_create(row.note.id, @notes.next_sort_key(row.note.id), title)
+        @tree.expand(row.note.id)
+        @tree.select_note(note.id)
+        note
+      end
+
+      def rename_selected(new_title : String) : Nil
+        row = @tree.selected_row
+        return unless row
+        id = row.note.id
+        old_title = row.note.title
+        return if old_title == new_title
+        @notes.rename(id, new_title)
+        push_edit(Edit.new(->{ @notes.rename(id, new_title) }, ->{ @notes.rename(id, old_title) }))
+      end
+
+      # Tab: classic outliner indent -- the selected row becomes the last
+      # child of its immediately preceding sibling. A no-op on the first
+      # child of its parent (nothing to indent under).
+      def indent_selected : Nil
+        row = @tree.selected_row
+        return unless row
+        siblings = @notes.children(row.note.parent_id)
+        idx = siblings.index { |n| n.id == row.note.id }
+        return unless idx && idx > 0
+        new_parent = siblings[idx - 1]
+        perform_move(row.note, new_parent.id, @notes.next_sort_key(new_parent.id))
+        @tree.expand(new_parent.id)
+        @tree.select_note(row.note.id)
+      end
+
+      # Shift-Tab: outdent -- the selected row becomes its parent's next
+      # sibling, positioned right after the parent. A no-op already at
+      # root (nothing to outdent to).
+      def outdent_selected : Nil
+        row = @tree.selected_row
+        return unless row
+        parent_id = row.note.parent_id
+        return unless parent_id
+        parent = @notes.find(parent_id)
+        return unless parent
+        grandparent_siblings = @notes.children(parent.parent_id)
+        idx = grandparent_siblings.index { |n| n.id == parent.id }
+        following_key = (idx && grandparent_siblings[idx + 1]?) ? grandparent_siblings[idx + 1].sort_key : nil
+        key = @notes.sort_key_between(parent.sort_key, following_key)
+        perform_move(row.note, parent.parent_id, key)
+        @tree.select_note(row.note.id)
+      end
+
+      # General reparent/reorder -- the hook a future drag-to-re-parent
+      # implementation calls into once mouse handling exists to drive it;
+      # `indent_selected`/`outdent_selected` above are just this with the
+      # keyboard's fixed notion of "the neighbouring position." Raises
+      # `Notes::CycleError` (not caught here) if `new_parent_id` is the
+      # note's own descendant -- unlike the keyboard moves, an arbitrary
+      # drag target genuinely can be one, and the caller is what has
+      # enough UI context to show that as a rejected-drop rather than a
+      # crash.
+      def move_selected_to(new_parent_id : Int64?, sort_key : Float64) : Nil
+        row = @tree.selected_row
+        return unless row
+        perform_move(row.note, new_parent_id, sort_key)
+      end
+
+      # Delete/Backspace: removes the selected row and, via the schema's
+      # `ON DELETE CASCADE`, its whole subtree. Undo replays the capture
+      # in parent-before-child order (`subtree`'s own `ORDER BY depth`),
+      # which `restore` needs since it reinserts by explicit id and the
+      # schema's FK requires the parent row to exist first. Does not
+      # restore `links` into/out of any deleted note -- see the gap noted
+      # on `Notes#delete`.
+      def delete_selected : Nil
+        row = @tree.selected_row
+        return unless row
+        note = row.note
+        captured = [note] + @notes.subtree(note.id, UNBOUNDED_DEPTH)
+        id = note.id
+        @notes.delete(id)
+        push_edit(Edit.new(
+          ->{ @notes.delete(id) },
+          # `restore` returns `Note`, not `Nil` -- explicit trailing `nil`
+          # keeps the proc literal's inferred type matching `Edit`'s
+          # `Proc(Nil)` field. Skipping this compiles fine (Crystal
+          # target-types `->` literals from the expected param type) but
+          # segfaulted at the call site when actually invoked: found by
+          # running `redo` after this exact undo, not by reading it.
+          -> { captured.each { |n| @notes.restore(n) }; nil },
+        ))
+      end
+
+      # A depth bound past which no real `.burl` tree will ever grow --
+      # `subtree` needs one (ADR-0006's recursive CTE is bounded on
+      # purpose), but "the whole subtree, however deep" is what `delete`
+      # actually means.
+      UNBOUNDED_DEPTH = 1_000_000
+
+      private def perform_create(parent_id : Int64?, sort_key : Float64, title : String) : Note
+        note = @notes.create(parent_id, title, sort_key: sort_key)
+        push_edit(Edit.new(->{ @notes.restore(note); nil }, ->{ @notes.delete(note.id) }))
+        note
+      end
+
+      private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : Float64) : Nil
+        old_parent_id = note.parent_id
+        old_sort_key = note.sort_key
+        id = note.id
+        @notes.move(id, new_parent_id, new_sort_key)
+        push_edit(Edit.new(
+          ->{ @notes.move(id, new_parent_id, new_sort_key) },
+          ->{ @notes.move(id, old_parent_id, old_sort_key) },
+        ))
+      end
+
+      # Pushes a completed edit onto the undo stack and refreshes the
+      # tree projection. New edits invalidate any redo history -- the
+      # standard "editing after undoing forks the timeline" rule everyone
+      # already expects from every other editor with undo.
+      private def push_edit(edit : Edit) : Nil
+        @undo << edit
+        @redo.clear
+        refresh
+      end
+
+      private def refresh : Nil
+        @tree.replace_notes(@notes.all)
+      end
+    end
+  end
+end

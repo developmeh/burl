@@ -10,7 +10,134 @@ module Burl
   class Notes
     record SearchHit, id : Int64, title : String, rank : Float64
 
+    # Raised by `move` instead of letting `parent_id` be set to a value
+    # `would_cycle?` already flagged -- docs/design/0002-schema.md is
+    # explicit that this is application-enforced, not a schema constraint.
+    class CycleError < Exception
+      def initialize(id : Int64, new_parent_id : Int64)
+        super("moving note #{id} under #{new_parent_id} would create a cycle")
+      end
+    end
+
     def initialize(@db : DB::Database)
+    end
+
+    # `sort_key` for a new last child of `parent_id` (root when nil):
+    # one past the current maximum, or 1.0 for a first child --
+    # docs/design/0002-schema.md's "insert between two siblings is
+    # (before + after) / 2" convention, applied at the open end.
+    def next_sort_key(parent_id : Int64?) : Float64
+      max = @db.scalar(<<-SQL, parent_id).as(Float64?)
+        SELECT MAX(sort_key) FROM notes WHERE parent_id IS :parent_id
+        SQL
+      max ? max + 1.0 : 1.0
+    end
+
+    # Midpoint `sort_key` to insert between two siblings, per
+    # docs/design/0002-schema.md. Either bound may be nil for "insert at
+    # the start" / "insert at the end" of the sibling list.
+    def sort_key_between(before : Float64?, after : Float64?) : Float64
+      case {before, after}
+      when {Nil, Nil}    then 1.0
+      when {Nil, Float64} then after.as(Float64) - 1.0
+      when {Float64, Nil} then before.as(Float64) + 1.0
+      else
+        (before.as(Float64) + after.as(Float64)) / 2.0
+      end
+    end
+
+    # `RETURNING`'s columns, `sort_key` cast explicitly -- crystal-sqlite3's
+    # `sqlite3_column_type()` reports a whole-number value straight out of
+    # `RETURNING` as `SQLITE_INTEGER` even on a `REAL`-affinity column,
+    # blowing up `Note.from_result_set`'s `rs.read(Float64)` with a
+    # `ColumnTypeMismatchError`. Found by running `create`, not by reading
+    # it: a plain `SELECT` *after* the row is committed reads back as
+    # `Float64` correctly (verified directly against the driver), so this
+    # is specifically a `RETURNING`-in-the-same-statement quirk, the same
+    # "found by running it" shape as the `ESCAPE '\'` and named-parameter
+    # gotchas in `backend/db/queries.sql`'s header. `CAST` forces a real
+    # type conversion rather than handing back the optimized-for-storage
+    # raw value, so it reports `FLOAT` like it should.
+    RETURNING_NOTE = "RETURNING id, parent_id, CAST(sort_key AS REAL) AS sort_key, " \
+                     "title, body, icon, created_at, updated_at"
+
+    # Creates a note under `parent_id` (nil for a root note). `sort_key`
+    # defaults to appending as the last child -- callers doing an
+    # inline "new sibling after the selected row" (docs/design/0001-ui-
+    # overview.md SS5's Enter binding) pass `sort_key_between` explicitly
+    # instead. Returns the full row via `RETURNING`, populated with the
+    # schema's own `created_at`/`updated_at` defaults rather than
+    # recomputing them client-side.
+    def create(parent_id : Int64?, title : String, body : String = "",
+               icon : String? = nil, sort_key : Float64? = nil) : Note
+      key = sort_key || next_sort_key(parent_id)
+      @db.query_one(<<-SQL, parent_id, key, title, body, icon) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (parent_id, sort_key, title, body, icon)
+        VALUES (:parent_id, :sort_key, :title, :body, :icon)
+        #{RETURNING_NOTE}
+        SQL
+    end
+
+    # Explicit-id variant of `create`, used only to undo a `delete` by
+    # reinserting a captured row with its original id -- SQLite's
+    # INTEGER PRIMARY KEY happily accepts an explicit value instead of
+    # autoassigning one, and the `notes_fts_ai` trigger reindexes it the
+    # same as any other insert.
+    def restore(note : Note) : Note
+      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (id, parent_id, sort_key, title, body, icon)
+        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon)
+        #{RETURNING_NOTE}
+        SQL
+    end
+
+    def rename(id : Int64, title : String) : Nil
+      @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+    end
+
+    def set_body(id : Int64, body : String) : Nil
+      @db.exec "UPDATE notes SET body = :body WHERE id = :id", body, id
+    end
+
+    def find(id : Int64) : Note?
+      rows("SELECT * FROM notes WHERE id = :id", id).first?
+    end
+
+    # Direct children of `parent_id` (nil for root notes), sibling order --
+    # the "who's next to whom" query the UI editing layer needs for Tab/
+    # Shift-Tab reparenting and Enter-inserts-a-sibling, as distinct from
+    # `subtree`'s "the whole descendant list, any depth" (ADR-0006).
+    def children(parent_id : Int64?) : Array(Note)
+      rows("SELECT * FROM notes WHERE parent_id IS :parent_id ORDER BY sort_key", parent_id)
+    end
+
+    # Reparents and/or reorders `id`. Raises `CycleError` rather than
+    # letting the caller corrupt the tree if `new_parent_id` is `id`
+    # itself or one of its own descendants -- `would_cycle?` only needs
+    # calling when there's an actual new parent to check; moving to root
+    # (`new_parent_id` nil) can never cycle.
+    def move(id : Int64, new_parent_id : Int64?, sort_key : Float64) : Nil
+      if new_parent_id && would_cycle?(id, new_parent_id)
+        raise CycleError.new(id, new_parent_id)
+      end
+      @db.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
+        new_parent_id, sort_key, id
+    end
+
+    # Deletes `id` and, via `ON DELETE CASCADE`, its entire subtree and
+    # any `links`/attachment rows referencing any of those notes. There
+    # is deliberately no undo *inside* this method -- the caller
+    # (docs/design/0003-ui-patterns.md's "Multi-Level Undo... must cover
+    # tree structure changes") is expected to capture `subtree` plus the
+    # note itself before calling this, and replay `restore` in reverse
+    # (deepest-first is not required; `restore` sets explicit ids and
+    # `parent_id` before any triggers care about ordering) to undo it.
+    # Links into/out of the deleted notes are not restorable this way --
+    # a known gap, same shape as the sort_key precision runway noted in
+    # docs/design/0002-schema.md, acceptable until link-aware undo
+    # (D6-adjacent) is built.
+    def delete(id : Int64) : Nil
+      @db.exec "DELETE FROM notes WHERE id = :id", id
     end
 
     # Every note, in no particular tree order -- callers that need tree

@@ -1,0 +1,257 @@
+require "./spec_helper"
+require "../src/burl_ui/edit_controller"
+
+private def controller_over(db : Burl::Database) : Burl::UI::EditController
+  notes = Burl::Notes.new(db.db)
+  tree = Burl::UI::TreeView.new(notes.all)
+  Burl::UI::EditController.new(notes, tree)
+end
+
+describe Burl::UI::EditController do
+  it "creates a first root note when nothing is selected yet" do
+    with_test_db do |db|
+      ctl = controller_over(db)
+      note = ctl.create_sibling_after_selected("Root")
+      note.should_not be_nil
+      ctl.tree.visible_rows.map(&.note.title).should eq(["Root"])
+      ctl.tree.selected_row.try(&.note.id).should eq(note.not_nil!.id)
+    end
+  end
+
+  it "creates a sibling after the selected row, same parent" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      inserted = ctl.create_sibling_after_selected("B")
+
+      rows = ctl.tree.visible_rows
+      rows.map(&.note.title).should eq(["Root", "A", "B"])
+      inserted.not_nil!.parent_id.should eq(root.id)
+    end
+  end
+
+  it "creates a child of the selected row and expands+selects it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      child = ctl.create_child_of_selected("Child")
+
+      ctl.tree.expanded?(root.id).should be_true
+      ctl.tree.visible_rows.map(&.note.title).should eq(["Root", "Child"])
+      ctl.tree.selected_row.try(&.note.id).should eq(child.not_nil!.id)
+    end
+  end
+
+  it "renames the selected row" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Old")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("New")
+
+      ctl.tree.visible_rows.map(&.note.title).should eq(["New"])
+    end
+  end
+
+  it "indents the selected row under its previous sibling (Tab)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.indent_selected
+
+      notes.find(b.id).try(&.parent_id).should eq(a.id)
+      ctl.tree.expanded?(a.id).should be_true
+      ctl.tree.visible_rows.map(&.note.title).should eq(["Root", "A", "B"])
+    end
+  end
+
+  it "does nothing indenting the first child of its parent" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.indent_selected
+
+      notes.find(a.id).try(&.parent_id).should eq(root.id)
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  it "outdents the selected row to just after its parent (Shift-Tab)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child")
+      trailing_root = notes.create(nil, "Trailing root", sort_key: root.sort_key + 10.0)
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(child.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.outdent_selected
+
+      moved = notes.find(child.id).not_nil!
+      moved.parent_id.should be_nil
+      moved.sort_key.should be > root.sort_key
+      moved.sort_key.should be < trailing_root.sort_key
+    end
+  end
+
+  it "does nothing outdenting an already-root row" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.outdent_selected
+
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  it "deletes the selected row and its subtree" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child")
+      grandchild = notes.create(child.id, "Grandchild")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(child.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.delete_selected
+
+      ids = notes.all.map(&.id)
+      ids.should_not contain(child.id)
+      ids.should_not contain(grandchild.id)
+      ids.should contain(root.id)
+    end
+  end
+
+  it "undoes and redoes a delete, restoring the full subtree" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child", body: "child body")
+      grandchild = notes.create(child.id, "Grandchild")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(child.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.delete_selected
+      ctl.undo
+
+      restored = notes.all
+      restored.map(&.id).should contain(child.id)
+      restored.map(&.id).should contain(grandchild.id)
+      restored.find! { |n| n.id == child.id }.body.should eq("child body")
+      restored.find! { |n| n.id == grandchild.id }.parent_id.should eq(child.id)
+
+      ctl.redo
+      notes.all.map(&.id).should_not contain(child.id)
+    end
+  end
+
+  it "undoes and redoes a create" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      created = ctl.create_child_of_selected("Child").not_nil!
+      ctl.undo
+      notes.all.map(&.id).should_not contain(created.id)
+
+      ctl.redo
+      restored_ids = notes.all.map(&.id)
+      restored_ids.should contain(created.id)
+    end
+  end
+
+  it "undoes and redoes a rename" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Old")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("New")
+      ctl.undo
+      notes.find(root.id).try(&.title).should eq("Old")
+
+      ctl.redo
+      notes.find(root.id).try(&.title).should eq("New")
+    end
+  end
+
+  it "undoes and redoes a move (indent)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.expand(root.id)
+      tree.select_note(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.indent_selected
+      notes.find(b.id).try(&.parent_id).should eq(a.id)
+
+      ctl.undo
+      notes.find(b.id).try(&.parent_id).should eq(root.id)
+
+      ctl.redo
+      notes.find(b.id).try(&.parent_id).should eq(a.id)
+    end
+  end
+
+  it "clears redo history once a new edit is made after an undo" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = Burl::UI::TreeView.new(notes.all)
+      tree.select_note(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.rename_selected("First")
+      ctl.undo
+      ctl.can_redo?.should be_true
+
+      ctl.rename_selected("Second")
+      ctl.can_redo?.should be_false
+    end
+  end
+end

@@ -51,12 +51,42 @@
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
       '';
+      # raygui is a single-header library -- nixpkgs' own `raygui` package
+      # (confirmed by inspecting its derivation) ships only `raygui.h` and
+      # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
+      # raysan5/raygui, which is never built as a shared library either.
+      # `raylib-cr`'s binding nonetheless declares an unconditional
+      # `@[Link("raygui")]`, and Crystal only actually emits that link
+      # requirement once code calls a `Raygui.*` function -- D0-D2 never
+      # did, so `packages.burl-ui` linked fine without this; D3's inline-
+      # rename `GuiTextBox` call is the first caller, and it turned a
+      # link failure that would have hit eventually into one that had to
+      # be fixed now. This compiles the one translation unit any
+      # consumer of a single-header C library needs (`raygui.h` with
+      # `RAYGUI_IMPLEMENTATION` defined) into a real `libraygui.a`.
+      raygui-lib = pkgs.stdenv.mkDerivation {
+        pname = "raygui-lib";
+        version = "${pkgs.raygui.version}-static";
+        dontUnpack = true;
+        nativeBuildInputs = [ pkgs.pkg-config ];
+        buildInputs = [ pkgs.raylib ];
+        buildPhase = ''
+          echo '#define RAYGUI_IMPLEMENTATION' > raygui_impl.c
+          echo '#include "raygui.h"' >> raygui_impl.c
+          $CC -c raygui_impl.c -I${pkgs.raygui}/include -I${pkgs.raylib}/include -o raygui_impl.o
+          $AR rcs libraygui.a raygui_impl.o
+        '';
+        installPhase = ''
+          mkdir -p $out/lib
+          cp libraygui.a $out/lib/
+        '';
+      };
     in
     {
       devShells.ui = pkgs.mkShell {
-        packages = with pkgs; [ crystal shards raylib sqlite pkg-config ];
-        LIBRARY_PATH = "${pkgs.raylib}/lib:${pkgs.sqlite.out}/lib";
-        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.sqlite.dev}/include";
+        packages = with pkgs; [ crystal shards raylib raygui sqlite pkg-config ];
+        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib";
+        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include";
       };
 
       packages.burl-ui = pkgs.stdenv.mkDerivation {
@@ -65,6 +95,7 @@
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
         buildInputs = [ pkgs.raylib pkgs.sqlite ];
+        LIBRARY_PATH = "${raygui-lib}/lib";
         buildPhase = ''
           ${vendorShards}
           crystal build src/ui.cr -o burl-ui --release

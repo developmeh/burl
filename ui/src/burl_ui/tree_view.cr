@@ -29,10 +29,34 @@ module Burl
 
       def initialize(all_notes : Array(Note))
         @children = Hash(Int64?, Array(Note)).new { |h, k| h[k] = [] of Note }
-        all_notes.each { |n| @children[n.parent_id] << n }
-        @children.each_value { |list| list.sort_by!(&.sort_key) }
         @expanded = Set(Int64).new
         @selected = 0
+        replace_notes(all_notes)
+      end
+
+      # Re-projects the tree from a fresh `Notes.all` read after a
+      # mutation (create/rename/move/delete) -- `Notes` on disk is the
+      # source of truth, this class is only ever a read-only view over
+      # whatever was passed in most recently. Deliberately keeps
+      # `@expanded` and clamps rather than resets `@selected`: an edit
+      # like a rename shouldn't collapse the tree or knock the selection
+      # back to row 0 out from under the person who just made it.
+      def replace_notes(all_notes : Array(Note)) : Nil
+        @children.clear
+        all_notes.each { |n| @children[n.parent_id] << n }
+        @children.each_value { |list| list.sort_by!(&.sort_key) }
+        count = visible_rows.size
+        @selected = @selected.clamp(0, {count - 1, 0}.max)
+      end
+
+      # Moves the selection to `note_id`'s row, if it is currently
+      # visible (i.e. every ancestor is expanded) -- a no-op otherwise,
+      # so callers that want a freshly-created or -moved note selected
+      # must `expand` its new parent first.
+      def select_note(note_id : Int64) : Nil
+        if idx = visible_rows.index { |r| r.note.id == note_id }
+          @selected = idx
+        end
       end
 
       def visible_rows : Array(Row)
