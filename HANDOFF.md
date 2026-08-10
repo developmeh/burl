@@ -1,9 +1,8 @@
 # Handoff — 2026-08-10
 
 Written for context recovery after a `/clear`. Read this first. If this file
-disagrees with an ADR or the code, trust the ADR/code. `master` is at the
-drag-to-reparent merge (fast-forwarded from `drag-reparent` onto `9eaae7f`),
-pushed, working tree clean.
+disagrees with an ADR or the code, trust the ADR/code. `master` is at
+`30562ef`, not yet pushed, working tree clean.
 
 ## What burl is
 
