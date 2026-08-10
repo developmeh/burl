@@ -1,8 +1,9 @@
-# Handoff — 2026-08-09/10
+# Handoff — 2026-08-10
 
 Written for context recovery after a `/clear`. Read this first. If this file
-disagrees with an ADR or the code, trust the ADR/code. `master` is at commit
-`9d02d02`, pushed, working tree clean.
+disagrees with an ADR or the code, trust the ADR/code. `master` is at the
+drag-to-reparent merge (fast-forwarded from `drag-reparent` onto `9eaae7f`),
+pushed, working tree clean.
 
 ## What burl is
 
@@ -31,12 +32,39 @@ full `Database#save` lean-tail rebuild (measured — see
 just built.** `packages.burl-ui` opens on a real display with hardware GL
 (Intel Iris Xe here), resizes, and responds to both keyboard and mouse:
 click-to-select/expand in the tree, a draggable pane divider, wheel
-scrolling on both panes, click/drag text selection in the body editor.
-`checks.burl-ui-render` (ADR-0013) renders 17 scenarios headlessly under
-llvmpipe with no GPU and no display and diffs them pixel-exact against
-committed goldens — hardware and llvmpipe renders are byte-identical, so
-this is a faithful proxy, not an approximation. `nix run .#verify-render`
-does the same against whatever real display is available.
+scrolling on both panes, click/drag text selection in the body editor, and
+(this session) **drag-to-reparent** — press a row, move past a small pixel
+threshold to start a real drag, release to drop. `checks.burl-ui-render`
+(ADR-0013) renders 19 scenarios headlessly under llvmpipe with no GPU and
+no display and diffs them pixel-exact against committed goldens. `nix run
+.#verify-render` does the same against whatever real display is available.
+
+**Drag-to-reparent** (mockup #3) landed this session:
+`RaylibWidgets::TreeView#drop_target` (`raylib-widgets/src/raylib-
+widgets/tree_view.cr`) is the pure geometry — given a flattened-row
+insertion gap and a desired depth read from the pointer's x position, it
+excludes the dragged item's own subtree from candidacy first (so a row can
+never become its own parent) and returns the actual parent/prev-sibling/
+next-sibling/depth/insertion-line-row, fully covered by plain-value specs,
+no GPU needed. `App#handle_tree_mouse` (`ui/src/burl_ui/app.cr`) is the
+mouse-down/drag/up state machine on top of it; release commits through
+`EditController#move_selected_to` — the same reparent path keyboard indent/
+outdent already used. Two new `BURL_UI_SCRIPT` primitives back the render
+scenarios: `"drag:x1:y1:x2:y2"` (commits, for checking the result) and
+`"drag-hover:x1:y1:x2:y2"` (leaves the drag in progress — the only way to
+render the live insertion-line/outline visual, since every other scripted
+mutation captures the frame *after* it lands). See the "hardware vs.
+llvmpipe" verified fact below before re-recording goldens for anything
+that draws thin lines/outlines the way this does.
+
+Found and fixed by that work, not by reading the code:
+`EditController#move_selected_to` never reselected the moved item by id
+after a reorder, unlike `indent_selected`/`outdent_selected`.
+`TreeView#replace_items` clamps `@selected` by *index*, not identity, so an
+arbitrary drag that changed the dragged item's row index left the wrong
+row highlighted afterward — caught by looking at the `drag-promoted-to-
+root` golden image and noticing the wrong row was blue. Fixed and locked
+in with a regression spec (`ui/spec/edit_controller_spec.cr`).
 
 **`raylib-widgets/` is a new top-level shard**, pulled out of `ui/` because
 `TreeView` and `TextEditor` turned out to have zero burl-specific code in
@@ -129,12 +157,7 @@ In rough priority order:
    directly with raw SQL because no Crystal API for them exists yet —
    that's D5's actual scope (a `Burl::Attachments`-shaped class, then the
    UI panel).
-2. **Drag-to-reparent** (mockup #3, "the operation users perform
-   constantly"). `EditController#move_selected_to` and
-   `Notes#sort_key_between` already exist and are exactly what it needs;
-   missing piece is the mouse-down/drag/up state machine in `app.cr` and
-   an insertion-line visual.
-3. **Wire `PopupMenu` into `ui.cr`** — right-click context menu (row
+2. **Wire `PopupMenu` into `ui.cr`** — right-click context menu (row
    actions: rename/delete/indent/outdent/new-child/new-sibling) and a
    minimal top menu. This is also where a click-routing question needs an
    answer: no event-propagation system exists anywhere here (every widget
@@ -142,7 +165,7 @@ In rough priority order:
    "did the menu consume this click, or does it fall through to the tree
    underneath" needs a simple "consumed" boolean checked in z-order — not
    a general bubbling/capture system nothing else here needs.
-4. **Settings/fonts.** Not started. Recommended shape: an XDG-style
+3. **Settings/fonts.** Not started. Recommended shape: an XDG-style
    app-level config file (not inside `.burl` — font size isn't document
    data), a small `Settings` struct, a settings panel reusing the
    `PopupMenu` floating-panel mechanism. Would also finally replace the
@@ -150,7 +173,7 @@ In rough priority order:
    `app.cr` — *where a line wraps*, not cursor position within one, which
    is already `Raylib.measure_text`-exact) is still a flat
    `pane_width / 10` guess.
-5. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
+4. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
    logical-line only, documented as a simplification, not a bug); a real
    OS clipboard (`TextEditor#copy`/`cut`/`paste` use an in-process buffer
    today — wiring `SetClipboardText`/`GetClipboardText` is `ui.cr`'s job,
@@ -183,9 +206,20 @@ D6–D8 (search, links/backlinks, markdown rendering/export) follow after D5.
 - Crystal's `0` is truthy (only `nil`/`false` are falsy) — `return unless
   idx`-style guards throughout this codebase rely on that to not bail out
   on a legitimate id/index of `0`.
-- Hardware and llvmpipe raylib renders of the same state are byte-identical
-  on this setup — exact-pixel golden comparison in `checks.burl-ui-render`
-  is a real assertion, not a fuzzy approximation.
+- Hardware and llvmpipe raylib renders are byte-identical on this setup
+  **for filled shapes and text** — exact-pixel golden comparison in
+  `checks.burl-ui-render` is a real assertion there, not a fuzzy
+  approximation. **Not true for thin 1px primitives** (`draw_line`,
+  `draw_rectangle_lines`): the drag-to-reparent visual's insertion line and
+  outline boxes rasterised ~122 pixels differently between the two,
+  caught by `nix flake check` failing after a golden recorded with a real
+  `DISPLAY` set (hardware GL, via `nix run .#update-render-golden`) was
+  compared hermetically (llvmpipe, no `DISPLAY`). Fix: record goldens for
+  any scenario using thin-line drawing with `env -u DISPLAY nix run
+  .#update-render-golden` so the recording renderer matches
+  `checks.burl-ui-render`'s — the existing divider line already worked
+  around the same class of issue by asserting a 2px-wide region rather
+  than an exact line position, not by relying on pixel-identical goldens.
 
 ## Gotchas that survive
 
