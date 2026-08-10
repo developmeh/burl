@@ -53,8 +53,28 @@ module Burl
       TEXT_TOP  = 10
       FONT_SIZE = 18
 
+      # Pixels the pointer must move from its mouse-down point before a
+      # press on a tree row becomes a drag rather than a click -- without
+      # this, every ordinary click (which never lands at the exact same
+      # pixel on press and release) would register as a zero-distance
+      # drag-to-reparent instead of a selection.
+      DRAG_THRESHOLD_PX = 4
+      # Indent width per tree depth, in pixels -- the same "two spaces at
+      # ~8px/char" unit `handle_tree_click`'s marker-column hit test and
+      # `#draw`'s `"  " * row.depth` indentation already assume, so a
+      # dragged row's target depth lines up with wherever it looks like
+      # it would land.
+      DEPTH_INDENT_PX = 16
+
       BACKGROUND = Raylib::RAYWHITE
       HIGHLIGHT  = Raylib::SKYBLUE
+      # Drag-to-reparent visual (docs/design/mockups.html frame 3): the
+      # insertion line and the drop-target parent's border. A distinct
+      # colour from `HIGHLIGHT` on purpose -- a filled `SKYBLUE` band
+      # already means "this is the selection," and the dragged row stays
+      # selected throughout the drag, so the drop target needs its own
+      # visual language rather than reusing that one for a different fact.
+      DRAG_LINE = Raylib::BLUE
 
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
@@ -86,6 +106,17 @@ module Burl
         @rename_buffer = Bytes.new(RENAME_BUFFER_SIZE, 0_u8)
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil.as(Int64?)
+
+        # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
+        # is set on mouse-down and cleared on release; `@drag_item_id` only
+        # becomes non-nil once the pointer has actually moved past
+        # `DRAG_THRESHOLD_PX`, which is what distinguishes an in-progress
+        # drag from an ordinary click still being decided.
+        @press_item_id = nil.as(Int64?)
+        @press_x = 0
+        @press_y = 0
+        @drag_item_id = nil.as(Int64?)
+        @drag_target = nil.as(RaylibWidgets::TreeView::DropTarget(Note)?)
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
         # tree/body panes' scroll position. Both start life owning
@@ -234,6 +265,99 @@ module Burl
         end
       end
 
+      # The id of whichever tree row sits under (`px`, `py`), or nil off
+      # the row band entirely -- the mouse-down half of drag-to-reparent;
+      # `handle_tree_click` above is the analogous "and then do something
+      # with it" for a plain click, kept separate because a press doesn't
+      # yet know if it's going to become a click or a drag.
+      private def tree_item_at(px : Int32, py : Int32) : Int64?
+        return nil if py < PANEL_Y
+        row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
+        @tree.visible_rows[row_index]?.try(&.item.id)
+      end
+
+      # Which gap in `@tree.visible_rows` (0..size) the pointer at `py` is
+      # over -- rounded to whichever side of the row under it the pointer
+      # is closer to, since a drop target is a gap *between* rows, not a
+      # row itself the way a click's hit-test is.
+      private def insertion_index_for(py : Int32) : Int32
+        return 0 if py < PANEL_Y
+        local = py - PANEL_Y
+        row = local // ROW_HEIGHT
+        extra = (local % ROW_HEIGHT) >= ROW_HEIGHT // 2 ? 1 : 0
+        (@tree_scroll.offset + row + extra).clamp(0, @tree.visible_rows.size)
+      end
+
+      # The indent depth the pointer's horizontal position is asking for --
+      # `TreeView#drop_target` clamps this into whatever's structurally
+      # possible at the target gap, so over-asking (dragging far to the
+      # right) is safe to just floor-divide without its own clamp here.
+      private def desired_depth_for(px : Int32) : Int32
+        {(px - TEXT_X) // DEPTH_INDENT_PX, 0}.max
+      end
+
+      # Applies a completed drag: `target` is `nil` only if `dragging_id`
+      # somehow stopped being visible mid-drag (shouldn't happen). Reuses
+      # `EditController#move_selected_to` rather than a drag-specific
+      # method -- the dragged item is always `@tree`'s current selection
+      # (set the moment the drag became real, in `#handle_tree_mouse`), so
+      # this is exactly the keyboard indent/outdent's own reparent path.
+      # `CycleError` is `drop_target`'s job to have already prevented by
+      # excluding the dragged item's own subtree from candidacy, so this
+      # rescue is a backstop against a rejected drop, not the expected
+      # path -- same "caller shows a rejected-drop, not a crash" contract
+      # `move_selected_to`'s own comment documents.
+      private def commit_drag(target : RaylibWidgets::TreeView::DropTarget(Note)?) : Nil
+        return unless target
+        key = @notes.sort_key_between(target.prev_sibling.try(&.sort_key), target.next_sibling.try(&.sort_key))
+        begin
+          @ctl.move_selected_to(target.parent_id, key)
+          @tail_autosaver.edited
+        rescue Notes::CycleError
+        end
+      end
+
+      # Mouse-down/drag/up over the tree pane, all in one place since the
+      # three phases share state no single frame's input has on its own:
+      # press records a candidate row and where the pointer started;
+      # continued movement either stays a candidate or, past
+      # `DRAG_THRESHOLD_PX`, becomes a real drag (`@drag_item_id` set,
+      # selection follows it, `@drag_target` recomputed every frame for
+      # `app_draw.cr`'s insertion-line visual); release commits a real
+      # drag or, for a press that never moved, falls back to
+      # `handle_tree_click` -- an ordinary click and a zero-distance drag
+      # are the same gesture until release decides which one happened.
+      private def handle_tree_mouse : Nil
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        in_tree_pane = mx < @tree_pane_width
+
+        if Raylib::MouseButton::Left.pressed? && in_tree_pane
+          @press_item_id = tree_item_at(mx, my)
+          @press_x = mx
+          @press_y = my
+        elsif Raylib::MouseButton::Left.down? && (pressed_id = @press_item_id)
+          if @drag_item_id.nil? && ((mx - @press_x).abs > DRAG_THRESHOLD_PX || (my - @press_y).abs > DRAG_THRESHOLD_PX)
+            @drag_item_id = pressed_id
+            @tree.select_item(pressed_id)
+          end
+          if dragging_id = @drag_item_id
+            @drag_target = @tree.drop_target(dragging_id, insertion_index_for(my), desired_depth_for(mx))
+          end
+        elsif Raylib::MouseButton::Left.released?
+          if @drag_item_id
+            commit_drag(@drag_target)
+          elsif @press_item_id
+            handle_tree_click(@press_x, @press_y)
+          end
+          @press_item_id = nil
+          @drag_item_id = nil
+          @drag_target = nil
+        end
+
+        wheel = Raylib.get_mouse_wheel_move
+        @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
+      end
+
       # Replays a comma-separated action list before the first frame is
       # drawn, which is how a render scenario reaches a specific view
       # without an interactive user. Safe to call before the window even
@@ -256,6 +380,37 @@ module Burl
             handle_tree_click(x_s.to_i, y_s.to_i)
             next
           end
+          # "drag:x1:y1:x2:y2" -- picks up whatever's at (x1,y1) and drops
+          # it at (x2,y2), computed the same way a real mouse-down/move/up
+          # would (`tree_item_at` + `TreeView#drop_target` +
+          # `commit_drag`), just without needing intermediate frames the
+          # way a real drag's threshold detection does -- there's no
+          # partial-drag state to script here, only the outcome.
+          if step.starts_with?("drag:")
+            x1_s, y1_s, x2_s, y2_s = step[5..].split(':')
+            if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+              @tree.select_item(item_id)
+              target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
+              commit_drag(target)
+            end
+            next
+          end
+          # "drag-hover:x1:y1:x2:y2" -- same pickup/target math as "drag:"
+          # but leaves the drag in progress (`@drag_item_id`/`@drag_target`
+          # set, nothing committed) for the captured frame instead of
+          # releasing it -- the only way to render the actual
+          # insertion-line/dashed-row/highlighted-parent visual, since
+          # every other scripted mutation captures the frame *after* it
+          # lands, not mid-gesture.
+          if step.starts_with?("drag-hover:")
+            x1_s, y1_s, x2_s, y2_s = step[11..].split(':')
+            if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+              @drag_item_id = item_id
+              @tree.select_item(item_id)
+              @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
+            end
+            next
+          end
           # "type:hello" -- calls the exact same TextEditor#insert_char
           # a real keystroke does (see update_edit_body), one call per
           # character, so a scenario can exercise typed text without a
@@ -267,7 +422,7 @@ module Burl
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / type:text"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
             Raylib.close_window
             @db.close
             exit 2
@@ -449,14 +604,9 @@ module Burl
         @actions["left"].call if Raylib::KeyboardKey::Left.pressed?
         @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
 
-        # Click-to-select/expand and wheel scrolling -- `handle_tree_click`
-        # is the one code path both a real click and a `"click:x:y"`
-        # script step call, same reasoning as `build_actions` itself.
-        if Raylib::MouseButton::Left.pressed? && Raylib.get_mouse_x < @tree_pane_width
-          handle_tree_click(Raylib.get_mouse_x, Raylib.get_mouse_y)
-        end
-        wheel = Raylib.get_mouse_wheel_move
-        @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && Raylib.get_mouse_x < @tree_pane_width
+        # Click-to-select/expand, drag-to-reparent, and wheel scrolling --
+        # see `#handle_tree_mouse`.
+        handle_tree_mouse
 
         if @ctrl_down.call
           if Raylib::KeyboardKey::Z.pressed?

@@ -200,9 +200,13 @@ class Rules
   end
 
   # The background a row's text sits on, which is the selection colour
-  # for the selected row. Getting this wrong would make "is anything
+  # for the selected row -- except a dragged row, which stays selected
+  # throughout the drag (see `App#handle_tree_mouse`) but is drawn with
+  # an outline instead of a filled band, so its text still sits on the
+  # ordinary page background. Getting this wrong would make "is anything
   # drawn here" report the highlight itself as ink.
   private def row_background(row : Row) : RGB
+    return @manifest.background if row.rendered_as == "drag_outline"
     row.selected ? @manifest.highlight : @manifest.background
   end
 
@@ -240,8 +244,11 @@ class Rules
       #
       # Skipped for a row being renamed: that row is a raygui GuiTextBox,
       # which legitimately paints its own filled background, so the
-      # "looks like text" shape does not apply to it.
-      if row.rendered_as == "text"
+      # "looks like text" shape does not apply to it. Applied to a
+      # dragged row same as ordinary text -- `row_background` already
+      # accounts for it not being filled, so real glyphs on a plain
+      # background should measure the same either way.
+      if row.rendered_as == "text" || row.rendered_as == "drag_outline"
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
           row_ratio < 0.9
         end
@@ -275,6 +282,16 @@ class Rules
         # raygui's theme.
         check "renaming row #{row.index} is visibly active (band is #{actual}, not background)" do
           actual != m.background
+        end
+      elsif row.rendered_as == "drag_outline"
+        # A dragged row is an outline, not a fill (see `row_background`),
+        # so its band's *most common* colour is legitimately still the
+        # page background -- "some deliberate colour" doesn't apply the
+        # way it does to the renamed row's solid text box. What must
+        # still hold is that the outline itself reached the framebuffer.
+        outline_ratio = f.ink_ratio(x, y, w, h, m.background)
+        check "dragged row #{row.index} shows a visible outline (ink ratio #{outline_ratio.round(3)})" do
+          outline_ratio > 0.0
         end
       else
         check "selected row #{row.index} is painted #{m.highlight} (got #{actual})" do

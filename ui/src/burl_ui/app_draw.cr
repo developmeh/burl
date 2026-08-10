@@ -53,30 +53,48 @@ module Burl
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
           marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
           text = "#{"  " * row.depth}#{marker}#{row.item.title}"
+          # A row being dragged stays `@tree`'s selection throughout (see
+          # `App#handle_tree_mouse`), but the ordinary filled selection
+          # band would read as "this is what's selected," not "this is
+          # what's being moved" -- an outline instead, echoing
+          # docs/design/mockups.html frame 3's dashed/dimmed treatment
+          # within what raygui can actually draw (no dashed-line
+          # primitive exists, so this is the closest faithful approximation).
+          dragging_this_row = @drag_item_id == row.item.id
           if i == selected
-            Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
+            if dragging_this_row
+              Raylib.draw_rectangle_lines(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Raylib::GRAY)
+            else
+              Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
+            end
           end
           if @mode == Mode::Rename && i == selected
             bounds = Raylib::Rectangle.new(x: TEXT_X, y: y - 2, width: @tree_pane_width - 20, height: ROW_HEIGHT)
             Raygui.text_box(bounds, @rename_buffer.to_unsafe.as(Pointer(LibC::Char)), RENAME_BUFFER_SIZE, true)
           else
-            Raylib.draw_text(text, TEXT_X, y, FONT_SIZE, Raylib::BLACK)
+            Raylib.draw_text(text, TEXT_X, y, FONT_SIZE, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
-          # raygui text box that replaces it during a rename: they
-          # occupy the same band but look nothing alike, so a region
-          # rule that assumed "text" for both would assert the wrong
-          # thing about half of them.
+          # raygui text box that replaces it during a rename, and now
+          # from a dragged row's outline treatment: all three occupy the
+          # same band but look nothing alike, so a region rule that
+          # assumed "text" (a highlight-filled band) for all of them
+          # would assert the wrong thing about two thirds.
           renaming = @mode == Mode::Rename && i == selected
+          rendered_as = dragging_this_row ? "drag_outline" : (renaming ? "text_box" : "text")
           @drawn_rows << DrawnRow.new(
             index: i, depth: row.depth, marker: marker.strip, title: row.item.title,
             text: text, selected: i == selected,
-            rendered_as: renaming ? "text_box" : "text",
+            rendered_as: rendered_as,
             text_x: TEXT_X, text_y: y,
             text_w: renaming ? @tree_pane_width - 20 : Raylib.measure_text(text, FONT_SIZE),
             text_h: renaming ? ROW_HEIGHT : FONT_SIZE,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+        end
+
+        if (target = @drag_target) && @drag_item_id
+          draw_drag_target(target, scroll_offset)
         end
 
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
@@ -112,6 +130,30 @@ module Burl
           end
           Raylib.draw_text(wl.text, @body_pane_x, y, FONT_SIZE, Raylib::DARKGRAY)
         end
+      end
+
+      # The insertion-line-and-highlighted-parent visual
+      # docs/design/mockups.html frame 3 calls for: "a 1px insertion line
+      # at the target depth, and the drop parent highlighted." Drawn
+      # after the row loop so it sits on top of the dashed dragged row,
+      # not under it. Silently skips whichever half has scrolled out of
+      # the visible window -- nothing here auto-scrolls toward the drag
+      # edge the way some editors do, so a target off-screen just isn't
+      # drawn rather than drawn somewhere wrong.
+      private def draw_drag_target(target : RaylibWidgets::TreeView::DropTarget(Note), scroll_offset : Int32) : Nil
+        if parent_id = target.parent_id
+          if idx = @tree.visible_rows.index { |r| r.item.id == parent_id }
+            if idx >= scroll_offset && idx < scroll_offset + @visible_rows
+              y = (idx - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
+              Raylib.draw_rectangle_lines(PANEL_X, y, @panel_w, ROW_HEIGHT, DRAG_LINE)
+            end
+          end
+        end
+
+        return unless target.line_row_index >= scroll_offset && target.line_row_index <= scroll_offset + @visible_rows
+        line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
+        line_x = TEXT_X + target.depth * DEPTH_INDENT_PX
+        Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
       end
     end
   end

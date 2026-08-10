@@ -136,6 +136,57 @@ describe Burl::UI::EditController do
     end
   end
 
+  it "moves the selected row and keeps it selected, even across a reorder" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      trailing_root = notes.create(nil, "Trailing root", sort_key: root.sort_key + 10.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      # A drag-to-reparent -- promote A to root, between Root's subtree
+      # and Trailing root -- is exactly the shape a keyboard indent/
+      # outdent never produces: A's row index drops out from under its
+      # own old position (B slides up to take it). `TreeView#replace_items`
+      # clamps `@selected` by *index*, not identity, so this is the one
+      # case that catches a controller relying on that clamp landing on
+      # the right row by accident.
+      key = notes.sort_key_between(root.sort_key, trailing_root.sort_key)
+      ctl.move_selected_to(nil, key)
+
+      moved = notes.find(a.id).not_nil!
+      moved.parent_id.should be_nil
+      ctl.tree.selected_row.try(&.item.id).should eq(a.id)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "B", "A", "Trailing root"])
+    end
+  end
+
+  it "undoes and redoes a move_selected_to" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      other_root = notes.create(nil, "Other root", sort_key: 2.0)
+      a = notes.create(root.id, "A")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.move_selected_to(other_root.id, notes.next_sort_key(other_root.id))
+      notes.find(a.id).try(&.parent_id).should eq(other_root.id)
+
+      ctl.undo
+      notes.find(a.id).try(&.parent_id).should eq(root.id)
+
+      ctl.redo
+      notes.find(a.id).try(&.parent_id).should eq(other_root.id)
+    end
+  end
+
   it "deletes the selected row and its subtree" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

@@ -136,7 +136,19 @@ module Burl
       def move_selected_to(new_parent_id : Int64?, sort_key : Float64) : Nil
         row = @tree.selected_row
         return unless row
+        id = row.item.id
         perform_move(row.item, new_parent_id, sort_key)
+        # `TreeView#replace_items` (called by `perform_move`'s `refresh`)
+        # deliberately clamps `@selected` by *index*, not identity -- a
+        # reorder that moves this row to a different index would
+        # otherwise silently leave whatever row now sits at the old index
+        # selected instead. `indent_selected`/`outdent_selected` already
+        # reselect by id after their own `perform_move` calls for exactly
+        # this reason; found here by looking at the drag-to-reparent
+        # golden image, not by reading this method, since nothing had
+        # exercised an arbitrary (as opposed to keyboard-fixed) reorder
+        # through this path before.
+        @tree.select_item(id)
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's

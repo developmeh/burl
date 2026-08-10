@@ -131,6 +131,86 @@ module RaylibWidgets
       end
     end
 
+    # What dropping `dragging_id` at flattened-row position `raw_index` (a
+    # gap between `visible_rows[raw_index - 1]` and `visible_rows[raw_index]`,
+    # 0..`visible_rows.size`) wanting `desired_depth` would actually mean:
+    # which item becomes the new parent, which existing items become the
+    # immediate previous/next sibling, and the depth actually used --
+    # `desired_depth` (read from the pointer's horizontal position by the
+    # caller) clamped to what's structurally possible at that gap. Nothing
+    # here is pixel-aware; that's `Burl::UI::App`'s job.
+    #
+    # The dragged item's own row and its whole subtree are excluded from
+    # candidacy first -- they're still a visible row mid-drag (the caller
+    # renders it dashed in place, per docs/design/mockups.html frame 3),
+    # but a row can never become its own parent or its own descendant's
+    # child, so this has to be true unconditionally rather than trusting
+    # `Notes#would_cycle?` to catch it after the fact. A `raw_index` that
+    # falls inside the excluded span collapses to "insert right before the
+    # dragged item's own old position" -- not a special case, just what
+    # falls out of not counting excluded rows toward the insertion index.
+    #
+    # `line_row_index` is in `visible_rows`' own index space (not the
+    # filtered candidate list's), so the caller can draw the insertion
+    # line without re-deriving where the excluded subtree pushed things --
+    # `visible_rows.size` means "at the very end."
+    #
+    # Returns `nil` if `dragging_id` isn't currently a visible row
+    # (shouldn't happen while a drag it started is still in progress).
+    record DropTarget(T),
+      parent_id : Int64?,
+      prev_sibling : T?,
+      next_sibling : T?,
+      depth : Int32,
+      line_row_index : Int32
+
+    def drop_target(dragging_id : Int64, raw_index : Int32, desired_depth : Int32) : DropTarget(T)?
+      rows = visible_rows
+      drag_idx = rows.index { |r| r.item.id == dragging_id }
+      return nil unless drag_idx
+      drag_depth = rows[drag_idx].depth
+      excluded_end = drag_idx + 1
+      while excluded_end < rows.size && rows[excluded_end].depth > drag_depth
+        excluded_end += 1
+      end
+
+      raw_index = raw_index.clamp(0, rows.size)
+      candidates = [] of {Row(T), Int32}
+      ins = 0
+      rows.each_with_index do |r, i|
+        next if i >= drag_idx && i < excluded_end
+        ins += 1 if i < raw_index
+        candidates << {r, i}
+      end
+
+      max_depth = ins > 0 ? candidates[ins - 1][0].depth + 1 : 0
+      depth = desired_depth.clamp(0, max_depth)
+
+      # A depth stack built by scanning the candidates before the gap:
+      # the most recently seen row at each depth is that depth's current
+      # "open" ancestor/sibling, and a shallower-or-equal row closes every
+      # deeper entry the same way a real tree traversal would.
+      last_at_depth = {} of Int32 => T
+      candidates[0...ins].each do |(r, _)|
+        last_at_depth.reject! { |d, _| d > r.depth }
+        last_at_depth[r.depth] = r.item
+      end
+      parent_id = depth.zero? ? nil : last_at_depth[depth - 1]?.try(&.id)
+      prev_sibling = last_at_depth[depth]?
+
+      next_sibling = nil
+      candidates[ins...].each do |(r, _)|
+        break if r.depth < depth
+        if r.depth == depth
+          next_sibling = r.item
+          break
+        end
+      end
+
+      line_row_index = ins < candidates.size ? candidates[ins][1] : rows.size
+      DropTarget(T).new(parent_id, prev_sibling, next_sibling, depth, line_row_index)
+    end
+
     private def build_rows(parent_id : Int64?, depth : Int32, rows : Array(Row(T))) : Nil
       (@children[parent_id]? || [] of T).each do |item|
         kids = @children[item.id]?

@@ -18,6 +18,17 @@ private def fixture_tree : Array(TestItem)
   ]
 end
 
+# Fully expanded fixture for all `drop_target` specs below:
+#   visible_rows index: 0 Root(d0)  1 Child A(d1)  2 Grandchild(d2)
+#                        3 Child B(d1)  4 Tags(d0)  5 important(d1)
+private def expanded_tree : RaylibWidgets::TreeView(TestItem)
+  tree = RaylibWidgets::TreeView.new(fixture_tree)
+  tree.expand(1_i64)
+  tree.expand(2_i64)
+  tree.expand(5_i64)
+  tree
+end
+
 describe RaylibWidgets::TreeView do
   it "shows only root-level items with nothing expanded" do
     tree = RaylibWidgets::TreeView.new(fixture_tree)
@@ -140,5 +151,88 @@ describe RaylibWidgets::TreeView do
 
     tree.move_left # Root has no parent -> no-op
     tree.selected_row.not_nil!.item.id.should eq(1_i64)
+  end
+
+  describe "#drop_target" do
+    it "returns nil if the dragged item isn't currently visible" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree) # nothing expanded
+      tree.drop_target(4_i64, 0, 0).should be_nil # Grandchild, hidden
+    end
+
+    it "targets root with no siblings above when dropped at the very top" do
+      tree = expanded_tree
+      target = tree.drop_target(4_i64, 0, 0).not_nil! # drag Grandchild to index 0
+      target.parent_id.should be_nil
+      target.prev_sibling.should be_nil
+      target.next_sibling.not_nil!.id.should eq(1_i64) # Root
+      target.depth.should eq(0)
+      target.line_row_index.should eq(0)
+    end
+
+    it "becomes a new first child when dropped just under a row, one level deeper" do
+      tree = expanded_tree
+      # Drag Grandchild(4) into the gap between Root(0) and Child A(1),
+      # wanting depth 1 -- Root's first child, ahead of the existing one.
+      target = tree.drop_target(4_i64, 1, 1).not_nil!
+      target.parent_id.should eq(1_i64) # Root
+      target.prev_sibling.should be_nil
+      target.next_sibling.not_nil!.id.should eq(2_i64) # Child A
+      target.depth.should eq(1)
+      target.line_row_index.should eq(1)
+    end
+
+    it "clamps desired depth to one level deeper than the row directly above" do
+      tree = expanded_tree
+      # Same gap as above, but asking for depth 5 -- there's nothing to
+      # nest five levels under here, so it clamps to Root's child depth (1).
+      target = tree.drop_target(4_i64, 1, 5).not_nil!
+      target.depth.should eq(1)
+      target.parent_id.should eq(1_i64)
+    end
+
+    it "lands between two existing siblings at the requested depth" do
+      tree = expanded_tree
+      # Drag "important"(6) into the gap between Child A(1) and
+      # Grandchild(2)'s own subtree end / Child B(3) -- i.e. raw_index 3,
+      # depth 1 -- landing as Root's child between Child A and Child B.
+      target = tree.drop_target(6_i64, 3, 1).not_nil!
+      target.parent_id.should eq(1_i64) # Root
+      target.prev_sibling.not_nil!.id.should eq(2_i64) # Child A
+      target.next_sibling.not_nil!.id.should eq(3_i64) # Child B
+      target.depth.should eq(1)
+    end
+
+    it "always allows promoting all the way to root, regardless of what's below" do
+      tree = expanded_tree
+      # Same gap (row 2, inside Child A's subtree), but depth 0.
+      target = tree.drop_target(6_i64, 2, 0).not_nil!
+      target.parent_id.should be_nil
+      target.depth.should eq(0)
+    end
+
+    it "excludes the dragged item's own subtree from candidacy" do
+      tree = expanded_tree
+      # Drag Child A(2), which owns Grandchild(4), to a point "inside" its
+      # own now-excluded subtree (raw_index 2, the Grandchild row) -- must
+      # not be offered as its own parent, and must not crash.
+      target = tree.drop_target(2_i64, 2, 2).not_nil!
+      target.parent_id.should_not eq(2_i64)
+      [target.parent_id, target.prev_sibling.try(&.id), target.next_sibling.try(&.id)].should_not contain(4_i64)
+    end
+
+    it "treats any raw_index inside the dragged subtree as the gap right before it" do
+      tree = expanded_tree
+      before = tree.drop_target(2_i64, 1, 1).not_nil!  # gap right before Child A
+      inside = tree.drop_target(2_i64, 2, 1).not_nil!  # the Grandchild row, inside Child A's subtree
+      after = tree.drop_target(2_i64, 3, 1).not_nil!   # gap right after Child A's subtree
+      inside.should eq(before)
+      after.should eq(before)
+    end
+
+    it "reports line_row_index against the un-filtered row list, size for the end" do
+      tree = expanded_tree
+      target = tree.drop_target(4_i64, 6, 0).not_nil! # drag Grandchild to the very end
+      target.line_row_index.should eq(6) # visible_rows.size
+    end
   end
 end
