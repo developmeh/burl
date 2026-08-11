@@ -3,6 +3,7 @@ require "raylib-cr/raygui"
 require "burl-backend/burl"
 require "./burl_ui/nuklear"
 require "./burl_ui/demo_seed"
+require "./burl_ui/fonts"
 require "./burl_ui/app"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_manifest"
@@ -99,6 +100,14 @@ unless Raylib.window_ready?
   db.close
   exit 1
 end
+
+# The real font, loaded exactly here and nowhere else: a font atlas is a
+# GL texture, so this needs a live context (hence *after* the
+# window_ready? check above) and it needs to exist before anything draws
+# (hence before the frame loop). Falls back to raylib's built-in bitmap
+# font, rather than failing, if no path was baked in at build time or
+# the file is gone -- see `Burl::UI::Fonts`.
+app.font = Burl::UI::Fonts.load
 
 Raylib.set_target_fps(60)
 # A floor the layout math in `app.cr` doesn't have to defend itself

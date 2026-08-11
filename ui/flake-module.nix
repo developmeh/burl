@@ -14,6 +14,25 @@
       glLibPath = import ./gl.nix { inherit lib pkgs; };
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
 
+      # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
+      # path rather than a .ttf committed into this repo, for the same
+      # reason raylib, raygui, sqlite, cmark-gfm and the nuklear headers
+      # are: this repo has never carried a vendored binary artifact, and
+      # a font is no more special than a library. Exact subpath confirmed
+      # by building the package and listing it (`nix build
+      # nixpkgs#dejavu_fonts --print-out-paths`, then `find -iname
+      # '*.ttf'`), not guessed -- dejavu_fonts installs under
+      # share/fonts/truetype/, and ships ~22 faces of which this is the
+      # regular sans.
+      #
+      # Baked into the binary as a *compile-time* env var (see
+      # BURL_UI_FONT_PATH in buildPhase below): the store path then
+      # appears as a literal string inside the executable, which is
+      # exactly what nix's reference scanner looks for, so dejavu_fonts
+      # lands in burl-ui's runtime closure automatically and cannot be
+      # garbage-collected away from an installed copy.
+      uiFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
+
       # --- headless render harness (ADR-0013) ---------------------------
       #
       # One harness, three entry points: the hermetic `burl-ui-render`
@@ -284,6 +303,15 @@
         # path, so nothing is resolved through -L or an include search.
         LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${nuklear-lib}/lib:${pkgs.sqlite.out}/lib:${pkgs.cmark-gfm}/lib";
         C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${nuklear-lib}/include:${pkgs.sqlite.dev}/include:${pkgs.cmark-gfm}/include";
+        # Same font the packaged binary bakes in, so `crystal run
+        # src/ui.cr` in this shell renders identically instead of
+        # silently dropping to raylib's built-in bitmap font. Read here
+        # at *compile* time by the `{{ env(...) }}` macro in
+        # burl_ui/fonts.cr for `crystal build`, and at *runtime* by the
+        # ENV lookup for `crystal run` -- one variable covers both,
+        # which is why it is set on the shell rather than only on the
+        # build.
+        BURL_UI_FONT_PATH = uiFontPath;
       } // lib.optionalAttrs isLinux {
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
@@ -305,6 +333,13 @@
         C_INCLUDE_PATH = "${nuklear-lib}/include:${pkgs.cmark-gfm}/include";
         buildPhase = ''
           ${vendorShards}
+          # Read by the `{{ env("BURL_UI_FONT_PATH") }}` macro in
+          # burl_ui/fonts.cr *during* this compile, not at run time --
+          # the value ends up as a string literal in the binary. Nothing
+          # consults this variable when burl-ui runs (though the same
+          # name in the runtime environment does act as an override; see
+          # `Fonts.default_path`).
+          export BURL_UI_FONT_PATH=${uiFontPath}
           crystal build src/ui.cr -o burl-ui --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the

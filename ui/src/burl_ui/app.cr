@@ -9,6 +9,7 @@ require "raylib-widgets/popup_menu"
 require "./edit_controller"
 require "./autosaver"
 require "./settings"
+require "./fonts"
 
 module Burl
   module UI
@@ -104,6 +105,16 @@ module Burl
       # visual language rather than reusing that one for a different fact.
       DRAG_LINE = Raylib::BLUE
 
+      # The face every `#draw_text`/`#measure_text` below renders with.
+      # Settable rather than loaded here because loading a font needs a
+      # live GL context and `App.new` deliberately runs *before*
+      # `Raylib.init_window` (see `ui.cr`) so that constructing an App
+      # stays possible with no window at all; `ui.cr` assigns the real
+      # one the moment the window is ready. The default is safe to call
+      # this early — raylib's `GetFontDefault` reads a static global and
+      # simply returns it zeroed before `InitWindow` has filled it in.
+      property font : Raylib::Font
+
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
@@ -128,6 +139,7 @@ module Burl
       @actions : Hash(String, Proc(Nil))
 
       def initialize(@notes : Notes, @db : Database)
+        @font = Raylib.get_font_default
         @tree = RaylibWidgets::TreeView(Note).new(@notes.all)
         @ctl = EditController.new(@notes, @tree)
         @mode = Mode::Tree
@@ -216,6 +228,38 @@ module Burl
         # `@expanded` and clamps rather than resets the selection, and a
         # body edit changes no ordering, so nothing moves under the user.
         @tree.replace_items(@notes.all)
+      end
+
+      # --- text: one pair of primitives, not seven raw raylib calls ---
+      #
+      # Every piece of text in the app goes through these two, and both
+      # `app.cr` and `app_draw.cr` call them (same class, reopened). The
+      # wrapping is not cosmetic: `draw_text_ex`/`measure_text_ex` take a
+      # font *and* a spacing on top of the size the old
+      # `draw_text`/`measure_text` took, and the body caret's whole
+      # correctness rests on the drawn glyphs and the measured width
+      # having been produced from an identical (font, size, spacing)
+      # triple. Every open-coded call site would be another chance for
+      # one of those three to drift out of step — which is exactly how
+      # the cursor-misalignment bug got in, back when the "measurement"
+      # was a flat 10px-per-character constant sitting next to a
+      # proportional font.
+      #
+      # `Int32` in and out, so every caller keeps the integer pixel
+      # coordinates the layout math is written in and the float
+      # conversion lives in exactly one place.
+      private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil
+        Raylib.draw_text_ex(@font, text,
+          Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
+          size.to_f32, Fonts::TEXT_SPACING, color)
+      end
+
+      # Rounded, not truncated: this is a width in pixels, and
+      # `#visual_column_for_pixel` compares it against a click position,
+      # where consistently biasing half a pixel toward zero is a free
+      # way to make the caret land one character early on some columns.
+      private def measure_text(text : String, size : Int32) : Int32
+        Raylib.measure_text_ex(@font, text, size.to_f32, Fonts::TEXT_SPACING).x.round.to_i
       end
 
       # Named UI actions.
@@ -610,15 +654,15 @@ module Burl
         @body_pane_width = {@window_w - @body_pane_x, 1}.max
         # A real font metric at last (HANDOFF.md's last-remaining flat
         # guess): the average glyph width of a representative sample,
-        # measured with `Raylib.measure_text` against the actual font
+        # measured with `#measure_text` against the actual font and font
         # size settings now control, the same "measure the real glyphs"
         # fix `App#visual_column_for_pixel`/`app_draw.cr`'s cursor math
         # already made for click/cursor positioning. Still an average,
-        # not a real line-wrap layout pass -- raylib's font is
-        # proportional, so no single column count is exactly right for
-        # every line -- but it now tracks the pane width *and* the font
-        # size instead of being blind to either.
-        avg_char_px = Raylib.measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
+        # not a real line-wrap layout pass -- the font is proportional,
+        # so no single column count is exactly right for every line --
+        # but it now tracks the pane width *and* the font size instead
+        # of being blind to either.
+        avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
         @body_wrap_columns = {(@body_pane_width / avg_char_px).to_i, 1}.max
 
         # Once per frame, before any input is dispatched: whatever the
@@ -802,9 +846,9 @@ module Burl
       # caret to disagree with the glyphs, which is exactly the bug this
       # session's predecessor spent its time on.
       #
-      # The pixel -> character column step uses `Raylib.measure_text`
+      # The pixel -> character column step uses `#measure_text`
       # against the actual visual line's text (`visual_column_for_pixel`
-      # below), not a flat px-per-char division -- raylib's default font
+      # below), not a flat px-per-char division -- the UI font
       # is proportional (an 'i' and a 'w' are not the same width), so a
       # flat divisor drifts out of alignment with the real glyphs by more
       # than a full character within a short line. Found by actually
@@ -823,7 +867,7 @@ module Burl
 
       # The character column in `text` whose glyph boundary is closest
       # to `target_px` pixels from the line's start, measured with
-      # `Raylib.measure_text` against the real font/size rather than a
+      # `#measure_text` against the real font/size rather than a
       # flat per-character divisor -- see the comment where this is
       # called for why that matters. A linear scan, not a binary search:
       # body lines are editor-buffer lines, not megabyte strings (the
@@ -833,7 +877,7 @@ module Burl
       private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
         return 0 if target_px <= 0
         0.upto(text.size) do |i|
-          return i if Raylib.measure_text(text[0, i], @settings.font_size) >= target_px
+          return i if measure_text(text[0, i], @settings.font_size) >= target_px
         end
         text.size
       end
