@@ -83,6 +83,31 @@ drag-hover-reparent	expand-all,drag-hover:100:103:45:52
 # Second root note.
 drag-promoted-to-root	expand-all,drag:100:35:15:110
 
+# Right-click context menu (this session). `"right-click:x:y"` calls the
+# same `App#open_context_menu_at` a real right-click in
+# `App#handle_tree_mouse` calls -- select the row under the pointer, then
+# open the menu there. Coordinates are against the demo tree's default
+# (collapsed) layout, the same one `click-selects-second-root` above
+# uses: row 1 ("Second root note", no children) spans y 30-52, so
+# (120, 35) lands on it a little below its top edge.
+#
+# That spot is chosen, not arbitrary. The menu opens with its top-left
+# corner at the pointer, so opening it low on the *last* row is what
+# keeps it from covering the text of any row below it -- the render
+# rules assert every drawn row still "looks like text, not a solid
+# block", and a menu laid over a whole row's text bbox would legitimately
+# fail that. It also stays well inside the tree pane (120+170 = 290,
+# against the divider at 380), which is what keeps its pixels inside the
+# "tree" region the manifest declares; ink outside a declared region
+# fails every scenario at once.
+#
+# What this can't cover: clicking an entry. Those are nuklear's own
+# hit-tests against real mouse input, which no scripted step can
+# manufacture (see App#run_script) -- that half was verified by driving
+# the built binary with xdotool, which is also how the app's two worst
+# input bugs were found.
+context-menu-open	right-click:120:35
+
 # Settings/fonts (this session). "settings" opens the panel at its fixed
 # spot inside the tree pane; "font-increase"/"font-decrease" are also
 # directly scriptable, same "no back door" reasoning as every other

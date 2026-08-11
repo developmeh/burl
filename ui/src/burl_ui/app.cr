@@ -23,11 +23,15 @@ module Burl
     # else to go if `ui.cr` itself was ever going to shrink below one
     # file holding the whole app.
     #
-    # `app.cr`/`app_draw.cr`/`app_manifest.cr` all reopen this one class
+    # `app.cr`/`app_draw.cr`/`app_manifest.cr`/`app_context_menu.cr` all
+    # reopen this one class
     # rather than each owning a fragment of unrelated state -- this file
     # is construction, the keyboard/mouse-model action table, and per-
     # frame input handling; `app_draw.cr` is drawing; `app_manifest.cr`
-    # is the ADR-0013 render-harness support. `ui.cr` itself is left as
+    # is the ADR-0013 render-harness support; `app_context_menu.cr` is
+    # the tree's right-click menu, state and update and draw together
+    # since all three are about one overlay nothing else touches.
+    # `ui.cr` itself is left as
     # a thin entrypoint: env vars, window setup, the frame loop's own
     # begin/end-drawing bracket, nothing else.
     class App
@@ -39,11 +43,18 @@ module Burl
       # shown read-only (no caret). `EditBody` = keys drive the body
       # editor, caret drawn. See `#sync_body_to_selection!` for the one
       # place that keeps the shown body and the tree selection agreeing.
+      # `Settings` and `ContextMenu` are both modal overlays over the
+      # tree: a floating surface owns the input, Escape or a click away
+      # returns to `Tree`. They differ only in what draws them --
+      # `RaylibWidgets::PopupMenu` for the first, Nuklear for the second
+      # (`burl_ui/app_context_menu.cr` says why the newer one is not the
+      # older one).
       enum Mode
         Tree
         Rename
         EditBody
         Settings
+        ContextMenu
       end
 
       ROW_HEIGHT = 22
@@ -285,6 +296,14 @@ module Burl
           # real keypress leave exactly the same state behind, autosave
           # timers included.
           "create-sibling" => ->{ @ctl.create_sibling_after_selected; @tail_autosaver.edited },
+          # myBase's `[Outline - New child item]`. No keyboard binding
+          # yet -- the right-click menu
+          # (`burl_ui/app_context_menu.cr`) is its first and only
+          # trigger, which is precisely why it belongs in this table
+          # anyway: a menu entry that called `EditController` directly
+          # would be exactly the second path `build_actions` exists to
+          # prevent, and would be unscriptable besides.
+          "create-child"   => ->{ @ctl.create_child_of_selected; @tail_autosaver.edited },
           "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
           "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
           "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
@@ -523,6 +542,19 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         in_tree_pane = mx < @tree_pane_width
 
+        # Right-click opens the row's context menu
+        # (`burl_ui/app_context_menu.cr`) and consumes the frame -- it
+        # deliberately shares nothing with the press/drag/release state
+        # machine below, which is entirely about the left button: a
+        # right-click is decided the instant it lands, with no threshold
+        # to wait out and no release to interpret. Returning here rather
+        # than falling through keeps that separation honest, at the cost
+        # of one frame's wheel scroll on the frame the menu opens.
+        if Raylib::MouseButton::Right.pressed? && in_tree_pane
+          open_context_menu_at(mx, my)
+          return
+        end
+
         if Raylib::MouseButton::Left.pressed? && in_tree_pane
           @press_item_id = tree_item_at(mx, my)
           @press_x = mx
@@ -616,13 +648,29 @@ module Burl
           # character, so a scenario can exercise typed text without a
           # real keyboard. No-op outside EditBody mode, same as a real
           # keypress would be (nothing listens for chars in Tree/Rename).
+          # "right-click:x:y" -- opens the tree context menu on the row
+          # at (x,y), through the very same `open_context_menu_at` a real
+          # right-click in `#handle_tree_mouse` calls. Same shape and same
+          # reason as `"click:x:y"` above: a coordinate-taking gesture
+          # can't be a zero-argument entry in `@actions`, but it still
+          # gets exactly one implementation. What this step deliberately
+          # does *not* do is fake a mouse event -- there is nothing to
+          # fake, because the menu's own entry clicks are nuklear's
+          # business and are the half only real X11 input can exercise
+          # (which is what the live xdotool pass this landed with was
+          # for).
+          if step.starts_with?("right-click:")
+            x_s, y_s = step[12..].split(':')
+            open_context_menu_at(x_s.to_i, y_s.to_i)
+            next
+          end
           if step.starts_with?("type:")
             step[5..].each_char { |c| @body_editor.insert_char(c) } if @mode == Mode::EditBody
             next
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
             Raylib.close_window
             @db.close
             exit 2
@@ -679,6 +727,8 @@ module Burl
           update_edit_body
         when Mode::Settings
           update_settings
+        when Mode::ContextMenu
+          update_context_menu
         else
           update_tree
         end
