@@ -1,5 +1,5 @@
 require "./app"
-require "./app_draw"
+require "./app_structured_view"
 require "./rich_text"
 
 module Burl

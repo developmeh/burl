@@ -1,0 +1,485 @@
+require "raylib-cr"
+require "./app"
+
+module Burl
+  module UI
+    # The body editor: `#update_edit_body` (every keystroke, click, drag
+    # and shortcut while the body has the caret), the pixel <-> character
+    # arithmetic that positions carets and resolves clicks, and
+    # `#draw_body_pane` -- the editing view's caret/token rendering and
+    # the dispatch into the read-only structural views. Split out of
+    # `app.cr`/`app_draw.cr` on the pattern `app_rich_text.cr` set:
+    # update and draw here are two halves of one pane, and keeping them
+    # apart by *kind* meant reading two thousand lines of unrelated code
+    # to touch either.
+    #
+    # What deliberately stays behind, and where:
+    #   - `app.cr` keeps the ivars (`@body_editor`, `@body_note_id`,
+    #     `@body_format`, `@body_scroll`, ...) in `initialize` --
+    #     Crystal rejects indirect initialization -- plus
+    #     `#sync_body_to_selection!` and `#flush_body!`: those are the
+    #     selection/persistence lifecycle (called from `#update`,
+    #     `#run_script`, `#open_database!` and `#shutdown!`), not the
+    #     editor's own input handling.
+    #   - `app.cr` keeps `#handle_click`, the one router deciding whether
+    #     a click is a body click or a tree click, and the `"edit-body"`
+    #     action in `build_actions` (the table stays whole -- the "no
+    #     back door" dispatch point).
+    #   - `app_structured_view.cr` holds the markdown/todo.txt layout
+    #     passes `#draw_body_pane` dispatches to; `app_rich_text.cr`
+    #     holds richtext's (`#richtext_lines`, `#rich_segment_runs`, the
+    #     toolbar). This file only decides *which* of those runs.
+    class App
+      # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
+      # in. The mapping lives *here*, on the raylib side, and not in the
+      # highlighter: that module is part of a shard whose whole premise
+      # is zero dependencies (raylib-cr included), so it deals in
+      # `Symbol` kinds and column ranges and has never heard of
+      # `Raylib::Color`. `:plain` keeps the body pane's original
+      # `DARKGRAY` exactly, so a note with no markdown in it renders
+      # pixel-identically to before this existed -- which is what lets
+      # every pre-existing golden stand unchanged.
+      # A `Hash`, not a `NamedTuple`: the kind arrives as a runtime
+      # `Symbol` off a token, and a named tuple can only be indexed by a
+      # literal known at compile time.
+      TOKEN_COLORS = {
+        :heading  => Raylib::DARKBLUE,
+        :emphasis => Raylib::DARKPURPLE,
+        :code     => Raylib::MAROON,
+        :plain    => Raylib::DARKGRAY,
+      }
+
+      # Is (`px`, `py`) over the body pane *and* is there a body there to
+      # click into? Both halves matter: with nothing selected there is no
+      # body pane at all, and a click in that empty space must not put
+      # the caret into an editor bound to no note.
+      private def in_body_pane?(px : Int32, py : Int32) : Bool
+        # `py < footer_y` for the same reason the other two halves are
+        # here: the footer runs the full width of the window, so without
+        # it a click on the save-state text would put the caret in the
+        # body's last line.
+        !@body_note_id.nil? && px >= @body_pane_x && py >= TEXT_TOP && py < footer_y
+      end
+
+      # Ctrl+click's half of multi-cursor: drop an additional caret
+      # wherever the pointer is, leaving every existing one where it is.
+      #
+      # A `def`, not a `private def`, for the same reason `handle_click`
+      # is: `#update_edit_body`'s real Ctrl+click and `#run_script`'s
+      # `"add-cursor:x:y"` both go through this one method, so a
+      # scripted multi-cursor scenario exercises the gesture a user
+      # actually makes rather than poking `TextEditor` directly.
+      def add_body_cursor(px : Int32, py : Int32) : Nil
+        return unless in_body_pane?(px, py)
+        return unless pos = body_position_at(px, py)
+        @body_editor.add_cursor_at(pos)
+      end
+
+      # One typed character arriving at the body editor -- the single
+      # place that happens, for the real per-frame `GetCharPressed`
+      # drain in `#update_edit_body` and for `#run_script`'s `"type:"`
+      # alike.
+      #
+      # It used to be two: the script step called
+      # `TextEditor#insert_char` itself, which was harmlessly identical
+      # right up until "insert at the cursor" stopped being one
+      # unambiguous thing. A scripted typing test that quietly only
+      # ever fed one hardcoded cursor would assert nothing at all about
+      # the multi-cursor path it looks like it is covering -- the exact
+      # "no back door" failure `build_actions`' own comment is about,
+      # arrived at from the other direction.
+      def type_char(ch : Char) : Nil
+        return unless @mode == Mode::EditBody
+        @body_editor.insert_char(ch)
+      end
+
+      private def update_edit_body : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          # Escape unwinds one layer at a time: with several carets it
+          # drops back to one and stays in the editor, and only a
+          # second press leaves. Collapsing *and* leaving on the same
+          # press would make an accidental Ctrl+D cost the caret
+          # position as well as the extra cursors.
+          if @body_editor.cursors.size > 1
+            @body_editor.collapse_to_primary
+            return
+          end
+          flush_body!
+          @mode = Mode::Tree
+          return
+        end
+
+        # Click-away: pressing anywhere outside the body pane gives the
+        # caret back to the tree and saves *now*, rather than leaving the
+        # note's text undurable until the 1.5s debounce happens to fire
+        # (that stays as the while-you-type backstop, not as the thing
+        # that makes leaving safe). The click is then routed exactly as
+        # if it had arrived in `Tree` mode -- a click that only dismissed
+        # the caret and swallowed itself would make selecting another row
+        # take two clicks, which is precisely the "hidden mode" feel this
+        # is removing. Restricted to the tree pane's own x range for the
+        # routing half, matching `#handle_tree_mouse`'s `in_tree_pane`:
+        # the divider and its gap belong to `Splitter`, and a press there
+        # is a divider drag, not a row selection.
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # The rich-text toolbar, checked before anything else the mouse
+        # can mean in here. It sits inside the body pane's x range but
+        # above its text, so `in_body_pane?` says yes to it -- without
+        # this the press would fall through to the caret-positioning
+        # path below and put the cursor somewhere the user was not
+        # pointing. Dispatched through `@actions` by name, the same way
+        # the settings panel and the File menu route their entries.
+        if Raylib::MouseButton::Left.pressed? && (button = rich_toolbar_button_at(mx, my))
+          unless act = @actions[button.action]?
+            raise "burl: toolbar button #{button.action.inspect} has no matching action"
+          end
+          act.call
+          return
+        end
+        if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
+          flush_body!
+          @mode = Mode::Tree
+          handle_click(mx, my) if mx < @tree_pane_width
+          return
+        end
+
+        text_before = @body_editor.text
+        extending = @shift_down.call
+        @body_editor.move_left(extending) if Raylib::KeyboardKey::Left.pressed?
+        @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
+        @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
+        @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
+        @body_editor.move_home(extending) if Raylib::KeyboardKey::Home.pressed?
+        @body_editor.move_end(extending) if Raylib::KeyboardKey::End.pressed?
+        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed?
+        @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
+        @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
+
+        # Click (or click-and-drag) to position the cursor. A press sets
+        # the cursor; continuing to hold and move extends the selection
+        # to the new point the same way Shift-arrow does, since both are
+        # "move with extending: true" as far as `TextEditor` is concerned
+        # -- a drag has no selection logic of its own beyond that.
+        clicking = Raylib::MouseButton::Left.pressed?
+        dragging = Raylib::MouseButton::Left.down? && !clicking
+        if (clicking || dragging) && in_body_pane?(mx, my)
+          # Ctrl+click adds a caret instead of moving the one there --
+          # the gesture every multi-cursor editor uses, and the one
+          # `"add-cursor:x:y"` scripts through `#add_body_cursor`.
+          #
+          # The Ctrl branch has to swallow the *hold* as well as the
+          # press, not just the press: a real click keeps the button
+          # down for several frames, every one of which would otherwise
+          # fall through to the drag path below and `move_to` -- which
+          # collapses every cursor onto one, deleting the caret the
+          # press had just added, in the same gesture. Found by
+          # Ctrl+clicking the running app and seeing one caret where
+          # two were asked for; the scripted `"add-cursor:"` step
+          # cannot see it, because a script step is a single frame and
+          # this bug needs the second one.
+          if @ctrl_down.call
+            add_body_cursor(mx, my) if clicking
+          else
+            position_body_cursor(mx, my, extending: dragging)
+          end
+        end
+        # Mouse wheel scrolls the body pane directly -- independent of
+        # where the cursor is, the same "wheel moves the view, arrows
+        # move the cursor" split every text editor makes.
+        wheel = Raylib.get_mouse_wheel_move
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
+
+        if @ctrl_down.call
+          if Raylib::KeyboardKey::Z.pressed?
+            @shift_down.call ? @body_editor.redo : @body_editor.undo
+          elsif Raylib::KeyboardKey::Y.pressed?
+            @body_editor.redo
+          elsif Raylib::KeyboardKey::C.pressed?
+            @body_editor.copy
+          elsif Raylib::KeyboardKey::X.pressed?
+            @body_editor.cut
+          elsif Raylib::KeyboardKey::V.pressed?
+            @body_editor.paste
+          elsif Raylib::KeyboardKey::D.pressed?
+            # Sublime's Ctrl+D: select the word under the caret, then
+            # add a caret at each further occurrence, one per press.
+            @body_editor.select_next_occurrence
+          end
+        else
+          # raylib queues typed characters separately from key-press
+          # events specifically so a caller can drain more than one per
+          # frame; GetCharPressed returns 0 once the queue is empty.
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
+        end
+
+        # A single before/after text compare per frame -- cheap at
+        # single-note-body scale (the same "not worth optimising
+        # further" call this codebase already makes elsewhere) -- is
+        # simpler and just as correct as threading an `edited` call
+        # through every one of the dozen call sites above, including
+        # undo/redo, which change the text without going through any
+        # single "this is an edit" chokepoint.
+        text_after = @body_editor.text
+        if text_after != text_before
+          # The same before/after compare, used a second time: the
+          # rich-text spans are offsets into this buffer, so every edit
+          # that moved a character has to move them too, and this is the
+          # one place in the app that knows an edit happened at all.
+          # Hanging the span update off the identical comparison the
+          # autosaver already needed is what keeps "the text changed"
+          # and "the spans were re-mapped" from being two conditions
+          # that can drift apart -- including for undo/redo, which
+          # change the text without passing through any single "this is
+          # an edit" call above.
+          sync_rich_spans!(text_before, text_after)
+          @body_autosaver.edited
+        end
+      end
+
+      # Puts the body editor's cursor under the pixel (`mx`, `my`), or
+      # leaves it alone if that pixel is past the last wrapped line.
+      #
+      # Extracted from `#update_edit_body` because entering the editor by
+      # clicking into it (`#handle_click`, from `Tree` mode) has to place
+      # the cursor with the *same* arithmetic a click already inside the
+      # editor uses -- two copies of this would be two chances for the
+      # caret to disagree with the glyphs, which is exactly the bug this
+      # session's predecessor spent its time on.
+      #
+      # The pixel -> character column step uses `#measure_text`
+      # against the actual visual line's text (`visual_column_for_pixel`
+      # below), not a flat px-per-char division -- the UI font
+      # is proportional (an 'i' and a 'w' are not the same width), so a
+      # flat divisor drifts out of alignment with the real glyphs by more
+      # than a full character within a short line. Found by actually
+      # clicking/typing and looking at the cursor, not by reading the
+      # math: a screenshot after scripting `"type:hello world"` showed
+      # the cursor rendered two characters into the *next* word, not at
+      # the end of what was just typed.
+      private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
+        return unless pos = body_position_at(mx, my)
+        @body_editor.move_to(pos, extending: extending)
+      end
+
+      # The pixel -> logical position half of the above, split out so
+      # `#add_body_cursor` (Ctrl+click) computes exactly the same
+      # position an ordinary click does. Two copies of this arithmetic
+      # is the shape of the cursor-misalignment bug this codebase
+      # already had to find by hand once, and a second caret landing a
+      # character off from where a first one would is the same bug
+      # wearing a hat.
+      private def body_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
+        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        # `body_text_top`, not `TEXT_TOP`: a richtext note's body starts
+        # one row lower, to leave the toolbar its strip
+        # (`#rich_toolbar_reserved?`), and `app_draw.cr` draws from this
+        # same method -- one origin for where a line is drawn and where
+        # a click is resolved, the same rule the horizontal
+        # `measure_text` half already follows.
+        visual_row = @body_scroll.offset + (my - body_text_top) // ROW_HEIGHT
+        # Crystal's negative array indexing counts from the end, so a
+        # click above the first body line would otherwise resolve to the
+        # *last* wrapped line rather than to nothing.
+        return nil if visual_row < 0
+        return nil unless wl = wrapped[visual_row]?
+        visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
+        @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
+      end
+
+      # The character column in `text` whose glyph boundary is closest
+      # to `target_px` pixels from the line's start, measured with
+      # `#measure_text` against the real font/size rather than a
+      # flat per-character divisor -- see the comment where this is
+      # called for why that matters. A linear scan, not a binary search:
+      # body lines are editor-buffer lines, not megabyte strings (the
+      # same single-user-desktop scale `TreeView`/`Scrollbar` already
+      # assume elsewhere), so this is microseconds, not a hot path worth
+      # more machinery.
+      private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
+        return 0 if target_px <= 0
+        0.upto(text.size) do |i|
+          return i if measure_text(text[0, i], @settings.font_size) >= target_px
+        end
+        text.size
+      end
+
+      # --- drawing ----------------------------------------------------
+
+      private def draw_body_pane : Nil
+        @body_lines = 0
+        # Drawn whenever a note is selected, in `Tree` mode as much as in
+        # `EditBody` -- the body is a view of the selection, and gating it
+        # on the edit mode is what made it a pane nobody could find. The
+        # only thing the mode still decides down here is the caret.
+        #
+        # `app_manifest.cr`'s "body" region is gated on this same
+        # `@body_note_id`, and the two have to move together: the render
+        # harness fails any frame with ink outside a declared region, so
+        # drawing here without declaring there breaks every scenario at
+        # once.
+        return unless @body_note_id
+
+        # Item 3b: *viewing* a "markdown" or "todotxt" note draws a
+        # modest structural rendering of it instead of its raw source.
+        # Editing one never does -- `Mode::EditBody` falls straight
+        # through to the wrapped-source path below, unchanged, and so do
+        # "plain" and "richtext" in either mode. That split is the whole
+        # design: there is exactly one editable representation of a note
+        # (its source, through `TextEditor`), and this is a read-only
+        # view drawn *from* that same buffer, never a second thing the
+        # user can put a caret into. See the reversal note dated
+        # 2026-08-10 in docs/design/0001-ui-overview.md for why a
+        # deliberately narrow version of this is worth doing at all.
+        #
+        # `!= Mode::EditBody`, not `== Mode::Tree`: the body pane keeps
+        # showing behind every later-landing overlay too (the right-click
+        # menu, Settings, the File menu, the "Open database" browser) --
+        # none of those put a caret in the body, so "not actively
+        # editing" is the real condition, and `== Mode::Tree` alone missed
+        # every mode added after this was written. Caught by
+        # `context-menu-open`'s own golden: right-clicking a todo.txt
+        # note's row selected it, and the body pane fell back to raw
+        # source underneath the menu instead of showing the checkboxes.
+        #
+        # An empty structural result (an empty body, or one that parses
+        # to nothing drawable) falls through rather than drawing zero
+        # lines: the render harness asserts every declared body region
+        # reports at least one wrapped line, and the plain path already
+        # renders an empty body correctly.
+        # `@body_format`, not `@tree.selected_row.try(&.item.format)`:
+        # both name the same note for the whole of every drawn frame,
+        # but only one of them is *by construction* the format of the
+        # note `@body_editor` is holding (see `App#sync_body_to_selection!`,
+        # where the two genuinely differ for the length of a flush).
+        # Deriving it from the selection was one more place that had to
+        # be kept agreeing with the buffer, which is precisely the shape
+        # of bug this pane already produced once.
+        if @mode != Mode::EditBody
+          structured = case @body_format
+                       when "markdown" then markdown_lines(@body_editor.text)
+                       when "todotxt"  then todotxt_lines(@body_editor.text)
+                       when "richtext" then richtext_lines(@body_editor.text)
+                       else                 nil
+                       end
+          if structured && !structured.empty?
+            draw_structured(structured)
+            return
+          end
+        end
+
+        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        @body_lines = wrapped.size
+        # One visual row per caret. The *primary* (index 0) is what the
+        # viewport follows: with several carets there is no single
+        # "the" cursor to keep on screen, and scrolling to whichever
+        # one happens to be last in the list would yank the view around
+        # every time Ctrl+D found a match further down.
+        caret_rows = @body_editor.cursors.map { |c| @body_editor.visual_index_of(c.cursor, wrapped) || 0 }
+        # A richtext note's colours come from its spans, not from
+        # markdown tokens, so the whole tokenizer pass is skipped rather
+        # than run and discarded -- and, more to the point, a stray `*`
+        # in a richtext body is a literal asterisk, not emphasis.
+        rich = @body_format == "richtext"
+        line_tokens = rich ? [] of Array(RaylibWidgets::SyntaxHighlighter::Token) : body_line_tokens
+        # The body pane drew every wrapped line unconditionally before
+        # this session -- harmless with the demo seed's short bodies, a
+        # real bug the moment a body actually grew past the window. Now
+        # virtualised the same way the tree pane always was.
+        @body_scroll.update(wrapped.size, body_visible_rows)
+        @body_scroll.ensure_visible(caret_rows[0])
+        wrapped.each_with_index do |wl, i|
+          next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
+          y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          if @mode == Mode::EditBody
+            # One caret per cursor, each measured against the actual
+            # glyphs raylib is about to draw on the next line -- same
+            # font, same size, same spacing, because both go through
+            # `App#draw_text`/`#measure_text` -- not a flat px-per-char
+            # guess. The UI font is proportional, and a flat divisor
+            # drifted the cursor a full character or more out of
+            # alignment with real text within a single short line.
+            # Found by actually typing into the editor and looking at
+            # the result, not by reading the math (see
+            # `App#visual_column_for_pixel`, which does the same
+            # measurement in the other direction for clicks). A second
+            # caret computed any other way would drift against the
+            # first, which is the same bug with an extra witness.
+            @body_editor.cursors.each_with_index do |state, ci|
+              next unless caret_rows[ci] == i
+              caret_col = (state.cursor.col - wl.start_col).clamp(0, wl.text.size)
+              caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
+              Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+            end
+          end
+          # One `draw_text` per coloured run rather than one per line --
+          # markdown tokens for most notes, rich-text spans for a
+          # richtext one. Both branches produce the same
+          # `{from, to, colour}` shape so the placement arithmetic below
+          # is written once: whatever decided the colour, a run is
+          # positioned by measuring the segment's own prefix, the
+          # identical call the caret above uses, so a coloured run and
+          # the caret can never disagree about where a column is.
+          runs = if rich
+                   rich_segment_runs(wl)
+                 else
+                   token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
+                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain]}
+                   end
+                 end
+          runs.each do |(from, to, color)|
+            draw_text(wl.text[from...to],
+              @body_pane_x + measure_text(wl.text[0, from], @settings.font_size),
+              y, @settings.font_size, color)
+          end
+        end
+
+        draw_rich_toolbar if rich_toolbar_visible?
+      end
+
+      # Tokens for every *logical* body line, in order.
+      #
+      # Computed for the whole buffer rather than only the visible rows,
+      # and per logical line rather than per wrapped segment, because
+      # both shortcuts are wrong for the same reason: a fenced code
+      # block's state is carried between lines, so a run starting above
+      # the scroll window still decides how the visible lines are
+      # coloured, and a token that straddles a soft-wrap boundary only
+      # exists if the tokenizer sees the unbroken line.
+      private def body_line_tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
+        in_code_block = false
+        (0...@body_editor.line_count).map do |row|
+          result = RaylibWidgets::SyntaxHighlighter.tokenize(@body_editor.line(row), in_code_block)
+          in_code_block = result.in_code_block
+          result.tokens
+        end
+      end
+
+      # `{from, to, kind}` runs covering one wrapped segment completely,
+      # in segment-local columns, with the gaps between tokens filled in
+      # as `:plain`. Complete coverage is the point: the draw loop walks
+      # these instead of the segment text, so a gap would be text that
+      # silently never got drawn.
+      private def token_runs(wl : RaylibWidgets::TextEditor::WrappedLine,
+                             tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array({Int32, Int32, Symbol})
+        runs = [] of {Int32, Int32, Symbol}
+        seg_start = wl.start_col
+        seg_end = seg_start + wl.text.size
+        at = seg_start
+        tokens.each do |token|
+          # Tokens are line-wide; clip them to this segment, since a
+          # soft wrap can cut one in half.
+          next if token.end_col <= seg_start || token.start_col >= seg_end
+          from = {token.start_col, seg_start}.max
+          to = {token.end_col, seg_end}.min
+          runs << {at - seg_start, from - seg_start, :plain} if from > at
+          runs << {from - seg_start, to - seg_start, token.kind}
+          at = to
+        end
+        runs << {at - seg_start, seg_end - seg_start, :plain} if at < seg_end
+        runs
+      end
+    end
+  end
+end

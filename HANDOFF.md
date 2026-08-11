@@ -239,16 +239,31 @@ split apart specifically because Crystal does not share top-level local
 variables across `require`d files, only `def`s/classes/constants, checked
 early on rather than assumed:
 
-- `app.cr` — state, the `build_actions`/`@actions` table every keyboard
-  binding and `BURL_UI_SCRIPT` step dispatches through, `#update`.
-- `app_draw.cr` — `#draw`, including the markdown/todo.txt/syntax-
-  highlighting rendering added this session.
+- `app.cr` — state (every ivar declaration lives here, in `initialize` —
+  Crystal rejects indirect initialization), the `build_actions`/`@actions`
+  table every keyboard binding and `BURL_UI_SCRIPT` step dispatches
+  through, `#update`'s mode dispatch, and the tree's own input handling.
+- `app_draw.cr` — `#draw`'s top-level composition: the tree rows and
+  their `DrawnRow` ground truth, overlay dispatch/occlusion bookkeeping,
+  the shared `PopupMenu` drawing.
+- `app_body.cr` — the body editor: `#update_edit_body`, the pixel <->
+  character caret/click math, `#draw_body_pane`.
+- `app_structured_view.cr` — the read-only markdown/todo.txt structural
+  rendering (`StyledLine` layout, word wrap, `#draw_structured`).
+- `app_settings.cr` — the settings panel: layout constants, the `set_*!`
+  committing methods, `#update_settings`, the raygui form drawing.
+- `app_footer.cr` — the footer bar: `#content_h`/`#footer_y` (the
+  geometry every pane stops at), the three text zones' per-frame
+  decisions, `#draw_footer`. (Its raylib-free string logic is
+  `footer.cr`.)
 - `app_manifest.cr` — `#write_manifest` (ADR-0013's `BURL_UI_MANIFEST`).
-- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays
-  added this session.
+- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays.
+- `app_rich_text.cr` — the rich-text toolbar and span <-> editor
+  plumbing.
 - `settings.cr`, `fonts.cr`, `autosaver.cr`, `edit_controller.cr`,
-  `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `nuklear.cr` — each a
-  self-contained concern `app.cr` composes rather than owns directly.
+  `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `footer.cr`,
+  `rich_text.cr`, `nuklear.cr` — each a self-contained concern `app.cr`
+  composes rather than owns directly.
 
 `raylib-widgets/` (a top-level shard, pulled out of `ui/` because none of
 this turned out to be burl-specific) holds `TreeView`, `TextEditor`,
