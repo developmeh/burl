@@ -333,13 +333,15 @@ richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:
 #   `unsaved - autosave in Ns` any scenario that edits; asserted in
 #                             expect/sibling-created.rules.
 #   `writing N.N MB...`       this scenario, below.
-#   `unsaved -- never written` unreachable: `Database.create` writes the
-#                             file before it returns and `.open`
-#                             refuses a path that does not exist, so
-#                             every App holds a database whose file is
-#                             already on disk. Covered by
-#                             ui/spec/footer_spec.cr instead, which is
-#                             the only place it can be.
+#   `unsaved -- never written` the `empty-state` scenario below, since
+#                             `Burl::Database.in_memory` exists. It was
+#                             unreachable when the footer landed --
+#                             `.create` wrote the file before it
+#                             returned and `.open` refused a path that
+#                             did not exist, so every App held a
+#                             database already on disk -- and
+#                             ui/spec/footer_spec.cr was the only place
+#                             it could be asserted.
 #
 # `"wait:5"` advances the autosave clocks by synthetic time -- exactly
 # what `Autosaver` was built for -- so the very next frame finds the tail
@@ -352,3 +354,30 @@ richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:
 # screenshot, the state photographed is the one this scenario is named
 # for.
 footer-writing	expand-all,down,create-sibling,wait:5	2
+
+# Empty state / first launch (this item), docs/design/mockups.html rev 2
+# frame 6: no notes at all, so both panes draw a placeholder instead --
+# `no notes yet` / `Enter  new note` in the outline, the wordmark, the
+# tagline and the key hints in the editor pane.
+#
+# `new-empty-database` is the same named action `ui.cr` reaches for at
+# startup when burl is launched with no `.burl` argument at all (both
+# construct a `Burl::Database.in_memory`), which is the launch path this
+# screen actually belongs to. The scenario has to go through the action
+# because harness.sh hands every scenario a `.burl` path by construction
+# -- there is no way to spell "run this one with no argument" -- and
+# because a state no named action can reach is a state no scenario can
+# photograph, which is the rule App#build_actions exists for.
+#
+# This is also the only frame that reaches the footer's fourth save
+# state, `unsaved -- never written`, and the file zone's `no file -
+# in-memory` -- both asserted in expect/empty-state.rules.
+empty-state	new-empty-database
+
+# ...and the first note made from it. Enter on a completely empty tree
+# is the one create path with no selected row to hang a new sibling off
+# (`EditController#create_sibling_after_selected` falls back to a first
+# root note), and this is the frame that proves the screen it leaves
+# behind is the ordinary outline rather than a tree with a placeholder
+# still drawn over it.
+empty-state-first-note	new-empty-database,create-sibling

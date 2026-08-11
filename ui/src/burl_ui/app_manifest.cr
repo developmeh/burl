@@ -90,6 +90,20 @@ module Burl
                 if @body_note_id
                   emit_region.call("body", @body_pane_x, 0, @body_pane_width, content_h)
                 end
+                # The empty state's right-hand placeholder
+                # (`app_empty_state.cr`), which occupies the rectangle the
+                # body pane would have if there were a note to select.
+                # A region of its own rather than "body" declared more
+                # often: the rules keyed to that name are about a text
+                # editor (they assert `body_lines > 0`), and there is no
+                # editor here to report a line from. Its presence is also
+                # what tells `rules.cr` that a frame with zero rows is a
+                # deliberate empty state rather than a tree that failed to
+                # draw -- see the invariant it gates there.
+                if empty_tree?
+                  ex, ey, ew, eh = empty_state_bounds
+                  emit_region.call("empty_state", ex, ey, ew, eh)
+                end
                 # The "Open database" browser is the first thing burl
                 # draws that is neither the tree pane nor the body pane:
                 # a Nuklear panel centred over both, crossing the divider

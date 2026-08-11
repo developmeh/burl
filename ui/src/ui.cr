@@ -10,6 +10,7 @@ require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_settings"
 require "./burl_ui/app_footer"
+require "./burl_ui/app_empty_state"
 require "./burl_ui/app_manifest"
 require "./burl_ui/app_context_menu"
 require "./burl_ui/app_file_menu"
@@ -21,18 +22,33 @@ require "./burl_ui/app_rich_text"
 # reopened-class files (`burl_ui/app_draw.cr`, `burl_ui/app_body.cr`,
 # `burl_ui/app_structured_view.cr`, `burl_ui/app_settings.cr`,
 # `burl_ui/app_footer.cr`, `burl_ui/app_manifest.cr`,
-# `burl_ui/app_context_menu.cr`, `burl_ui/app_rich_text.cr`),
+# `burl_ui/app_context_menu.cr`, `burl_ui/app_rich_text.cr`,
+# `burl_ui/app_empty_state.cr`),
 # split apart specifically because Crystal does not share
 # top-level local variables across `require`d files (checked, not
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
 # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
 # else to go otherwise.
 
-# The `.burl` this run starts against. There *is* a picker now (File >
-# Open database), but a path on the command line is still how a run
-# begins; absent that, open (or seed, on first run) a small demo file so
-# there is always something real to render against.
-path = File.expand_path(ARGV[0]? || File.join(Dir.tempdir, "burl-ui-demo.burl"))
+# The `.burl` this run starts against, or nil for "none yet".
+#
+# A path on the command line is still how a run normally begins (there is
+# a picker too, File > Open database). What changed is the *absence* of
+# one: burl used to fall back to a demo file in the temp directory and
+# seed it, so a first-time user's very first launch showed six notes
+# about burl instead of their own empty database, and the empty-state
+# screen docs/design/mockups.html rev 2 frame 6 specifies -- along with
+# the footer's `no file - in-memory` / `unsaved -- never written`, both
+# written and specced when the footer landed -- was a state no run could
+# reach. Launched with nothing, burl now opens with nothing: a real,
+# usable, never-written database (`Burl::Database.in_memory`).
+#
+# The demo seed stays exactly where it was for a *named* path that does
+# not exist yet. That is not inertia: `ui/spec/render/harness.sh` hands
+# every scenario a fresh nonexistent `.burl`, and the demo tree is the
+# fixture every committed golden was recorded against. `burl-ui
+# /tmp/anything.burl` is still the one-liner that gets it.
+path = ARGV[0]?.try { |p| File.expand_path(p) }
 
 # Headless verification hook (ADR-0013). With BURL_UI_SCREENSHOT set to a
 # PNG path, render a few frames, write that PNG, and exit instead of
@@ -67,7 +83,13 @@ manifest_path = ENV["BURL_UI_MANIFEST"]?.try { |p| File.expand_path(p) }
 # original file -- saving and closing a database nobody was using while
 # leaking the one actually open, with the current file's last unsaved
 # edits going nowhere.
-initial_db = File.exists?(path) ? Burl::Database.open(path) : Burl::Database.create(path).tap { |d| seed_demo(d) }
+initial_db = if path.nil?
+               Burl::Database.in_memory(Burl::UI::App.untitled_path)
+             elsif File.exists?(path)
+               Burl::Database.open(path)
+             else
+               Burl::Database.create(path).tap { |d| seed_demo(d) }
+             end
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 
 # raylib's TakeScreenshot ignores the directory part of the path it is

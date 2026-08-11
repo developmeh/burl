@@ -1,0 +1,25 @@
+# Enter, pressed against a genuinely empty tree.
+#
+# `EditController#create_sibling_after_selected` is the same action Enter
+# dispatches to with any other row selected; with nothing selected it has
+# no sibling to insert after and falls back to creating a first root
+# note. This is the frame that proves that fallback is real and that the
+# screen it leaves behind is the ordinary outline -- one row, selected,
+# at depth 0, with no children marker -- rather than a tree with the
+# empty-state placeholder still drawn over it. The absence of `rows 0`
+# and the presence of a row here is exactly that assertion: rules.cr
+# fails any frame that declares an `empty_state` region while rows exist.
+rows 1
+selected 0
+row 0 title New note
+row 0 depth 0
+row 0 marker none
+body_text none
+
+# Still unwritten, and still saying so. Creating a note in a never-written
+# database does not give it a file -- `Database#save` refuses one outright
+# and `App#db_on_disk?` keeps the autosaver from ever asking -- so the
+# footer reads the same as it did on the empty screen.
+footer_file no file - in-memory
+footer_save unsaved -- never written
+footer_chip nav

@@ -76,6 +76,58 @@ module Burl
       database
     end
 
+    # A brand-new database that has never been written to disk: a real,
+    # fully usable SQLite database held entirely in memory, whose `path`
+    # names where it *would* go rather than where it is.
+    #
+    # This is what burl opens with when it is launched with no `.burl`
+    # argument at all — the empty-state first launch of
+    # docs/design/mockups.html rev 2 frame 6, whose whole premise is that
+    # "a new database is real and usable before it has ever been written
+    # to disk". `.create` cannot express that: it writes the file (and
+    # its lean tail) before it returns, so a database made that way is on
+    # disk from its first instant and the footer's `no file - in-memory` /
+    # `unsaved -- never written` pair — specced in `ui/spec/footer_spec.cr`
+    # since the footer landed — had nothing that could produce it.
+    #
+    # `path` is still a `String` rather than becoming nilable, and that is
+    # deliberate: it is the answer to "where would this be saved", which
+    # every caller that reads it actually wants (the file browser opens in
+    # its directory), and the one question that distinguishes this from a
+    # normal database — "is any of this on disk?" — already has an answer
+    # every caller can compute, `File.exists?(path)`. Making the field
+    # nilable would push a `nil` check into a dozen call sites to encode a
+    # fact none of them were asking about.
+    #
+    # ## Why the pool is pinned to one connection
+    #
+    # `:memory:` is per-*connection* in SQLite: two connections opened
+    # against it are two unrelated empty databases. crystal-db hands out a
+    # pooled connection per operation and will open a second one if a
+    # checkout ever overlaps another, which for an on-disk file is
+    # invisible and here would mean queries silently landing in a
+    # different, schema-less database. Pinning the pool to exactly one
+    # connection that is never retired makes that impossible; a nested
+    # checkout (nothing in `Notes` or `#save` does one today) fails loudly
+    # on the timeout instead of quietly reading an empty database.
+    #
+    # `foreign_keys=1` is set for the same reason `.connect` sets it (the
+    # schema's `ON DELETE CASCADE` is load-bearing for `Notes#delete`);
+    # `journal_mode=WAL` deliberately is not, because SQLite has no WAL
+    # for a `:memory:` database — there is no file for a write-ahead log
+    # to live beside — and asking for it would leave a pragma that
+    # silently did nothing. Nothing is lost by that: WAL's job here is
+    # crash safety for committed writes (ADR-0011), and nothing about an
+    # in-memory database survives the process either way, which is
+    # precisely what the footer says about it the whole time it is open.
+    def self.in_memory(path : String) : Database
+      db = DB.open("sqlite3::memory:?foreign_keys=1" \
+                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
+                   "&checkout_timeout=0.5&retry_attempts=0")
+      apply_schema_to(db)
+      new(path, db)
+    end
+
     def close : Nil
       @db.close
     end
@@ -86,7 +138,17 @@ module Burl
     # allowed to be written — never assume an existing tail is still
     # valid, because any write that grows the database clobbers it
     # (verified in `backend/db/polyglot_proof.py`).
+    #
+    # Refuses outright when there is no file at `@path` to rewrite. Two
+    # states reach that, and neither is a programming error worth a
+    # crash-by-errno: a database from `.in_memory` (never written, and
+    # `Save as…` is what gives it a file), and a `.burl` deleted out from
+    # under a running app. Without this the failure was an `Errno` out of
+    # `File.open(@path, "r+")` two statements below — after the WAL
+    # checkpoint had already run — which named neither the cause nor the
+    # file.
     def save : Nil
+      raise NotFoundError.new(@path) unless File.exists?(@path)
       @db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)
@@ -135,6 +197,24 @@ module Burl
         raise SQLite3::Exception.new(handle) unless code.zero?
       ensure
         LibSQLite3.close(handle)
+      end
+    end
+
+    # The same bootstrapping step for a database that has no filename to
+    # open — `.in_memory`'s. It has to reach the raw handle of the pooled
+    # connection rather than opening its own (a second `open_v2` on
+    # `:memory:` would create a second, unrelated database, which is the
+    # whole reason that pool is pinned to one connection), but it is the
+    # identical `sqlite3_exec` of the identical script, and for the
+    # identical reason: `schema.sql`'s triggers contain `;`-separated
+    # statements inside their own `BEGIN..END` bodies, so nothing that
+    # prepares one statement at a time can apply it.
+    private def self.apply_schema_to(db : DB::Database) : Nil
+      db.using_connection do |conn|
+        handle = conn.as(SQLite3::Connection).to_unsafe
+        err = Pointer(UInt8).null
+        code = LibSQLite3.exec(handle, SCHEMA_SQL, nil, nil, pointerof(err))
+        raise SQLite3::Exception.new(handle) unless code.zero?
       end
     end
 
