@@ -41,13 +41,13 @@ module Burl
     # (`PopupMenu#open_at`).
     class App
       # What confirming the file browser is going to *do*. One browser,
-      # one mode (`Mode::FileBrowser`), one Nuklear panel -- five verbs.
+      # one mode (`Mode::FileBrowser`), one Nuklear panel -- six verbs.
       #
-      # A purpose rather than five modes because the panel is genuinely
+      # A purpose rather than six modes because the panel is genuinely
       # the same panel: same listing, same navigation, same Escape, same
       # geometry, same declared region. What differs is its title, the
       # label on its confirm button, and the one line of code that runs
-      # when that button is pressed. Five modes would be five copies of
+      # when that button is pressed. Six modes would be six copies of
       # `#update_file_browser` kept in step by hand, which is the shape
       # of bug this codebase keeps finding by reading (`app_draw.cr`'s
       # `== Mode::Tree` check that stopped being true once three more
@@ -58,16 +58,43 @@ module Burl
         SaveCopy
         ExportSql
         ExportMarkdown
+        # D5: pick a file anywhere on the filesystem and attach it to the
+        # selected note (`app_attachments.cr`). Extending this enum
+        # rather than building a second browser-opening mechanism is the
+        # whole reason this enum exists -- and it is the case that turned
+        # `FileBrowser`'s listing filter from a `Bool` into a three-state
+        # enum, because "any file" is neither of the two answers the
+        # previous five purposes needed.
+        AttachFile
+
+        # Which files this purpose's browser lists. Exhaustive, so a
+        # seventh purpose fails to compile here rather than silently
+        # inheriting whichever branch an `else` happened to be.
+        def listing : FileBrowser::Listing
+          case self
+          in OpenDatabase then FileBrowser::Listing::Databases
+          in AttachFile   then FileBrowser::Listing::AnyFile
+          in NewDatabase, SaveCopy, ExportSql, ExportMarkdown
+            FileBrowser::Listing::Directories
+          end
+        end
 
         # True for every purpose that *writes* somewhere the user picks,
         # as opposed to opening something that is already there. The
         # whole behavioural split hangs off this one predicate: a
-        # destination browser lists directories only, and its confirm
-        # button writes a file burl names rather than one the list can
-        # point at (see `FileBrowser#directories_only?` for why there is
-        # no filename field to type into instead).
+        # destination browser's confirm button writes a file burl names
+        # rather than one the list can point at.
+        #
+        # Derived from `#listing` rather than listed a second time,
+        # because they are one fact: a destination browser is exactly the
+        # one that lists directories only, and the reason is the same in
+        # both directions -- there is no filename field anywhere in this
+        # app to type a destination into (see `FileBrowser::Listing`), so
+        # a purpose that names its own output file has nothing for a file
+        # row to mean, and a purpose that picks an existing file has
+        # nothing for a derived name to mean.
         def destination? : Bool
-          self != OpenDatabase
+          listing.directories?
         end
       end
 
@@ -90,10 +117,15 @@ module Burl
       # Title bar + the button row + the hint line, i.e. everything in the
       # panel that is not the scrolling list.
       FILE_BROWSER_CHROME_H = 104
-      # What the list says when nothing has gone wrong. A constant line
-      # rather than an empty one so the panel's layout doesn't jump the
-      # moment an error appears.
-      FILE_BROWSER_HINT = "Enter or Open to choose, Esc to cancel"
+      # What the list says when nothing has gone wrong, for the two
+      # purposes that pick an existing file. A constant shape rather than
+      # an empty line so the panel's layout doesn't jump the moment an
+      # error appears, and the confirm button's own verb rather than a
+      # hardcoded "Open" so that the "Attach file" panel does not tell
+      # the user to press a button that is not there.
+      def self.file_browser_hint(verb : String) : String
+        "Enter or #{verb} to choose, Esc to cancel"
+      end
 
       # True between "this frame's browser window was built" and "it was
       # drawn or discarded" -- the exact same bookkeeping
@@ -192,9 +224,13 @@ module Burl
         # Starts in the directory the current database lives in, which is
         # overwhelmingly where the next one is too -- and it is the one
         # directory this app can name without guessing at the user's
-        # habits.
+        # habits. That reasoning is weakest for `AttachFile` (the file
+        # being attached is as likely to be in ~/Downloads as beside the
+        # `.burl`), and it is still the honest default: burl has no
+        # last-used-directory memory yet, and inventing a hardcoded
+        # ~/Documents would be guessing rather than knowing.
         @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)),
-          directories_only: purpose.destination?)
+          listing: purpose.listing)
         @mode = Mode::FileBrowser
       end
 
@@ -213,6 +249,7 @@ module Burl
         in BrowsePurpose::SaveCopy       then "Save a copy"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
+        in BrowsePurpose::AttachFile     then "Attach file"
         end
       end
 
@@ -226,6 +263,7 @@ module Burl
         in BrowsePurpose::SaveCopy       then "Save copy"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
+        in BrowsePurpose::AttachFile     then "Attach"
         end
       end
 
@@ -237,7 +275,10 @@ module Burl
       private def destination_name : Tuple(String, String)?
         base = File.basename(@db.path, FileBrowser::EXTENSION)
         case @browse_purpose
+        # The two purposes that pick a file that already exists write
+        # nothing and so name nothing.
         in BrowsePurpose::OpenDatabase   then nil
+        in BrowsePurpose::AttachFile     then nil
         in BrowsePurpose::NewDatabase    then {"untitled", FileBrowser::EXTENSION}
         in BrowsePurpose::SaveCopy       then {"#{base}-copy", FileBrowser::EXTENSION}
         in BrowsePurpose::ExportSql      then {base, ".sql"}
@@ -279,36 +320,55 @@ module Burl
       # tofu.
       private def browse_hint : String
         return @browse_error.not_nil! if @browse_error
-        return FILE_BROWSER_HINT unless @browse_purpose.destination?
-        return FILE_BROWSER_HINT unless path = destination_path
+        hint = App.file_browser_hint(browse_confirm_label)
+        return hint unless @browse_purpose.destination?
+        return hint unless path = destination_path
         "writes #{File.basename(path)} here; Enter opens a folder"
       end
 
       # Confirms whatever the browser has selected: a directory just
-      # navigates (the picker stays open), a file is opened for real.
+      # navigates (the picker stays open), a file is acted on for real.
       #
       # In a destination purpose there are no file rows at all, so this
       # is navigation and nothing else -- the write is
       # `#confirm_browse_destination` below, on its own button.
       #
-      # The `rescue` is deliberately broad. Every failure mode of pointing
+      # The `rescue` is deliberately broad, and covers both file-picking
+      # purposes for the same reason. Every failure mode of pointing
       # `Database.open` at an arbitrary file the user picked -- deleted
       # between listing and clicking, unreadable, not actually SQLite,
       # a database from a newer schema -- surfaces as a different
       # exception class from a different library, and none of them are a
       # reason to take the whole app down with a note still open in it.
-      # The message goes back into the panel the user is already looking
-      # at, and the database they had stays open (see `#open_database!`
-      # for the ordering that guarantees that).
+      # Attaching has the same shape plus one failure the schema raises
+      # itself (a note cannot hold two attachments of the same name --
+      # `sqlar`'s primary key, deliberately left to SQLite by
+      # `Burl::Attachments#add`), and it is the case that makes the panel
+      # staying open with a message load-bearing rather than tidy: "you
+      # already attached a file called that" is something the user can
+      # act on by picking a different file, right there in the list they
+      # are still looking at.
       private def activate_browser_selection : Nil
         return unless browser = @file_browser
         return unless path = browser.activate
-        return if @browse_purpose.destination?
         begin
-          open_database!(path)
-          close_file_browser!
+          case @browse_purpose
+          in BrowsePurpose::OpenDatabase
+            open_database!(path)
+            close_file_browser!
+          in BrowsePurpose::AttachFile
+            attach_file!(path)
+            close_file_browser!
+            # Unlike opening a database, which lands in `Mode::Tree` via
+            # `#reset_to!`, attaching leaves the app exactly where it was
+            # -- so this is the one that has to put the mode back itself.
+            @mode = Mode::Tree
+          in BrowsePurpose::NewDatabase, BrowsePurpose::SaveCopy,
+             BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown
+            return
+          end
         rescue ex
-          @browse_error = "could not open #{File.basename(path)}: #{ex.message}"
+          @browse_error = "could not use #{File.basename(path)}: #{ex.message}"
         end
       end
 
@@ -342,6 +402,9 @@ module Burl
           in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
+          # Guarded out by the `destination?` check above; spelled here
+          # so the `in` stays exhaustive.
+          in BrowsePurpose::AttachFile     then return
           end
           close_file_browser!
           @mode = Mode::Tree

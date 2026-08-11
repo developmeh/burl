@@ -1,0 +1,20 @@
+# The confirm step, held still: one right-click on the first attachment
+# row arms it, and the row redraws as `remove outline.md?` (in red, which
+# the golden is what proves -- the manifest only carries the text).
+#
+# This is the whole of the remove affordance, and it is asserted here
+# rather than only via its outcome because the *intermediate* state is
+# the safety property: a build where a single right-click removed
+# immediately would produce a perfectly plausible frame -- the
+# `attachment-removed` one -- and only this scenario can tell the two
+# apart.
+#
+# The verb comes first in the string on purpose (see
+# `App#armed_attachment_label`): this column truncates constantly at
+# 170px, and `remove some-long-na..` still says what the next
+# right-click will do.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments remove outline.md?, talk.pdf (link)

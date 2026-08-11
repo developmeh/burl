@@ -156,7 +156,15 @@ module Burl
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
           flush_body!
           @mode = Mode::Tree
-          handle_click(mx, my) if mx < @tree_pane_width
+          # ...and the CONTEXT column, which is the other side the body
+          # pane now has a neighbour on. Same reasoning as the tree
+          # pane's: a click there means something (open an attachment,
+          # press `+ add file`), so swallowing it would make reaching it
+          # from the editor take two clicks, which is precisely the
+          # "hidden mode" feel this click-away exists to remove. Still
+          # excluded: the divider and its two gaps, which belong to
+          # `Splitter`.
+          handle_click(mx, my) if mx < @tree_pane_width || mx >= @context_pane_x
           return
         end
 

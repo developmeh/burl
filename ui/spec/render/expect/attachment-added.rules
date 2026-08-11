@@ -1,0 +1,23 @@
+# A real add through the real path: `attach:%ATTACH%` calls
+# `App#attach_file!`, which is the same method confirming the file
+# browser calls, which calls `Burl::Attachments#add_file` with
+# `Settings#attachment_link_threshold_mb`. Nothing here inserts a row
+# behind the app's back.
+#
+# `2.0 KB` is the harness's own 2048-byte fixture (harness.sh), and it is
+# the assertion that proves the file was *embedded* rather than linked:
+# a shortcut has no size at all and would read `(link)` instead, which is
+# what a threshold accidentally compared in bytes instead of MiB would
+# have produced.
+#
+# The position in the list is the other half. `attach-me.txt` sorts
+# first, ahead of both seeded rows, because `Attachments#list` orders by
+# filename across all three storage shapes rather than by insertion or by
+# tier -- an implementation that concatenated three per-table queries in
+# Crystal would put the new `sqlar` row next to `outline.md` and pass a
+# golden while getting this wrong.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments attach-me.txt (2.0 KB), outline.md (1.2 KB), talk.pdf (link)

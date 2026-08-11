@@ -1,0 +1,18 @@
+# The removal itself, through `App#remove_attachment` -- the same method
+# a second right-click on an armed row calls.
+#
+# `outline.md` is gone and `talk.pdf` is not, which is the assertion that
+# matters: index 0 is the embedded tier-1 blob and index 1 is the
+# shortcut, so a `#remove` that routed by anything other than the
+# attachment's own `kind` (or a hit test that resolved to the wrong row)
+# would leave a frame that still looks like a successful removal.
+#
+# The section header follows: `ATTACHMENTS (1)`, not `(2)`, and the count
+# is a fact this file cannot assert directly -- the golden is what carries
+# it, which is exactly the division of labour rules.cr's own header
+# describes.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments talk.pdf (link)

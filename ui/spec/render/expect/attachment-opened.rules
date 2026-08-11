@@ -1,0 +1,21 @@
+# Opening an attachment, and an honest statement of what a headless frame
+# can say about it.
+#
+# What it proves: `open-attachment:0` reached `App#open_attachment` for
+# the row the index names, `Burl::Attachments#open_bytes` decompressed
+# the tier-1 blob without raising, the bytes were written to a real temp
+# file, and `xdg-open` was handed that path. What it cannot prove is the
+# part that only exists outside this process -- that a handler actually
+# started -- which is why the live xdotool pass is this item's primary
+# proof and not a formality.
+#
+# The assertion below is the one thing that *is* checkable and is worth
+# checking: open is the only one of the three verbs that must leave the
+# list exactly as it found it. A build that extracted an attachment by
+# removing it, or that refreshed the list against the wrong note on the
+# way back, fails here.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments outline.md (1.2 KB), talk.pdf (link)

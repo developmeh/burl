@@ -39,6 +39,10 @@ module Burl
     # read-only markdown/todo.txt layout; `app_settings.cr` is the
     # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
     # is find-as-you-type;
+    # `app_context_pane.cr` is the CONTEXT column's frame and its two
+    # link sections; `app_attachments.cr` is that column's ATTACHMENTS
+    # section, whole -- its query, its rows, its hit testing and the
+    # add/open/remove verbs a click on one can mean;
     # `app_manifest.cr` is the ADR-0013 render-harness support;
     # `app_context_menu.cr` is the tree's right-click menu;
     # `app_file_menu.cr` is the File menu and "Open database" browser;
@@ -267,15 +271,21 @@ module Burl
       # The selected note's attachments, and the rows the CONTEXT column
       # actually drew for them -- the same pair as the two above, on the
       # same per-frame contract, refreshed immediately after them in
-      # `#update` (`App#refresh_attachments`, app_context_pane.cr).
+      # `#update` (`App#refresh_attachments`, app_attachments.cr).
       #
       # `Array(Attachment)` rather than the display strings the column
-      # shows: a row is `filename (size)` *today*, and the item that
-      # makes these rows clickable needs the kind/id behind each one to
-      # route an open or a remove. Formatting stays where it belongs, at
-      # the point of drawing.
+      # shows: the rows are clickable now, and opening or removing one
+      # needs the kind/id behind it to route on. Formatting stays where
+      # it belongs, at the point of drawing.
+      #
+      # `Array(DrawnAttachment)` rather than the `Array(String)` it was
+      # while these rows were only ever read: a drawn row now has to
+      # carry its rectangle as well as its text, so that the hit test and
+      # the glyphs come from one recording rather than from two
+      # computations that can drift. `app_manifest.cr` reports the text
+      # half of it, exactly as before.
       getter attachments : Array(Attachment)
-      getter drawn_attachments : Array(String)
+      getter drawn_attachments : Array(DrawnAttachment)
 
       # The attachments API for the currently-open database, the exact
       # counterpart of `@notes` -- a domain class over the same
@@ -488,7 +498,7 @@ module Burl
         @drawn_backlinks = [] of String
         @attachment_store = Attachments.new(@db.db)
         @attachments = [] of Attachment
-        @drawn_attachments = [] of String
+        @drawn_attachments = [] of DrawnAttachment
 
         # Footer state. The three text fields are recorded by
         # `#draw_footer` at the moment it draws them and read back by
@@ -568,6 +578,12 @@ module Burl
         @drawn_backlinks.clear
         @attachments.clear
         @drawn_attachments.clear
+        # ...and the pending remove that named a row of the old file's
+        # list. Everything about it -- the index, the note id it was
+        # taken against -- means something else in the database being
+        # opened, and a confirm gesture that survived a file swap would
+        # delete whatever landed in that slot.
+        disarm_attachment!
       end
 
       # Opens a different `.burl` in place, the File menu's "Open
@@ -916,6 +932,15 @@ module Burl
             # `@press_item_id`, so a cancelled drag stays cancelled until
             # the button goes up and comes down again.
             cancel_drag
+            # ...and abandons an armed attachment removal, for the same
+            # "exactly one way back from every state" reason: the
+            # CONTEXT column's red `remove outline.md?` row is a state
+            # the app can sit in, and Escape is what every other such
+            # state leaves by. Unconditional rather than gated on there
+            # being one, unlike `cancel_drag`'s caller in `#update_tree`
+            # -- this is a two-field reset with no side effects, and
+            # `Mode::Tree`'s Escape is already gated on the drag anyway.
+            disarm_attachment!
             @mode = Mode::Tree
             nil
           },
@@ -1092,6 +1117,21 @@ module Burl
             open_file_browser!(BrowsePurpose::ExportMarkdown)
             nil
           },
+          # D5's `+ add file` row in the CONTEXT column
+          # (`app_attachments.cr`), which is the mockup's own affordance
+          # for this and the only one it draws. A sixth
+          # `BrowsePurpose`, not a second browser-opening mechanism --
+          # see `BrowsePurpose::AttachFile`.
+          #
+          # Guarded on there being a note to attach *to*: the row is
+          # only drawn when one is selected, but this entry is also
+          # reachable from a script and from any future keybinding, and
+          # `Attachments#add_file` takes a `note_id` that would
+          # otherwise have to be invented.
+          "add-attachment" => ->{
+            open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id
+            nil
+          },
           # "Save" / Ctrl+S. One entry, two callers, no second save path
           # -- see `#save_now!` for why this one does not go through
           # `#update`'s announce-then-write delay.
@@ -1220,13 +1260,22 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
-        # While Find is up the outline column is the results list, not
-        # the tree, so a press in that column is a chip or a result --
-        # resolving it against `visible_rows` would select a note the
-        # user cannot even see. Only the column: a click in the body pane
-        # still means "put the caret here" and still leaves Find, which
-        # is the same click-into-the-body path every other mode has.
-        if @mode == Mode::Find && px < @tree_pane_width
+        # The CONTEXT column, checked first because it is the one arm
+        # that is decided by x alone and is disjoint from the other
+        # three. Before D5's interaction item there was no arm for it at
+        # all and a press out here fell through to `#handle_tree_click`,
+        # which happily resolved its y into a *tree* row -- so clicking a
+        # backlink selected an unrelated note. See
+        # `#handle_context_click` (app_attachments.cr).
+        if px >= @context_pane_x
+          handle_context_click(px, py)
+          # While Find is up the outline column is the results list, not
+          # the tree, so a press in that column is a chip or a result --
+          # resolving it against `visible_rows` would select a note the
+          # user cannot even see. Only the column: a click in the body pane
+          # still means "put the caret here" and still leaves Find, which
+          # is the same click-into-the-body path every other mode has.
+        elsif @mode == Mode::Find && px < @tree_pane_width
           handle_find_click(px, py)
         elsif in_body_pane?(px, py)
           # Safe to switch mode before positioning only because the body
@@ -1238,6 +1287,28 @@ module Burl
           position_body_cursor(px, py, extending: false)
         else
           handle_tree_click(px, py)
+        end
+      end
+
+      # Where a *right*-click goes, for every caller: the real mouse (via
+      # `#handle_tree_mouse` and `#update_tree`) and `#run_script`'s
+      # `"right-click:x:y"`. The mirror of `#handle_click` above, and it
+      # exists for the same reason -- until D5 gave the CONTEXT column a
+      # right-click gesture of its own there was only one thing a right
+      # click could ever mean, and `"right-click:x:y"` called
+      # `#open_context_menu_at` directly.
+      #
+      # Two arms, decided by x alone: the CONTEXT column arms (or
+      # confirms) an attachment removal, and everything else opens the
+      # tree's own context menu. The tree menu keeps its own `in_tree_pane`
+      # guard at its call site rather than being re-guarded here, so the
+      # divider, its gap and the body pane stay exactly as unresponsive
+      # to a right-click as they were.
+      def handle_right_click(px : Int32, py : Int32) : Nil
+        if px >= @context_pane_x
+          handle_context_right_click(px, py)
+        else
+          open_context_menu_at(px, py)
         end
       end
 
@@ -1353,7 +1424,7 @@ module Burl
         # than falling through keeps that separation honest, at the cost
         # of one frame's wheel scroll on the frame the menu opens.
         if Raylib::MouseButton::Right.pressed? && in_tree_pane
-          open_context_menu_at(mx, my)
+          handle_right_click(mx, my)
           return
         end
 
@@ -1409,6 +1480,17 @@ module Burl
           # `#update` (see `ui.cr`), so there is no earlier sync to lean
           # on here.
           sync_body_to_selection!
+          # ...and the two lists `#update` refreshes right after that
+          # sync, for exactly the same reason one step down: the CONTEXT
+          # column's own geometry is a function of how many backlinks
+          # there are, and its clicks and its `open-attachment:n` /
+          # `remove-attachment:n` steps resolve against
+          # `@attachments`. Without these, a script would hit-test a
+          # column with no rows in it and index an array that is still
+          # empty -- every attachment step would silently do nothing,
+          # which is the quietest possible way for a harness to pass.
+          refresh_backlinks
+          refresh_attachments
           if step.starts_with?("click:")
             x_s, y_s = step[6..].split(':')
             handle_click(x_s.to_i, y_s.to_i)
@@ -1458,7 +1540,46 @@ module Burl
           # for).
           if step.starts_with?("right-click:")
             x_s, y_s = step[12..].split(':')
-            open_context_menu_at(x_s.to_i, y_s.to_i)
+            handle_right_click(x_s.to_i, y_s.to_i)
+            next
+          end
+          # "open-attachment:n" / "remove-attachment:n" -- the CONTEXT
+          # column's ATTACHMENTS rows by index into `@attachments` (the
+          # order `Attachments#list` returns, which is `ORDER BY
+          # filename` across all three storage shapes, so `n` means the
+          # same row on every run).
+          #
+          # Index-taking rather than zero-argument, which is what keeps
+          # them out of `@actions` -- the same fact `"click:x:y"` and
+          # `"add-cursor:x:y"` live with. They call the very methods a
+          # mouse press calls (`app_attachments.cr`'s `#open_attachment`/
+          # `#remove_attachment`), one layer below the hit test rather
+          # than around it: `"click:x:y"` already exercises the hit test
+          # itself through `#handle_click`, so between the two nothing on
+          # the real path goes unscripted and nothing is reimplemented
+          # for the harness. Adding the *bytes* half is the point of
+          # having them at all -- `remove-attachment:0` is a mutation a
+          # golden can photograph the result of, and `open-attachment:0`
+          # is how the extract-and-launch path gets exercised at all
+          # outside a live pass.
+          if step.starts_with?("open-attachment:")
+            open_attachment(step[16..].to_i)
+            next
+          end
+          if step.starts_with?("remove-attachment:")
+            remove_attachment(step[18..].to_i)
+            next
+          end
+          # "attach:/path/to/file" -- the whole remainder is the path,
+          # unsplit, since a path may legitimately contain a colon (it
+          # may not contain a comma: the outer script splits on that, the
+          # same limitation every step here has). Goes through
+          # `#attach_file!`, which is exactly what confirming the file
+          # browser calls, so a scenario reaches the real
+          # `Attachments#add_file` with the real settings threshold
+          # rather than a harness-only insert.
+          if step.starts_with?("attach:")
+            attach_file!(step[7..])
             next
           end
           # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
@@ -1522,7 +1643,7 @@ module Burl
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / wait:seconds"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
             Raylib.close_window
             @db.close
             exit 2
@@ -1729,14 +1850,30 @@ module Burl
           return
         end
 
-        # Escape, in `Tree` mode, means exactly one thing: abandon the
-        # drag in progress (the `esc cancels` the footer's status line
-        # promises). Gated on there *being* a drag so that Escape with
-        # nothing happening stays the no-op it has always been here --
-        # dispatching the action unconditionally would still be harmless
-        # today, but it would quietly make Tree mode a consumer of every
-        # side effect a future `"escape"` entry grows.
-        if Raylib::KeyboardKey::Escape.pressed? && @drag_item_id
+        # The CONTEXT column, on the same "checked before
+        # `#handle_tree_mouse` and returning past it" footing as the body
+        # pane above, and for the identical reason: that method's press/
+        # drag/release state machine only ever hit-tests the tree pane,
+        # so a press out here would be silently dropped. Both buttons,
+        # because this column is the one surface where they mean two
+        # different things (open, and arm-then-remove) -- see
+        # `app_attachments.cr`.
+        if mx >= @context_pane_x
+          handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
+          handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
+          return if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
+        end
+
+        # Escape, in `Tree` mode, means abandon whatever gesture is
+        # half-finished: the drag in progress (the `esc cancels` the
+        # footer's status line promises), or an armed attachment removal
+        # (the CONTEXT column's red `remove ...?` row). Gated on one of
+        # them *being* in progress so that Escape with nothing happening
+        # stays the no-op it has always been here -- dispatching the
+        # action unconditionally would still be harmless today, but it
+        # would quietly make Tree mode a consumer of every side effect a
+        # future `"escape"` entry grows.
+        if Raylib::KeyboardKey::Escape.pressed? && (@drag_item_id || @armed_attachment)
           @actions["escape"].call
           return
         end

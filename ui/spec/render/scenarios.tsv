@@ -557,3 +557,63 @@ find-chip-clicked	find,click:55:70,type:one
 # pixel to a row, selects the wrong note here and shows it in the body
 # pane -- which is what makes this frame different from `find-query`'s.
 find-result-clicked	find,type:one,click:100:160
+
+# D5 item 4: the ATTACHMENTS rows become interactive -- add, open,
+# remove. Every scenario below hangs off "Second root note" (id 6, one
+# `down` from the collapsed tree's top), which is the note demo_seed.cr
+# attaches to and therefore the only one with rows to act on.
+#
+# The `+ add file` row is new to *every* frame that has a note selected,
+# not just to these -- it is the one affordance docs/design/mockups.html
+# rev 2's CONTEXT frame actually draws for this (`＋ add / drop file`,
+# ASCII-ised and without the drag-and-drop half, which this app does not
+# have) -- so all the committed goldens moved by one row in that column
+# when this landed. That is the change, not a side effect of it.
+
+# The file browser in its sixth purpose (BrowsePurpose::AttachFile), and
+# the first one that lists files which are not `.burl`s: the panel is
+# titled "Attach file" and its confirm button says "Attach". Reached
+# through the same `@actions` entry the `+ add file` row's click
+# dispatches, so this photographs the real path rather than a
+# harness-only one.
+attach-browser-open	down,add-attachment
+
+# A real add, all the way through `Attachments#add_file` with the real
+# settings threshold: `%ATTACH%` is a 2048-byte file the harness writes
+# beside the scenario's `.burl` (see harness.sh -- scenarios.tsv cannot
+# name a path that only exists at run time, which is what the token is
+# for). It lands embedded, well under the 50 MB link threshold, and the
+# column lists it at `2.0 KB` between the two seeded rows -- alphabetical
+# order across all three storage shapes, which is `Attachments#list`'s
+# own `ORDER BY filename`, not the insertion order.
+attachment-added	down,attach:%ATTACH%
+
+# The confirm step, held still. A right-click on the first attachment row
+# arms it: the row redraws as `remove outline.md?` in red, which is the
+# whole of the confirm affordance (see app_attachments.cr for why not a
+# per-row `x`, not raygui and not a third Nuklear panel).
+#
+# The coordinates come from the column's own geometry methods rather than
+# from eyeballing the golden, which is what makes them explainable: at
+# 800px wide the column starts at x=630 (`context_pane_left`), and on the
+# 22px row grid the CONTEXT header takes 0-22, a 6px gap follows, the
+# BACKLINKS label takes 28-50 and its `(none)` row 50-72, another gap
+# lands ATTACHMENTS' label at 78-100, and the first attachment row at
+# 100-122. (700, 110) is the middle of it.
+attachment-arm-remove	down,right-click:700:110
+
+# ...and the removal itself, through the same `#remove_attachment` the
+# second right-click calls. `outline.md` is gone from the column and the
+# `talk.pdf` shortcut is not, which is the assertion that matters: a
+# remove that routed by anything other than the clicked row would take
+# out the wrong one and still leave a plausible-looking frame.
+attachment-removed	down,remove-attachment:0
+
+# Opening one. This frame deliberately proves less than the three above
+# and is here anyway: "the OS launched the right handler" is not
+# something a headless capture can ever see (that is what the live
+# xdotool pass this item landed with was for), but "the primitive reached
+# `#open_attachment` for row 0, extracted its bytes to a temp file, and
+# left the list exactly as it was" is -- open is the one verb here that
+# must *not* change what the column says.
+attachment-opened	down,open-attachment:0

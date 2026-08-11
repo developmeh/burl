@@ -131,8 +131,9 @@ describe Burl::UI::FileBrowser do
       Dir.mkdir(File.join(dir, "projects"))
       File.write(File.join(dir, "notes.burl"), "")
 
-      browser = Burl::UI::FileBrowser.new(dir, directories_only: true)
-      browser.directories_only?.should be_true
+      browser = Burl::UI::FileBrowser.new(dir,
+        listing: Burl::UI::FileBrowser::Listing::Directories)
+      browser.listing.directories?.should be_true
       # No `.burl` row: "New database..."/"Save a copy..."/the exports
       # choose a directory and let burl name the file, so a file row here
       # would be one nothing could do anything with.
@@ -142,6 +143,46 @@ describe Burl::UI::FileBrowser do
       browser.select_index(1)
       browser.activate.should be_nil
       browser.directory.should eq File.join(dir, "projects")
+    end
+  end
+
+  # D5's third listing mode. The point of the whole enum: "attach a file
+  # to this note" needs every file, not the `.burl` ones and not none of
+  # them, which is the answer a `Bool` could not hold.
+  it "lists every file, not just databases, when it is picking an attachment" do
+    with_test_dir do |dir|
+      Dir.mkdir(File.join(dir, "projects"))
+      File.write(File.join(dir, "notes.burl"), "")
+      File.write(File.join(dir, "photo.png"), "")
+      File.write(File.join(dir, "talk.pdf"), "")
+      # Still hidden, and deliberately: the dotfile rule is about the
+      # platform convention, not about which extensions are interesting,
+      # so it applies to all three listings alike.
+      File.write(File.join(dir, ".hidden.txt"), "")
+
+      browser = Burl::UI::FileBrowser.new(dir,
+        listing: Burl::UI::FileBrowser::Listing::AnyFile)
+      # Directories first, then files, each sorted -- the same total
+      # order the default listing keeps, so a golden of this panel is
+      # reproducible.
+      browser.entries.map(&.name).should eq ["..", "projects", "notes.burl", "photo.png", "talk.pdf"]
+
+      # And activating one hands back its path rather than acting on it,
+      # exactly as it does for a `.burl` -- one `#activate` serves both
+      # file-picking modes.
+      browser.select_index(3)
+      browser.activate.should eq File.join(dir, "photo.png")
+    end
+  end
+
+  it "lists only .burl files by default, which is what opening a database means" do
+    with_test_dir do |dir|
+      File.write(File.join(dir, "notes.burl"), "")
+      File.write(File.join(dir, "photo.png"), "")
+
+      browser = Burl::UI::FileBrowser.new(dir)
+      browser.listing.should eq Burl::UI::FileBrowser::Listing::Databases
+      browser.entries.map(&.name).should eq ["..", "notes.burl"]
     end
   end
 

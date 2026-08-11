@@ -32,26 +32,31 @@ module Burl
     #   - `app_manifest.cr` keeps the `"context"` region and the drawn
     #     backlink and attachment rows, with every other region and
     #     every other piece of render-harness ground truth.
+    #   - `app_attachments.cr` keeps everything about the ATTACHMENTS
+    #     section except its position in the column -- see below.
     #
-    # ## One of the three sections still has nothing real to show
+    # ## Two sections of text, and one that grew a whole feature
     #
-    # ATTACHMENTS was drawn as present-but-empty when this column was
-    # built, and that is exactly what made wiring it up (D5 item 3) the
-    # one-line change its own comment promised: `Burl::Attachments#list`
-    # now hands `#draw_context_section` a real array and nothing about
-    # the layout, the count, the truncation or the empty state moved.
+    # BACKLINKS and LINKS OUT are what this file was written for: a
+    # label and a list of strings, drawn by `#draw_context_section`,
+    # hit-tested by nothing.
+    #
+    # ATTACHMENTS stopped being that in D5's last item and moved out to
+    # `app_attachments.cr`, which now owns its query, its labels, its
+    # own section drawer, its per-row bounds and the three verbs a click
+    # on it can mean. `#draw_context_pane` below calls one method and
+    # gets a y back; that is the entire remaining relationship, and it
+    # is why this file is still about a column of text. The reasoning
+    # for the split (and for the add/open/remove interaction shape,
+    # which the mockup only partly specifies) is in that file's own
+    # header rather than restated here.
     #
     # LINKS OUT is still empty, and still deliberately drawn: nothing
     # anywhere writes a `ref` row into `links`, so a note's outgoing
     # links are unknowable today (the wikilink write path is D7). When
     # it lands it fills a list that already has a section header, a row
-    # grid, a count and an empty state, the same way this item's did.
-    #
-    # What this file still does *not* do is respond to a click. Rows are
-    # drawn, not hit-tested; opening and removing an attachment (and the
-    # per-row bounds that would need) is D5's own next item, kept out of
-    # here on purpose so that "list what is attached" could land and be
-    # verified on its own.
+    # grid, a count and an empty state, the same way ATTACHMENTS' did
+    # while it was still one of these two.
     #
     # ## ASCII only, same constraint the footer already established
     #
@@ -125,30 +130,6 @@ module Burl
       CONTEXT_BACKLINK_MARKER = "<- "
       # `↪`. The mirror of the above, for the day D7 makes it real.
       CONTEXT_LINK_OUT_MARKER = "-> "
-      # Attachments get *no* marker, and that is a decision rather than
-      # an omission.
-      #
-      # The two link markers encode a direction, which is the one thing
-      # a backlink row and a link-out row cannot say for themselves --
-      # both are just a note title. An attachment row is already
-      # unambiguous: it is a filename with a size after it, under a
-      # header that says ATTACHMENTS. The mockup's own `📎` would be an
-      # atlas tofu box here (see this file's ASCII note), and its ASCII
-      # stand-ins are worse than nothing -- `@ ` reads as an email
-      # address or a todo.txt context, `# ` as a heading, `- ` as a list
-      # bullet that the other two sections would then visibly lack.
-      # Three characters of column width, on a 170px column that already
-      # truncates real filenames, spent on a decoration that says what
-      # the header above it already said.
-      CONTEXT_ATTACHMENT_MARKER = ""
-      # What stands in for a size on a `Shortcut` row, whose bytes live
-      # outside the `.burl` and whose `Attachment#size` is therefore nil
-      # -- `Burl::Attachment`'s own comment names this as the label a
-      # caller should print instead of pretending the file is 0 B. It is
-      # also the one visible difference between the two storage shapes,
-      # which is why it is a word and not a blank: `talk.pdf (link)` is
-      # burl saying it kept a path, not a copy.
-      CONTEXT_ATTACHMENT_LINK = "link"
       # `—` in the mockup's own empty-state frame. Spelled out rather
       # than reduced to a bare `-`, which at this size reads as a
       # rendering fault rather than as a statement.
@@ -171,6 +152,42 @@ module Burl
       # matching job from the other side.
       def context_pane_left : Int32
         {@window_w - CONTEXT_PANE_W, 1}.max
+      end
+
+      # --- vertical geometry: where each section starts ------------------
+      #
+      # Pure functions of the two list sizes, not a `y` threaded from one
+      # section's drawing into the next's -- which is what this was until
+      # ATTACHMENTS became clickable. The difference is the same one
+      # `app_find.cr`'s geometry note spells out: a threaded y only exists
+      # *during* a draw, and `#run_script` hit-tests before the first
+      # frame has ever run, so a scripted `click:x:y` into this column had
+      # nothing to resolve against. Now the drawing and the hit test read
+      # the same three numbers, and neither can be stale because neither
+      # is stored.
+      #
+      # Nothing about the drawn output moved: in any window tall enough
+      # for the sections to fit -- which is every window the committed
+      # goldens were recorded at -- these compute exactly the y's the
+      # threading produced.
+
+      # One link section's total height: its label, its rows (or the one
+      # `(none)` row that stands in for them), and the air under it.
+      # `{rows, 1}.max` because an empty section still costs one row.
+      def context_section_height(rows : Int32) : Int32
+        ROW_HEIGHT + {rows, 1}.max * ROW_HEIGHT + CONTEXT_SECTION_GAP
+      end
+
+      # Under the column header and its rule.
+      def context_backlinks_top : Int32
+        ROW_HEIGHT + CONTEXT_SECTION_GAP
+      end
+
+      # ATTACHMENTS' own top is `app_attachments.cr`'s
+      # `#context_attachments_top`, with the section it owns; LINKS OUT
+      # follows both.
+      def context_links_out_top : Int32
+        context_attachments_top + context_attachments_height
       end
 
       # The backlinks of whatever note is selected, as of this frame.
@@ -201,29 +218,6 @@ module Burl
                      end
       end
 
-      # The attachments of whatever note is selected, as of this frame.
-      #
-      # Its own method beside `#refresh_backlinks` rather than folded
-      # into it: they are two queries against two different domain
-      # classes that happen to share a trigger, and a single
-      # `refresh_context!` would be a name that has to be re-read to
-      # find out which lists it touches. `#update` calls both, adjacent,
-      # for exactly the reason stated there.
-      #
-      # Queried per frame like the backlinks, and affordable for the
-      # same kind of reason: `Attachments#list`'s three-way `UNION ALL`
-      # selects `sz`/`size_raw` and never `data`, so listing a note with
-      # a 60 MiB attachment reads the same handful of bytes as listing
-      # one with none. Nothing here ever touches a blob -- that is
-      # `#open_bytes`, which only a click will call.
-      def refresh_attachments : Nil
-        @attachments = if id = @body_note_id
-                         @attachment_store.list(id)
-                       else
-                         [] of Attachment
-                       end
-      end
-
       # --- drawing ------------------------------------------------------
 
       # The CONTEXT column: a rule, a header, and three sections.
@@ -249,9 +243,9 @@ module Burl
         # whole width, and a rule running through it would cut it in two.
         Raylib.draw_line(x, 0, x, content_h, CONTEXT_LINE)
 
-        y = draw_context_header(x)
+        draw_context_header(x)
         unless @body_note_id
-          draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION)
+          draw_context_row(x, context_backlinks_top, CONTEXT_EMPTY, CONTEXT_SECTION)
           return
         end
 
@@ -265,16 +259,13 @@ module Burl
         # only illustrative about. What is *not* arbitrary is LINKS OUT
         # staying at the bottom: an empty section is worth drawing, and
         # not worth putting above two full ones.
-        y = draw_context_section(x, y, "BACKLINKS",
+        draw_context_section(x, context_backlinks_top, "BACKLINKS",
           @backlinks.map(&.title), CONTEXT_BACKLINK_MARKER, record: @drawn_backlinks)
-        # The size suffix is baked into the string here rather than
-        # given to `#draw_context_section` as a second column, the same
-        # way the marker is: that method draws rows of text, and every
-        # decision about what a row of *this* section says belongs to
-        # the section, not to the drawing primitive.
-        y = draw_context_section(x, y, "ATTACHMENTS",
-          @attachments.map { |a| attachment_label(a) }, CONTEXT_ATTACHMENT_MARKER,
-          record: @drawn_attachments)
+        # The one section that is no longer a list of strings -- it has
+        # a hit-testable row grid, an armed state and a trailing
+        # affordance now, so it draws itself (`app_attachments.cr`)
+        # rather than being handed to the primitive below.
+        draw_attachments_section(x)
         # D7 (see this file's own note). Empty because there is nothing
         # to ask, not because nothing was asked.
         #
@@ -283,64 +274,51 @@ module Burl
         # parser swallow the *following* argument as part of the type
         # and then demand a `->` (checked by hitting exactly that error,
         # not anticipated).
-        draw_context_section(x, y, "LINKS OUT", ([] of String), CONTEXT_LINK_OUT_MARKER)
-      end
-
-      # One attachment as one row: `outline.md (1.2 KB)`, or
-      # `talk.pdf (link)` for a shortcut.
-      #
-      # `Footer.human_size`, not a second size formatter. It is already
-      # the answer to "how does burl write a byte count for a human" (it
-      # is what the footer's own file zone prints), it is raylib-free and
-      # specced, and -- the part that actually matters -- it is the same
-      # units `Attachments#add_file`'s link threshold compares against,
-      # so a file this column calls `3.0 MB` is the same 3.0 MB the
-      # setting decides about.
-      private def attachment_label(attachment : Attachment) : String
-        size = attachment.size
-        detail = size ? Footer.human_size(size) : CONTEXT_ATTACHMENT_LINK
-        "#{attachment.filename} (#{detail})"
+        draw_context_section(x, context_links_out_top, "LINKS OUT",
+          ([] of String), CONTEXT_LINK_OUT_MARKER)
       end
 
       # The column header and the rule under it (the mockup's `.hdr`,
       # which is one 22px band with a bottom border -- the same 22px
       # `ROW_HEIGHT` this app already uses, which is the one measurement
-      # of the mockup's that needed no scaling at all). Returns the y the
-      # first section starts at.
-      private def draw_context_header(x : Int32) : Int32
+      # of the mockup's that needed no scaling at all).
+      private def draw_context_header(x : Int32) : Nil
         draw_context_row(x, 0, CONTEXT_HEADER_LABEL, CONTEXT_HEADER)
         Raylib.draw_line(x, ROW_HEIGHT, @window_w, ROW_HEIGHT, CONTEXT_LINE)
-        ROW_HEIGHT + CONTEXT_SECTION_GAP
       end
 
       # One section: its label, then a row per title, then an explicit
-      # `(none)` when there are none. Returns the y the next section
-      # starts at.
+      # `(none)` when there are none. Starts at the `y` its caller
+      # computed from `#context_section_height` -- it no longer hands the
+      # next section a y, because a number that only exists while a draw
+      # is in progress is a number the hit test cannot read (see the
+      # geometry note above).
       #
-      # `titles` rather than the notes (or the attachments) themselves so
-      # that a section with no backing API can be drawn by this same
-      # method instead of by a second, emptier one -- when D5 landed it
+      # `titles` rather than the notes themselves so that a section with
+      # no backing API can be drawn by this same method instead of by a
+      # second, emptier one -- when ATTACHMENTS gained a real query it
       # handed this a non-empty array and nothing else here changed, and
-      # D7 is the same change again.
+      # D7's LINKS OUT is the same change again. (ATTACHMENTS has since
+      # outgrown this method entirely; see the file header.)
       #
       # `record` is the array a section's drawn rows are appended to, or
       # nil for a section nothing asserts: the drawn strings, after
       # truncation, on the same "the manifest cannot disagree with the
       # pixels" contract `@drawn_rows` and the footer's three zones
-      # already keep. An `Array(String)?` rather than the `Bool` it was
-      # while backlinks were the only recorded section -- with two
-      # recorders a flag would have to be paired with a second parameter
-      # (or a `case` on the label) naming which one, and handing over the
-      # destination itself is that second parameter, minus the flag.
+      # already keep. A destination array rather than the `Bool` this
+      # started as, kept that way after ATTACHMENTS moved out: a flag
+      # would need a second parameter (or a `case` on the label) naming
+      # which recorder it meant the moment a second section wanted one,
+      # and D7 gives LINKS OUT exactly that.
       private def draw_context_section(x : Int32, y : Int32, label : String,
                                        titles : Array(String), marker : String,
-                                       record : Array(String)? = nil) : Int32
+                                       record : Array(String)? = nil) : Nil
         # Out of column: a section whose label would land on the footer
         # is not drawn at all, rather than drawn half over it. Paired
         # with the same test inside the row loop below -- between them
         # nothing this method draws can cross `content_h`, which is what
         # a column with no scrollbar owes the surface underneath it.
-        return y if y + ROW_HEIGHT > content_h
+        return if y + ROW_HEIGHT > content_h
 
         # A count only where there is something to count. The mockup
         # writes `Backlinks (3)`; `(0)` beside a `(none)` row would be
@@ -351,7 +329,7 @@ module Burl
 
         if titles.empty?
           draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION) if y + ROW_HEIGHT <= content_h
-          return y + ROW_HEIGHT + CONTEXT_SECTION_GAP
+          return
         end
 
         titles.each do |title|
@@ -367,7 +345,6 @@ module Burl
           record << drawn if record
           y += ROW_HEIGHT
         end
-        y + CONTEXT_SECTION_GAP
       end
 
       # One row of the column, truncated to fit. Returns what was
