@@ -5,7 +5,7 @@ module Burl
   module UI
     # The settings panel, whole: its layout constants, the geometry three
     # callers must agree on (`#settings_control_bounds` says why), the
-    # four `set_*!` committing methods every write to a preference goes
+    # five `set_*!` committing methods every write to a preference goes
     # through, `#update_settings`, and the raygui form drawing. Split out
     # of `app.cr`/`app_draw.cr` for the reason `app_rich_text.cr` gives
     # for being one file rather than two halves: state, update and draw
@@ -33,7 +33,7 @@ module Burl
     class App
       # Settings panel (docs/design/0001-ui-overview.md's font-size gap,
       # closed this session): a fixed spot inside the tree pane, small
-      # enough at `PopupMenu`'s own default 160px width and four 22px
+      # enough at `PopupMenu`'s own default 160px width and five 22px
       # rows to stay inside the "tree" region the render-harness manifest
       # already declares unconditionally, so no new region is needed for
       # it. Its own chrome uses a fixed size rather than `@settings.font_size`
@@ -62,7 +62,7 @@ module Burl
       # Labels are drawn by `#draw_text` in the app's own font (exactly
       # as `#draw_popup_menu` draws an entry's label), not handed to
       # raygui as a control's `text` argument: raygui places a control's
-      # label from a *global* per-control alignment style, so lining four
+      # label from a *global* per-control alignment style, so lining five
       # of them up against this panel's left column would mean mutating
       # four style properties and putting them all back.
       SETTINGS_LABEL_W   = 150
@@ -76,7 +76,7 @@ module Burl
 
       # The form rows, in drawn order, as indices into the one row-height
       # grid `#settings_control_bounds` lays out. Named rather than
-      # spelled `0`..`3` at each of the four places that need them
+      # spelled `0`..`4` at each of the four places that need them
       # (drawing, the click-away hit test, the panel's own bounds): those
       # have to agree about where each control is, or the panel stops
       # responding where it looks like it should.
@@ -84,11 +84,34 @@ module Burl
       SETTINGS_ROW_AUTOSAVE  = 1
       SETTINGS_ROW_SAVE_ON_CLOSE = 2
       SETTINGS_ROW_WRAP_AT       = 3
-      SETTINGS_FORM_ROWS         = 4
+      # D5's attachment row. Appended rather than slotted next to the
+      # other spinner for two reasons: the four rows above already have
+      # committed goldens and moving one of them would re-record five
+      # frames to say nothing about this change, and the wrap dropdown
+      # keeping row 3 keeps its *open* list ending at y=260, inside the
+      # 280px content area a 500x300 window (`ui.cr`'s minimum) has --
+      # from row 4 the same list would end at 286 and paint over the
+      # footer.
+      #
+      # **The mockup's other attachment row is deliberately not here.**
+      # docs/design/mockups.html §3 shows two: this one ("Link instead
+      # above [50] MB") and "Default: embed in file ▾". The second has
+      # nothing behind it. Embedding *is* what burl does with an
+      # attachment; the only other outcome the schema offers is the
+      # link, and the row above is precisely how you ask for it. A
+      # dropdown whose one honest option is the thing that already
+      # happens is an inert control that looks like a choice -- and this
+      # panel already made that call three times, which is why the
+      # mockup's Compression, Show link targets and Theme rows are not
+      # here either. If "always link, whatever the size" ever becomes a
+      # behaviour someone can point at, it arrives as a real second
+      # option and this row ships with it.
+      SETTINGS_ROW_ATTACH_THRESHOLD = 4
+      SETTINGS_FORM_ROWS            = 5
 
       # --- settings: one committing path per value ---------------------
       #
-      # Every write to a setting goes through one of these four, from
+      # Every write to a setting goes through one of these five, from
       # both of the two surfaces that can make one: the named actions in
       # `#build_actions` (keyboard, and every render scenario) and the
       # raygui controls' per-frame read-back in `#draw_settings_panel`.
@@ -129,6 +152,19 @@ module Burl
         @settings.save
         # Nothing to push anywhere: `#update` reads `wrap_columns` afresh
         # every frame, so the body pane re-wraps on the next one.
+      end
+
+      # No live side effect to push anywhere, unlike the interval above:
+      # nothing reads this value yet. It is the *setting* half of D5,
+      # landed on its own so the attachment writer (a separate item) has
+      # a real, persisted number to be handed when it arrives, rather
+      # than a hardcoded constant it would then have to be retrofitted
+      # off. The value is read at add time, once per attachment, so
+      # there is nothing running to inform of a change.
+      private def set_attachment_link_threshold_mb!(mb : Int32) : Nil
+        return if mb == @settings.attachment_link_threshold_mb
+        @settings.set_attachment_link_threshold_mb!(mb)
+        @settings.save
       end
 
       # --- settings panel geometry -------------------------------------
@@ -310,6 +346,29 @@ module Burl
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
 
+        # While the wrap dropdown is open its list overhangs the rows
+        # below it, and an immediate-mode control under that list would
+        # otherwise hit-test itself against the very click that is
+        # picking an item out of the list -- one press incrementing the
+        # attachment spinner *and* choosing a wrap width. `GuiLock` is
+        # raygui's own answer to exactly this (`guiLocked` is checked by
+        # every control's update block, and `GuiDropdownBox` alone reads
+        # `(editMode || !guiLocked)` so an already-open list still
+        # responds -- raygui.h:2340, checked rather than assumed).
+        #
+        # Locking the *whole* panel rather than just the rows below the
+        # list is deliberate, and it is the same rule `#update_settings`
+        # already states for its half of the frame: an open dropdown
+        # swallows the frame's press wherever it landed.
+        #
+        # Held in a local rather than re-read at the unlock below on
+        # purpose: `#draw_wrap_dropdown` flips `@wrap_dropdown_open` on
+        # the frame the list is dismissed, so re-reading the ivar would
+        # skip the unlock on exactly that frame and leave raygui locked
+        # for the rest of the session.
+        locked = @wrap_dropdown_open
+        Raygui.lock if locked
+
         draw_settings_label("Font size", SETTINGS_ROW_FONT_SIZE)
         font_size = @settings.font_size
         Raygui.spinner(settings_control_bounds(SETTINGS_ROW_FONT_SIZE),
@@ -336,12 +395,35 @@ module Burl
         set_save_on_close!(save_on_close)
 
         draw_settings_label("Wrap at", SETTINGS_ROW_WRAP_AT)
+
+        # The unit rides in the label rather than sitting after the
+        # control the way the mockup draws it ("Link instead above [50]
+        # MB"): this grid has one label column and one control column,
+        # the control ends 10px from the panel's right edge, and there is
+        # no third column to put a trailing "MB" in. `Autosave (s)` above
+        # already made that trade.
+        #
+        # Nothing reads this value yet -- see
+        # `#set_attachment_link_threshold_mb!`. The row ships now so the
+        # number is real, persisted and adjustable before the code that
+        # consumes it exists, rather than that code arriving with a
+        # hardcoded ceiling nobody chose.
+        draw_settings_label("Link above (MB)", SETTINGS_ROW_ATTACH_THRESHOLD)
+        threshold = @settings.attachment_link_threshold_mb
+        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_ATTACH_THRESHOLD),
+          Pointer(LibC::Char).null, pointerof(threshold),
+          Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
+        set_attachment_link_threshold_mb!(threshold)
+
         # The menu rows are drawn *before* the dropdown, so an open list
-        # covers them instead of being covered by them. Nothing else in
-        # the panel overlaps anything, and this is the only pair that
-        # can, so the ordering lives here rather than in a z-index.
+        # covers them instead of being covered by them -- and so is the
+        # attachment row above, which the list now overhangs as well
+        # (`Raygui.lock` at the top of this method is what keeps that
+        # from being a second control taking the same click).
         draw_popup_entries(@settings_menu)
         draw_wrap_dropdown
+
+        Raygui.unlock if locked
       end
 
       # `Raygui.dropdown_box` takes one `;`-separated string of options

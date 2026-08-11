@@ -87,13 +87,15 @@ describe Burl::UI::Settings do
       Burl::UI::Settings.new(font_size: 14,
         autosave_interval_seconds: 45,
         save_on_close: false,
-        wrap_at: "80").save(path)
+        wrap_at: "80",
+        attachment_link_threshold_mb: 25).save(path)
 
       reloaded = Burl::UI::Settings.load(path)
       reloaded.font_size.should eq(14)
       reloaded.autosave_interval_seconds.should eq(45)
       reloaded.save_on_close.should be_false
       reloaded.wrap_at.should eq("80")
+      reloaded.attachment_link_threshold_mb.should eq(25)
     end
   end
 
@@ -173,6 +175,70 @@ describe Burl::UI::Settings do
       next if value == "window"
       labels[i].should start_with(value)
     end
+  end
+
+  # --- the attachment threshold (D5) --------------------------------
+
+  it "defaults the attachment link threshold to the mockup's own number" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.load(path)
+      settings.attachment_link_threshold_mb
+        .should eq(Burl::UI::Settings::DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB)
+      settings.attachment_link_threshold_mb.should eq(50)
+    end
+  end
+
+  it "round-trips the attachment link threshold through the JSON file" do
+    with_temp_path do |path|
+      Burl::UI::Settings.new(attachment_link_threshold_mb: 12).save(path)
+      Burl::UI::Settings.load(path).attachment_link_threshold_mb.should eq(12)
+    end
+  end
+
+  # Same upgrade path the three fields above already guard: every
+  # settings.json written before this item has no `attachment_link_threshold_mb`
+  # key, and `JSON::Serializable` raises on a missing key unless the
+  # instance variable carries a default.
+  it "loads a settings file written before the attachment threshold existed" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14,"autosave_interval_seconds":45,) +
+                       %("save_on_close":false,"wrap_at":"80"}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.attachment_link_threshold_mb.should eq(50)
+    end
+  end
+
+  it "clamps the attachment link threshold at both ends" do
+    settings = Burl::UI::Settings.new
+    settings.set_attachment_link_threshold_mb!(0)
+    settings.attachment_link_threshold_mb
+      .should eq(Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB)
+    settings.set_attachment_link_threshold_mb!(-5)
+    settings.attachment_link_threshold_mb
+      .should eq(Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB)
+    settings.set_attachment_link_threshold_mb!(10_000)
+    settings.attachment_link_threshold_mb
+      .should eq(Burl::UI::Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB)
+    settings.set_attachment_link_threshold_mb!(20)
+    settings.attachment_link_threshold_mb.should eq(20)
+  end
+
+  # The ceiling is not a taste decision: `backend/db/schema.sql`'s tier-1
+  # `sqlar` table carries `CHECK (sz <= 67108864)`. A threshold above 64
+  # would be the settings panel authorising an embed the schema then
+  # refuses, so this asserts the relationship rather than the number --
+  # under either reading of "MB", and with the default inside the range.
+  it "keeps the threshold ceiling under the schema's own sqlar CHECK" do
+    sqlar_check_bytes = 67_108_864
+    max = Burl::UI::Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB
+    (max * 1000 * 1000).should be <= sqlar_check_bytes
+    (max * 1024 * 1024).should be <= sqlar_check_bytes
+    Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB.should be > 0
+    Burl::UI::Settings::DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      .should be <= max
+    Burl::UI::Settings::DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      .should be >= Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB
   end
 
   it "BURL_UI_SETTINGS overrides the default path" do
