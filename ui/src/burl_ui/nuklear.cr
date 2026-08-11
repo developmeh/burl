@@ -76,6 +76,8 @@
 # returns false (a collapsed or closed window) — nuklear's own panel
 # stack requires the pairing. Not a Crystal-side detail; it's how the C
 # API works.
+require "raylib-cr"
+
 @[Link("raylibnuklear")]
 lib Nuklear
   # `struct nk_context` is opaque to us on purpose: its layout depends on
@@ -119,10 +121,46 @@ lib Nuklear
   # — it takes a raylib `Font` by value, which would mean redeclaring
   # that struct here.
   fun init_nuklear = InitNuklear(font_size : LibC::Int) : Context*
+  # The custom-font form, which `App` uses so the file browser's text is
+  # the same DejaVu face (`Burl::UI::Fonts`) as every other pixel of text
+  # in the app rather than raylib's blocky built-in bitmap font -- the
+  # difference is obvious the moment both are on screen at once, which is
+  # exactly what a modal panel over the tree does.
+  #
+  # It takes raylib's `Font` *by value*, which is why binding it means
+  # naming raylib-cr's own struct here; that is a plain cross-lib struct
+  # reference, not a redeclaration, so there is no second definition to
+  # drift out of ABI step with raylib.
+  #
+  # Lifetime, checked in raylib-nuklear.h rather than assumed:
+  # `InitNuklearEx` copies the `Font` struct into its own allocation
+  # (shallow -- it keeps the caller's `texture`/`glyphs`/`recs`
+  # pointers), and `UnloadNuklear` frees only that copy, never the
+  # texture. So the font handed in must outlive the context, which
+  # `App`'s does (it is loaded once at startup and never unloaded), and
+  # unloading the context does not damage the app's own text rendering.
+  fun init_nuklear_ex = InitNuklearEx(font : Raylib::Font, font_size : LibC::Float) : Context*
   fun is_nuklear_valid = IsNuklearValid(ctx : Context*) : Bool
   fun update_nuklear = UpdateNuklear(ctx : Context*)
   fun draw_nuklear = DrawNuklear(ctx : Context*)
   fun unload_nuklear = UnloadNuklear(ctx : Context*)
+
+  # enum nk_text_align / nk_text_alignment, nuklear.h. The composite
+  # `NK_TEXT_LEFT` is `MIDDLE|LEFT`, not `LEFT` on its own -- vertical
+  # centring is folded into the "alignment" every label call takes.
+  @[Flags]
+  enum TextAlign : UInt32
+    Left     =  1 # NK_TEXT_ALIGN_LEFT
+    Centered =  2 # NK_TEXT_ALIGN_CENTERED
+    Right    =  4 # NK_TEXT_ALIGN_RIGHT
+    Top      =  8 # NK_TEXT_ALIGN_TOP
+    Middle   = 16 # NK_TEXT_ALIGN_MIDDLE
+    Bottom   = 32 # NK_TEXT_ALIGN_BOTTOM
+  end
+
+  # NK_TEXT_LEFT, spelled out rather than left to the caller to compose
+  # (this is the one every list row and label here wants).
+  TEXT_LEFT = TextAlign::Middle | TextAlign::Left
 
   # --- nuklear core: one window with widgets in it ------------------
   #
@@ -131,6 +169,46 @@ lib Nuklear
   fun nk_end(ctx : Context*)
   fun nk_layout_row_dynamic(ctx : Context*, height : LibC::Float, cols : LibC::Int)
   fun nk_button_label(ctx : Context*, title : LibC::Char*) : Bool
+  fun nk_label(ctx : Context*, text : LibC::Char*, align : LibC::UInt)
+
+  # --- a scrollable list (the "Open database" file browser) ---------
+  #
+  # A *group*, not a listbox: nuklear has no listbox widget at all. A
+  # group is a nested panel inside the current window that gets its own
+  # scrollbar and clips its contents, which is exactly the scrollable
+  # region a file list needs -- read out of nuklear.h (`nk_group_begin`
+  # at its line 2897), not guessed from the shape of other GUI toolkits.
+  # `nk_list_view_begin` exists too and is the virtualised form, worth
+  # revisiting only if a directory listing ever gets big enough to care.
+  #
+  # Pairing rule, same as `nk_begin`/`nk_end` but *stricter*:
+  # `nk_group_end` must be called ONLY when `nk_group_begin` returned
+  # true. That is the opposite of the window pair above (where `nk_end`
+  # is unconditional), and getting it wrong corrupts nuklear's panel
+  # stack rather than failing loudly.
+  #
+  # The group takes the space of one widget slot, so the caller sets the
+  # row height with `nk_layout_row_dynamic` *before* calling this, then
+  # lays rows out again inside it.
+  fun nk_group_begin(ctx : Context*, title : LibC::Char*, flags : LibC::UInt) : Bool
+  fun nk_group_end(ctx : Context*)
+
+  # A selectable row: draws `str` and paints it as selected when `value`
+  # points at true, toggling that value when clicked. Returns whether it
+  # changed this frame.
+  #
+  # `value` is `nk_bool*`, which is a real C `bool*` here -- see the ABI
+  # note above; `NK_INCLUDE_STANDARD_BOOL` is what makes a Crystal
+  # `pointerof(some_bool)` the right thing to pass rather than a 4-byte
+  # int the caller would have to fake.
+  fun nk_selectable_label(ctx : Context*, str : LibC::Char*, align : LibC::UInt, value : Bool*) : Bool
+
+  # Drops the frame's accumulated draw commands. `DrawNuklear` ends by
+  # calling this itself (checked in raylib-nuklear.h, line 906), so it is
+  # only needed for the case where a frame's UI was built and then *not*
+  # drawn -- without it, that frame's commands would still be sitting in
+  # the buffer the next time anything drew.
+  fun nk_clear(ctx : Context*)
 
   # --- input-consumption queries (see the contract note above) -------
   fun nk_window_is_any_hovered(ctx : Context*) : Bool

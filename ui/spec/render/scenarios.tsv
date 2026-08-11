@@ -124,3 +124,24 @@ body-click-to-edit	expand-all,click:100:35,click:445:12
 # SQLite and that the tree's in-memory note snapshot was refreshed --
 # leave either out and this renders the pre-edit text.
 body-flushed-on-selection-change	expand-all,edit-body,type:EDITED-,down,up
+
+# File menu + "Open database" (this session). `file-menu` is the same
+# named action F10 dispatches to, so this is the real dropdown, not a
+# scripted-only rendering of one -- and `open-database` is what its first
+# entry runs when clicked.
+#
+# The dropdown sits at the tree pane's top-left corner, over rows 0-1,
+# which is why both come back as `rendered_as: occluded` in the manifest
+# (see App#modal_overlay_bounds and the occlusion note in rules.cr): they
+# were drawn, then a panel was drawn on top of them.
+file-menu-open	file-menu
+
+# The browser lists the directory the current .burl lives in, which for a
+# scenario is a fresh mktemp dir holding exactly `scenario.burl` -- the
+# reason this golden is reproducible at all. Note what the panel does NOT
+# show: the directory's own path. That path is a different random temp
+# directory on every run and in every environment, so drawing it would
+# make this golden unrecordable rather than merely ugly. Entry names are
+# enough to navigate by ("../" is the way out), and a real path display
+# needs the harness to be able to pin a directory first.
+open-database-browser	file-menu,open-database

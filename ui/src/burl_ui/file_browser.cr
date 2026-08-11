@@ -1,0 +1,170 @@
+module Burl
+  module UI
+    # "Open database": which directory is being looked at, what `.burl`
+    # files and subdirectories are in it, which one is selected, and what
+    # activating that selection means.
+    #
+    # Deliberately free of every `Raylib`/`Nuklear` reference, the same
+    # rule `raylib-widgets`' five widgets follow (see HANDOFF.md): the
+    # whole point is that the interesting part -- listing, filtering,
+    # navigating in and back out, and turning a selection into a path to
+    # open -- is checkable with a bare `crystal spec`, no nix, no GPU and
+    # no display. `app_file_menu.cr` is the adapter that draws this with
+    # Nuklear and routes clicks into it; nothing in here knows that.
+    #
+    # One deliberate simplification, stated rather than hidden: this lists
+    # the filesystem eagerly on every navigation (`Dir.each_child` +
+    # `Dir.exists?`/`File.file?` per entry). A directory with tens of
+    # thousands of children would be noticeably slow, and nothing here
+    # caches or paginates -- the same single-user-desktop scale `TreeView`
+    # and `Scrollbar` already assume.
+    class FileBrowser
+      # ADR-0011's one-file-per-database extension. Everything else in a
+      # directory is filtered out entirely rather than shown greyed out:
+      # this picker exists to open a burl database, and a listing full of
+      # things that cannot be opened is noise, not information.
+      EXTENSION = ".burl"
+
+      # The synthetic "go to the parent directory" row. A real entry in
+      # `entries` rather than a separate button, so keyboard navigation,
+      # click handling and `#activate` all treat "up" as just another row
+      # instead of each needing its own special case.
+      PARENT_NAME = ".."
+
+      record Entry, name : String, path : String, directory : Bool
+
+      getter directory : String
+      getter entries : Array(Entry)
+      getter selected : Int32
+
+      def initialize(directory : String)
+        @directory = File.expand_path(directory)
+        @entries = [] of Entry
+        @selected = 0
+        refresh
+      end
+
+      # Re-reads `directory`. Order is fixed and total -- ".." first, then
+      # subdirectories, then `.burl` files, each group sorted by name --
+      # so the same directory always produces the same list. That is
+      # ordinary good listing behaviour, and it is also what lets the
+      # render harness commit a golden image of this at all: `Dir`'s own
+      # iteration order is the filesystem's, which is not stable.
+      def refresh : Nil
+        listed = [] of Entry
+        if parent = parent_directory
+          listed << Entry.new(PARENT_NAME, parent, true)
+        end
+
+        directories = [] of Entry
+        files = [] of Entry
+        begin
+          Dir.each_child(@directory) do |name|
+            # Dotfiles stay hidden, the platform convention. A `.burl`
+            # deliberately named `.something.burl` is unreachable from
+            # here as a result; opening it is what a command-line
+            # argument is for.
+            next if name.starts_with?('.')
+            full = File.join(@directory, name)
+            if Dir.exists?(full)
+              directories << Entry.new(name, full, true)
+            elsif name.ends_with?(EXTENSION) && File.file?(full)
+              files << Entry.new(name, full, false)
+            end
+          end
+        rescue File::Error
+          # An unreadable or vanished directory leaves just the way back
+          # out (".."), rather than raising into the frame loop. Losing a
+          # listing is not worth taking the app down over, and the user
+          # can always navigate somewhere else -- same call
+          # `Settings.load` makes about a corrupt preferences file.
+        end
+
+        listed.concat(directories.sort_by(&.name))
+        listed.concat(files.sort_by(&.name))
+        @entries = listed
+        @selected = @selected.clamp(0, {listed.size - 1, 0}.max)
+      end
+
+      # The parent directory, or `nil` at the filesystem root --
+      # `File.dirname("/")` is `"/"`, so "the parent is myself" is what
+      # "there is no parent" looks like here.
+      def parent_directory : String?
+        parent = File.dirname(@directory)
+        parent == @directory ? nil : parent
+      end
+
+      def selected_entry : Entry?
+        @entries[@selected]?
+      end
+
+      # `select_index`, not `select`: `select` is a Crystal keyword (the
+      # channel construct), and a bare `select(i)` call parses as the
+      # start of a `select ... when ... end` block rather than as a method
+      # call -- found by the compiler, not guessed. The name matches
+      # `TreeView#select_index` anyway, which is what the note tree next
+      # to this list already uses.
+      def select_index(index : Int32) : Nil
+        return if @entries.empty?
+        @selected = index.clamp(0, @entries.size - 1)
+      end
+
+      # Clamped rather than wrapping: at the top of the list, "up" should
+      # do nothing, not jump to the bottom -- the same thing
+      # `TreeView#move_selection` does for the note tree, so the two
+      # lists behave alike under the same arrow keys.
+      def move_selection(delta : Int32) : Nil
+        select_index(@selected + delta)
+      end
+
+      def navigate_to(path : String) : Nil
+        return unless Dir.exists?(path)
+        @directory = File.expand_path(path)
+        @selected = 0
+        refresh
+      end
+
+      # Up one level, leaving the directory just left *selected* in the
+      # new listing rather than resetting to the top. Navigating in and
+      # straight back out then returns the cursor to where it was, which
+      # is what makes "look inside, come back, look inside the next one"
+      # a sequence of single keystrokes.
+      def go_up : Nil
+        return unless parent = parent_directory
+        came_from = File.basename(@directory)
+        navigate_to(parent)
+        if index = @entries.index { |e| e.directory && e.name == came_from }
+          @selected = index
+        end
+      end
+
+      # Activates the current selection, which is the one operation with
+      # two outcomes: a directory navigates into it and returns `nil`; a
+      # `.burl` file returns its full path, which is the caller's cue to
+      # actually open that database. Returning the path rather than
+      # opening anything is what keeps this class free of `Database`,
+      # `App`, and everything else with side effects.
+      #
+      # ".." goes through `#go_up`, not through `#navigate_to` like any
+      # other directory, so that stepping out of a directory leaves the
+      # cursor on the directory just left. Found by actually using the
+      # picker rather than by reading this: `#go_up` had no caller in the
+      # app at all -- only in its own spec -- so activating ".." reset the
+      # selection to the top of the parent listing, and "look inside,
+      # come back, look inside the next one" meant scrolling back down
+      # every single time.
+      def activate : String?
+        return nil unless entry = selected_entry
+        if entry.name == PARENT_NAME
+          go_up
+          nil
+        elsif entry.directory
+          navigate_to(entry.path)
+          nil
+        else
+          entry.path
+        end
+      end
+    end
+  end
+end
