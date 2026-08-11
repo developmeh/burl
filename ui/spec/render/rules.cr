@@ -157,6 +157,11 @@ class Manifest
   # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
   # that predates the column, which is what those frames meant.
   getter backlinks : Array(String)
+  # Its ATTACHMENTS rows, as drawn -- `outline.md (1.2 KB)`, size
+  # suffix included, since the suffix is half of what the row asserts.
+  # Empty for a manifest that predates D5, which is what those frames
+  # meant (that section drew `(none)` for every note back then).
+  getter attachments : Array(String)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -183,6 +188,7 @@ class Manifest
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -531,6 +537,7 @@ class Rules
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
   #   backlinks A nested note, Second root note
+  #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   find_query one
   #   find_scope .re
   #   find_results 2
@@ -636,6 +643,29 @@ class Rules
         got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
+        end
+      when "attachments"
+        # The CONTEXT column's ATTACHMENTS rows, as drawn,
+        # comma-separated and in drawn order (`Attachments#list` orders
+        # by filename across all three storage shapes, so this is a
+        # stable list, not an incidental one) --
+        # `attachments outline.md (1.2 KB), talk.pdf (link)`, or
+        # `attachments none` for a note with nothing attached.
+        #
+        # Nothing is stripped, unlike the backlinks branch above: an
+        # attachment row has no marker to strip (see
+        # `App::CONTEXT_ATTACHMENT_MARKER`, which is deliberately the
+        # empty string), and the size suffix that *is* there is content
+        # rather than decoration -- it is the half of the row that comes
+        # from the database rather than from the filename, and the only
+        # thing separating an embedded file from a `(link)` shortcut on
+        # screen. An expectation that dropped it would pass against a
+        # column that had lost every size.
+        want_attachments = line.split(' ', 2)[1]? || ""
+        want_attachments = "" if want_attachments == "none"
+        expected_attachments = want_attachments.split(',').map(&.strip).reject(&.empty?)
+        check "attachments: expected #{expected_attachments.inspect}, got #{@manifest.attachments.inspect}" do
+          @manifest.attachments == expected_attachments
         end
       when "selected"
         want = parts[1].to_i

@@ -12,3 +12,10 @@ mode Tree
 row 5 title Second root note
 row 5 depth 0
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk\n(B) Review the render goldens +burl
+
+# This is also the note demo_seed.cr hangs the attachment fixture on, so
+# its CONTEXT column is non-empty in every frame that selects it --
+# asserted here as well as in `context-attachments` because a fixture
+# that silently stopped being attached would otherwise only fail one
+# scenario, and this is the Tree-mode half of the same claim.
+attachments outline.md (1.2 KB), talk.pdf (link)

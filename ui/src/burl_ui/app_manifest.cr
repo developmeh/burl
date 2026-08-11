@@ -166,6 +166,18 @@ module Burl
             j.field "backlinks" do
               j.array { @drawn_backlinks.each { |t| j.string t } }
             end
+            # The same, for the ATTACHMENTS section (D5), and worth its
+            # own field for a reason backlinks did not have: an
+            # attachment row carries a *size* it derived from the
+            # database (`outline.md (1.2 KB)`), so this is the only
+            # ground truth that can say the column listed the right
+            # files at the right sizes rather than merely that something
+            # is written under that header. A shortcut's `(link)` --
+            # burl kept a path, not a copy -- is likewise a distinction
+            # no golden could make legible at 14px.
+            j.field "attachments" do
+              j.array { @drawn_attachments.each { |t| j.string t } }
+            end
             # Find-as-you-type's model-side ground truth. Emitted in
             # every mode, like the footer's zones and for the same
             # reason: a rule that only exists on some frames is a rule
