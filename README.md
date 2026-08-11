@@ -81,13 +81,18 @@ produced it. Releases are tagged `vX.Y.Z` against the commit carrying that
     nix run git+https://git.sr.ht/~ninjapanzer/burl                  # try it
     nix profile install git+https://git.sr.ht/~ninjapanzer/burl      # install it
 
-Pin a release rather than tracking `master` by adding `?ref=v0.1.0`.
+Pin a release rather than tracking `master` with
+`?ref=refs/tags/v0.1.0`. **The full `refs/tags/` path is required** —
+nix's git fetcher prepends `refs/heads/` to any `ref` that doesn't
+already start with `refs/`, so the shorter `?ref=v0.1.0` fails with
+`couldn't find remote ref refs/heads/v0.1.0`, having looked for a branch
+by that name.
 
 For home-manager, add the flake as an input and take `packages.default`
 (it is `burl-ui`, and carries `meta.mainProgram`, so `lib.getExe` works):
 
     # flake.nix
-    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=v0.1.0";
+    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v0.1.0";
     inputs.burl.inputs.nixpkgs.follows = "nixpkgs";
 
     # home.nix — `burl` passed through as a specialArg / module argument
