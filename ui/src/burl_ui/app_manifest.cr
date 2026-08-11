@@ -175,8 +175,18 @@ module Burl
             # is written under that header. A shortcut's `(link)` --
             # burl kept a path, not a copy -- is likewise a distinction
             # no golden could make legible at 14px.
+            # `.text`, not the whole `DrawnAttachment`: the record also
+            # carries the rectangle the row was drawn into, which exists
+            # for the hit test (`app_attachments.cr`) rather than for the
+            # harness, and which `rules.cr` has nothing to say about that
+            # the "no ink outside the declared regions" invariant does
+            # not already say about the whole column.
+            #
+            # The armed row's `remove outline.md?` comes through here
+            # unchanged, which is what lets a scenario assert the
+            # confirm step itself rather than only its outcome.
             j.field "attachments" do
-              j.array { @drawn_attachments.each { |t| j.string t } }
+              j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
             # Find-as-you-type's model-side ground truth. Emitted in
             # every mode, like the footer's zones and for the same

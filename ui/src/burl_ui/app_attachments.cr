@@ -1,0 +1,623 @@
+require "raylib-cr"
+require "./app"
+require "./footer"
+
+module Burl
+  module UI
+    # The ATTACHMENTS section of the CONTEXT column, whole: its per-frame
+    # query, the row labels, the section's own drawing, the per-row hit
+    # testing that drawing records, and the three verbs a hit can mean --
+    # add, open, remove.
+    #
+    # ## Why this is not in `app_context_pane.cr`
+    #
+    # That file draws a column of text. Before this item it had no click
+    # handling at all, tracked no per-row bounds, and its one row-drawing
+    # method (`#draw_context_section`) served all three sections
+    # identically because all three were the same thing: a label and some
+    # strings. ATTACHMENTS has stopped being that. It now has a row grid
+    # that has to be hit-testable, a trailing affordance that is not an
+    # attachment, a per-row armed state that changes what a row says and
+    # what colour it says it in, a file browser it opens, a subprocess it
+    # launches and a delete it performs.
+    #
+    # None of that is "one more section". Putting it in the pane file
+    # would have doubled that file while leaving the two link sections --
+    # which really are still just strings -- reading as though they were
+    # the same kind of thing. `app_find.cr` is the precedent followed
+    # here and its split is the same shape: find-as-you-type's
+    # interaction layer came out of `app_body.cr` the moment it stopped
+    # being "the body pane, plus a bit", and this batch's own plan says
+    # in as many words not to leave that split for later.
+    #
+    # What deliberately stays in `app_context_pane.cr`: the column's
+    # frame (its rule, its header, its geometry constants), the two link
+    # sections, and the two shared primitives this file calls into --
+    # `#draw_context_row` (one truncated row of column text) and
+    # `#content_h`'s bottom edge. Those are the column, not this section.
+    #
+    # What stays in `app.cr`: the ivars (Crystal rejects indirect
+    # initialization, the constraint every reopened file works under),
+    # the `@actions` entry `"add-attachment"`, the `#handle_click` /
+    # `#handle_right_click` routers -- one router per gesture for the
+    # whole app is the rule `#handle_click`'s own comment states, and
+    # this file supplies an arm to each rather than a second entry point
+    # -- and `#run_script`'s three new primitives.
+    #
+    # ## The interaction shape, and how much of it the mockup specified
+    #
+    # docs/design/mockups.html rev 2's CONTEXT frame shows exactly one of
+    # the three verbs: a trailing `＋ add / drop file` row under the
+    # attachment list, drawn in the disabled colour. That row is real
+    # here (ASCII `+ add file`, and without "drop" -- there is no
+    # drag-and-drop anywhere in this app, which the plan that scoped D5
+    # lists as explicitly out of scope rather than missing).
+    #
+    # For open and remove the mockup shows nothing at all, so both are
+    # decisions made here and stated as such:
+    #
+    #   - **Left-click a row opens it.** A list of files under a header,
+    #     with no other affordance on the row, is a list you click. This
+    #     is the only reading that does not require inventing a widget
+    #     the mockup does not draw.
+    #   - **Right-click arms, right-click again removes.** Not a small
+    #     `x` per row: this column is 170px wide and already truncates
+    #     real filenames (see `CONTEXT_PANE_W`), so a per-row target
+    #     would cost every row several characters permanently to make a
+    #     destructive 8px box that sits one pixel from "open this file".
+    #     Not a raygui confirm button either -- raygui reads raylib's
+    #     input from inside its own draw call, which makes it
+    #     unscriptable (`app_find.cr#draw_find_field` gives the full
+    #     reasoning), so a raygui confirm would be a destructive action
+    #     no render scenario could ever reach. And not a third Nuklear
+    #     panel: the two that exist already collided once over shared
+    #     frame-built bookkeeping (`app_file_menu.cr`'s
+    #     `@open_database_nk_frame_built` records that bug), and a
+    #     modal dialog is a heavy answer to a one-row question.
+    #
+    #     What is left needs no widget at all. The armed row redraws as
+    #     `remove outline.md?` in red, which is a confirm step made of
+    #     the column's own existing row primitive: it is visible, it
+    #     names the file it is about, it is recorded in the render
+    #     manifest (so a scenario can assert the armed state itself), and
+    #     it is reachable by a real mouse and by `right-click:x:y` alike.
+    #     A left-click while anything is armed only disarms, so the
+    #     gesture that opens a file can never be the gesture that deletes
+    #     one.
+    class App
+      # One attachment row as it was actually drawn: which attachment it
+      # is, the text that reached the framebuffer (truncated), and the
+      # rectangle it occupies.
+      #
+      # The same record-what-you-drew contract `DrawnRow` (app_draw.cr)
+      # keeps for tree rows, and for the same purpose: `app_manifest.cr`
+      # reports it as render-harness ground truth, so what the harness
+      # asserts is the string that actually reached the framebuffer
+      # (truncated, and `remove foo?` when armed) rather than one
+      # recomputed afterwards from the model.
+      #
+      # Also like `DrawnRow`, it is *not* what the hit test reads --
+      # `#attachment_row_at` resolves a click against the same pure
+      # geometry the drawing positions rows with, which is what makes it
+      # work on the frames before any draw has happened. See the geometry
+      # block below.
+      #
+      # `index` is an index into `@attachments`, not an id: `#open_bytes`
+      # and `#remove` both take a whole `Burl::Attachment`, and the list
+      # is rebuilt from the database every frame, so the index is only
+      # ever used to look one up in the same frame's array.
+      record DrawnAttachment,
+        index : Int32,
+        text : String,
+        x : Int32,
+        y : Int32,
+        w : Int32,
+        h : Int32
+
+      # Attachments get *no* marker, and that is a decision rather than
+      # an omission.
+      #
+      # The two link markers in `app_context_pane.cr` encode a direction,
+      # which is the one thing a backlink row and a link-out row cannot
+      # say for themselves -- both are just a note title. An attachment
+      # row is already unambiguous: it is a filename with a size after
+      # it, under a header that says ATTACHMENTS. The mockup's own `📎`
+      # would be an atlas tofu box here (see the ASCII note in
+      # `app_context_pane.cr`), and its ASCII stand-ins are worse than
+      # nothing -- `@ ` reads as an email address or a todo.txt context,
+      # `# ` as a heading, `- ` as a list bullet that the other two
+      # sections would then visibly lack. Three characters of column
+      # width, on a 170px column that already truncates real filenames,
+      # spent on a decoration that says what the header above it already
+      # said.
+      CONTEXT_ATTACHMENT_MARKER = ""
+      # What stands in for a size on a `Shortcut` row, whose bytes live
+      # outside the `.burl` and whose `Attachment#size` is therefore nil
+      # -- `Burl::Attachment`'s own comment names this as the label a
+      # caller should print instead of pretending the file is 0 B. It is
+      # also the one visible difference between the two storage shapes,
+      # which is why it is a word and not a blank: `talk.pdf (link)` is
+      # burl saying it kept a path, not a copy.
+      CONTEXT_ATTACHMENT_LINK = "link"
+      # The mockup's `＋ add / drop file` row, ASCII and without the half
+      # of it that would be a lie (see this file's own header). Drawn in
+      # the section colour rather than the row colour, which is the
+      # mockup's own treatment: it is an affordance under the list, not
+      # an item in it.
+      CONTEXT_ATTACHMENT_ADD = "+ add file"
+      # The armed row, and the whole of the confirm step. Red rather than
+      # `CONTEXT_TEXT`, because the one thing this row has to say that
+      # its words alone cannot is "this is not the state you were just
+      # in".
+      CONTEXT_ATTACHMENT_ARMED_COLOR = Raylib::RED
+
+      # Which row (if any) is one right-click away from being removed,
+      # and which note's list that index belongs to.
+      #
+      # Two ivars rather than one because an index alone is meaningless
+      # the moment the list it indexes changes: selecting a different
+      # note rebuilds `@attachments` from a different query, and an arm
+      # left over from the previous note would point at whatever happened
+      # to land in that slot. `#refresh_attachments` below checks both
+      # and disarms rather than trusting either.
+      #
+      # Declared here with defaults rather than in `app.cr`'s
+      # `initialize`: Crystal accepts a declaration-with-default from any
+      # file reopening the class (`@browse_purpose` in
+      # `app_file_menu.cr` is the standing precedent), and this state
+      # belongs beside the gesture that sets it.
+      @armed_attachment : Int32? = nil
+      @armed_note_id : Int64? = nil
+
+      # The attachments of whatever note is selected, as of this frame.
+      #
+      # Queried per frame in `#update`, immediately after
+      # `#refresh_backlinks` and for the reasons stated there: a cache
+      # would have to be invalidated from every place that can add or
+      # remove one, which is precisely the "the one call site nobody
+      # remembered" shape of bug this codebase keeps finding by hand.
+      # Affordable for a reason of its own too -- `Attachments#list`'s
+      # three-way `UNION ALL` selects `sz`/`size_raw` and never `data`,
+      # so listing a note with a 60 MiB attachment reads the same handful
+      # of bytes as listing one with none. Nothing here ever touches a
+      # blob; that is `#open_bytes`, which only a click calls.
+      #
+      # It lives in this file rather than beside `#refresh_backlinks`
+      # because it is now the front of this file's own pipeline (query,
+      # label, draw, hit-test, act) rather than one of a pair of
+      # symmetrical list queries -- and because the arm-state
+      # invalidation below has to happen exactly here, on the one method
+      # that learns the list has changed.
+      def refresh_attachments : Nil
+        id = @body_note_id
+        @attachments = if id
+                         @attachment_store.list(id)
+                       else
+                         [] of Attachment
+                       end
+        # An arm is about one row of one note's list. Any change to
+        # either fact retires it, rather than leaving a red `remove ...?`
+        # pointing at a file the user never armed -- which, on a
+        # right-click that is one pixel from confirming, is the one place
+        # in this app where a stale index would actually destroy
+        # something.
+        if (armed = @armed_attachment)
+          disarm_attachment! if id != @armed_note_id || armed >= @attachments.size
+        end
+      end
+
+      # --- geometry -----------------------------------------------------
+      #
+      # Pure functions, read by `#draw_attachments_section` below *and*
+      # by the two hit tests under it, so that the rectangle a click is
+      # resolved against and the rectangle the glyphs went into are one
+      # computation rather than two that can drift. Same arrangement (and
+      # same reason) as `app_find.cr`'s `#find_chip_bounds`, plus one
+      # that is specific to this column: `#run_script` replays steps
+      # *before the first frame*, so a hit test that read what a previous
+      # draw had recorded would have nothing at all to read and every
+      # scripted `click:x:y` into this column would silently miss.
+      #
+      # `app_context_pane.cr` owns the two either side of these
+      # (`#context_backlinks_top`, `#context_links_out_top`) and the
+      # shared `#context_section_height`.
+
+      # Under BACKLINKS, whose height depends on how many there are.
+      def context_attachments_top : Int32
+        context_backlinks_top + context_section_height(@backlinks.size)
+      end
+
+      # One `ROW_HEIGHT` taller than a link section with the same number
+      # of rows: the `+ add file` row is under the list whether the list
+      # is empty or not.
+      def context_attachments_height : Int32
+        context_section_height(@attachments.size) + ROW_HEIGHT
+      end
+
+      # The top of attachment row `index` -- also, at `index == 0`, where
+      # the `(none)` row goes when there are none.
+      def attachment_row_y(index : Int32) : Int32
+        context_attachments_top + ROW_HEIGHT + index * ROW_HEIGHT
+      end
+
+      def add_attachment_row_y : Int32
+        attachment_row_y({@attachments.size, 1}.max)
+      end
+
+      # --- labels -------------------------------------------------------
+
+      # One attachment as one row: `outline.md (1.2 KB)`, or
+      # `talk.pdf (link)` for a shortcut.
+      #
+      # `Footer.human_size`, not a second size formatter. It is already
+      # the answer to "how does burl write a byte count for a human" (it
+      # is what the footer's own file zone prints), it is raylib-free and
+      # specced, and -- the part that actually matters -- it is the same
+      # units `Attachments#add_file`'s link threshold compares against,
+      # so a file this column calls `3.0 MB` is the same 3.0 MB the
+      # setting decides about.
+      private def attachment_label(attachment : Attachment) : String
+        size = attachment.size
+        detail = size ? Footer.human_size(size) : CONTEXT_ATTACHMENT_LINK
+        "#{CONTEXT_ATTACHMENT_MARKER}#{attachment.filename} (#{detail})"
+      end
+
+      # The armed row's text. The verb goes *first* so that truncation --
+      # which this column does constantly, at 170px -- eats the filename
+      # rather than the question: `remove some-very-long-na..` still says
+      # what the next right-click will do, where `some-very-long-na..`
+      # with the verb cut off would not. The size is dropped for the same
+      # reason: an armed row is a question, and how big the file is is
+      # not part of it.
+      private def armed_attachment_label(attachment : Attachment) : String
+        "remove #{attachment.filename}?"
+      end
+
+      # --- drawing ------------------------------------------------------
+
+      # The ATTACHMENTS section: its label, a row per attachment, an
+      # explicit `(none)` when there are none, and the `+ add file` row
+      # under all of it.
+      #
+      # Its own method rather than a call into `#draw_context_section`,
+      # which it deliberately still resembles line for line. The
+      # differences are exactly the ones that made this a separate item:
+      # every row's colour and text depend on whether it is armed, every
+      # row has to be recorded for the manifest as a rectangle rather
+      # than a string, and the section has a trailing row that is not one
+      # of its items. Threading three more parameters through the shared
+      # method to express that would have made the two link sections pay
+      # -- in parameters they always pass nil for -- for a shape only
+      # this section has.
+      private def draw_attachments_section(x : Int32) : Nil
+        top = context_attachments_top
+        # Out of column: a section whose label would land on the footer
+        # is not drawn at all, rather than drawn half over it. The same
+        # test guards every row below, and between them nothing here can
+        # cross `content_h`, which is what a column with no scrollbar
+        # owes the surface underneath it.
+        return if top + ROW_HEIGHT > content_h
+
+        # A count only where there is something to count, matching the
+        # two link sections: `(0)` beside a `(none)` row would be the
+        # same fact twice.
+        heading = @attachments.empty? ? "ATTACHMENTS" : "ATTACHMENTS (#{@attachments.size})"
+        draw_context_row(x, top, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+
+        if @attachments.empty?
+          # Kept even though `+ add file` follows it and would arguably
+          # imply the same thing. `(none)` is the answer to "what is
+          # attached", which the two sections above this one both give in
+          # exactly these words; `+ add file` is an offer. Dropping the
+          # first would make this the one section in the column with no
+          # empty state, to save 22px.
+          empty_y = attachment_row_y(0)
+          draw_context_row(x, empty_y, CONTEXT_EMPTY, CONTEXT_SECTION) if empty_y + ROW_HEIGHT <= content_h
+        else
+          armed = @armed_attachment
+          @attachments.each_with_index do |attachment, i|
+            # No scrollbar in this column yet: a note with more
+            # attachments than the window is tall simply stops at the
+            # footer's top edge rather than drawing over it. The hit test
+            # below refuses the same rows on the same test, so a click
+            # can never resolve to one that was not drawn.
+            y = attachment_row_y(i)
+            break if y + ROW_HEIGHT > content_h
+            is_armed = armed == i
+            text = is_armed ? armed_attachment_label(attachment) : attachment_label(attachment)
+            color = is_armed ? CONTEXT_ATTACHMENT_ARMED_COLOR : CONTEXT_TEXT
+            drawn = draw_context_row(x, y, text, color)
+            # The row grid is a pure function of the layout (see the
+            # geometry block above), so what this records is the *text*
+            # ground truth `app_manifest.cr` reports -- after truncation,
+            # exactly as the footer's three zones and `DrawnRow` do. The
+            # rectangle rides along for the same reason `DrawnRow`'s
+            # does: the manifest describes where things are, and a rule
+            # that wants to know whether a row actually inked pixels
+            # needs the box to look in.
+            @drawn_attachments << DrawnAttachment.new(
+              index: i, text: drawn,
+              x: x, y: y, w: @window_w - x, h: ROW_HEIGHT)
+          end
+        end
+
+        add_y = add_attachment_row_y
+        draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, CONTEXT_SECTION) if add_y + ROW_HEIGHT <= content_h
+      end
+
+      # --- hit testing --------------------------------------------------
+      #
+      # Full-width bands (`x >= @context_pane_x`) rather than the
+      # measured text width, because a 170px column of short filenames
+      # would otherwise be mostly dead space between clickable words.
+      # Both refuse a row the drawing refused, on the same `content_h`
+      # test, so a click can never land on a row that is not on screen --
+      # the same guard `#handle_tree_click` carries against the footer,
+      # for the same reason.
+
+      private def attachment_row_at(px : Int32, py : Int32) : Int32?
+        return nil if @attachments.empty?
+        return nil if px < @context_pane_x
+        top = attachment_row_y(0)
+        return nil if py < top
+        index = (py - top) // ROW_HEIGHT
+        return nil unless index < @attachments.size
+        return nil if attachment_row_y(index) + ROW_HEIGHT > content_h
+        index
+      end
+
+      private def in_add_attachment_row?(px : Int32, py : Int32) : Bool
+        return false if px < @context_pane_x
+        y = add_attachment_row_y
+        return false if y + ROW_HEIGHT > content_h
+        py >= y && py < y + ROW_HEIGHT
+      end
+
+      # --- clicks -------------------------------------------------------
+
+      # A left-click anywhere in the CONTEXT column, routed here by
+      # `App#handle_click` -- the one router a real press, a click-away
+      # out of `EditBody` and `#run_script`'s `click:x:y` all go through.
+      #
+      # Three outcomes and a deliberate fourth of nothing: the add row
+      # opens the file browser, an attachment row opens that attachment,
+      # a click anywhere else in the column (a BACKLINKS row, a section
+      # header, the blank below the sections) does nothing at all. That
+      # last one is not an oversight -- BACKLINKS and LINKS OUT rows are
+      # deliberately not clickable yet (following a backlink is D7's
+      # navigation work), and until this item a click in this column fell
+      # through to `#handle_tree_click`, which cheerfully resolved its y
+      # into a *tree* row and selected it. Clicking a backlink to select
+      # an unrelated note was the behaviour that replaced.
+      def handle_context_click(px : Int32, py : Int32) : Nil
+        return if py >= footer_y
+        # A left-click while something is armed spends itself on
+        # disarming. Opening the file under the pointer instead would
+        # mean the row that says `remove outline.md?` in red does
+        # something completely unrelated when clicked, and disarming
+        # *and* opening would make the escape hatch a side effect of the
+        # action it exists to be an alternative to.
+        if @armed_attachment
+          disarm_attachment!
+          return
+        end
+        if in_add_attachment_row?(px, py)
+          @actions["add-attachment"].call
+          return
+        end
+        if index = attachment_row_at(px, py)
+          open_attachment(index)
+        end
+      end
+
+      # A right-click in the CONTEXT column: arm the row under the
+      # pointer, or -- if it is already armed -- remove it.
+      #
+      # One button, one gesture repeated, with a visible and differently
+      # coloured question in between. See this file's header for why not
+      # a per-row `x`, not raygui and not a third Nuklear panel.
+      def handle_context_right_click(px : Int32, py : Int32) : Nil
+        return if py >= footer_y
+        index = attachment_row_at(px, py)
+        # A right-click on anything else in the column -- the add row, a
+        # backlink, the empty space -- disarms rather than being ignored,
+        # so "I did not mean that" is any click at all rather than a
+        # gesture the user has to know about.
+        unless index
+          disarm_attachment!
+          return
+        end
+        if @armed_attachment == index
+          remove_attachment(index)
+        else
+          arm_attachment!(index)
+        end
+      end
+
+      # --- the three verbs ----------------------------------------------
+      #
+      # Private, and reached from three places each: the click handlers
+      # above, and -- for open and remove -- `App#run_script`'s
+      # `open-attachment:n` / `remove-attachment:n` steps, which are in
+      # the same (reopened) class and so can call a private method with
+      # an implicit receiver. They take an argument, so they cannot be
+      # entries in the zero-argument `@actions` table, the same
+      # constraint `click:x:y` and `type:text` already work under. What
+      # a script skips is the hit test, not the verb; `click:x:y` covers
+      # the hit test itself, so between the two every step of the real
+      # path is scripted and none of it is reimplemented.
+
+      private def arm_attachment!(index : Int32) : Nil
+        @armed_attachment = index
+        @armed_note_id = @body_note_id
+      end
+
+      # Called from `#refresh_attachments`, from both click handlers,
+      # from `App`'s one `"escape"` action, and from the two verbs
+      # themselves. Public because `app.cr`'s `"escape"` reaches it --
+      # the same reason `#handle_context_click` is.
+      def disarm_attachment! : Nil
+        @armed_attachment = nil
+        @armed_note_id = nil
+      end
+
+      # Hands an attachment to the OS's default handler.
+      #
+      # **Linux only, stated rather than detected.** `xdg-open` and
+      # nothing else: burl is a Linux desktop app today (every nix/GL/X11
+      # gotcha in HANDOFF.md is about that one platform), and building
+      # `open`/`start` fallbacks for platforms nothing has ever run on
+      # would be untested code claiming portability burl has not earned.
+      # This is the first process burl has ever launched -- confirmed by
+      # grepping the whole repo for `Process.` before writing it, not
+      # assumed from the plan.
+      #
+      # A shortcut launches its own path directly, with no extraction: it
+      # *is* a file on the user's filesystem, which is the entire point
+      # of the tier, and copying it to /tmp first would hand the handler
+      # a detached duplicate of a file the user expects to be able to
+      # edit in place.
+      private def open_attachment(index : Int32) : Nil
+        return unless attachment = @attachments[index]?
+        path = if attachment.embedded?
+                 extract_attachment(attachment)
+               else
+                 attachment.external_path
+               end
+        launch_with_default_handler(path) if path
+      end
+
+      # An embedded attachment's bytes, written somewhere the OS handler
+      # can open them, and the path they went to.
+      #
+      # A temp *directory* per open, with the attachment's real filename
+      # inside it, rather than `File.tempfile`'s
+      # `burl-attachment-2f9a1c.tmp`. Two reasons, both about the handler
+      # rather than about burl: the extension is how `xdg-open` picks an
+      # application at all (a `.tmp` opens in nothing, or in a text
+      # editor), and the filename is what the application then shows in
+      # its title bar -- "outline.md" rather than a hex string is the
+      # difference between opening your file and opening some file.
+      #
+      # `0o700` on the directory because /tmp is world-readable and an
+      # attachment is the user's private document; `File.tempname` picks
+      # the name, so nothing here is racing a predictable path.
+      #
+      # Nothing ever cleans these up, and that is deliberate rather than
+      # forgotten: the handler burl just launched is still holding the
+      # file (often for as long as the user keeps it open), so deleting
+      # on any schedule burl could enforce -- next open, app exit --
+      # would be deleting a file out from under an editor the user is
+      # typing into. They land under `Dir.tempdir`, which is what the
+      # platform's own /tmp cleaning is for. Writes back into the
+      # `.burl` are a separate feature nobody has asked for; this is
+      # "open a copy", and the (link) tier is what burl offers for
+      # "open the real thing".
+      private def extract_attachment(attachment : Attachment) : String
+        dir = File.tempname("burl-attachment", "")
+        Dir.mkdir_p(dir, 0o700)
+        path = File.join(dir, attachment.filename)
+        File.write(path, @attachment_store.open_bytes(attachment))
+        path
+      end
+
+      # `Process.new`, not `Process.run`: `run` waits for the child, and
+      # while `xdg-open` usually forks and returns immediately, several
+      # of the desktop-specific openers it delegates to (and `xdg-open`'s
+      # own generic fallback) `exec` the application and stay in the
+      # foreground for as long as it runs. `run` would therefore freeze
+      # burl's frame loop for the lifetime of whatever the user just
+      # opened, which is a hang, not a delay. An unwaited `Process` is
+      # reaped by Crystal's own SIGCHLD handling, so this leaves no
+      # zombie behind either.
+      #
+      # stderr is inherited so `xdg-open`'s own complaints (no handler
+      # for this type, no display) reach the terminal burl was launched
+      # from; stdin and stdout are closed, since a GUI opener has no use
+      # for either and a child inheriting stdout can interleave with
+      # burl's own diagnostics.
+      #
+      # The rescue is for the one failure that is not the child's:
+      # `xdg-open` not being installed at all raises here rather than
+      # exiting nonzero over there. It reports and returns -- a missing
+      # desktop utility is not a reason to take down an editor with an
+      # unsaved note in it, and there is nowhere in the CONTEXT column to
+      # put a message that a 170px row could carry.
+      private def launch_with_default_handler(path : String) : Nil
+        Process.new("xdg-open", [path],
+          input: Process::Redirect::Close,
+          output: Process::Redirect::Close,
+          error: Process::Redirect::Inherit)
+      rescue ex
+        STDERR.puts "burl: could not run xdg-open for #{path}: #{ex.message}"
+      end
+
+      # Detaches an attachment and refreshes the list.
+      #
+      # `Burl::Attachments#remove` routes by kind for all three storage
+      # shapes, including letting schema.sql's `note_files_gc_delete`
+      # trigger decide whether a deduped tier-2 blob goes with it -- so
+      # there is nothing for this side to decide, which is exactly the
+      # layering `Attachments`' own comment asks callers to respect.
+      #
+      # The refresh is not redundant with `#update`'s per-frame call:
+      # `#run_script` replays steps before the first frame, so a scripted
+      # `remove-attachment:0, remove-attachment:0` would otherwise
+      # index the *stale* array on its second step and remove a row that
+      # is already gone. Making the state right at the point of change is
+      # also what lets the arm below be cleared against a list that has
+      # already shrunk.
+      private def remove_attachment(index : Int32) : Nil
+        return unless attachment = @attachments[index]?
+        @attachment_store.remove(attachment)
+        # Removing rows is a change to the `.burl` like any other, so the
+        # tail autosaver hears about it -- otherwise a session whose only
+        # edit was deleting an attachment would never rebuild the lean
+        # tail (ADR-0011) and the footer would keep claiming `saved`.
+        @tail_autosaver.edited
+        disarm_attachment!
+        refresh_attachments
+      end
+
+      # Attaches the file at `path` to the selected note.
+      #
+      # `#add_file`, with the threshold straight off `Settings`: that
+      # method is the settings-driven entry point (it stats the file and
+      # links instead of embedding above the threshold, without ever
+      # reading it), and passing the number down rather than letting the
+      # backend read `Settings` is the layering `Burl::Attachments`'
+      # own header insists on.
+      #
+      # Raises rather than swallowing: every caller is inside
+      # `#activate_browser_selection`'s broad rescue, which puts the
+      # message back in the file browser panel the user is still looking
+      # at. A duplicate filename is the failure this actually catches in
+      # practice, and it arrives from SQLite as a primary-key violation
+      # because `Attachments#add` deliberately leaves that check to the
+      # schema.
+      #
+      # **This flow can only ever produce tier 1 or a shortcut**, and
+      # that falls out of two numbers that are deliberately equal rather
+      # than from anything decided here: `Settings`' threshold is capped
+      # at 64 (its own comment says why -- above that it would authorise
+      # embedding something `sqlar`'s `CHECK (sz <= 67108864)` refuses),
+      # and 64 MiB is exactly where `Attachments#add` switches from tier
+      # 1 to tier 2. So a file at or under the threshold is always small
+      # enough for tier 1, and a file over it never gets read at all. The
+      # open and remove paths still handle tier 2 in full, and are right
+      # to: `Attachments#add` reaches it directly, and a `.burl` written
+      # by anything other than this one flow can contain such rows. What
+      # would make tier 2 reachable from the UI is a "always embed"
+      # option -- the mockup's unshipped "Default: embed in file"
+      # dropdown -- not a change here.
+      def attach_file!(path : String) : Nil
+        return unless id = @body_note_id
+        @attachment_store.add_file(id, path,
+          link_threshold_mb: @settings.attachment_link_threshold_mb)
+        @tail_autosaver.edited
+        refresh_attachments
+      end
+
+    end
+  end
+end

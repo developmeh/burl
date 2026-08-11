@@ -1,0 +1,18 @@
+# The file browser in BrowsePurpose::AttachFile -- the sixth purpose and
+# the first that lists files which are not `.burl`s
+# (FileBrowser::Listing::AnyFile). Reached through the `"add-attachment"`
+# action, which is exactly what a click on the CONTEXT column's
+# `+ add file` row dispatches, so this is the real path and not a
+# harness-only one.
+#
+# The rows behind the panel are still the tree's own two (the panel is a
+# Nuklear overlay, and `app_draw.cr` marks the rows it covers
+# `occluded` rather than dropping them), which is why the row count and
+# the selection are asserted here at all: a browser that had opened over
+# a *different* note's tree would be an add pointed at the wrong note.
+rows 2
+selected 1
+mode FileBrowser
+row 1 title Second root note
+# Unchanged: opening the picker attaches nothing.
+attachments outline.md (1.2 KB), talk.pdf (link)

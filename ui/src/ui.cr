@@ -11,6 +11,7 @@ require "./burl_ui/app_structured_view"
 require "./burl_ui/app_settings"
 require "./burl_ui/app_footer"
 require "./burl_ui/app_context_pane"
+require "./burl_ui/app_attachments"
 require "./burl_ui/app_empty_state"
 require "./burl_ui/app_find"
 require "./burl_ui/app_manifest"
@@ -24,6 +25,7 @@ require "./burl_ui/app_rich_text"
 # reopened-class files (`burl_ui/app_draw.cr`, `burl_ui/app_body.cr`,
 # `burl_ui/app_structured_view.cr`, `burl_ui/app_settings.cr`,
 # `burl_ui/app_footer.cr`, `burl_ui/app_context_pane.cr`,
+# `burl_ui/app_attachments.cr`,
 # `burl_ui/app_empty_state.cr`, `burl_ui/app_find.cr`,
 # `burl_ui/app_manifest.cr`, `burl_ui/app_context_menu.cr`,
 # `burl_ui/app_rich_text.cr`),

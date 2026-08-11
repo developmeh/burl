@@ -71,6 +71,30 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # bumped their own font size would silently bake it into every golden.
   settings="$(mktemp -d)/settings.json"
 
+  # A file to attach, for the one scenario whose script has to name a
+  # real path on disk (`attach:`, D5). Everything else the harness hands
+  # a scenario is a *fresh* temp path that no line in scenarios.tsv could
+  # have been written to know, so the script gets a token instead and it
+  # is substituted here -- which is also the only reason this
+  # substitution exists at all, and why it is one token and not a
+  # templating language.
+  #
+  # Exactly 2048 bytes, so the size the CONTEXT column reports back
+  # (`2.0 KB`, via Footer.human_size) is a fixed number an expectation
+  # file can assert rather than something that drifts with whatever text
+  # happened to go in here. Written next to the .burl rather than into
+  # the listing the file browser opens on, since no scenario navigates
+  # to it -- the path is handed straight to `attach:`.
+  #
+  # Its *contents* are 2048 identical bytes and that is fine, unlike the
+  # embedded fixture in demo_seed.cr which deliberately is not: nothing
+  # asserted about this file depends on how well it compresses, because
+  # what the column prints is `sqlar.sz`, the original size, which is the
+  # whole point of sqlar storing it separately from `length(data)`.
+  attach_fixture="$(dirname "$demo")/attach-me.txt"
+  head -c 2048 /dev/zero | tr '\0' 'x' > "$attach_fixture"
+  script="${script//%ATTACH%/$attach_fixture}"
+
   manifest="$OUT_DIR/$name.json"
 
   # A pinned clock, for the same reason the settings file is isolated
