@@ -70,6 +70,111 @@ describe Burl::UI::Settings do
     settings.font_size.should eq(15)
   end
 
+  # --- the three settings this item added ---------------------------
+
+  it "defaults the new fields to the documented values" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.load(path)
+      settings.autosave_interval_seconds.should eq(Burl::UI::Settings::DEFAULT_AUTOSAVE_INTERVAL_SECONDS)
+      settings.autosave_interval_seconds.should eq(30)
+      settings.save_on_close.should be_true
+      settings.wrap_at.should eq("window")
+    end
+  end
+
+  it "round-trips every field through the same JSON file" do
+    with_temp_path do |path|
+      Burl::UI::Settings.new(font_size: 14,
+        autosave_interval_seconds: 45,
+        save_on_close: false,
+        wrap_at: "80").save(path)
+
+      reloaded = Burl::UI::Settings.load(path)
+      reloaded.font_size.should eq(14)
+      reloaded.autosave_interval_seconds.should eq(45)
+      reloaded.save_on_close.should be_false
+      reloaded.wrap_at.should eq("80")
+    end
+  end
+
+  # The upgrade path, which is the one that would break silently: every
+  # settings.json written before this item holds `font_size` and nothing
+  # else, and `JSON::Serializable` raises on a missing key unless the
+  # instance variable carries a default. Reading a file rather than
+  # constructing one, because that raise happens during parsing.
+  it "loads a settings file written before these fields existed" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.autosave_interval_seconds.should eq(30)
+      settings.save_on_close.should be_true
+      settings.wrap_at.should eq("window")
+    end
+  end
+
+  it "clamps the autosave interval at both ends" do
+    settings = Burl::UI::Settings.new
+    settings.set_autosave_interval!(1)
+    settings.autosave_interval_seconds.should eq(Burl::UI::Settings::MIN_AUTOSAVE_INTERVAL_SECONDS)
+    settings.set_autosave_interval!(100_000)
+    settings.autosave_interval_seconds.should eq(Burl::UI::Settings::MAX_AUTOSAVE_INTERVAL_SECONDS)
+    settings.set_autosave_interval!(45)
+    settings.autosave_interval_seconds.should eq(45)
+  end
+
+  it "clamps a font size set outright, not only one stepped into range" do
+    settings = Burl::UI::Settings.new
+    settings.set_font_size!(999)
+    settings.font_size.should eq(Burl::UI::Settings::MAX_FONT_SIZE)
+    settings.set_font_size!(0)
+    settings.font_size.should eq(Burl::UI::Settings::MIN_FONT_SIZE)
+  end
+
+  # `wrap_columns` is what `App#update` reads to decide
+  # `body_wrap_columns`: `nil` keeps the measure-the-pane estimate burl
+  # has always used, an integer replaces it outright.
+  it "reads wrap_at as a column count, or nil for the window" do
+    Burl::UI::Settings.new(wrap_at: "window").wrap_columns.should be_nil
+    Burl::UI::Settings.new(wrap_at: "80").wrap_columns.should eq(80)
+  end
+
+  it "degrades an unusable wrap_at to the window rather than raising" do
+    # A hand-edited file, or one from a version that grew another
+    # option. Losing the setting is the right cost; refusing to draw a
+    # body is not.
+    Burl::UI::Settings.new(wrap_at: "sixty").wrap_columns.should be_nil
+    Burl::UI::Settings.new(wrap_at: "0").wrap_columns.should be_nil
+    Burl::UI::Settings.new(wrap_at: "-40").wrap_columns.should be_nil
+    Burl::UI::Settings.new(wrap_at: "sixty").wrap_at_index.should eq(0)
+  end
+
+  it "cycles wrap_at through its options by index" do
+    settings = Burl::UI::Settings.new
+    settings.wrap_at_index.should eq(0)
+    settings.set_wrap_at_index!(1)
+    settings.wrap_at.should eq(Burl::UI::Settings::WRAP_AT_OPTIONS[1])
+    # Past the end wraps around rather than clamping -- one verb steps
+    # through the whole list (see `Settings#set_wrap_at_index!`).
+    settings.set_wrap_at_index!(Burl::UI::Settings::WRAP_AT_OPTIONS.size)
+    settings.wrap_at.should eq("window")
+  end
+
+  # raygui takes a dropdown's options as one `;`-separated string and an
+  # index into it, so the labels and the values are two lists that must
+  # stay the same length and the same order. Nothing else would catch
+  # them drifting: a mismatch shows up as the dropdown quietly setting
+  # the wrong value.
+  it "keeps the raygui dropdown labels aligned with the option values" do
+    labels = Burl::UI::Settings::WRAP_AT_LABELS.split(';')
+    labels.size.should eq(Burl::UI::Settings::WRAP_AT_OPTIONS.size)
+    labels[0].should eq("window")
+    Burl::UI::Settings::WRAP_AT_OPTIONS.each_with_index do |value, i|
+      next if value == "window"
+      labels[i].should start_with(value)
+    end
+  end
+
   it "BURL_UI_SETTINGS overrides the default path" do
     with_temp_path do |path|
       ENV["BURL_UI_SETTINGS"] = path

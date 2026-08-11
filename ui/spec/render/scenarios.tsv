@@ -116,6 +116,41 @@ context-menu-open	right-click:120:35
 settings-open	settings
 settings-font-increased	settings,font-increase,font-increase
 
+# Settings expansion (this item): three rows with real backing, built
+# out of raygui's own controls -- a spinner for the autosave interval, a
+# checkbox for save-on-close, a dropdown for wrap-at -- alongside the
+# font row, which became a spinner with them. Every value in the panel
+# is now a control; the `PopupMenu` underneath is down to "Close".
+#
+# What these scenarios cannot cover, and why the actions exist: a
+# scripted step runs before the first frame, so raygui -- which reads
+# the mouse itself, while drawing -- never sees a scripted click at all.
+# The named actions below are the same `set_*!` committing methods the
+# controls call after reading their own pointer back, so a scenario
+# exercises the value path a click takes even though it cannot
+# manufacture the click. The clicks themselves were verified by driving
+# the built binary with xdotool, the same division of labour the
+# right-click context menu already documents above.
+settings-save-on-close-off	settings,save-on-close-toggle
+settings-autosave-interval	settings,autosave-interval-increase
+settings-wrap-at-60	settings,wrap-at-next
+
+# The open dropdown, which is the one piece of per-row state raygui
+# expects the caller to keep between frames (`App#wrap_dropdown_open` --
+# `GuiDropdownBox` takes `editMode` as an argument and returns "flip
+# it", remembering nothing). Its list overhangs the panel, which is why
+# `App#settings_panel_bounds` has to grow while it is open: the rows it
+# covers are `occluded` in the manifest, and rules asserting their own
+# ink would be asserting a dropdown is see-through.
+settings-wrap-dropdown-open	settings,wrap-dropdown-toggle
+
+# The wrap setting doing its actual job, away from the panel: the body
+# pane wrapping at a fixed 60 columns instead of at whatever the pane
+# happens to measure (~40 at this window size and font). Same typed
+# text either way, so the *only* difference from a window-wrapped frame
+# is where the line breaks -- which is exactly the claim.
+body-wrapped-at-fixed-columns	expand-all,edit-body,type:the quick brown fox jumps over the lazy dog and then keeps going,wrap-at-next
+
 # The body pane stopped being a mode you had to know about (this
 # session). Selecting a note shows its body; clicking into the body
 # starts editing it; clicking away or moving the selection saves it

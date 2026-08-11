@@ -95,9 +95,53 @@ module Burl
       # it. Its own chrome uses a fixed size rather than `@settings.font_size`
       # -- the menu that changes the document's font shouldn't itself
       # balloon along with it.
+      #
+      # Expanded this item into two blocks stacked at one origin and one
+      # width: a **form block** of real raygui controls (see
+      # `#draw_settings_panel`) above the `RaylibWidgets::PopupMenu` that
+      # still holds what remains of the old click-an-entry rows
+      # ("Close"). `#settings_control_bounds` says why a raygui control
+      # cannot be a `PopupMenu::Entry`.
+      #
+      # 40 + 300 = 340, comfortably left of the divider's 380 default:
+      # ink outside a declared region fails every render scenario at
+      # once, and the "tree" region ends at the divider.
       SETTINGS_PANEL_X = 40
       SETTINGS_PANEL_Y = 60
-      MENU_FONT_SIZE   = 16
+      SETTINGS_PANEL_W = 300
+      # One form row's slot, and the control's own box inside it -- the
+      # control is shorter than its row so neighbouring controls don't
+      # touch, the same couple of pixels of air `ROW_HEIGHT` leaves the
+      # tree's rows.
+      SETTINGS_ROW_H     = 26
+      SETTINGS_CONTROL_H = 22
+      # Labels are drawn by `#draw_text` in the app's own font (exactly
+      # as `#draw_popup_menu` draws an entry's label), not handed to
+      # raygui as a control's `text` argument: raygui places a control's
+      # label from a *global* per-control alignment style, so lining four
+      # of them up against this panel's left column would mean mutating
+      # four style properties and putting them all back.
+      SETTINGS_LABEL_W   = 150
+      SETTINGS_CONTROL_W = 140
+      # raygui's own `DROPDOWNBOX, DROPDOWN_ITEMS_SPACING` default, read
+      # out of `GuiLoadStyleDefault` in raygui.h rather than guessed --
+      # `#settings_panel_bounds` needs it to know how far an *open*
+      # dropdown reaches below its own row, and raygui offers no way to
+      # ask a control how big it currently is.
+      SETTINGS_DROPDOWN_SPACING = 2
+      MENU_FONT_SIZE            = 16
+
+      # The form rows, in drawn order, as indices into the one row-height
+      # grid `#settings_control_bounds` lays out. Named rather than
+      # spelled `0`..`3` at each of the four places that need them
+      # (drawing, the click-away hit test, the panel's own bounds): those
+      # have to agree about where each control is, or the panel stops
+      # responding where it looks like it should.
+      SETTINGS_ROW_FONT_SIZE = 0
+      SETTINGS_ROW_AUTOSAVE  = 1
+      SETTINGS_ROW_SAVE_ON_CLOSE = 2
+      SETTINGS_ROW_WRAP_AT       = 3
+      SETTINGS_FORM_ROWS         = 4
 
       # The File dropdown, anchored where a menu bar's "File" label would
       # be if there were one -- the top-left corner of the tree pane. Same
@@ -250,7 +294,20 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
-        @settings_menu = RaylibWidgets::PopupMenu.new
+        # Wider than `PopupMenu`'s 160px default so both blocks of the
+        # settings panel share one edge -- the form block's labels and
+        # controls need the room, and a popup narrower than the form
+        # above it would read as two panels rather than one.
+        @settings_menu = RaylibWidgets::PopupMenu.new(width: SETTINGS_PANEL_W)
+        # The one piece of per-frame state a raygui control needs kept
+        # for it: an immediate-mode dropdown is handed its own open/
+        # closed flag every frame and returns "the user clicked me,
+        # flip it" rather than remembering anything itself (checked
+        # against `GuiDropdownBox` in raygui.h -- it takes `editMode` as
+        # a plain `bool` and never writes to it). The checkbox and the
+        # spinners need nothing like this: they mutate their value
+        # through the pointer they are given and are done.
+        @wrap_dropdown_open = false
         # The File dropdown, the same widget the settings panel uses --
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this
@@ -294,8 +351,18 @@ module Burl
         # (not `#save`) is what makes committed writes crash-safe --
         # `#save`'s remaining job is keeping the derived tail fresh and
         # bounding WAL file growth.
+        #
+        # The tail autosaver's ceiling is the one the user can now see
+        # and set (`Settings#autosave_interval_seconds`, default 30s,
+        # replacing the 60 that was hardcoded here). That tier and not
+        # the body one, because `Database#save` is what "autosave" means
+        # to someone watching a file: the body flush is a sub-second
+        # detail of not losing a half-typed sentence, has its own 1.5s
+        # debounce, and is not something a preference should be able to
+        # push out to ten minutes.
         @body_autosaver = Autosaver.new(idle_seconds: 1.5, max_interval_seconds: 15.0)
-        @tail_autosaver = Autosaver.new(idle_seconds: 5.0, max_interval_seconds: 60.0)
+        @tail_autosaver = Autosaver.new(idle_seconds: 5.0,
+          max_interval_seconds: @settings.autosave_interval_seconds.to_f64)
 
         @tree_pane_width = INITIAL_TREE_PANE_WIDTH
         @panel_w = @tree_pane_width - 8
@@ -373,9 +440,25 @@ module Burl
       # Called from `ui.cr` after the frame loop and *before*
       # `Raylib.close_window`: `UnloadNuklear` frees GL textures, so it
       # needs the window it allocated them against to still be there.
+      # `Settings#save_on_close` gates the `Database#save` here and
+      # nowhere else, deliberately on both counts.
+      #
+      # It gates the save and not the flush: `flush_body!` is a single
+      # cheap `UPDATE` that WAL makes durable the moment it runs, so the
+      # note's text lands either way and turning the setting off costs
+      # nothing anyone typed. What it does cost is the *derived* lean
+      # tail (ADR-0011), left stale on disk until the next save -- which
+      # is the whole point of the setting on a database big enough for
+      # that rebuild to be felt on the way out.
+      #
+      # And it gates *this* path only, not `#open_database!`'s otherwise
+      # identical save: that one is not a close, it is a handover, and
+      # leaving a file the user is switching away from mid-session with
+      # a stale tail is a different (and worse) trade than the one this
+      # setting offers.
       def shutdown! : Nil
         flush_body! if @mode == Mode::EditBody
-        @db.save if dirty_needs_save?
+        @db.save if @settings.save_on_close && dirty_needs_save?
         @db.close
         if ctx = @nk
           Nuklear.unload_nuklear(ctx)
@@ -530,7 +613,14 @@ module Burl
           # persist immediately, unlike the body editor's debounced flush.
           "escape" => ->{
             flush_body! if @mode == Mode::EditBody
-            @settings_menu.close if @mode == Mode::Settings
+            if @mode == Mode::Settings
+              @settings_menu.close
+              # Leaving the panel with the dropdown still flagged open
+              # would reopen it that way next time -- the flag is the
+              # control's whole memory (see `@wrap_dropdown_open`), and
+              # nothing else clears it.
+              @wrap_dropdown_open = false
+            end
             @file_menu.close if @mode == Mode::FileMenu
             close_file_browser! if @mode == Mode::OpenDatabase
             @mode = Mode::Tree
@@ -547,16 +637,36 @@ module Burl
             refresh_settings_menu
             nil
           },
-          "font-increase" => ->{
-            @settings.increase_font!
-            @settings.save
-            refresh_settings_menu
-            nil
+          # The keyboard's (and a scenario's) way to every value the
+          # panel's raygui controls can set with the mouse. They are not
+          # a parallel implementation of those controls: each one calls
+          # the very same `set_*!` method the control's own read-back
+          # calls (see `#draw_settings_panel`), so "clicked the spinner"
+          # and "pressed +" cannot drift apart in what they persist or in
+          # what they push into the live autosaver.
+          #
+          # Zero-argument, like every other entry in this table, which is
+          # what decides their shape: stepping verbs rather than setters.
+          # A `"wrap-at"` that took a value would need a second dispatch
+          # mechanism for exactly one caller.
+          "font-increase" => ->{ set_font_size!(@settings.font_size + 1) },
+          "font-decrease" => ->{ set_font_size!(@settings.font_size - 1) },
+          "autosave-interval-increase" => ->{
+            set_autosave_interval!(@settings.autosave_interval_seconds + 1)
           },
-          "font-decrease" => ->{
-            @settings.decrease_font!
-            @settings.save
-            refresh_settings_menu
+          "autosave-interval-decrease" => ->{
+            set_autosave_interval!(@settings.autosave_interval_seconds - 1)
+          },
+          "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
+          "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # Not a preference -- the dropdown's open/closed state, which
+          # is the one thing about these three rows a click can change
+          # without changing a value. In the table because a render
+          # scenario has no other way to photograph an *open* dropdown:
+          # scripted steps run before the first frame, so raygui never
+          # sees the mouse press that would open it.
+          "wrap-dropdown-toggle" => ->{
+            @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
             nil
           },
 
@@ -1026,8 +1136,21 @@ module Burl
         # so no single column count is exactly right for every line --
         # but it now tracks the pane width *and* the font size instead
         # of being blind to either.
-        avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
-        @body_wrap_columns = {(@body_pane_width / avg_char_px).to_i, 1}.max
+        #
+        # `Settings#wrap_at` is the one new axis here: a fixed column
+        # count short-circuits the measurement entirely (the whole point
+        # of asking for 80 columns is that it does *not* follow the
+        # window), and "window" -- the default, and everything burl did
+        # before this -- keeps the estimate below. Nothing downstream
+        # changes either way: `TextEditor#wrapped_lines` has always taken
+        # a column count, and this is still the only place that number is
+        # decided.
+        @body_wrap_columns = if columns = @settings.wrap_columns
+                               columns
+                             else
+                               avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
+                               {(@body_pane_width / avg_char_px).to_i, 1}.max
+                             end
 
         # Once per frame, before any input is dispatched: whatever the
         # tree has selected is what the body pane shows, and the note
@@ -1061,35 +1184,162 @@ module Burl
         end
       end
 
-      # The settings panel's current entries, rebuilt (not mutated) every
-      # time the font size changes so the "Font size: N" label is never
-      # stale -- `PopupMenu#open_at` accepts a fresh entries array either
-      # way, so re-opening at the same position is how a live label
-      # update happens here.
+      # --- settings: one committing path per value ---------------------
+      #
+      # Every write to a setting goes through one of these four, from
+      # both of the two surfaces that can make one: the named actions in
+      # `#build_actions` (keyboard, and every render scenario) and the
+      # raygui controls' per-frame read-back in `#draw_settings_panel`.
+      # That is the same "no back door" rule the action table itself is
+      # about, applied one level down -- a control that wrote
+      # `@settings.font_size` itself would be a second place that has to
+      # remember to clamp, to persist, and (for the interval) to tell the
+      # running autosaver.
+      #
+      # Persisted immediately, no debounce: a preferences file this small
+      # is not worth the machinery the body editor needs, and this is
+      # what the font row has always done.
+      private def set_font_size!(size : Int32) : Nil
+        return if size == @settings.font_size
+        @settings.set_font_size!(size)
+        @settings.save
+      end
+
+      private def set_autosave_interval!(seconds : Int32) : Nil
+        return if seconds == @settings.autosave_interval_seconds
+        @settings.set_autosave_interval!(seconds)
+        # The live timer, not just the file: a setting that only took
+        # effect on the next launch would be indistinguishable from one
+        # that did nothing, which is precisely what this row is replacing.
+        @tail_autosaver.max_interval_seconds = @settings.autosave_interval_seconds.to_f64
+        @settings.save
+      end
+
+      private def set_save_on_close!(value : Bool) : Nil
+        return if value == @settings.save_on_close
+        @settings.save_on_close = value
+        @settings.save
+      end
+
+      private def set_wrap_at_index!(index : Int32) : Nil
+        return if index == @settings.wrap_at_index
+        @settings.set_wrap_at_index!(index)
+        @settings.save
+        # Nothing to push anywhere: `#update` reads `wrap_columns` afresh
+        # every frame, so the body pane re-wraps on the next one.
+      end
+
+      # --- settings panel geometry -------------------------------------
+      #
+      # Where one form row's control sits. The single source of truth for
+      # it, read by the drawing (`#draw_settings_panel`), by the click
+      # router (`#update_settings`, which must *not* treat a press on a
+      # control as a click-away) and by `#settings_panel_bounds` -- three
+      # callers that have to agree or the panel stops responding where it
+      # looks like it should.
+      #
+      # This is also the answer to "why is a raygui control not a
+      # `PopupMenu::Entry`". An entry is a label and an action string, hit
+      # tested by the menu and dispatched by name after the fact; a raygui
+      # control is the opposite shape -- it hit-tests itself, during
+      # drawing, against a live pointer to the value, and (for the
+      # dropdown) against state it expects the caller to keep between
+      # frames. `PopupMenu` is a zero-dependency geometry widget in a
+      # shared shard that has never heard of raylib, and teaching it to
+      # host controls would be rewriting it for one consumer. So the two
+      # coexist instead: this grid for the controls, the menu for what is
+      # left of the click-an-entry rows, one origin and one width between
+      # them.
+      def settings_control_bounds(row : Int32) : Raylib::Rectangle
+        # The checkbox is square: raygui draws a check inside whatever
+        # box it is given, so a 140px-wide one would be a 140px-wide
+        # check rather than a wide checkbox.
+        width = row == SETTINGS_ROW_SAVE_ON_CLOSE ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
+        Raylib::Rectangle.new(
+          x: (SETTINGS_PANEL_X + SETTINGS_LABEL_W).to_f32,
+          y: (SETTINGS_PANEL_Y + row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2).to_f32,
+          width: width.to_f32,
+          height: SETTINGS_CONTROL_H.to_f32)
+      end
+
+      # The form block as a whole -- everything above the popup menu.
+      private def settings_form_h : Int32
+        SETTINGS_FORM_ROWS * SETTINGS_ROW_H
+      end
+
+      private def in_settings_form?(px : Int32, py : Int32) : Bool
+        px >= SETTINGS_PANEL_X && px < SETTINGS_PANEL_X + SETTINGS_PANEL_W &&
+          py >= SETTINGS_PANEL_Y && py < SETTINGS_PANEL_Y + settings_form_h
+      end
+
+      # Every pixel the panel can be responsible for this frame, form
+      # block and popup together -- plus, while the wrap dropdown is
+      # open, the list it spills below its own row.
+      #
+      # Used for the render manifest's occlusion bookkeeping
+      # (`App#modal_overlay_bounds`), which is why the spill has to be in
+      # here: a tree row covered by the open list really is covered, and
+      # a rule asserting its own ink would be asserting that a dropdown
+      # is see-through. The *drawn* panel box stays at its closed height
+      # (see `#draw_settings_panel`) -- an open list overhanging its
+      # panel is what a dropdown looks like.
+      def settings_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        h = settings_form_h + @settings_menu.menu_bounds.h
+        if @wrap_dropdown_open
+          row = settings_control_bounds(SETTINGS_ROW_WRAP_AT)
+          # raygui's own arithmetic, from `GuiDropdownBox`: the open box
+          # is (items + 1) rows tall, counting the closed control itself.
+          open_bottom = row.y.to_i +
+                        (Settings::WRAP_AT_OPTIONS.size + 1) * (SETTINGS_CONTROL_H + SETTINGS_DROPDOWN_SPACING)
+          h = {h, open_bottom - SETTINGS_PANEL_Y}.max
+        end
+        {SETTINGS_PANEL_X, SETTINGS_PANEL_Y, SETTINGS_PANEL_W, h}
+      end
+
+      # What is left of the panel's click-an-entry rows now that every
+      # value in it is a real control: the way out.
+      #
+      # `PopupMenu` stays rather than this becoming a hand-drawn button,
+      # because it is still what routes a click -- including the
+      # click-away that dismisses the panel -- through `@actions` by
+      # name, and swapping that for a fifth bespoke hit test would be
+      # inventing a second dispatch path for the one row that already
+      # had one.
       private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
-          RaylibWidgets::PopupMenu::Entry.new("Font size: #{@settings.font_size}", "noop"),
-          RaylibWidgets::PopupMenu::Entry.new("-  decrease", "font-decrease"),
-          RaylibWidgets::PopupMenu::Entry.new("+  increase", "font-increase"),
           RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
         ]
       end
 
       private def refresh_settings_menu : Nil
-        @settings_menu.open_at(SETTINGS_PANEL_X, SETTINGS_PANEL_Y, settings_entries)
+        @settings_menu.open_at(SETTINGS_PANEL_X, SETTINGS_PANEL_Y + settings_form_h, settings_entries)
       end
 
       # Keyboard and mouse both dispatch through `@actions` here too, same
       # "no back door" rule `build_actions`'s own comment states -- the
-      # entries' `action` strings (`"font-increase"`, `"escape"`, ...)
-      # are literally the same table keys a keypress looks up, and
-      # `"noop"` (the label row) is the one entry deliberately absent
-      # from that table rather than mapped to a do-nothing proc, so a
-      # typo in a future entry's action string fails loudly here instead
-      # of silently doing nothing.
+      # entries' `action` strings (`"escape"`, ...) are literally the
+      # same table keys a keypress looks up, and a typo in a future
+      # entry's action string fails loudly here rather than silently
+      # doing nothing.
+      #
+      # The raygui rows above the menu reach the same table by a
+      # different road, and it is worth being precise about why: a
+      # control cannot dispatch an action *string* -- it produces a
+      # *value*, this frame, from a pointer it was handed. So they meet
+      # one level down instead, at the `set_*!` committing methods that
+      # every one of these actions also calls.
       private def update_settings : Nil
         if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
+          # Unwinds one layer at a time, the same rule `#update_edit_body`
+          # follows for multiple carets: an open dropdown is a thing you
+          # can be inside, and dismissing the whole panel because you
+          # changed your mind about one row would cost more than the
+          # keypress asked for.
+          if @wrap_dropdown_open
+            @wrap_dropdown_open = false
+          else
+            @actions["escape"].call
+          end
           return
         end
         @actions["font-increase"].call if Raylib::KeyboardKey::Equal.pressed?
@@ -1097,9 +1347,20 @@ module Burl
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # A press over the form block belongs to the raygui control under
+        # it, which does its own hit-testing later this same frame in
+        # `#draw`. Without this the press would be resolved *here* first,
+        # find no `PopupMenu` entry under it, and be read as a click-away
+        # -- dismissing the panel before the control it was aimed at ever
+        # got the chance to see it, on the frame it was clicked.
+        #
+        # An open dropdown swallows the whole frame's press wherever it
+        # landed, for the same reason plus one: raygui closes the list on
+        # a press outside it, and that press must not also close the
+        # panel underneath.
+        return if @wrap_dropdown_open || in_settings_form?(mx, my)
         idx = @settings_menu.index_at(mx, my)
         action = idx ? @settings_menu.entries[idx].action : "escape" # click-away dismisses
-        return if action == "noop"
         unless act = @actions[action]?
           raise "burl: settings entry #{action.inspect} has no matching action"
         end
