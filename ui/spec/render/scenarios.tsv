@@ -149,6 +149,17 @@ settings-save-on-close-off	settings,save-on-close-toggle
 settings-autosave-interval	settings,autosave-interval-increase
 settings-wrap-at-60	settings,wrap-at-next
 
+# D5's attachment row: a fifth form row, a spinner for the size past
+# which an attachment becomes a link to the file rather than a copy of
+# it (docs/design/mockups.html §3's "Link instead above [50] MB"). The
+# panel grew a row, so every settings golden above was re-recorded with
+# this one -- that is the change, not a rendering drift.
+#
+# The mockup's other attachment row ("Default: embed in file") has no
+# scenario because it has no row: see `App::SETTINGS_ROW_ATTACH_THRESHOLD`
+# for why shipping a dropdown with one honest option was the wrong call.
+settings-attachment-threshold	settings,attachment-threshold-increase
+
 # The open dropdown, which is the one piece of per-row state raygui
 # expects the caller to keep between frames (`App#wrap_dropdown_open` --
 # `GuiDropdownBox` takes `editMode` as an argument and returns "flip

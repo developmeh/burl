@@ -74,6 +74,38 @@ module Burl
       # length and the same order; a spec asserts exactly that.
       WRAP_AT_LABELS = "window;60 columns;80 columns;100 columns"
 
+      # The size at which an attachment stops being embedded in the
+      # `.burl` file and becomes a link to the file where it already is
+      # (`shortcuts` in `backend/db/schema.sql`) -- the mockup's
+      # "Link instead above [50] MB" row (docs/design/mockups.html §3),
+      # and the concrete form of HANDOFF.md's A3 attachment-ceiling
+      # question. The whole database is resident in memory, so this is
+      # not a taste preference: it is where "embed by default" stops
+      # being affordable.
+      #
+      # 50 is the mockup's own number, kept rather than re-derived.
+      #
+      # The ceiling is 64 and that is not a round number picked to look
+      # like one: `schema.sql`'s tier-1 table carries
+      # `CHECK (sz <= 67108864)` -- 64 MiB -- so a threshold above 64
+      # would be a setting that authorises embedding something the
+      # schema will then refuse to store. 64 is safe under either
+      # reading of "MB" too (64 * 1000^2 = 64_000_000 < 67_108_864, and
+      # 64 MiB is the CHECK exactly), so whichever unit convention the
+      # attachment writer settles on, this ceiling stays inside it.
+      #
+      # The floor is 1, not 0. A 0 would read as "never embed anything",
+      # which is a real behaviour but not one this row should be the
+      # back door to -- that is the "Default: embed in file" dropdown's
+      # job if it ever earns real backing (see `app_settings.cr` for why
+      # it was deliberately not shipped with this row). A spinner
+      # bottoming out at a meaningful "embed only what is genuinely
+      # small" is honest; one bottoming out at a mode change disguised as
+      # a number is not.
+      DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB = 50
+      MIN_ATTACHMENT_LINK_THRESHOLD_MB     =  1
+      MAX_ATTACHMENT_LINK_THRESHOLD_MB     = 64
+
       # Defaults live on the declarations, not only in `#initialize`, and
       # that is load-bearing for more than brevity: `JSON::Serializable`
       # falls back to an instance variable's default when the key is
@@ -86,11 +118,13 @@ module Burl
       property autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
+      property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
 
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,
-                     @wrap_at : String = DEFAULT_WRAP_AT)
+                     @wrap_at : String = DEFAULT_WRAP_AT,
+                     @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB)
       end
 
       # `BURL_UI_SETTINGS` overrides the real path the same way
@@ -149,6 +183,14 @@ module Burl
 
       def set_autosave_interval!(seconds : Int32) : Nil
         @autosave_interval_seconds = seconds.clamp(MIN_AUTOSAVE_INTERVAL_SECONDS, MAX_AUTOSAVE_INTERVAL_SECONDS)
+      end
+
+      # Clamped in the setter rather than at the call sites, for the same
+      # reason `#set_font_size!` is: the panel's row is a `Raygui.spinner`
+      # and a spinner hands back whatever was typed into it, so "the
+      # value is in range" has to be a property of the setter.
+      def set_attachment_link_threshold_mb!(mb : Int32) : Nil
+        @attachment_link_threshold_mb = mb.clamp(MIN_ATTACHMENT_LINK_THRESHOLD_MB, MAX_ATTACHMENT_LINK_THRESHOLD_MB)
       end
 
       # The fixed column count the body pane should wrap at, or `nil` for

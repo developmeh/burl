@@ -917,6 +917,17 @@ module Burl
           },
           "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # D5's attachment threshold, in the same stepping-verb shape as
+          # the autosave interval above. Here for the same reason all of
+          # these are: a render scenario cannot manufacture the click that
+          # drives the spinner, so this is how the value path gets
+          # photographed at all.
+          "attachment-threshold-increase" => ->{
+            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb + 1)
+          },
+          "attachment-threshold-decrease" => ->{
+            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
+          },
           # Not a preference -- the dropdown's open/closed state, which
           # is the one thing about these three rows a click can change
           # without changing a value. In the table because a render
