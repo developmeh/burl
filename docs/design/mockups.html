@@ -20,6 +20,7 @@
     --press-border:#0492c7;
     --press-fill:#97e8ff;
     --press-text:#368bafff;
+    --warn:#b06a00;
     --row:26px;
   }
   *{box-sizing:border-box}
@@ -38,19 +39,23 @@
     border-left:3px solid var(--press-border); background:#eef8fd;
     padding:10px 14px; margin:14px 0 0; font-size:13px; color:#33586b; max-width:78ch;
   }
+  .changed{
+    border-left:3px solid var(--warn); background:#fdf5ea;
+    padding:10px 14px; margin:14px 0 0; font-size:13px; color:#6b4f2a; max-width:78ch;
+  }
 
   /* ---------- the app frame: only primitives raygui can draw ---------- */
   .app{
     width:100%; border:1px solid var(--line); background:var(--panel);
     font-family:"DejaVu Sans Mono",ui-monospace,Menlo,Consolas,monospace;
-    font-size:12px; color:var(--text); user-select:none;
+    font-size:12px; color:var(--text); user-select:none; position:relative;
   }
   .titlebar{
-    height:24px; border-bottom:1px solid var(--line); background:var(--line-soft);
+    height:22px; border-bottom:1px solid var(--line); background:var(--line-soft);
     display:flex; align-items:center; padding:0 8px; color:var(--text-strong);
     justify-content:space-between;
   }
-  .cols{display:grid; grid-template-columns:250px 1fr 210px; height:430px}
+  .cols{display:grid; grid-template-columns:250px 1fr 210px; height:420px}
   .col{border-right:1px solid var(--line); display:flex; flex-direction:column; min-width:0}
   .col:last-child{border-right:none}
   .hdr{
@@ -60,12 +65,11 @@
   }
   .scroll{flex:1; overflow:hidden; position:relative}
 
-  /* fixed-height rows — no variable line boxes, matching a virtualised list */
   .row{
     height:var(--row); display:flex; align-items:center; padding:0 6px;
-    white-space:nowrap; overflow:hidden; gap:0;
+    white-space:nowrap; overflow:hidden;
   }
-  .row.sel{background:var(--press-fill); color:var(--press-text); border:1px solid var(--press-border); border-left:none; border-right:none}
+  .row.sel{background:var(--press-fill); color:var(--press-text); border-top:1px solid var(--press-border); border-bottom:1px solid var(--press-border)}
   .row.foc{background:var(--focus-fill); color:var(--focus-text)}
   .ind{display:inline-block; width:12px; flex:0 0 12px; text-align:center; color:var(--line)}
   .tw{display:inline-block; width:12px; flex:0 0 12px; text-align:center}
@@ -77,7 +81,7 @@
     height:24px; margin:4px; border:1px solid var(--line); background:#fff;
     display:flex; align-items:center; padding:0 6px; color:var(--text-strong);
   }
-  .field.act{border-color:var(--press-border); background:#fff}
+  .field.act{border-color:var(--press-border)}
   .caret{display:inline-block; width:1px; height:13px; background:var(--text-strong); margin-left:1px; vertical-align:middle}
 
   .btn{
@@ -86,52 +90,101 @@
   }
   .btn.pri{border-color:var(--press-border); background:var(--press-fill); color:var(--press-text)}
 
-  /* editor pane — monospace, wrapped, fixed leading */
   .ed{
     flex:1; padding:8px 10px; color:var(--text-strong); font-size:12px; line-height:18px;
     white-space:pre-wrap; overflow:hidden; background:#fff;
   }
   .ed .md{color:var(--focus-text)}
   .ed .lnk{color:var(--press-border); text-decoration:underline}
-  .statusbar{
-    height:20px; border-top:1px solid var(--line); background:var(--line-soft);
-    display:flex; align-items:center; padding:0 8px; justify-content:space-between; color:var(--text-strong);
-  }
-  .crumb{padding:0 8px; height:22px; display:flex; align-items:center; border-bottom:1px solid var(--line-soft); color:var(--text)}
+  .crumb{padding:0 8px; height:22px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--line-soft); color:var(--text); background:#fff}
   .empty{flex:1; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:6px; color:var(--disabled); text-align:center; padding:20px}
   .kbd{border:1px solid var(--line); background:var(--line-soft); padding:0 4px; font-size:11px; color:var(--text-strong)}
   .divider{height:1px;background:var(--line-soft);margin:4px 0}
   .sect{padding:3px 6px; color:var(--disabled); font-size:11px; text-transform:uppercase; letter-spacing:.06em}
+
+  /* ---------- footer bar: menu + file + modes + save state ---------- */
+  .footer{
+    height:20px; border-top:1px solid var(--line); background:var(--line-soft);
+    display:flex; align-items:center; color:var(--text-strong); font-size:11px;
+  }
+  .fmenu{
+    height:100%; padding:0 8px; border-right:1px solid var(--line);
+    display:flex; align-items:center; gap:5px;
+  }
+  .fmenu.open{background:var(--press-fill); color:var(--press-text)}
+  .ffile{padding:0 8px; border-right:1px solid var(--line); height:100%; display:flex; align-items:center; color:var(--text)}
+  .fspace{flex:1}
+  .fmodes{display:flex; align-items:center; gap:4px; padding:0 8px; border-left:1px solid var(--line); height:100%}
+  .chip{border:1px solid var(--line); padding:0 4px; font-size:10px; line-height:13px; color:var(--text)}
+  .chip.on{border-color:var(--press-border); background:var(--press-fill); color:var(--press-text)}
+  .fsave{padding:0 8px; border-left:1px solid var(--line); height:100%; display:flex; align-items:center; gap:5px}
+  .dot{width:6px;height:6px;display:inline-block}
+  .dot.ok{background:#2e7d32}
+  .dot.dirty{background:var(--warn)}
+  .dot.busy{background:var(--press-border)}
+
+  /* ---------- popup menu, opens upward from the footer ---------- */
+  .popup{
+    position:absolute; border:1px solid var(--line); background:var(--panel);
+    min-width:190px; padding:2px 0; z-index:5;
+  }
+  .mi{height:20px; display:flex; align-items:center; padding:0 8px; gap:12px; color:var(--text-strong)}
+  .mi.hi{background:var(--press-fill); color:var(--press-text)}
+  .mi .sc{margin-left:auto; color:var(--disabled)}
+  .mi.dis{color:var(--disabled)}
+  .msep{height:1px; background:var(--line-soft); margin:2px 0}
+
+  /* ---------- settings panel ---------- */
+  .modal{position:absolute; inset:0; background:rgba(60,60,60,.35); display:flex; align-items:center; justify-content:center; z-index:6}
+  .dlg{width:430px; border:1px solid var(--line); background:var(--panel)}
+  .dlgbar{height:22px; background:var(--line-soft); border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; padding:0 8px; color:var(--text-strong)}
+  .srow{display:flex; align-items:center; height:26px; padding:0 10px; gap:8px}
+  .srow .k{width:150px; color:var(--text)}
+  .num{border:1px solid var(--line); background:#fff; height:18px; min-width:52px; display:inline-flex; align-items:center; justify-content:space-between; padding:0 4px; color:var(--text-strong)}
+  .sel2{border:1px solid var(--line); background:#fff; height:18px; min-width:110px; display:inline-flex; align-items:center; justify-content:space-between; padding:0 5px; color:var(--text-strong)}
+  .chk{width:13px;height:13px;border:1px solid var(--line);background:#fff;display:inline-flex;align-items:center;justify-content:center;color:var(--press-text);font-size:11px}
+  .dlgfoot{height:30px; border-top:1px solid var(--line-soft); display:flex; align-items:center; justify-content:flex-end; gap:6px; padding:0 10px}
+
   table.keys{border-collapse:collapse;font-size:13px;margin-top:8px}
   table.keys td{padding:3px 14px 3px 0;vertical-align:top}
   table.keys td:first-child{white-space:nowrap;font-family:ui-monospace,Menlo,Consolas,monospace;color:#1a1a1a}
+  .strip{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .stripcap{font-size:12px;color:#5c5c5c;margin:0 0 4px}
 </style>
 </head>
 <body>
 <div class="wrap">
 
-<h1>burl — UI mockups</h1>
+<h1>burl — UI mockups <span style="font-size:13px;color:#5c5c5c;font-weight:400">rev 2</span></h1>
 <p class="sub">
   Drawn using only primitives raygui can actually render: flat fills, 1&nbsp;px borders,
   one monospace face, fixed 26&nbsp;px rows, no shadows, gradients, rounded corners,
   animation, or proportional text. Colours are raygui's stock <code>default</code> style.
   A mockup that flatters itself with CSS is worse than useless for an immediate-mode GUI —
-  the point of this constraint is that everything here is buildable as drawn.
+  everything here is buildable as drawn.
 </p>
 
+<div class="changed">
+  <strong>Changed in rev 2.</strong> Editing is always on — the <code>F2</code> edit-mode
+  toggle and the reading/editing distinction are gone entirely. All application chrome
+  moved into one 20&nbsp;px <strong>footer bar</strong> carrying the menu, file details,
+  mode chips, and save state; the per-note header row was removed, so the window is one
+  row shorter than rev&nbsp;1 despite gaining the footer. New frames: the system menu
+  (frame&nbsp;2) and settings (frame&nbsp;3).
+</div>
+
 <!-- ============================================================= 1 -->
-<h2>1 &nbsp;Main window — Two-Panel Selector, extended</h2>
+<h2>1 &nbsp;Main window</h2>
 <p class="cap">
-  Tidwell's <em>Two-Panel Selector</em>: selection on the left, detail on the right, always
-  both visible. The third column is a context stack rather than myBase's scattered panes —
-  everything in it answers "what else is attached to this note."
+  Tidwell's <em>Two-Panel Selector</em>: selection left, detail right, both always visible.
+  The editor is live the moment a note is selected — there is no mode to enter. The third
+  column is a context stack rather than myBase's scattered panes.
 </p>
 
 <div class="app">
-  <div class="titlebar"><span>burl — research.burl</span><span>— □ ✕</span></div>
+  <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
   <div class="cols">
 
-    <!-- outline -->
     <div class="col">
       <div class="hdr"><span>OUTLINE</span><span>⌄</span></div>
       <div class="field">🔍&nbsp;<span style="color:var(--disabled)">find as you type…</span></div>
@@ -151,27 +204,22 @@
       </div>
     </div>
 
-    <!-- editor -->
     <div class="col">
-      <div class="hdr"><span>App architecture</span><span>F2 edit</span></div>
-      <div class="crumb">Projects › burl › App architecture</div>
+      <div class="crumb"><span>Projects › burl › App architecture</span><span style="color:var(--disabled)">1,204 chars</span></div>
       <div class="ed"><span class="md"># App architecture</span>
 
-Tauri shell + embedded Postgres. The UI links the data
-layer directly rather than talking to a service — see
-<span class="lnk">[[Storage engine]]</span> for why Postgres won over Cozo.
+raylib UI over an in-process PGlite. The whole database is
+one portable file — see <span class="lnk">[[Storage engine]]</span> for why.
 
 <span class="md">## Open</span>
-<span class="md">-</span> who owns the postmaster lifecycle
-<span class="md">-</span> single-file portability vs a data directory
-<span class="md">-</span> upgrade path across major versions
+<span class="md">-</span> attachment size ceiling: everything lives in memory
+<span class="md">-</span> autosave interval is the durability story now
+<span class="md">-</span> plain-SQL export as the archival format
 
-Traversal is recursive CTEs, not GRAPH_TABLE — PG19
-has no quantifiers. See <span class="lnk">[[Full-text search]]</span>.<span class="caret"></span></div>
-      <div class="statusbar"><span>markdown · 1,204 chars</span><span>saved 14:32</span></div>
+Traversal is recursive CTEs, not GRAPH_TABLE — PG19 has
+no quantifiers. See <span class="lnk">[[Full-text search]]</span>.<span class="caret"></span></div>
     </div>
 
-    <!-- context -->
     <div class="col">
       <div class="hdr"><span>CONTEXT</span><span>⌄</span></div>
       <div class="scroll">
@@ -192,28 +240,202 @@ has no quantifiers. See <span class="lnk">[[Full-text search]]</span>.<span clas
     </div>
 
   </div>
+  <div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot ok"></span><span>saved 14:32</span></div>
+  </div>
 </div>
 
 <div class="note">
-  <strong>Why the third column is one stack, not three panes.</strong> myBase scattered
-  Attachments, Related items, and Labels across separate docked panes with separate menus.
-  Collapsing them into one scrollable context column trades a little density for a single
-  place to look, and it means one widget implementation instead of three.
+  <strong>Why save state is the most important thing in the footer.</strong>
+  <a href="../adr/0010-single-portable-file.md">ADR-0010</a> puts the whole database in
+  memory and writes it out as one file, so there is no WAL protecting unsaved work —
+  autosave <em>is</em> the durability story. The footer is where that becomes visible, and
+  it earns its place mostly for this one indicator.
+</div>
+
+<!-- ============================================================= 1b -->
+<p class="stripcap" style="margin-top:26px"><strong>Footer states.</strong> Same bar, four
+conditions. Nothing else in the window changes.</p>
+<div class="strip">
+  <div class="app"><div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div><div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot ok"></span><span>saved 14:32</span></div>
+  </div></div>
+  <div class="app"><div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div><div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot dirty"></span><span>unsaved · autosave in 12s</span></div>
+  </div></div>
+  <div class="app"><div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div><div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot busy"></span><span>writing 4.2 MB…</span></div>
+  </div></div>
+  <div class="app"><div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile" style="color:var(--disabled)">no file · in-memory</div><div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot dirty"></span><span>unsaved — never written</span></div>
+  </div></div>
+</div>
+<div class="note">
+  The third state exists because whole-file save is not instantaneous — myBase's known
+  weakness was exactly this, and <a href="../adr/0010-single-portable-file.md">ADR-0010</a>
+  inherits it. If a 4&nbsp;MB write is perceptible, the user needs to see it rather than
+  wonder why the app paused.
 </div>
 
 <!-- ============================================================= 2 -->
-<h2>2 &nbsp;Find as you type — the left column becomes results</h2>
+<h2>2 &nbsp;System menu — opens upward from the footer</h2>
 <p class="cap">
-  Tidwell's <em>Dynamic Queries</em>: results update per keystroke, no dialog, no modal
-  state. myBase had three separate search facilities with three different windows; this is
-  one query model where regex is a flag and scope is a chip, not a separate feature.
-  Results are a tree too, so the same virtualised widget renders both — the tree is the
-  only list implementation in the app.
+  One menu, anchored bottom-left, opening over the content. No menu bar, no ribbon: raygui
+  gives neither for free, and a single popup is one widget rather than a menu system.
+  Everything a session needs — open, save, import, export, settings, quit — lives here.
 </p>
 
 <div class="app">
-  <div class="titlebar"><span>burl — research.burl</span><span>— □ ✕</span></div>
-  <div class="cols">
+  <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
+  <div class="cols" style="height:300px">
+    <div class="col">
+      <div class="hdr"><span>OUTLINE</span><span>⌄</span></div>
+      <div class="scroll">
+        <div class="row"><span class="tw">▾</span><span class="ic">📁</span><span class="lbl">Projects</span></div>
+        <div class="row"><span class="ind"></span><span class="tw">▾</span><span class="ic">📁</span><span class="lbl">burl</span></div>
+        <div class="row sel"><span class="ind"></span><span class="ind"></span><span class="tw">▾</span><span class="ic">📄</span><span class="lbl">App architecture</span></div>
+        <div class="row"><span class="ind"></span><span class="tw">▸</span><span class="ic">📁</span><span class="lbl">pg19 research</span></div>
+        <div class="row"><span class="tw">▸</span><span class="ic">📁</span><span class="lbl">Reading</span></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="crumb"><span>Projects › burl › App architecture</span><span style="color:var(--disabled)">1,204 chars</span></div>
+      <div class="ed" style="color:var(--disabled)"><span class="md"># App architecture</span>
+
+raylib UI over an in-process PGlite. The whole database is
+one portable file…</div>
+    </div>
+    <div class="col">
+      <div class="hdr"><span>CONTEXT</span><span>⌄</span></div>
+      <div class="scroll"><div class="sect">Attachments (2)</div>
+        <div class="row"><span class="ic">🖼</span><span class="lbl">layout-v3.png</span></div>
+        <div class="row"><span class="ic">📄</span><span class="lbl">bench.csv</span></div></div>
+    </div>
+  </div>
+
+  <div class="popup" style="left:0; bottom:20px">
+    <div class="mi">New database…<span class="sc">Ctrl-N</span></div>
+    <div class="mi hi">Open…<span class="sc">Ctrl-O</span></div>
+    <div class="mi">Open recent<span class="sc">▸</span></div>
+    <div class="msep"></div>
+    <div class="mi">Save<span class="sc">Ctrl-S</span></div>
+    <div class="mi">Save a copy…<span class="sc"></span></div>
+    <div class="msep"></div>
+    <div class="mi">Import myBase .nyf…<span class="sc"></span></div>
+    <div class="mi">Export SQL…<span class="sc"></span></div>
+    <div class="mi">Export Markdown…<span class="sc"></span></div>
+    <div class="msep"></div>
+    <div class="mi">Settings…<span class="sc">Ctrl-,</span></div>
+    <div class="msep"></div>
+    <div class="mi">Quit<span class="sc">Ctrl-Q</span></div>
+  </div>
+
+  <div class="footer">
+    <div class="fmenu open">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot ok"></span><span>saved 14:32</span></div>
+  </div>
+</div>
+
+<div class="note">
+  <strong>Export appears twice, deliberately.</strong>
+  <a href="../adr/0010-single-portable-file.md">ADR-0010</a> notes that a datadir dump is
+  PGlite-version-locked and can be stranded by an upgrade, so a plain-SQL export is the
+  archival escape hatch — not a power-user extra. Putting it in the top-level menu next to
+  Save is the design saying so.
+</div>
+
+<!-- ============================================================= 3 -->
+<h2>3 &nbsp;Settings</h2>
+<p class="cap">
+  One modal panel, reached from the menu. Every row here corresponds to a decision an ADR
+  left open — which is the test for whether a setting deserves to exist.
+</p>
+
+<div class="app">
+  <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
+  <div class="cols" style="height:330px">
+    <div class="col"><div class="hdr"><span>OUTLINE</span><span>⌄</span></div><div class="scroll">
+      <div class="row" style="color:var(--disabled)"><span class="tw">▾</span><span class="ic">📁</span><span class="lbl">Projects</span></div>
+      <div class="row" style="color:var(--disabled)"><span class="ind"></span><span class="tw">▸</span><span class="ic">📁</span><span class="lbl">burl</span></div>
+    </div></div>
+    <div class="col"><div class="crumb" style="color:var(--disabled)"><span>Projects › burl › App architecture</span><span></span></div><div class="ed" style="color:var(--disabled)"></div></div>
+    <div class="col"><div class="hdr"><span>CONTEXT</span><span>⌄</span></div><div class="empty" style="font-size:11px">—</div></div>
+  </div>
+
+  <div class="modal">
+    <div class="dlg">
+      <div class="dlgbar"><span>Settings</span><span>✕</span></div>
+
+      <div class="sect">Saving</div>
+      <div class="srow"><span class="k">Autosave</span><span class="chk">✓</span><span>every</span><span class="num">30 <span style="color:var(--disabled)">⌃⌄</span></span><span>seconds</span></div>
+      <div class="srow"><span class="k">Save on close</span><span class="chk">✓</span></div>
+      <div class="srow"><span class="k">Compression</span><span class="sel2">gzip <span style="color:var(--disabled)">▾</span></span></div>
+
+      <div class="sect">Attachments</div>
+      <div class="srow"><span class="k">Default</span><span class="sel2">embed in file <span style="color:var(--disabled)">▾</span></span></div>
+      <div class="srow"><span class="k">Link instead above</span><span class="num">50 <span style="color:var(--disabled)">⌃⌄</span></span><span>MB</span></div>
+
+      <div class="sect">Editor</div>
+      <div class="srow"><span class="k">Font size</span><span class="num">12 <span style="color:var(--disabled)">⌃⌄</span></span></div>
+      <div class="srow"><span class="k">Wrap at</span><span class="sel2">window <span style="color:var(--disabled)">▾</span></span></div>
+      <div class="srow"><span class="k">Show link targets</span><span class="chk">✓</span></div>
+
+      <div class="sect">Appearance</div>
+      <div class="srow"><span class="k">Theme</span><span class="sel2">default <span style="color:var(--disabled)">▾</span></span></div>
+
+      <div class="dlgfoot"><span class="btn">Cancel</span><span class="btn pri">OK</span></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot ok"></span><span>saved 14:32</span></div>
+  </div>
+</div>
+
+<div class="note">
+  <strong>"Link instead above 50 MB" is the whole attachment-ceiling question</strong>
+  (<code>HANDOFF.md</code> A3) wearing a spinner. Because the database is resident in
+  memory, embedding a 2 GB file is not a preference — it is a decision about whether the
+  app still runs. Exposing it as a threshold, rather than a per-file choice made in a
+  hurry, is the design taking a position: embed by default, degrade to a link when
+  embedding would hurt.
+</div>
+
+<!-- ============================================================= 4 -->
+<h2>4 &nbsp;Find as you type</h2>
+<p class="cap">
+  Tidwell's <em>Dynamic Queries</em>: results update per keystroke, no dialog, no modal
+  state. myBase had three separate search facilities in three windows; this is one query
+  model where regex is a flag and scope is a chip. Results are a tree too, so the same
+  virtualised widget renders both — the mode chip in the footer flips to <code>find</code>.
+</p>
+
+<div class="app">
+  <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
+  <div class="cols" style="height:330px">
 
     <div class="col">
       <div class="hdr"><span>RESULTS · 6</span><span>esc ↩</span></div>
@@ -235,17 +457,15 @@ has no quantifiers. See <span class="lnk">[[Full-text search]]</span>.<span clas
     </div>
 
     <div class="col">
-      <div class="hdr"><span>Storage engine</span><span>2 matches</span></div>
-      <div class="crumb">Projects › burl › Storage engine</div>
+      <div class="crumb"><span>Projects › burl › Storage engine</span><span style="color:var(--disabled)">match 1 of 2</span></div>
       <div class="ed"><span class="md"># Storage engine</span>
 
 Chose <span style="background:var(--press-fill);color:var(--press-text)">Postgres</span> over Cozo and Datalevin. Durability and
 contributor reach beat Cozo's better traversal story.
 
-Embedded means an app-managed server: <span style="background:var(--press-fill);color:var(--press-text)">Postgres</span> has no
-in-process mode and the project has declined to add one.
+Embedding is PGlite's WASM build hosted in-process, so
+<span style="background:var(--press-fill);color:var(--press-text)">Postgres</span> runs inside burl with no server at all.
 </div>
-      <div class="statusbar"><span>↑↓ result · ⏎ open · esc back</span><span>match 1 of 2</span></div>
     </div>
 
     <div class="col">
@@ -262,20 +482,27 @@ in-process mode and the project has declined to add one.
     </div>
 
   </div>
+  <div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">research.burl · 4.2 MB · 412 notes</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">find</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot ok"></span><span>saved 14:32</span></div>
+  </div>
 </div>
 
-<!-- ============================================================= 3 -->
-<h2>3 &nbsp;Drag to re-parent — the operation users perform constantly</h2>
+<!-- ============================================================= 5 -->
+<h2>5 &nbsp;Drag to re-parent</h2>
 <p class="cap">
-  A 1&nbsp;px insertion line at the target depth, and the drop parent highlighted. Depth is
-  read from the horizontal position of the cursor, which is how every outliner worth using
-  behaves. This needs <em>Multi-Level Undo</em> behind it — an accidental re-parent of a
-  subtree is the single most destructive thing a user can do by accident here.
+  A 1&nbsp;px insertion line at the target depth, drop parent highlighted, depth read from
+  the cursor's horizontal position. Needs <em>Multi-Level Undo</em> behind it — an
+  accidental subtree move is the most destructive thing a user can do by accident, and
+  with editing always on there is no read-only state to hide behind.
 </p>
 
 <div class="app">
-  <div class="titlebar"><span>burl — research.burl</span><span>— □ ✕</span></div>
-  <div class="cols" style="height:250px">
+  <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
+  <div class="cols" style="height:230px">
     <div class="col">
       <div class="hdr"><span>OUTLINE</span><span>⌄</span></div>
       <div class="scroll">
@@ -285,32 +512,45 @@ in-process mode and the project has declined to add one.
         <div style="height:1px;background:var(--press-border);margin-left:36px"></div>
         <div class="row" style="opacity:.55;border:1px dashed var(--press-border)"><span class="ind"></span><span class="ind"></span><span class="tw">&nbsp;</span><span class="ic">📄</span><span class="lbl">Backup strategy</span></div>
         <div class="row"><span class="ind"></span><span class="ind"></span><span class="tw">▸</span><span class="ic">📄</span><span class="lbl">UI design</span></div>
-        <div class="row"><span class="ind"></span><span class="tw">▸</span><span class="ic">📁</span><span class="lbl">pg19 research</span></div>
       </div>
     </div>
     <div class="col">
-      <div class="hdr"><span>App architecture</span><span>F2 edit</span></div>
-      <div class="ed" style="color:var(--disabled)">(unchanged while dragging)</div>
-      <div class="statusbar"><span>move "Backup strategy" → burl</span><span>esc cancel</span></div>
+      <div class="crumb"><span>Projects › burl › App architecture</span><span style="color:var(--disabled)">unchanged</span></div>
+      <div class="ed" style="color:var(--disabled)">(editor keeps focus and content while dragging)</div>
     </div>
     <div class="col">
       <div class="hdr"><span>CONTEXT</span><span>⌄</span></div>
       <div class="empty" style="font-size:11px">drag in progress</div>
     </div>
   </div>
+  <div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile">move "Backup strategy" → burl · esc cancels</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">move</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot dirty"></span><span>unsaved</span></div>
+  </div>
 </div>
 
-<!-- ============================================================= 4 -->
-<h2>4 &nbsp;Empty state — first launch</h2>
+<div class="note">
+  The footer's file zone doubles as the transient status line during an operation — one
+  place for ambient text rather than a separate status bar. It returns to file details when
+  the drag ends.
+</div>
+
+<!-- ============================================================= 6 -->
+<h2>6 &nbsp;Empty state — first launch</h2>
 <p class="cap">
-  The one screen most projects forget. It is also where the embedded-Postgres decision
-  becomes visible to the user for the only time it ever should: the status bar reports the
-  cluster starting, and nothing else in the app ever mentions a database again.
+  The screen most projects forget, and the only place burl's database is ever visible: the
+  footer reports the engine starting, then never mentions it again. Note the file zone
+  reads <em>no file · in-memory</em> — under
+  <a href="../adr/0010-single-portable-file.md">ADR-0010</a> a new database is real and
+  usable before it has ever been written to disk.
 </p>
 
 <div class="app">
   <div class="titlebar"><span>burl</span><span>— □ ✕</span></div>
-  <div class="cols" style="height:220px">
+  <div class="cols" style="height:210px">
     <div class="col">
       <div class="hdr"><span>OUTLINE</span><span>⌄</span></div>
       <div class="empty">
@@ -319,47 +559,64 @@ in-process mode and the project has declined to add one.
       </div>
     </div>
     <div class="col">
-      <div class="hdr"><span>—</span><span></span></div>
       <div class="empty">
         <div style="font-size:13px;color:var(--text)">burl</div>
         <div>a tree of notes, and the links between them</div>
-        <div style="margin-top:8px"><span class="kbd">⏎</span> first note &nbsp; <span class="kbd">⌘O</span> open &nbsp; <span class="kbd">⌘I</span> import</div>
+        <div style="margin-top:8px"><span class="kbd">⏎</span> first note &nbsp; <span class="kbd">Ctrl-O</span> open &nbsp; <span class="kbd">☰</span> menu</div>
       </div>
-      <div class="statusbar"><span>starting database…</span><span>first run</span></div>
     </div>
     <div class="col">
       <div class="hdr"><span>CONTEXT</span><span>⌄</span></div>
       <div class="empty" style="font-size:11px">—</div>
     </div>
   </div>
+  <div class="footer">
+    <div class="fmenu">☰ <span>menu</span></div>
+    <div class="ffile" style="color:var(--disabled)">no file · in-memory</div>
+    <div class="fspace"></div>
+    <div class="fmodes"><span class="chip on">nav</span><span class="chip">src</span></div>
+    <div class="fsave"><span class="dot busy"></span><span>starting engine…</span></div>
+  </div>
 </div>
 
-<!-- ============================================================= 5 -->
-<h2>5 &nbsp;Keyboard model</h2>
+<!-- ============================================================= 7 -->
+<h2>7 &nbsp;Keyboard model</h2>
 <p class="cap">
-  Heavy outliner users navigate without the mouse. These are the bindings the mockups
-  assume; <code>F2</code> for edit mode is kept deliberately from myBase, because muscle
-  memory is the one thing a successor can inherit for free.
+  Heavy outliner users navigate without the mouse. <code>F2</code> is gone — there is no
+  edit mode to toggle, so typing in the editor simply types. That removes myBase's binding,
+  and with it the whole class of "why isn't my typing appearing" confusion.
 </p>
 
 <table class="keys">
-  <tr><td>↑ ↓</td><td>move selection through visible rows</td></tr>
+  <tr><td>↑ ↓</td><td>move selection through visible rows (tree focused)</td></tr>
   <tr><td>← →</td><td>collapse / expand, then move to parent / first child</td></tr>
   <tr><td>Enter</td><td>new sibling below</td></tr>
   <tr><td>Shift-Enter</td><td>new child</td></tr>
   <tr><td>Tab / Shift-Tab</td><td>indent / outdent the selected subtree</td></tr>
   <tr><td>Alt-↑ / Alt-↓</td><td>reorder within siblings</td></tr>
-  <tr><td>F2</td><td>toggle edit mode (myBase binding, kept)</td></tr>
+  <tr><td>Ctrl-E</td><td>move focus between tree and editor (focus, not mode)</td></tr>
   <tr><td>Ctrl-K</td><td>focus find-as-you-type; Esc returns to the tree</td></tr>
   <tr><td>Ctrl-Z / Ctrl-Shift-Z</td><td>multi-level undo, including tree moves</td></tr>
   <tr><td>Ctrl-Enter</td><td>follow link under cursor; Alt-← goes back</td></tr>
+  <tr><td>Ctrl-S</td><td>save now (autosave otherwise handles it)</td></tr>
+  <tr><td>Ctrl-O / Ctrl-N</td><td>open / new database</td></tr>
+  <tr><td>Ctrl-, &nbsp; Ctrl-Q</td><td>settings, quit</td></tr>
+  <tr><td>F10</td><td>open the footer menu from the keyboard</td></tr>
 </table>
 
 <div class="note">
+  <strong>With no edit mode, focus does the work mode used to.</strong> The one thing
+  <code>F2</code> gave for free was an unambiguous answer to "where do my keystrokes go."
+  <code>Ctrl-E</code> replaces it, and the tree still needs a visible focus ring distinct
+  from selection — otherwise <kbd>Enter</kbd> creating a sibling versus inserting a newline
+  becomes a coin toss. Worth getting right in the D2 spike, not after.
+</div>
+
+<div class="note">
   <strong>What these mockups deliberately do not show.</strong> No rich text, no tables, no
-  embedded images in the editor, no MDI, no calendar, no spider diagram. Every one of those
-  is in myBase and every one is deferred — see the design overview. If the mockups look
-  modest next to myBase's feature list, that is the argument, not an oversight.
+  embedded images in the editor, no MDI, no calendar, no spider diagram. Every one is in
+  myBase and every one is deferred — see the design overview. If the mockups look modest
+  next to myBase's feature list, that is the argument, not an oversight.
 </div>
 
 </div>
