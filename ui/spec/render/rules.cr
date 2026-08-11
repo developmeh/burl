@@ -238,7 +238,42 @@ class Rules
       f.width == m.window_w && f.height == m.window_h
     end
 
-    check "at least one row was drawn" { !m.rows.empty? }
+    # A frame with no rows is either the empty state -- a database with
+    # no notes in it, which draws a placeholder in each pane instead
+    # (`app_empty_state.cr`) -- or a tree that failed to draw, and those
+    # must not be allowed to look alike. The manifest's own
+    # `empty_state` region is what tells them apart: it is declared on
+    # exactly the condition the placeholders are drawn on, so a frame
+    # claiming it must have no rows *and* must have really drawn
+    # something in both panes, and a frame not claiming it must have
+    # rows. Neither case can pass by drawing nothing.
+    empty_state = m.regions.find { |r| r.name == "empty_state" }
+    if empty_state
+      check "a frame declaring an empty state drew no rows (got #{m.rows.size})" do
+        m.rows.empty?
+      end
+
+      ex, ey, ew, eh = empty_state.bbox
+      empty_ratio = f.ink_ratio(ex, ey, ew, eh, m.background)
+      check "empty state placeholder has visible content (ink ratio #{empty_ratio.round(4)})" do
+        empty_ratio > 0.0
+      end
+
+      # And the outline column's own half of it. Measured short of the
+      # tree region's right edge on purpose: the pane divider rasterises
+      # into that last column (see the "divider" region's own note), so a
+      # check over the whole region would score ink for a placeholder
+      # that was never drawn.
+      if tree = m.regions.find { |r| r.name == "tree" }
+        tx, ty, tw, th = tree.bbox
+        outline_ratio = f.ink_ratio(tx, ty, {tw - 2, 1}.max, th, m.background)
+        check "empty outline column has visible content (ink ratio #{outline_ratio.round(4)})" do
+          outline_ratio > 0.0
+        end
+      end
+    else
+      check "at least one row was drawn" { !m.rows.empty? }
+    end
 
     m.rows.each do |row|
       # `"occluded"` is a row the frame drew and a modal panel then
@@ -296,7 +331,14 @@ class Rules
     end
 
     selected = m.rows.select(&.selected)
-    check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+    # ...unless there is nothing to select. `TreeView#selected` stays 0
+    # over an empty projection and `#selected_row` answers nil, which is
+    # the whole of "no selection" in this app -- there is no separate
+    # nothing-selected state to assert. The empty-state block above has
+    # already established that a frame is allowed to have no rows.
+    unless empty_state
+      check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+    end
 
     # Skipped entirely when the selected row is behind a modal panel:
     # what is painted in that band is the panel, and "the selection is

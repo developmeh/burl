@@ -538,7 +538,24 @@ module Burl
       end
 
       def dirty_needs_save? : Bool
-        @tail_autosaver.dirty?
+        @tail_autosaver.dirty? && db_on_disk?
+      end
+
+      # Is there a file at `@db.path` for `Database#save` to rewrite?
+      #
+      # Two states say no, and both are real: a `Database.in_memory` that
+      # has never been written (the empty-state first launch -- see
+      # `app_empty_state.cr`), and a `.burl` deleted out from under a
+      # running app. `Database#save` refuses either outright rather than
+      # failing on an errno halfway through, so this is the guard that
+      # keeps the app from ever asking.
+      #
+      # Reads `@db_file_size` rather than calling `File.exists?` again:
+      # `#update` already refreshed it this frame for the footer's file
+      # zone, and it is the very same question -- so the guard and the
+      # `no file - in-memory` the user is looking at can never disagree.
+      def db_on_disk? : Bool
+        !@db_file_size.nil?
       end
 
       def flush_body! : Nil
@@ -777,6 +794,41 @@ module Burl
           "open-database" => ->{
             @file_menu.close
             open_file_browser!
+            nil
+          },
+          # Starts over against a brand-new database that has never been
+          # written to disk -- the same `Database.in_memory` `ui.cr`
+          # opens with when burl is launched with no `.burl` argument,
+          # reached from inside a running app instead of at startup. The
+          # empty-state screen (`app_empty_state.cr`) is what that leaves
+          # on screen.
+          #
+          # It exists here, and not only in `ui.cr`, for two reasons.
+          # The first is that a first launch is otherwise the *only* way
+          # to see this screen: someone who opened a real `.burl` could
+          # never get back to "no database yet" without quitting.
+          # The second is the rule `build_actions`' own comment states --
+          # a state no named action can reach is a state no render
+          # scenario can photograph, and `ui/spec/render/harness.sh`
+          # hands every scenario a `.burl` path by construction, so the
+          # startup path alone is unphotographable.
+          #
+          # Named `new-empty-database`, not `new-database`: Item A2 of
+          # this batch adds a File > "New database..." entry that asks
+          # for a path first, and these are two different verbs -- that
+          # one should be built *on* this one (pick a path, then write
+          # this database to it), not instead of it.
+          "new-empty-database" => ->{
+            @file_menu.close
+            flush_body! if @mode == Mode::EditBody
+            # Same ordering `#open_database!` documents: the replacement
+            # is constructed before anything about the current database
+            # is touched, so a failure leaves the user looking at the
+            # file they had.
+            fresh = Burl::Database.in_memory(App.untitled_path)
+            @db.save if dirty_needs_save?
+            @db.close
+            reset_to!(Notes.new(fresh.db), fresh)
             nil
           },
           # Sets a flag the frame loop reads; it does *not* call
@@ -1309,6 +1361,14 @@ module Burl
         flush_body! if @body_autosaver.tick(dt)
         # Announce, then write -- see the `saving?` getter for why the
         # write is deliberately not done on the frame that finds it due.
+        # `db_on_disk?` gates the announcement rather than the write:
+        # there is nothing to write for a never-written in-memory
+        # database, and a `writing 0 B...` flashing over the top of the
+        # `unsaved -- never written` the footer is otherwise showing
+        # would be the app narrating a save that cannot happen. The tick
+        # still runs (it is the left operand, and it is what keeps the
+        # autosave clock honest); only the announcement is skipped, so
+        # the database stays dirty -- which is exactly what it is.
         # The `elsif` matters: while an announced save is outstanding the
         # autosaver is still dirty and still reporting due on every tick,
         # and re-announcing it every frame would push the write out
@@ -1319,7 +1379,7 @@ module Burl
             @tail_autosaver.saved
             @saving = false
           end
-        elsif @tail_autosaver.tick(dt)
+        elsif @tail_autosaver.tick(dt) && db_on_disk?
           @saving = true
           @save_announced_frame = @frame
         end

@@ -18,6 +18,41 @@ describe Burl::UI::EditController do
     end
   end
 
+  # The empty tree stopped being a theoretical state when the empty-state
+  # screen landed (`app_empty_state.cr`): burl launched with no `.burl`
+  # argument now opens against a database with nothing in it, so every
+  # binding in `#update_tree` is reachable with no row selected -- a
+  # combination nothing had ever been driven into before, since every
+  # previous way of starting the app handed it a seeded or existing file.
+  #
+  # `create_sibling_after_selected` is covered above and is the one that
+  # has to *do* something (Enter is what the screen tells the user to
+  # press). These are the rest, and the claim is that they are quiet
+  # no-ops rather than exceptions: `TreeView#selected_row` answers nil
+  # over an empty projection and each method returns on it. Verified live
+  # as well -- every one of these keys pressed against the real binary on
+  # the empty screen -- but a spec is where it stays verified.
+  it "leaves every other edit a no-op on a completely empty tree" do
+    with_test_db do |db|
+      ctl = controller_over(db)
+      ctl.tree.visible_rows.should be_empty
+      ctl.tree.selected_row.should be_nil
+
+      ctl.create_child_of_selected.should be_nil
+      ctl.rename_selected("Nothing")
+      ctl.indent_selected
+      ctl.outdent_selected
+      ctl.move_selected_to(nil, 1.0)
+      ctl.delete_selected
+      ctl.undo
+      ctl.redo
+
+      ctl.tree.visible_rows.should be_empty
+      ctl.can_undo?.should be_false
+      ctl.can_redo?.should be_false
+    end
+  end
+
   it "creates a sibling after the selected row, same parent" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

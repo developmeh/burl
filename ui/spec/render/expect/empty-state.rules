@@ -1,0 +1,21 @@
+# The empty state (docs/design/mockups.html rev 2, frame 6).
+#
+# No rows at all, which every other scenario's frame would fail on --
+# the manifest's own `empty_state` region is what makes it legal here,
+# and rules.cr then demands real ink in both panes rather than letting a
+# blank window pass as "nothing to draw". So the two lines below are the
+# whole structural claim; the placeholders themselves are the golden's.
+rows 0
+body_text none
+
+# The two footer states this screen is the first thing in the app to
+# reach. Both were written and specced when the footer landed and neither
+# could be produced by a running app: `Database.create` wrote the file
+# before it returned and `.open` refused a path that did not exist, so
+# every App held a database that was already on disk.
+# `Burl::Database.in_memory` is what changed that, and this asserts the
+# footer really is reporting it rather than the screen merely looking
+# empty.
+footer_file no file - in-memory
+footer_save unsaved -- never written
+footer_chip nav

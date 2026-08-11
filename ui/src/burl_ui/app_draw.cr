@@ -141,6 +141,13 @@ module Burl
           draw_drag_target(target, scroll_offset)
         end
 
+        # With no rows at all, the loop above drew nothing and the body
+        # pane below will draw nothing either (there is no selection to
+        # show a body for) -- so both panes get their placeholder instead.
+        # See `app_empty_state.cr`; `app_manifest.cr` declares the region
+        # the right-hand half draws into on the same condition.
+        draw_empty_state if empty_tree?
+
         # Stops at the footer's top edge, not the window's: the footer is
         # one bar across the whole width (mockup rev 2), so a divider
         # running through it would cut it in three.
