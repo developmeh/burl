@@ -49,6 +49,98 @@ module Burl
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
       def draw : Nil
+        # The outline column has exactly two possible contents, and this
+        # is where that is decided: the tree, or -- while `Mode::Find` is
+        # up -- the query field, the scope chips and the results
+        # (`app_find.cr`, mockup rev 2 frame 4). A *replacement*, not an
+        # overlay, which is why it is a branch here rather than another
+        # `draw_*_if_mode` line below beside the three panels that float
+        # over the tree: the rows underneath are not drawn at all, so
+        # there is nothing for the manifest to call `occluded`.
+        #
+        # Everything after it is unconditional and unchanged -- the
+        # divider, the overlays, the body pane, the footer -- because
+        # find takes the column, not the window. That is also why the
+        # tree's own drawing moved into a method of its own rather than
+        # this becoming an early `return` with a copy of the tail after
+        # it: two copies of the composition is exactly the kind of drift
+        # that leaves one mode missing the footer.
+        if @mode == Mode::Find
+          draw_find_panel
+        else
+          draw_tree_column
+          # With no rows at all, the loop above drew nothing and the body
+          # pane below will draw nothing either (there is no selection to
+          # show a body for) -- so both panes get their placeholder
+          # instead. See `app_empty_state.cr`; `app_manifest.cr` declares
+          # the region the right-hand half draws into on the same
+          # condition.
+          #
+          # Gated on the same `@mode != Mode::Find` the manifest's own
+          # region declaration uses, not just on `empty_tree?`: a
+          # database with zero notes can still have Find open (nothing
+          # stops Ctrl-K), and that column is the find panel's, already
+          # showing its own "no results yet" state -- drawing the
+          # outline's placeholder text underneath/instead would be
+          # asserting two different things occupy the same pixels.
+          draw_empty_state if empty_tree?
+        end
+
+        # Stops at the footer's top edge, not the window's: the footer is
+        # one bar across the whole width (mockup rev 2), so a divider
+        # running through it would cut it in three.
+        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, content_h, Raylib::LIGHTGRAY)
+
+        draw_settings_panel if @mode == Mode::Settings
+        # Deliberately *not* gated on the mode the way its neighbours are
+        # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
+        # its own reason to run on the frame the menu closes on, and
+        # explains it there. All three overlays draw here, before the
+        # body pane, which costs nothing in z-order: all live inside the
+        # tree pane, and the body pane starts on the far side of the
+        # divider.
+        draw_context_menu
+        draw_file_menu if @mode == Mode::FileMenu
+
+        # Clipped to its own pane, which it never was before there was
+        # anything to its right: the wrap column count is an *average*
+        # glyph width (see `#update`), so a line of unusually wide
+        # characters can measure a little past `@body_pane_width`. That
+        # overshoot used to run off the right edge of the window, where
+        # nothing could see it; with the CONTEXT column there it would
+        # paint over a backlink instead. One scissor rectangle is the
+        # cheap, exact fix -- and it is what makes the "body" region in
+        # `app_manifest.cr` a true statement about where the body pane's
+        # pixels can be rather than an approximate one.
+        Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
+        draw_body_pane
+        Raylib.end_scissor_mode
+
+        # The third column, after the body pane it now bounds and before
+        # the footer that bounds them both.
+        draw_context_pane
+
+        # After both panes and all three raylib overlays, and before
+        # Nuklear: the footer owns pixels no other surface is allowed
+        # into (every region above it now stops at `content_h`), so
+        # z-order against them is moot -- but it contains a live
+        # `Raygui.button`, and drawing that last is what keeps a menu
+        # opened from it from being painted over on the frame it opens.
+        draw_footer
+
+        # Nuklear last, on top of everything above -- the coexistence
+        # contract in `burl_ui/nuklear.cr`, and the reason the body pane
+        # moved into its own method: it used to end this one with an early
+        # `return`, which would have left the file browser drawing
+        # *underneath* the body text it overlaps.
+        draw_open_database
+      end
+
+      # The outline column's ordinary contents: the tree's virtualised
+      # rows, their selection band, and the drag-to-reparent visual.
+      # Split out of `#draw` when find-as-you-type gave that column a
+      # second thing it can be -- see the branch above.
+      private def draw_tree_column : Nil
         rows = @tree.visible_rows
         selected = @tree.selected
         # A modal panel drawn on top of the tree (currently only the file
@@ -140,62 +232,6 @@ module Burl
         if (target = @drag_target) && @drag_item_id
           draw_drag_target(target, scroll_offset)
         end
-
-        # With no rows at all, the loop above drew nothing and the body
-        # pane below will draw nothing either (there is no selection to
-        # show a body for) -- so both panes get their placeholder instead.
-        # See `app_empty_state.cr`; `app_manifest.cr` declares the region
-        # the right-hand half draws into on the same condition.
-        draw_empty_state if empty_tree?
-
-        # Stops at the footer's top edge, not the window's: the footer is
-        # one bar across the whole width (mockup rev 2), so a divider
-        # running through it would cut it in three.
-        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, content_h, Raylib::LIGHTGRAY)
-
-        draw_settings_panel if @mode == Mode::Settings
-        # Deliberately *not* gated on the mode the way its neighbours are
-        # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
-        # its own reason to run on the frame the menu closes on, and
-        # explains it there. All three overlays draw here, before the
-        # body pane, which costs nothing in z-order: all live inside the
-        # tree pane, and the body pane starts on the far side of the
-        # divider.
-        draw_context_menu
-        draw_file_menu if @mode == Mode::FileMenu
-
-        # Clipped to its own pane, which it never was before there was
-        # anything to its right: the wrap column count is an *average*
-        # glyph width (see `#update`), so a line of unusually wide
-        # characters can measure a little past `@body_pane_width`. That
-        # overshoot used to run off the right edge of the window, where
-        # nothing could see it; with the CONTEXT column there it would
-        # paint over a backlink instead. One scissor rectangle is the
-        # cheap, exact fix -- and it is what makes the "body" region in
-        # `app_manifest.cr` a true statement about where the body pane's
-        # pixels can be rather than an approximate one.
-        Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
-        draw_body_pane
-        Raylib.end_scissor_mode
-
-        # The third column, after the body pane it now bounds and before
-        # the footer that bounds them both.
-        draw_context_pane
-
-        # After both panes and all three raylib overlays, and before
-        # Nuklear: the footer owns pixels no other surface is allowed
-        # into (every region above it now stops at `content_h`), so
-        # z-order against them is moot -- but it contains a live
-        # `Raygui.button`, and drawing that last is what keeps a menu
-        # opened from it from being painted over on the frame it opens.
-        draw_footer
-
-        # Nuklear last, on top of everything above -- the coexistence
-        # contract in `burl_ui/nuklear.cr`, and the reason the body pane
-        # moved into its own method: it used to end this one with an early
-        # `return`, which would have left the file browser drawing
-        # *underneath* the body text it overlaps.
-        draw_open_database
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared

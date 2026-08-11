@@ -12,6 +12,7 @@ require "./edit_controller"
 require "./autosaver"
 require "./settings"
 require "./footer"
+require "./find"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
@@ -36,7 +37,8 @@ module Burl
     # `#draw`'s composition plus the tree rows; `app_body.cr` is the
     # body editor's input and drawing; `app_structured_view.cr` is the
     # read-only markdown/todo.txt layout; `app_settings.cr` is the
-    # settings panel; `app_footer.cr` is the footer bar;
+    # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
+    # is find-as-you-type;
     # `app_manifest.cr` is the ADR-0013 render-harness support;
     # `app_context_menu.cr` is the tree's right-click menu;
     # `app_file_menu.cr` is the File menu and "Open database" browser;
@@ -76,6 +78,15 @@ module Burl
         # leaves by the one `"escape"` action every other mode leaves by.
         FileMenu
         OpenDatabase
+        # Find-as-you-type (Ctrl-K, mockup rev 2 frame 4). The one mode
+        # here that is *not* a modal overlay over the tree: it takes the
+        # outline column's contents rather than floating above them, and
+        # is a third place the keyboard can genuinely be -- which is why
+        # it is the case the footer's `find` chip exists for
+        # (`app_footer.cr`'s `#mode_chip`, which had already reserved
+        # it), while every overlay above still falls to `nav`. Leaves by
+        # the same one `"escape"` action every other mode leaves by.
+        Find
       end
 
       ROW_HEIGHT = 22
@@ -310,6 +321,22 @@ module Burl
         @drawn_rows = [] of DrawnRow
         @body_lines = 0
 
+        # Find-as-you-type state (`app_find.cr`). The query string, the
+        # scope chip it runs under, whatever the last run produced, and
+        # which hit is highlighted -- `@find_selected` indexes
+        # `@find_results.hits`, which `Find` returns in display order
+        # precisely so that this one number means the same thing to the
+        # arrow keys and to the draw loop.
+        #
+        # `@find_results` starts as the shared empty value rather than
+        # running a query here: `App.new` has no window yet, and an
+        # empty query is not a search anyway.
+        @find_query = ""
+        @find_scope = Find::Scope::All
+        @find_results = Find::EMPTY
+        @find_selected = 0
+        @find_scroll = RaylibWidgets::Scrollbar.new
+
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
         # becomes non-nil once the pointer has actually moved past
@@ -466,6 +493,16 @@ module Burl
         @drag_target = nil
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
+        # A query's *results* are ids in the file just closed, so they
+        # are cleared with everything else derived from it -- selecting a
+        # stale hit would reveal an unrelated note in the new tree. The
+        # scope chip is not: which kind of search you prefer is a
+        # property of the person, like the divider position, not of the
+        # document.
+        @find_query = ""
+        @find_results = Find::EMPTY
+        @find_selected = 0
+        @find_scroll = RaylibWidgets::Scrollbar.new
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -711,6 +748,13 @@ module Burl
             end
             @file_menu.close if @mode == Mode::FileMenu
             close_file_browser! if @mode == Mode::OpenDatabase
+            # `Mode::Find` needs no cleanup branch of its own, and that
+            # is a property of the mode rather than an omission: the
+            # query is cleared on the way *in* (see `#open_find!` for
+            # why), the results are recomputed from it, and the note the
+            # last keystroke landed on is a real tree selection that the
+            # tree should keep. Leaving with the found note selected is
+            # the whole point of having found it.
             # ...and abandons a drag-to-reparent in progress. Added by
             # the footer item rather than found there: the status line
             # the mockup specifies for a drag ends in `esc cancels`, and
@@ -771,6 +815,38 @@ module Burl
           # sees the mouse press that would open it.
           "wrap-dropdown-toggle" => ->{
             @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
+            nil
+          },
+
+          # Find-as-you-type (this item) -- see `app_find.cr` for the
+          # panel itself. Ctrl-K opens it; every other entry below is
+          # something the panel's own keys and clicks dispatch by name,
+          # which is what makes a render scenario able to reach a typed
+          # query, a different scope chip and a moved selection without
+          # an interactive user.
+          #
+          # Deliberately *not* here: a `"find-type"` step. Typing goes
+          # through `#type_char` (app_body.cr) like every other typed
+          # character in the app, so `BURL_UI_SCRIPT`'s existing
+          # `"type:"` already reaches the query field -- adding a second
+          # typing primitive would be exactly the parallel path this
+          # table exists to prevent.
+          "find" => ->{ open_find! },
+          # Stepping verbs rather than setters, like `wrap-at-next`
+          # above and for the identical reason: every entry in this
+          # table is zero-argument, and a `"find-scope"` that took a
+          # value would need a second dispatch mechanism for one caller.
+          "find-scope-next" => ->{ set_find_scope!(Find.next_scope(@find_scope)) },
+          "find-up"         => ->{ move_find_selection(-1) },
+          "find-down"       => ->{ move_find_selection(1) },
+          "find-backspace"  => ->{ find_backspace! },
+          # Enter: accept the highlighted result and go back to the tree.
+          # The note is already selected and already shown -- moving the
+          # highlight did that (see `#sync_find_selection!`) -- so all
+          # this does is hand the keyboard back, which is why it is a
+          # no-op on an empty list rather than an exit.
+          "find-open" => ->{
+            @mode = Mode::Tree unless @find_results.empty?
             nil
           },
 
@@ -944,7 +1020,15 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
-        if in_body_pane?(px, py)
+        # While Find is up the outline column is the results list, not
+        # the tree, so a press in that column is a chip or a result --
+        # resolving it against `visible_rows` would select a note the
+        # user cannot even see. Only the column: a click in the body pane
+        # still means "put the caret here" and still leaves Find, which
+        # is the same click-into-the-body path every other mode has.
+        if @mode == Mode::Find && px < @tree_pane_width
+          handle_find_click(px, py)
+        elsif in_body_pane?(px, py)
           # Safe to switch mode before positioning only because the body
           # pane's origin does not depend on the mode -- see
           # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
@@ -1353,6 +1437,8 @@ module Burl
           update_file_menu
         when Mode::OpenDatabase
           update_open_database
+        when Mode::Find
+          update_find
         else
           update_tree
         end
@@ -1457,6 +1543,13 @@ module Burl
             @actions["edit-body"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
+          elsif Raylib::KeyboardKey::K.pressed?
+            # Ctrl-K: find-as-you-type (mockup rev 2, frame 4). Beside
+            # Ctrl-E and Ctrl-, because it is the same kind of binding --
+            # "go to that surface" -- and because keeping every chord in
+            # one `if` chain is what makes the keyboard model readable in
+            # one place.
+            @actions["find"].call
           end
         else
           if Raylib::KeyboardKey::Enter.pressed?

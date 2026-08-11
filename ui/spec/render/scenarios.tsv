@@ -405,3 +405,81 @@ empty-state	new-empty-database
 # behind is the ordinary outline rather than a tree with a placeholder
 # still drawn over it.
 empty-state-first-note	new-empty-database,create-sibling
+
+# Find-as-you-type (this item). `find` is the same named action Ctrl-K
+# dispatches to, and `type:` is the very same `App#type_char` the real
+# GetCharPressed drain calls -- find made that method a router rather
+# than a body-editor-only guard, which is why this item adds *no* new
+# script primitive for typing a query. The scope chips are
+# `find-scope-next`, a zero-argument stepping verb like `wrap-at-next`,
+# so a scenario reaches a chip by the same table a keypress and a click
+# on the chip both go through.
+#
+# The demo tree is the fixture, as everywhere else here, so the queries
+# below are chosen against its six seeded notes rather than invented:
+#   1 Welcome           "Start here."
+#   2 Getting started   "D2 tree spike."
+#   3 Examples          ""
+#   4 A nested note     the markdown fixture
+#   5 Another one       the richtext fixture
+#   6 Second root note  the todo.txt fixture
+
+# The panel as it opens: header, an empty query box with its caret, the
+# three chips, and the `type to search` placeholder where results go.
+# Nothing has been asked yet, so there are deliberately no rows -- see
+# rules.cr's `empty_results` note for why the row invariants step aside
+# and what replaces them.
+find-open	find
+
+# A query with results in both groups, which is the whole point of this
+# one: `one` is a token in "Another one"'s *title* and in "A nested
+# note"'s *body* ("a nested one"), so the list has a TITLES section and a
+# BODY section with one hit each. A regression that grouped by anything
+# other than where the match landed renders one section, not two.
+#
+# It also exercises the half of selection that has nothing to do with
+# the list: the first hit is auto-selected, which reveals it in the tree
+# (id 5 is two collapsed levels down) and loads its body -- so the pane
+# on the right is the richtext fixture, drawn by the read-only renderer,
+# without this scenario ever selecting anything in the tree.
+find-query	find,type:one
+
+# A query that matches nothing. Not an error state: the engine answered.
+# The distinction is drawn in the panel itself (`no results`, against
+# `type to search` above and `bad pattern` for a query FTS5 refuses) and
+# is the reason `Find.empty_text` has three sentences instead of one.
+find-no-results	find,type:zzzz
+
+# The `.re` chip, and a pattern that only a real regex engine can
+# answer: `ne.ted` matches "nested" in "A nested note"'s title. Typing
+# the same string under `all` would find nothing at all, so this golden
+# is evidence the chip actually changed which search ran.
+find-scope-regexp	find,find-scope-next,type:ne.ted
+
+# The `tree` chip: substring, titles only. `note` is in two titles ("A
+# nested note", "Second root note") and also in a body or two, and this
+# renders exactly one TITLES section with two rows -- the body matches
+# are not merely unlabelled here, they were never searched.
+find-scope-tree	find,find-scope-next,find-scope-next,type:note
+
+# The mouse half, which is the half `find-scope-regexp` above cannot
+# reach: `click:x:y` goes through `App#handle_click`, the one router a
+# real press also goes through, into `App#handle_find_click`'s own chip
+# hit test. Coordinates are measured off the recorded golden rather than
+# guessed -- the `all` chip's filled band runs x 10-35, so the `.re`
+# chip beside it starts at 40 and (55, 70) lands inside it.
+#
+# This is *not* a second copy of `find-scope-regexp`: the query is `one`
+# under `.re`, which a regex engine answers with both a title match
+# ("Another one") and a body match ("a nested one"), so the frame it
+# records is the two-section list with the middle chip lit -- a state no
+# other scenario here reaches.
+find-chip-clicked	find,click:55:70,type:one
+
+# ...and clicking a *result*. Rows start at y=86 on the 22px grid, so
+# (100, 160) is the fourth line down: TITLES header, "Another one", BODY
+# header, "A nested note". A regression that let a click land on a
+# section header, or that ignored the header rows when converting a
+# pixel to a row, selects the wrong note here and shows it in the body
+# pane -- which is what makes this frame different from `find-query`'s.
+find-result-clicked	find,type:one,click:100:160

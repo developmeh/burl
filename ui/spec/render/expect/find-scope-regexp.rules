@@ -1,0 +1,21 @@
+# The `.re` chip, lit, running a pattern rather than a phrase.
+#
+# `ne.ted` is a query no other scope could answer: FTS5 tokenises it as
+# a word and finds nothing, and the substring scope would look for a
+# literal dot. One hit here is therefore evidence the chip changed which
+# `Notes` method ran, not merely which label is highlighted.
+mode Find
+find_query ne.ted
+find_scope .re
+find_results 1
+
+rows 1
+row 0 title A nested note
+selected 3
+
+# Filed under TITLES, and decided by re-running the identical
+# `Regex` client-side rather than by a substring test -- crystal-sqlite3
+# backs SQLite's REGEXP with Crystal's own `Regex`, so the two answers
+# are the same answer, not an approximation of it.
+
+footer_chip find

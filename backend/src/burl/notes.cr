@@ -368,6 +368,37 @@ module Burl
       results
     end
 
+    # The title-only half of `#search_like`, for the find UI's `tree`
+    # scope (docs/design/mockups.html rev 2 SS4: three chips, `all` /
+    # `.re` / `tree`, where `tree` means "match the outline, not the
+    # prose").
+    #
+    # A second query rather than filtering `#search_like`'s results in
+    # the caller, and the `LIMIT` is exactly why: `#search_like` caps at
+    # `limit` rows *before* anything can look at them, ordered by title,
+    # so a database whose first 20 alphabetical matches all matched on
+    # `body` would hand the caller nothing to keep -- reporting "no
+    # titles match" for a query that matches plenty of them. Filtering
+    # after a limit is only ever correct when the limit is applied to
+    # the same predicate the filter uses, and here it is not.
+    #
+    # Same `LIKE ... ESCAPE '\\'` shape as `#search_like` (see its own
+    # note on why the backslash is doubled), and the same ASCII
+    # case-insensitivity SQLite's LIKE gives for free.
+    def search_titles_like(query : String, limit : Int32 = 20) : Array({Int64, String})
+      results = [] of {Int64, String}
+      @db.query(<<-SQL, query, limit) do |rs|
+        SELECT id, title
+        FROM notes
+        WHERE title LIKE '%' || :query || '%' ESCAPE '\\'
+        ORDER BY title
+        LIMIT :limit
+        SQL
+        rs.each { results << {rs.read(Int64), rs.read(String)} }
+      end
+      results
+    end
+
     # Real regex search, the direct analogue of Postgres's `~*`.
     # crystal-sqlite3 registers a `regexp` function (backed by Crystal's
     # own `Regex`) on every connection it opens, so `REGEXP` works with no

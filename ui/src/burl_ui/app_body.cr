@@ -81,10 +81,10 @@ module Burl
         @body_editor.add_cursor_at(pos)
       end
 
-      # One typed character arriving at the body editor -- the single
-      # place that happens, for the real per-frame `GetCharPressed`
-      # drain in `#update_edit_body` and for `#run_script`'s `"type:"`
-      # alike.
+      # One typed character arriving somewhere -- the single place that
+      # decision is made, for the real per-frame `GetCharPressed` drains
+      # (`#update_edit_body`, `#update_find`) and for `#run_script`'s
+      # `"type:"` alike.
       #
       # It used to be two: the script step called
       # `TextEditor#insert_char` itself, which was harmlessly identical
@@ -94,9 +94,20 @@ module Burl
       # the multi-cursor path it looks like it is covering -- the exact
       # "no back door" failure `build_actions`' own comment is about,
       # arrived at from the other direction.
+      #
+      # Find-as-you-type made this a real *router* rather than a guarded
+      # single destination, and that is why it earns being one method:
+      # `"type:hello"` now reaches the query field for the same reason a
+      # keyboard does, with no second script primitive and no second
+      # place that has to remember what mode it is in. Modes with
+      # nothing listening for characters (Tree, Rename -- which is a
+      # raygui text box reading raylib's input itself) still fall
+      # through to nothing, exactly as before.
       def type_char(ch : Char) : Nil
-        return unless @mode == Mode::EditBody
-        @body_editor.insert_char(ch)
+        case @mode
+        when Mode::EditBody then @body_editor.insert_char(ch)
+        when Mode::Find     then find_type_char(ch)
+        end
       end
 
       private def update_edit_body : Nil

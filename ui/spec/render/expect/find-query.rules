@@ -1,0 +1,40 @@
+# `one`, typed one character at a time through the same `App#type_char`
+# a keyboard reaches -- two hits, in two different groups.
+mode Find
+find_query one
+find_scope all
+find_results 2
+
+# Two results, two section headers. Only the results are rows: a header
+# is a label about the list, is not selectable, and is deliberately not
+# in the manifest's row array (which is what makes `find_results 2` and
+# `rows 2` agree here rather than being 2 and 4).
+rows 2
+row 0 title Another one
+row 1 title A nested note
+row 0 depth 0
+row 1 depth 0
+row 0 marker none
+row 1 marker none
+
+# `selected` is the *tree's* row index, not the result list's (the
+# manifest has always reported `@tree.selected` there). 4 is where
+# "Another one" lands once its two collapsed ancestors are expanded, so
+# this line is the assertion that the find selection propagated all the
+# way into the outline it replaced.
+selected 4
+
+# The title match is drawn above the body match whatever bm25 thought of
+# their ranks -- "Another one" has the token in its title, "A nested
+# note" only in its body ("a nested one"). Reverse this ordering and the
+# grouping has stopped meaning anything.
+
+# The body pane is showing the highlighted result, and nothing in this
+# script ever touched the tree: moving the find selection *is* selecting
+# that note (`App#sync_find_selection!` -> `TreeView#reveal` ->
+# `#sync_body_to_selection!`). Note 5 sits two collapsed levels down, so
+# this is also the proof that `reveal` expanded its ancestors rather
+# than `select_item` silently doing nothing.
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+
+footer_chip find

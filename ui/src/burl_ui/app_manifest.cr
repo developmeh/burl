@@ -112,7 +112,15 @@ module Burl
                 # what tells `rules.cr` that a frame with zero rows is a
                 # deliberate empty state rather than a tree that failed to
                 # draw -- see the invariant it gates there.
-                if empty_tree?
+                #
+                # `@mode != Mode::Find`, matching `#draw`'s own guard on
+                # `#draw_empty_state`: a zero-note database can still have
+                # Find open, and that frame's outline column belongs to
+                # the find panel, not this placeholder -- declaring the
+                # region without drawing into it (or the reverse) is
+                # exactly the "manifest disagrees with the pixels" case
+                # this whole file exists to prevent.
+                if empty_tree? && @mode != Mode::Find
                   ex, ey, ew, eh = empty_state_bounds
                   emit_region.call("empty_state", ex, ey, ew, eh)
                 end
@@ -157,6 +165,30 @@ module Burl
             # two" rather than "some text of about the right width".
             j.field "backlinks" do
               j.array { @drawn_backlinks.each { |t| j.string t } }
+            end
+            # Find-as-you-type's model-side ground truth. Emitted in
+            # every mode, like the footer's zones and for the same
+            # reason: a rule that only exists on some frames is a rule
+            # nobody can rely on, and "the query is empty and found
+            # nothing" is a true and assertable statement about a tree
+            # frame.
+            #
+            # This is the only thing that can say a find frame reached
+            # `postgres` with six hits under two headers rather than
+            # merely "some rows in about the right place" -- and, for
+            # the deliberately-empty result set, it is the *only*
+            # assertion available at all, since a scenario with no
+            # results has no rows for the row rules to check.
+            j.field "find" do
+              j.object do
+                j.field "query", @find_query
+                j.field "scope", Find.chip_label(@find_scope)
+                j.field "results", @find_results.hits.size
+                # Non-nil exactly when the query was refused rather than
+                # answered (a half-typed regex, an unclosed quote) --
+                # see `Find.run`.
+                j.field "error", @find_results.error
+              end
             end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's

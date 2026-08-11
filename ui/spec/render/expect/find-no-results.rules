@@ -1,0 +1,18 @@
+# A query the engine answered with nothing, as opposed to one it
+# refused. The panel says `no results` here and `bad pattern` for a
+# half-typed regex or an unclosed quote -- two different facts, and
+# `Find.empty_text` keeps them apart rather than collapsing both into a
+# single "no results" that would hide a broken query from the person
+# typing it.
+mode Find
+rows 0
+find_query zzzz
+find_scope all
+find_results 0
+
+# Nothing was selected, so nothing moved: the tree is still on the row
+# it opened with, and the body pane still shows that note. A find that
+# reset the selection to row 0 on every empty query would be visible
+# here as a changed body.
+selected 0
+footer_chip find
