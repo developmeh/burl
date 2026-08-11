@@ -56,6 +56,23 @@ module Burl
       # moment an error appears.
       FILE_BROWSER_HINT = "Enter or Open to choose, Esc to cancel"
 
+      # True between "this frame's browser window was built" and "it was
+      # drawn or discarded" -- the exact same bookkeeping
+      # `app_context_menu.cr`'s `@nk_frame_built` does for its own panel,
+      # and originally *named* the same thing too: both files reopen
+      # `App`, so an identically-named ivar in each is one shared field,
+      # not two. Found this way -- not by reading -- when the "Open
+      # database" scenario's golden stopped matching after Item 5 and
+      # Item 6 merged: `draw_context_menu` (unconditional every frame,
+      # by its own design) was consuming *this* flag before
+      # `#draw_open_database` ever got a chance to look at it, so the
+      # browser's built-but-undrawn Nuklear frame was silently dropped,
+      # and the next frame's `nk_begin` on the same window then hit
+      # nuklear's own `NK_ASSERT(win->seq != ctx->seq)` re-entrancy
+      # check. Renamed here to end the collision; `app_context_menu.cr`
+      # keeps its own name unchanged.
+      @open_database_nk_frame_built : Bool = false
+
       # The File dropdown's entries. Every one is a key in `@actions`
       # (`build_actions`, app.cr) -- "Settings" is literally the same
       # `"settings"` entry Ctrl+, dispatches to, with no File-menu-
@@ -247,7 +264,7 @@ module Burl
         end
         # Always paired, even when nk_begin returned false.
         Nuklear.nk_end(ctx)
-        @nk_frame_built = true
+        @open_database_nk_frame_built = true
 
         # Both buttons dispatch through `@actions`, same as the dropdown's
         # entries and the keyboard above: a click here and a scripted
@@ -277,8 +294,8 @@ module Burl
       # frame that renders anything.
       private def draw_open_database : Nil
         return unless ctx = @nk
-        return unless @nk_frame_built
-        @nk_frame_built = false
+        return unless @open_database_nk_frame_built
+        @open_database_nk_frame_built = false
         if @mode == Mode::OpenDatabase
           Nuklear.draw_nuklear(ctx)
         else
