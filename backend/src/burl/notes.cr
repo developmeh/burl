@@ -58,8 +58,13 @@ module Burl
     # gotchas in `backend/db/queries.sql`'s header. `CAST` forces a real
     # type conversion rather than handing back the optimized-for-storage
     # raw value, so it reports `FLOAT` like it should.
+    #
+    # The column list is `notes`' own physical order, which
+    # `Note.from_result_set` reads positionally -- `format` is last here
+    # because schema.sql appends it last, deliberately (see the comment on
+    # that column).
     RETURNING_NOTE = "RETURNING id, parent_id, CAST(sort_key AS REAL) AS sort_key, " \
-                     "title, body, icon, created_at, updated_at"
+                     "title, body, icon, created_at, updated_at, format"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -69,11 +74,12 @@ module Burl
     # schema's own `created_at`/`updated_at` defaults rather than
     # recomputing them client-side.
     def create(parent_id : Int64?, title : String, body : String = "",
-               icon : String? = nil, sort_key : Float64? = nil) : Note
+               icon : String? = nil, sort_key : Float64? = nil,
+               format : String = "markdown") : Note
       key = sort_key || next_sort_key(parent_id)
-      @db.query_one(<<-SQL, parent_id, key, title, body, icon) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (parent_id, sort_key, title, body, icon)
-        VALUES (:parent_id, :sort_key, :title, :body, :icon)
+      @db.query_one(<<-SQL, parent_id, key, title, body, icon, format) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format)
+        VALUES (:parent_id, :sort_key, :title, :body, :icon, :format)
         #{RETURNING_NOTE}
         SQL
     end
@@ -83,10 +89,17 @@ module Burl
     # INTEGER PRIMARY KEY happily accepts an explicit value instead of
     # autoassigning one, and the `notes_fts_ai` trigger reindexes it the
     # same as any other insert.
-    def restore(note : Note) : Note
-      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (id, parent_id, sort_key, title, body, icon)
-        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon)
+    #
+    # `format` defaults to the captured row's own format, not to
+    # "markdown": undoing a delete has to give the note back exactly as it
+    # was, and a flat "markdown" default here would silently rewrite a
+    # todotxt or plain note into a markdown one on undo. It stays an
+    # explicit parameter so a caller reinserting a row under a deliberately
+    # different format still can.
+    def restore(note : Note, format : String = note.format) : Note
+      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format)
+        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format)
         #{RETURNING_NOTE}
         SQL
     end
@@ -97,6 +110,14 @@ module Burl
 
     def set_body(id : Int64, body : String) : Nil
       @db.exec "UPDATE notes SET body = :body WHERE id = :id", body, id
+    end
+
+    # Switches how `body` is interpreted. No Crystal-side validation of
+    # `format`: schema.sql's CHECK constraint is the single authority on
+    # the allowed set, and duplicating it here would be a second place to
+    # forget to update. An invalid value raises out of SQLite.
+    def set_format(id : Int64, format : String) : Nil
+      @db.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
     end
 
     def find(id : Int64) : Note?

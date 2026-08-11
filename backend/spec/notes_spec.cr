@@ -162,6 +162,63 @@ describe Burl::Notes do
     end
   end
 
+  it "defaults a new note's format to markdown" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Default format")
+      note.format.should eq("markdown")
+      # Through RETURNING above and through a plain SELECT here -- the two
+      # read the same column by position and have disagreed before (see
+      # RETURNING_NOTE's CAST comment).
+      notes.find(note.id).try(&.format).should eq("markdown")
+    end
+  end
+
+  it "round-trips an explicit format through create" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      %w[plain markdown todotxt richtext].each_with_index do |format, i|
+        note = notes.create(nil, "Note #{i}", format: format)
+        note.format.should eq(format)
+        notes.find(note.id).try(&.format).should eq(format)
+      end
+    end
+  end
+
+  it "rejects a format outside the schema's allowed set" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      expect_raises(SQLite3::Exception) { notes.create(nil, "Bad", format: "rtf") }
+    end
+  end
+
+  it "sets a note's format after the fact, bumping updated_at" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Todo list", body: "x buy milk +errands")
+      note.format.should eq("markdown")
+
+      notes.set_format(note.id, "todotxt")
+
+      fetched = notes.find(note.id).not_nil!
+      fetched.format.should eq("todotxt")
+      fetched.body.should eq("x buy milk +errands") # untouched
+      fetched.updated_at.should be >= note.updated_at
+    end
+  end
+
+  it "restores a deleted note with its original format, not the default" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Tasks", format: "todotxt")
+      notes.delete(note.id)
+
+      restored = notes.restore(note)
+      restored.format.should eq("todotxt")
+      notes.find(note.id).try(&.format).should eq("todotxt")
+    end
+  end
+
   it "keeps FTS in sync through create/rename/delete (search reflects live state)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

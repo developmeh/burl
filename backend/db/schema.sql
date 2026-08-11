@@ -28,7 +28,21 @@ CREATE TABLE notes (
     body          TEXT NOT NULL DEFAULT '',
     icon          TEXT,
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- How `body` should be interpreted when rendering/editing it. Appended
+    -- at the end of the table rather than next to `body`, where it would
+    -- read more naturally, on purpose: `Note.from_result_set` and
+    -- `Notes::RETURNING_NOTE` both read this table *positionally*, in this
+    -- exact column order, so a column added at the end costs one line in
+    -- each of them and a column added in the middle would renumber every
+    -- read. There is no migration system yet (docs/design/0002-schema.md:
+    -- schema.sql is applied directly, pre-1.0), so editing this file in
+    -- place is the sanctioned way to change the schema, not an ALTER.
+    --
+    -- 'richtext' is reserved for the myBase-style rich body that
+    -- docs/design/0001-ui-overview.md SS4 defers; nothing writes it yet.
+    format        TEXT NOT NULL DEFAULT 'markdown'
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext'))
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -38,7 +52,7 @@ CREATE INDEX notes_parent_id_idx ON notes (parent_id);
 -- actually stops an infinite loop: touching only updated_at doesn't match
 -- it, so the second UPDATE this trigger issues doesn't re-fire itself.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
