@@ -11,7 +11,7 @@
 # shard.yml's version constraints ever change.
 { ... }:
 {
-  perSystem = { pkgs, ... }:
+  perSystem = { pkgs, burlVersion, ... }:
     let
       crystal-db-src = pkgs.fetchFromGitHub {
         owner = "crystal-lang";
@@ -42,7 +42,7 @@
 
       packages.burl-backend = pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
-        version = "0.1.0";
+        version = burlVersion;
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
         buildInputs = [ pkgs.sqlite ];

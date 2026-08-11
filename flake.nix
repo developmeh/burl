@@ -34,6 +34,25 @@
       let
         glLibPath = import ./ui/gl.nix { inherit lib pkgs; };
       in {
+        # The one place a version number is written down. Every
+        # flake-module takes `burlVersion` as a perSystem argument and
+        # every derivation's `version` comes from here, so a release is
+        # "edit VERSION, commit, tag" and cannot half-land — before this,
+        # `0.1.0` was typed out in three derivations independently.
+        #
+        # `_module.args`, the same mechanism `pkgs` is overridden with
+        # below, because flake-parts modules are separate files that
+        # share nothing else. `lib.fileContents` (not `readFile`) strips
+        # the trailing newline: with it, the store path would end
+        # `burl-ui-0.1.0\n`, which is not a legal derivation name.
+        #
+        # It is *not* derived from `git describe`. A flake evaluated from
+        # a store copy has no git metadata at all, so that would make
+        # `nix build github:...` and a local build disagree — and the tag
+        # would then be the source of truth for a number the built
+        # artifact could not see. VERSION is committed; the tag names the
+        # commit that carries it.
+        _module.args.burlVersion = lib.fileContents ./VERSION;
         # nixpkgs builds raylib with -DINCLUDE_EVERYTHING=TRUE, which
         # switches on every optional raylib feature — including
         # SUPPORT_BUSY_WAIT_LOOP, which replaces WaitTime's sleep with a

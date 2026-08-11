@@ -70,6 +70,34 @@ in IA/interaction-design literature with a companion
 [HTML mockup](docs/design/mockups.html) drawn only in what raygui can
 actually render, and [the schema](docs/design/0002-schema.md).
 
+## Installing
+
+The version lives in one place — the root [`VERSION`](VERSION) file, read
+by `flake.nix` and threaded into every derivation, and baked into the
+binary at compile time, so `burl-ui --version` reports the derivation that
+produced it. Releases are tagged `vX.Y.Z` against the commit carrying that
+`VERSION`.
+
+    nix run git+https://git.sr.ht/~ninjapanzer/burl                  # try it
+    nix profile install git+https://git.sr.ht/~ninjapanzer/burl      # install it
+
+Pin a release rather than tracking `master` by adding `?ref=v0.1.0`.
+
+For home-manager, add the flake as an input and take `packages.default`
+(it is `burl-ui`, and carries `meta.mainProgram`, so `lib.getExe` works):
+
+    # flake.nix
+    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=v0.1.0";
+    inputs.burl.inputs.nixpkgs.follows = "nixpkgs";
+
+    # home.nix — `burl` passed through as a specialArg / module argument
+    home.packages = [ burl.packages.${pkgs.system}.default ];
+
+Linux only for now: `meta.platforms` is `linux` because the GL vendor-path
+wrapper (ADR-0013) is Linux-only and nobody has built this on
+aarch64-darwin. The build is expected to work there — expected, not
+verified, which is why `meta` doesn't claim it.
+
 ## Quick start
 
     nix develop                 # everything: db build deps + crystal + shards + raylib + wasmer

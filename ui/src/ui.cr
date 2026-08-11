@@ -1,6 +1,7 @@
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "burl-backend/burl"
+require "./burl_ui/version"
 require "./burl_ui/nuklear"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
@@ -34,6 +35,42 @@ require "./burl_ui/app_rich_text"
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
 # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
 # else to go otherwise.
+
+# The only two flags this binary takes, both handled before anything else
+# happens -- before the window, before the database, before raylib is
+# touched at all. `burl-ui --version` on a machine with no display has to
+# answer, because "which version is installed" is the first question a
+# packaged build gets asked and the last one that should need a GPU.
+#
+# Deliberately hand-rolled rather than OptionParser: two flags that both
+# print and exit is not an option *parser*, it is two string comparisons,
+# and every other knob here is an env var by design (see
+# `BURL_UI_SCREENSHOT` below for why -- test hooks, not UI).
+if ARGV.includes?("--version") || ARGV.includes?("-v")
+  puts "burl-ui #{Burl::UI::VERSION}"
+  exit 0
+end
+
+if ARGV.includes?("--help") || ARGV.includes?("-h")
+  puts <<-USAGE
+    burl-ui #{Burl::UI::VERSION} -- a tree/outline personal knowledge base
+
+    Usage: burl-ui [FILE.burl]
+
+    With a FILE, burl works against it directly, creating and seeding it
+    with a small demo tree if it does not exist yet. With no FILE, burl
+    opens an in-memory database that is never written anywhere on its
+    own: ☰ > Save a copy... writes a snapshot, but the session stays in
+    memory afterwards, so edits made after that snapshot are not in it.
+    Pass a path to work against a real file.
+
+      -v, --version   print the version and exit
+      -h, --help      print this and exit
+
+    Keys: F10 system menu, Ctrl-K find, Ctrl-, settings, Ctrl-S save.
+    USAGE
+  exit 0
+end
 
 # The `.burl` this run starts against, or nil for "none yet".
 #

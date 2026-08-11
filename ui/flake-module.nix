@@ -5,7 +5,7 @@
 # `backend/flake-module.nix` does: `crystal-sqlite3` links against it.
 { ... }:
 {
-  perSystem = { config, pkgs, lib, ... }:
+  perSystem = { config, pkgs, lib, burlVersion, ... }:
     let
       # Runtime GL vendor path (ADR-0013). Empty on darwin, where Cocoa
       # provides the context and none of this applies. See ui/gl.nix for
@@ -325,7 +325,7 @@
 
       packages.burl-ui = pkgs.stdenv.mkDerivation {
         pname = "burl-ui";
-        version = "0.1.0";
+        version = burlVersion;
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ];
@@ -340,6 +340,11 @@
           # name in the runtime environment does act as an override; see
           # `Fonts.default_path`).
           export BURL_UI_FONT_PATH=${uiFontPath}
+          # Same compile-time-macro arrangement as the font path above,
+          # read by `{{ env("BURL_VERSION") }}` in burl_ui/version.cr.
+          # Unset outside nix on purpose -- an unpackaged `crystal build`
+          # reports `dev`, which is true.
+          export BURL_VERSION=${burlVersion}
           crystal build src/ui.cr -o burl-ui --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the
@@ -381,6 +386,38 @@
             --prefix LD_LIBRARY_PATH : "${glLibPath}" \
             --set LC_ALL C
         '';
+
+        # `meta` exists for the consumer, not for this repo: without
+        # `mainProgram`, `lib.getExe` on this package throws, which is
+        # what a home-manager config reaches for. `description` and
+        # `homepage` are what `nix search`/`nix profile list` show.
+        #
+        # MIT is not a new decision here -- all four `shard.yml` files
+        # already declare it. Note that the repo root still has no
+        # LICENSE text, which is a real gap this does not close: naming
+        # the copyright holder is not a mechanical call. See ticket #13.
+        meta = {
+          description = "Tree/outline personal knowledge base, a FOSS successor to myBase";
+          homepage = "https://git.sr.ht/~ninjapanzer/burl";
+          license = lib.licenses.mit;
+          mainProgram = "burl-ui";
+          # Not `lib.platforms.all`: the GL wrapper above is Linux-only
+          # (`isLinux`), and while the build itself is expected to work
+          # on aarch64-darwin, nobody has run it there. Claiming a
+          # platform this has never been built on is the kind of thing
+          # `meta` should not do.
+          platforms = lib.platforms.linux;
+        };
+      };
+
+      # `nix run`/`nix profile install`/`home.packages` with no attribute
+      # named. The UI is the thing a person installs; `burl-backend` is a
+      # library with a stub binary and `burl-render-rules` is test
+      # tooling, so neither is a plausible default.
+      packages.default = config.packages.burl-ui;
+      apps.default = {
+        type = "app";
+        program = lib.getExe config.packages.burl-ui;
       };
 
       # The region-rule checker (ADR-0013). Its own package rather than a
@@ -391,7 +428,7 @@
       # a dependency on the code it is judging.
       packages.burl-render-rules = pkgs.stdenv.mkDerivation {
         pname = "burl-render-rules";
-        version = "0.1.0";
+        version = burlVersion;
         src = ./spec/render;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
