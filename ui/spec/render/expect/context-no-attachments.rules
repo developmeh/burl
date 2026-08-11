@@ -1,0 +1,17 @@
+# The same column one row up, on a note with nothing attached:
+# ATTACHMENTS keeps its header and draws an explicit `(none)` rather
+# than disappearing, exactly as it did for every note before D5 gave it
+# a query.
+#
+# Worth a scenario of its own now precisely because it stopped being
+# automatic. While the section was hardcoded to `([] of String)` a
+# `(none)` row proved nothing about anything; it now means a real query
+# ran against a real note and came back empty, which is the far more
+# likely thing to break -- a list that leaks the previous selection's
+# rows looks perfectly correct until it is asked about a note with none.
+rows 2
+selected 0
+mode EditBody
+row 0 title Welcome
+attachments none
+backlinks none

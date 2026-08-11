@@ -21,3 +21,6 @@ footer_chip nav
 # to it. The empty case, asserted on the frame everything else about the
 # default view is asserted on.
 backlinks none
+# Likewise ATTACHMENTS: "Welcome" has none, and this is the frame every
+# other default-view fact is asserted on.
+attachments none

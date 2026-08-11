@@ -12,3 +12,8 @@ selected 1
 mode EditBody
 row 1 title Getting started
 backlinks A nested note, Second root note
+# ...and the section under it, which this note has nothing in. Asserted
+# here rather than left to the two `context-attachments` scenarios
+# because those photograph a collapsed tree: this is the frame that says
+# a note can have backlinks and no attachments at the same time.
+attachments none

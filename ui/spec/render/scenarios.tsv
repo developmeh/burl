@@ -429,12 +429,29 @@ footer-writing	expand-all,down,create-sibling,wait:5	2
 # demo_seed.cr -- nothing in burl writes a `ref` link yet, so the
 # fixture is inserted as schema rows); "Examples", one row below it, is
 # linked from nowhere, so the same column has to render three empty
-# sections instead. ATTACHMENTS and LINKS OUT are `(none)` in both:
-# there is no attachments API and no link write path yet, and drawing
-# the sections anyway is what means neither has to invent a layout when
-# it lands.
+# sections instead. ATTACHMENTS is `(none)` in both -- neither note has
+# one -- and LINKS OUT is `(none)` everywhere until D7 writes a `ref`
+# row, drawn anyway so that neither has to invent a layout when it
+# lands.
 context-backlinks	expand-all,down,edit-body
 context-no-backlinks	expand-all,down,down,edit-body
+
+# ATTACHMENTS, now a real `Burl::Attachments#list` (D5 item 3) -- the
+# same pair of states one section down. "Second root note" is the note
+# demo_seed.cr attaches to, and it carries one of each shape the rows
+# render differently: an embedded file, which shows its size, and a
+# shortcut, which has no size to show and says `(link)`. "Welcome" has
+# nothing attached, which is what keeps the `(none)` row asserted by a
+# frame of its own now that it is no longer every note's answer.
+#
+# Both run against the *collapsed* tree, unlike every other context-*
+# scenario. That is the point: with the tree expanded, every one of the
+# six notes is already photographed in both modes by some earlier
+# scenario, so an expanded pair here would have been two more goldens
+# of pixels already committed under another name. Collapsed, these two
+# frames exist nowhere else.
+context-attachments	down,edit-body
+context-no-attachments	edit-body
 
 # Empty state / first launch (this item), docs/design/mockups.html rev 2
 # frame 6: no notes at all, so both panes draw a placeholder instead --

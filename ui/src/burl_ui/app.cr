@@ -264,6 +264,31 @@ module Burl
       getter backlinks : Array(Note)
       getter drawn_backlinks : Array(String)
 
+      # The selected note's attachments, and the rows the CONTEXT column
+      # actually drew for them -- the same pair as the two above, on the
+      # same per-frame contract, refreshed immediately after them in
+      # `#update` (`App#refresh_attachments`, app_context_pane.cr).
+      #
+      # `Array(Attachment)` rather than the display strings the column
+      # shows: a row is `filename (size)` *today*, and the item that
+      # makes these rows clickable needs the kind/id behind each one to
+      # route an open or a remove. Formatting stays where it belongs, at
+      # the point of drawing.
+      getter attachments : Array(Attachment)
+      getter drawn_attachments : Array(String)
+
+      # The attachments API for the currently-open database, the exact
+      # counterpart of `@notes` -- a domain class over the same
+      # `DB::Database` handle, rebuilt by `#reset_to!` whenever that
+      # handle is replaced.
+      #
+      # Not named `@attachments`, which would be the obvious mirror of
+      # `@notes`: that name goes to the *list* above, so that the CONTEXT
+      # column's `@attachments.map` reads the way `@backlinks.map` beside
+      # it does. Only one of the two can have the plain name, and the one
+      # the drawing code touches every frame is the one that earns it.
+      @attachment_store : Attachments
+
       # A `Database#save` that has been announced in the footer and not
       # yet performed, plus the frame the announcement went up on.
       #
@@ -461,6 +486,9 @@ module Burl
         @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
         @backlinks = [] of Note
         @drawn_backlinks = [] of String
+        @attachment_store = Attachments.new(@db.db)
+        @attachments = [] of Attachment
+        @drawn_attachments = [] of String
 
         # Footer state. The three text fields are recorded by
         # `#draw_footer` at the moment it draws them and read back by
@@ -499,6 +527,11 @@ module Burl
       private def reset_to!(notes : Notes, db : Database) : Nil
         @notes = notes
         @db = db
+        # Rebuilt, not reused: `Attachments` holds the `DB::Database` it
+        # was constructed with, so an instance carried across a database
+        # swap would keep querying the file that was just closed -- the
+        # same reason `Notes` is handed in freshly by every caller here.
+        @attachment_store = Attachments.new(db.db)
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
@@ -525,14 +558,16 @@ module Burl
         @tail_autosaver.saved
         @drawn_rows.clear
         @body_lines = 0
-        # Backlinks name notes by id, and the ids in the file just
-        # closed mean something else (or nothing) in the one being
-        # opened. `#update` recomputes these on the next frame anyway;
-        # clearing them here is the same "no state from the old
-        # database survives into the new one" rule the two scrollbars
+        # Backlinks and attachments both name rows of the file just
+        # closed, and the ids in it mean something else (or nothing) in
+        # the one being opened. `#update` recomputes all four on the next
+        # frame anyway; clearing them here is the same "no state from the
+        # old database survives into the new one" rule the two scrollbars
         # and the body editor above follow.
         @backlinks.clear
         @drawn_backlinks.clear
+        @attachments.clear
+        @drawn_attachments.clear
       end
 
       # Opens a different `.burl` in place, the File menu's "Open
@@ -1588,6 +1623,9 @@ module Burl
         # already showed the new one. Both now lag a selection change by
         # exactly the same nothing.
         refresh_backlinks
+        # Same position, same reason, same `@body_note_id`: the CONTEXT
+        # column's other real list.
+        refresh_attachments
 
         case @mode
         when Mode::Rename

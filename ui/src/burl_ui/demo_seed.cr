@@ -66,6 +66,76 @@ RICHTEXT_DEMO_BODY = <<-TXT
   live beside the plain text, not inside it.
   TXT
 
+# `Second root note` (id 6) -- the attachments fixture, and the only note
+# with anything in `sqlar` or `shortcuts`.
+#
+# Two attachments rather than one, because the CONTEXT column's
+# ATTACHMENTS section renders the two *storage shapes* differently and a
+# fixture with only one of them would leave the other's row unproven: an
+# embedded file shows its real size (`Attachment#size`, straight off
+# `sqlar.sz`), and a shortcut -- a path burl recorded rather than a copy
+# it made -- has no size at all and shows `(link)` instead.
+#
+# The embedded one is real text rather than a `"x" * 1300` filler: it is
+# passed through `Burl::Attachments#add`, which zlib-compresses it, so a
+# blob of repeated bytes would compress to nothing and quietly stop
+# exercising the compressed path at a realistic ratio. Its exact length
+# is what the render expectations' `1.2 KB` comes from -- edit this
+# string and that number moves.
+#
+# Both are written through `Burl::Attachments`, not as literal INSERTs,
+# which is the opposite of the call the `links` rows below make and for
+# the opposite reason: there *is* a real API here now (D5 item 1), and
+# hand-rolling `sqlar`'s `name`/`sz`/compression conventions in a fixture
+# would be a second implementation of the one thing that class exists to
+# get right -- including the zlib-vs-raw-deflate distinction that decides
+# whether `sqlite3 -A x` can read the result.
+ATTACHMENT_DEMO_FILENAME = "outline.md"
+
+ATTACHMENT_DEMO_BODY = <<-MD
+  # Release outline
+
+  A working note attached to the demo tree so that burl's own CONTEXT
+  column has something real to list. Nothing reads this text -- what it
+  is here for is its length, which is what the ATTACHMENTS row's size
+  suffix reports back.
+
+  ## Shape
+
+  - one embedded file, stored in `sqlar` (tier 1), compressed with
+    zlib so the stock `sqlite3 file.burl -A x` extractor can read it
+    back out without burl
+  - one shortcut, a bare path with no bytes copied at all, which is
+    what the size threshold in Settings chooses for a file too large
+    to be worth embedding
+
+  ## Why both
+
+  The two rows look different on purpose. An embedded attachment can
+  say how big it is because burl is holding the bytes; a shortcut can
+  only say that it is a link, because the file it names lives outside
+  the `.burl` and may well have moved since.
+
+  ## Not covered here
+
+  Opening one, removing one, or adding one from the running app: all
+  of that is the next item, and none of it is wired to a click yet.
+  The rows this note produces are drawn and recorded in the render
+  manifest, and that is the whole of what the CONTEXT column promises
+  about an attachment today.
+
+  ## Recovering these bytes without burl
+
+      sqlite3 demo.burl -A x
+  MD
+
+# The shortcut's path. It does not exist, is never stat'd, and is not
+# required to -- `Attachments#add_shortcut` records a path and reads
+# nothing, which is exactly the tier's tradeoff (and the reason a
+# shortcut can dangle). A path under `/home/you` rather than a real one
+# on this machine, so the fixture says the same thing on every machine.
+ATTACHMENT_DEMO_SHORTCUT = "/home/you/Documents/talk.pdf"
+
 RICHTEXT_DEMO_SPANS = <<-JSON
   [{"from":0,"to":4,"bold":true},
    {"from":6,"to":12,"italic":true},
@@ -105,5 +175,21 @@ def seed_demo(db : Burl::Database)
   # deliberately keep that untouched -- a link is not an outline row.
   sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (4, 2, 'ref')"
   sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (6, 2, 'ref')"
+
+  # Two attachments on `Second root note` (id 6), one of each visible
+  # shape -- see this file's own note above. Everything else in the tree
+  # is deliberately left with none, which is what makes the empty
+  # ATTACHMENTS section (five of the six notes) the equally necessary
+  # half of the fixture, exactly as `Welcome`/`Examples` are for
+  # backlinks.
+  #
+  # `#add`, not `#add_file`: there is no file on disk to attach here,
+  # and `#add_file`'s only job over this is choosing embed-vs-link by
+  # the settings threshold, which a fixture that wants one of each has
+  # already chosen for itself.
+  attachments = Burl::Attachments.new(sql)
+  attachments.add(6_i64, ATTACHMENT_DEMO_FILENAME, ATTACHMENT_DEMO_BODY.to_slice, "text/markdown")
+  attachments.add_shortcut(6_i64, ATTACHMENT_DEMO_SHORTCUT)
+
   db.save
 end

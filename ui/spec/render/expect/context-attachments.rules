@@ -1,0 +1,29 @@
+# The ATTACHMENTS section with something real in it: "Second root note"
+# is the note demo_seed.cr attaches two files to, and the section lists
+# both, ordered by filename the way `Attachments#list`'s own
+# `ORDER BY filename` returns them -- across storage shapes, which is
+# why the shortcut sorts after the embedded file rather than after every
+# embedded file.
+#
+# `attachments` asserts the *drawn* rows, size suffix included and
+# nothing stripped (an attachment row has no marker -- see
+# `App::CONTEXT_ATTACHMENT_MARKER`). That is deliberate on both halves:
+#
+#   - `1.2 KB` is the fixture's real byte count read back out of
+#     `sqlar.sz` and formatted by `Footer.human_size`, so this fails if
+#     the size is ever taken from the *stored* (compressed) length
+#     instead of the original, which is exactly the mistake sqlar's
+#     `sz`-vs-`length(data)` convention invites.
+#   - `(link)` is the shortcut's row, and the only thing on screen that
+#     says burl recorded a path rather than copying the bytes. A rule
+#     that dropped it would pass against a column that had quietly
+#     started claiming a size for a file it does not have.
+rows 2
+selected 1
+mode EditBody
+row 1 title Second root note
+attachments outline.md (1.2 KB), talk.pdf (link)
+# Nothing links to this note, so the section above ATTACHMENTS is the
+# empty one here -- asserted so that a column which had accidentally
+# drawn one list twice could not pass.
+backlinks none
