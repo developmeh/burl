@@ -2,8 +2,9 @@ require "./app"
 
 module Burl
   module UI
-    # The File menu (Open database / Settings / Quit) and the "Open
-    # database" file browser -- reopening `App` the way `app_draw.cr` and
+    # The system menu (mockup rev 2, frame 2: new/open/save/save a
+    # copy/settings/export/quit) and the file browser four of those
+    # entries lead to -- reopening `App` the way `app_draw.cr` and
     # `app_manifest.cr` do, for the same reason: every value here
     # (`@mode`, `@file_menu`, `@db`, the window size `#update` just
     # recomputed) is `App`'s own state, and `app.cr` was already the size
@@ -39,6 +40,44 @@ module Burl
     # the dropdown itself is already position-independent
     # (`PopupMenu#open_at`).
     class App
+      # What confirming the file browser is going to *do*. One browser,
+      # one mode (`Mode::FileBrowser`), one Nuklear panel -- five verbs.
+      #
+      # A purpose rather than five modes because the panel is genuinely
+      # the same panel: same listing, same navigation, same Escape, same
+      # geometry, same declared region. What differs is its title, the
+      # label on its confirm button, and the one line of code that runs
+      # when that button is pressed. Five modes would be five copies of
+      # `#update_file_browser` kept in step by hand, which is the shape
+      # of bug this codebase keeps finding by reading (`app_draw.cr`'s
+      # `== Mode::Tree` check that stopped being true once three more
+      # modes existed).
+      enum BrowsePurpose
+        OpenDatabase
+        NewDatabase
+        SaveCopy
+        ExportSql
+        ExportMarkdown
+
+        # True for every purpose that *writes* somewhere the user picks,
+        # as opposed to opening something that is already there. The
+        # whole behavioural split hangs off this one predicate: a
+        # destination browser lists directories only, and its confirm
+        # button writes a file burl names rather than one the list can
+        # point at (see `FileBrowser#directories_only?` for why there is
+        # no filename field to type into instead).
+        def destination? : Bool
+          self != OpenDatabase
+        end
+      end
+
+      # Which of the five the open browser is serving. Declared here with
+      # its default rather than in `app.cr`'s `initialize` (Crystal
+      # accepts a declaration-with-default from any file reopening the
+      # class, which is how `@open_database_nk_frame_built` below is
+      # already declared) -- it belongs beside the enum it names.
+      @browse_purpose : BrowsePurpose = BrowsePurpose::OpenDatabase
+
       FILE_BROWSER_TITLE = "Open database"
       # The browser is centred and clamped rather than fixed: the window
       # is resizable down to 500x300 (`ui.cr`), and a fixed 480x300 panel
@@ -65,7 +104,7 @@ module Burl
       # database" scenario's golden stopped matching after Item 5 and
       # Item 6 merged: `draw_context_menu` (unconditional every frame,
       # by its own design) was consuming *this* flag before
-      # `#draw_open_database` ever got a chance to look at it, so the
+      # `#draw_file_browser` ever got a chance to look at it, so the
       # browser's built-but-undrawn Nuklear frame was silently dropped,
       # and the next frame's `nk_begin` on the same window then hit
       # nuklear's own `NK_ASSERT(win->seq != ctx->seq)` re-entrancy
@@ -73,14 +112,39 @@ module Burl
       # keeps its own name unchanged.
       @open_database_nk_frame_built : Bool = false
 
-      # The File dropdown's entries. Every one is a key in `@actions`
-      # (`build_actions`, app.cr) -- "Settings" is literally the same
-      # `"settings"` entry Ctrl+, dispatches to, with no File-menu-
-      # specific logic of its own.
+      # The system menu's entries (docs/design/mockups.html rev 2,
+      # frame 2). Every one is a key in `@actions` (`build_actions`,
+      # app.cr) -- "Settings" is literally the same `"settings"` entry
+      # Ctrl+, dispatches to, and "Save" is the same `"save"` Ctrl+S
+      # does, with no menu-specific logic anywhere in this file.
+      #
+      # Order follows the mockup: create/open, then save, then export,
+      # then settings, then quit. What the mockup has and this does not:
+      #
+      #   * **Separators.** `PopupMenu` draws a flat list of labelled
+      #     rows and has no separator entry; adding one would mean an
+      #     `Entry` that is not clickable, which is a change to a shared
+      #     widget (two consumers) for a hairline. The grouping survives
+      #     as ordering.
+      #   * **Shortcut hints** (`Ctrl-S` etc. right-aligned in the row).
+      #     Same reason -- `PopupMenu::Entry` is a label and an action,
+      #     and a second column is a widget change. The bindings are all
+      #     real (see `#update_tree`); only the reminder is missing.
+      #   * **"Open recent".** Needs a persisted recent-paths list that
+      #     does not exist yet.
+      #   * **"Import myBase .nyf..."**, deliberately absent rather than
+      #     present and disabled: it is a proprietary binary format
+      #     parser and its own initiative, and a greyed row promising it
+      #     would be a claim this build cannot keep.
       private def file_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
+          RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
+          RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
+          RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
+          RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
+          RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
           RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
         ]
       end
@@ -120,16 +184,18 @@ module Burl
         draw_popup_menu(@file_menu)
       end
 
-      # --- "Open database" ---------------------------------------------
+      # --- the file browser: open, create, copy, export ----------------
 
-      private def open_file_browser! : Nil
+      private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase) : Nil
         @browse_error = nil
+        @browse_purpose = purpose
         # Starts in the directory the current database lives in, which is
         # overwhelmingly where the next one is too -- and it is the one
         # directory this app can name without guessing at the user's
         # habits.
-        @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)))
-        @mode = Mode::OpenDatabase
+        @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)),
+          directories_only: purpose.destination?)
+        @mode = Mode::FileBrowser
       end
 
       private def close_file_browser! : Nil
@@ -137,8 +203,93 @@ module Burl
         @browse_error = nil
       end
 
+      # The panel's own title, which is also its Nuklear window id -- so
+      # the five purposes get five windows rather than one window whose
+      # title changes under nuklear's own bookkeeping.
+      private def browse_title : String
+        case @browse_purpose
+        in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
+        in BrowsePurpose::NewDatabase    then "New database"
+        in BrowsePurpose::SaveCopy       then "Save a copy"
+        in BrowsePurpose::ExportSql      then "Export SQL"
+        in BrowsePurpose::ExportMarkdown then "Export Markdown"
+        end
+      end
+
+      # The verb on the confirm button. Exhaustive `case ... in` here and
+      # in every other per-purpose method: a sixth purpose added later
+      # should fail to compile, not silently render a blank button.
+      private def browse_confirm_label : String
+        case @browse_purpose
+        in BrowsePurpose::OpenDatabase   then "Open"
+        in BrowsePurpose::NewDatabase    then "Create"
+        in BrowsePurpose::SaveCopy       then "Save copy"
+        in BrowsePurpose::ExportSql      then "Export"
+        in BrowsePurpose::ExportMarkdown then "Export"
+        end
+      end
+
+      # What a destination purpose will write, in the directory the
+      # browser is currently showing: `{stem, extension}`, before the
+      # collision check below. Derived from the open database's own name
+      # rather than asked for, because there is nowhere to ask -- see
+      # `FileBrowser#directories_only?`.
+      private def destination_name : Tuple(String, String)?
+        base = File.basename(@db.path, FileBrowser::EXTENSION)
+        case @browse_purpose
+        in BrowsePurpose::OpenDatabase   then nil
+        in BrowsePurpose::NewDatabase    then {"untitled", FileBrowser::EXTENSION}
+        in BrowsePurpose::SaveCopy       then {"#{base}-copy", FileBrowser::EXTENSION}
+        in BrowsePurpose::ExportSql      then {base, ".sql"}
+        # A directory, not a file: "Export Markdown" writes one `.md`
+        # per note (`Database#export_markdown`), so the thing being
+        # named here is the folder they go in.
+        in BrowsePurpose::ExportMarkdown then {"#{base}-markdown", ""}
+        end
+      end
+
+      # The full path a destination purpose would write right now, or nil
+      # for "Open database" (which writes nothing).
+      #
+      # Never an existing path: `untitled.burl`, then `untitled-2.burl`,
+      # and so on. Every write path behind this refuses to overwrite
+      # (`Database#save_copy_to`/`#export_sql`/`#export_markdown`, and
+      # `Database.create` before all of them), so uniquifying here is
+      # what turns "that would have clobbered your backup" from an error
+      # message into a filename the user can simply accept -- and it is
+      # computed fresh on every frame the hint line is drawn, so it
+      # tracks the directory the browser has navigated to.
+      def destination_path : String?
+        return nil unless browser = @file_browser
+        return nil unless name = destination_name
+        stem, extension = name
+        candidate = File.join(browser.directory, "#{stem}#{extension}")
+        suffix = 2
+        while File.exists?(candidate)
+          candidate = File.join(browser.directory, "#{stem}-#{suffix}#{extension}")
+          suffix += 1
+        end
+        candidate
+      end
+
+      # The line under the list: whatever went wrong, or what this panel
+      # is about to do. ASCII only, like every other string this app
+      # draws -- the font atlas holds raylib's 95 default glyphs and
+      # nothing else (HANDOFF.md), so an en dash here would render as
+      # tofu.
+      private def browse_hint : String
+        return @browse_error.not_nil! if @browse_error
+        return FILE_BROWSER_HINT unless @browse_purpose.destination?
+        return FILE_BROWSER_HINT unless path = destination_path
+        "writes #{File.basename(path)} here; Enter opens a folder"
+      end
+
       # Confirms whatever the browser has selected: a directory just
       # navigates (the picker stays open), a file is opened for real.
+      #
+      # In a destination purpose there are no file rows at all, so this
+      # is navigation and nothing else -- the write is
+      # `#confirm_browse_destination` below, on its own button.
       #
       # The `rescue` is deliberately broad. Every failure mode of pointing
       # `Database.open` at an arbitrary file the user picked -- deleted
@@ -152,11 +303,50 @@ module Burl
       private def activate_browser_selection : Nil
         return unless browser = @file_browser
         return unless path = browser.activate
+        return if @browse_purpose.destination?
         begin
           open_database!(path)
           close_file_browser!
         rescue ex
           @browse_error = "could not open #{File.basename(path)}: #{ex.message}"
+        end
+      end
+
+      # Performs a destination purpose against the directory on screen:
+      # create the new database, write the copy, write the export.
+      #
+      # `flush_body!` first, and gated on the *body autosaver* rather
+      # than on `@mode == Mode::EditBody` the way `#open_database!` and
+      # `#shutdown!` gate theirs. That is not a style difference: by the
+      # time this runs the mode is `FileBrowser`, two mode changes past
+      # the editor, so a mode check here would never fire and every one
+      # of these four operations would read a database missing whatever
+      # the user typed just before opening the menu. `Autosaver#dirty?`
+      # is the direct question -- "is there an edit in the buffer that
+      # SQLite has not seen" -- and it is true exactly when there is
+      # something to flush, in any mode.
+      #
+      # Broad `rescue`, same reasoning as `#activate_browser_selection`:
+      # a full disk, a read-only directory or a path that vanished
+      # between listing and clicking are all ordinary, and none of them
+      # is a reason to lose the session. The panel stays open with the
+      # message in it.
+      private def confirm_browse_destination : Nil
+        return unless @browse_purpose.destination?
+        return unless path = destination_path
+        begin
+          flush_body! if @body_autosaver.dirty?
+          case @browse_purpose
+          in BrowsePurpose::OpenDatabase   then return
+          in BrowsePurpose::NewDatabase    then new_database!(path)
+          in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)
+          in BrowsePurpose::ExportSql      then @db.export_sql(path)
+          in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
+          end
+          close_file_browser!
+          @mode = Mode::Tree
+        rescue ex
+          @browse_error = "could not write #{File.basename(path)}: #{ex.message}"
         end
       end
 
@@ -203,13 +393,13 @@ module Burl
 
       # One frame of the file browser: Nuklear consumes input first, then
       # the panel is laid out (an immediate-mode library only learns what
-      # was clicked by running the layout), and `#draw_open_database`
+      # was clicked by running the layout), and `#draw_file_browser`
       # renders the result last. That is exactly the coexistence contract
       # `burl_ui/nuklear.cr` spells out; burl's own tree/body input never
       # runs this frame because `#update`'s mode dispatch sent the frame
       # here instead, which is the "consumed" boolean in its simplest
       # possible form.
-      private def update_open_database : Nil
+      private def update_file_browser : Nil
         browser = @file_browser
         ctx = browser ? nuklear_context : nil
         # No browser, or no Nuklear to draw it with: refuse to sit in a
@@ -229,11 +419,21 @@ module Burl
         @actions["browse-up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions["browse-down"].call if Raylib::KeyboardKey::Down.pressed?
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @actions["browse-open"].call
-          # Opening a database leaves `Mode::Tree` behind it (see
-          # `#reset_to!`), and building a panel for a browser that is
-          # already gone would draw it over the newly-opened tree.
-          return unless @mode == Mode::OpenDatabase
+          # Enter is navigation, always -- go into the selected folder,
+          # or (for "Open database") open the selected file. Ctrl+Enter
+          # is what commits a destination, because plain Enter cannot be
+          # both: a destination browser is a list of folders to walk
+          # *into*, and a picker where Enter sometimes descends and
+          # sometimes writes a file would be one keystroke away from
+          # writing in the wrong place. The chord is the same "hold the
+          # modifier" shape every other Ctrl binding here uses.
+          confirming = @browse_purpose.destination? && @ctrl_down.call
+          @actions[confirming ? "browse-confirm" : "browse-open"].call
+          # Opening (or creating) a database leaves `Mode::Tree` behind
+          # it (see `#reset_to!`), and building a panel for a browser
+          # that is already gone would draw it over the newly-opened
+          # tree.
+          return unless @mode == Mode::FileBrowser
         end
 
         x, y, w, h = file_browser_bounds
@@ -246,9 +446,9 @@ module Burl
         flags = Nuklear::WindowFlags::Border | Nuklear::WindowFlags::Title |
                 Nuklear::WindowFlags::NoScrollbar
 
-        open_clicked = false
+        confirm_clicked = false
         cancel_clicked = false
-        if Nuklear.nk_begin(ctx, FILE_BROWSER_TITLE, bounds, flags.value)
+        if Nuklear.nk_begin(ctx, browse_title, bounds, flags.value)
           # The scrollable list. `nk_group_end` only when `nk_group_begin`
           # returned true -- see the pairing note in `nuklear.cr`.
           Nuklear.nk_layout_row_dynamic(ctx, {h - FILE_BROWSER_CHROME_H, 40}.max.to_f32, 1)
@@ -268,10 +468,10 @@ module Burl
           end
 
           Nuklear.nk_layout_row_dynamic(ctx, 22.0_f32, 1)
-          Nuklear.nk_label(ctx, @browse_error || FILE_BROWSER_HINT, Nuklear::TEXT_LEFT.value)
+          Nuklear.nk_label(ctx, browse_hint, Nuklear::TEXT_LEFT.value)
 
           Nuklear.nk_layout_row_dynamic(ctx, 28.0_f32, 2)
-          open_clicked = Nuklear.nk_button_label(ctx, "Open")
+          confirm_clicked = Nuklear.nk_button_label(ctx, browse_confirm_label)
           cancel_clicked = Nuklear.nk_button_label(ctx, "Cancel")
         end
         # Always paired, even when nk_begin returned false.
@@ -280,11 +480,11 @@ module Burl
 
         # Both buttons dispatch through `@actions`, same as the dropdown's
         # entries and the keyboard above: a click here and a scripted
-        # `"browse-open"` are one code path.
+        # `"browse-open"`/`"browse-confirm"` are one code path.
         if cancel_clicked
           @actions["escape"].call
-        elsif open_clicked
-          @actions["browse-open"].call
+        elsif confirm_clicked
+          @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
         end
       end
 
@@ -299,16 +499,16 @@ module Burl
       # called from the end of `#draw`.
       #
       # The `nk_clear` branch is the case where a frame's panel was built
-      # in `#update_open_database` and then the mode changed before this
+      # in `#update_file_browser` and then the mode changed before this
       # ran (opening a database does exactly that): those draw commands
       # describe a panel that no longer exists, and leaving them in the
       # buffer would draw them over the newly-opened tree on the next
       # frame that renders anything.
-      private def draw_open_database : Nil
+      private def draw_file_browser : Nil
         return unless ctx = @nk
         return unless @open_database_nk_frame_built
         @open_database_nk_frame_built = false
-        if @mode == Mode::OpenDatabase
+        if @mode == Mode::FileBrowser
           Nuklear.draw_nuklear(ctx)
         else
           Nuklear.nk_clear(ctx)

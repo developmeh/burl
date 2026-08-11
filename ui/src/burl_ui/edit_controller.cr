@@ -124,6 +124,52 @@ module Burl
         @tree.select_item(row.item.id)
       end
 
+      # Alt-Up/Alt-Down (mockup rev 2, frame 7: "reorder within
+      # siblings"): swaps the selected row with the sibling before
+      # (`direction` -1) or after it (+1). `direction` is a delta, not an
+      # enum, to match `TreeView#move_selection`'s own -1/+1 vocabulary
+      # for the neighbouring row.
+      #
+      # Only the selected note actually moves. Its new `sort_key` is the
+      # midpoint of the gap on the far side of the neighbour it is
+      # passing, which lands it exactly where a swap would put it while
+      # leaving every other sibling's key untouched -- one `UPDATE`, one
+      # undo entry, and no chance of the two halves of a two-note swap
+      # disagreeing if the second one failed. `sort_key_between`'s nil
+      # bounds cover both ends of the sibling list, so passing the first
+      # or last neighbour needs no case of its own here.
+      #
+      # A no-op (no move, no undo entry pushed) when the selected row is
+      # already the first/last of its siblings, or when nothing is
+      # selected: "there is nowhere to go" is an ordinary outcome of
+      # pressing Alt-Up at the top of a list, not an error -- the same
+      # call `indent_selected`/`outdent_selected` make at their own
+      # boundaries.
+      def reorder_selected(direction : Int32) : Nil
+        row = @tree.selected_row
+        return unless row
+        siblings = @notes.children(row.item.parent_id)
+        idx = siblings.index { |n| n.id == row.item.id }
+        return unless idx
+        # Bounds-checked *before* indexing, not with `[]?`: Crystal's
+        # `Array#[]?` treats a negative index as counting from the end,
+        # so `siblings[idx - 1]?` at idx 0 would cheerfully return the
+        # *last* sibling and turn "already at the top" into a jump to the
+        # bottom.
+        target = idx + direction
+        return if target < 0 || target >= siblings.size
+        neighbour = siblings[target]
+        # The sibling on the far side of the one being passed -- nil at
+        # either end of the list, which is exactly what
+        # `sort_key_between` wants for "insert before the first" /
+        # "insert after the last". Same negative-index care as above.
+        beyond_index = target + direction
+        beyond = (beyond_index < 0 || beyond_index >= siblings.size) ? nil : siblings[beyond_index]
+        key = direction < 0 ? @notes.sort_key_between(beyond.try(&.sort_key), neighbour.sort_key)
+                            : @notes.sort_key_between(neighbour.sort_key, beyond.try(&.sort_key))
+        move_selected_to(row.item.parent_id, key)
+      end
+
       # General reparent/reorder -- the hook a future drag-to-re-parent
       # implementation calls into once mouse handling exists to drive it;
       # `indent_selected`/`outdent_selected` above are just this with the

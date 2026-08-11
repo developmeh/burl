@@ -176,7 +176,7 @@ module Burl
       # simultaneously narrating.
       #
       # Every modal overlay (`Settings`/`FileMenu`/`ContextMenu`/
-      # `OpenDatabase`/`Rename`) falls to `nav` through the `else`, which
+      # `FileBrowser`/`Rename`) falls to `nav` through the `else`, which
       # is deliberate rather than unhandled: the `Mode` enum's own
       # comment calls them modal overlays *over the tree*, not a third
       # place the keyboard can be. `Mode::Find` is the one that is, and
@@ -312,7 +312,7 @@ module Burl
         # mode added later defaults to working -- HANDOFF.md's own
         # lesson from the `== Mode::Tree` check that stopped being true
         # the moment three more modes existed.
-        return if @mode == Mode::OpenDatabase || @mode == Mode::Rename
+        return if @mode == Mode::FileBrowser || @mode == Mode::Rename
         @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
       end
     end

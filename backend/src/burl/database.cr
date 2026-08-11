@@ -2,6 +2,7 @@ require "sqlite3"
 require "db"
 require "uri"
 require "./zip_writer"
+require "./sql_export"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -156,12 +157,108 @@ module Burl
 
       File.open(@path, "r+") { |f| f.truncate(true_size) }
 
+      File.open(@path, "a") { |f| f.write(ZipWriter.build(tail_entries)) }
+    end
+
+    # Writes the whole database out to a second path, leaving this one
+    # open, connected and unchanged -- the "Save a copy..." menu entry.
+    #
+    # `VACUUM INTO`, not "close, copy the file, reopen". That choice was
+    # the open question in this item and it was settled by reading
+    # `#save` above rather than guessing: `#save`'s three steps
+    # (checkpoint, `truncate` to the page-derived size, append a tail)
+    # all name `@path` specifically, and the truncate is destructive to
+    # whatever is at the end of that file. There is no way to point that
+    # sequence at another path without either parameterising `@path`
+    # through it -- one method that sometimes writes the live file and
+    # sometimes doesn't -- or tearing down the live connection to copy
+    # the bytes, which would put the app through an open/close cycle
+    # (and a window where the file on disk is the only copy of anything
+    # unflushed) purely to produce a backup.
+    #
+    # `VACUUM INTO` is SQLite's own answer to exactly this: it writes a
+    # fresh, defragmented database at `path` from a read transaction on
+    # the current connection. Nothing about `@path`, the WAL, or the
+    # connection pool is touched, and the copy sees committed WAL
+    # content without needing a checkpoint first (verified in
+    # `backend/spec/database_spec.cr`, which copies without checkpointing
+    # and reads the rows back).
+    #
+    # The output is exactly `page_count * page_size` bytes with no
+    # trailing slack, so the lean tail goes straight on the end the same
+    # way `#save` appends it -- and the copy is a valid `.burl`
+    # polyglot, not a bare SQLite file, from the moment this returns.
+    #
+    # Refuses to overwrite. A copy is a backup; silently replacing an
+    # existing file with one is the single worst thing this method could
+    # do, and `VACUUM INTO` itself refuses too (the explicit check is
+    # what turns that into burl's own error rather than a raw SQLite
+    # one).
+    def save_copy_to(path : String) : Nil
+      raise AlreadyExistsError.new(path) if File.exists?(path)
+      @db.exec "VACUUM INTO :path", path
+      File.open(path, "a") { |f| f.write(ZipWriter.build(tail_entries)) }
+    end
+
+    # Every note as a markdown file under `directory`, mirroring the note
+    # tree -- the "Export Markdown..." menu entry.
+    #
+    # This is deliberately not a second markdown export. `#notes_as_markdown`
+    # already builds precisely this content on every single `#save`, into
+    # the `.burl` file's ZIP tail (ADR-0011), and it stays the one
+    # function that decides what a note looks like as markdown; the only
+    # thing that differs here is where the bytes land. Writing the files
+    # from that same hash rather than unzipping the tail off disk is what
+    # keeps this honest in the other direction too: the tail is only as
+    # fresh as the last save, and an export that quietly handed back
+    # yesterday's text because nothing had saved since would be worse
+    # than no export at all.
+    #
+    # The README that shares the tail with those notes is not written
+    # out: it explains the polyglot `.burl` format, which is exactly the
+    # thing a directory of markdown files no longer is.
+    def export_markdown(directory : String) : Nil
+      raise AlreadyExistsError.new(directory) if File.exists?(directory)
+      notes_as_markdown.each do |name, body|
+        path = File.join(directory, markdown_export_path(name))
+        Dir.mkdir_p(File.dirname(path))
+        File.write(path, body)
+      end
+    end
+
+    # A tail entry name (`notes/<id>-<title>.md`) as a path safely under
+    # the export directory. Everything past the leading directory
+    # collapses into one filename component: a note titled `../../etc`
+    # is a perfectly ordinary ZIP entry name and a directory escape as a
+    # filesystem path, and this is the one place the two representations
+    # differ enough to matter.
+    private def markdown_export_path(name : String) : String
+      parts = name.split('/')
+      return parts[0] if parts.size == 1
+      File.join(parts[0], parts[1..].join('-'))
+    end
+
+    # The whole SQL text of this database (schema + rows) at `path` --
+    # the "Export SQL..." menu entry. See `Burl::SqlExport` for what it
+    # emits and why it is not the sqlite3 shell's `.dump`.
+    #
+    # Refuses to overwrite, the same call `#save_copy_to` makes for the
+    # same reason.
+    def export_sql(path : String) : Nil
+      raise AlreadyExistsError.new(path) if File.exists?(path)
+      File.open(path, "w") { |f| SqlExport.write(@db, f) }
+    end
+
+    # The lean tail's contents: the README, then every note as markdown.
+    # One definition, because `#save` and `#save_copy_to` write the same
+    # tail to different files and a copy whose tail was built a second
+    # way would not be the same document.
+    private def tail_entries : Array(ZipWriter::Entry)
       entries = [ZipWriter::Entry.new("README.txt", README_TEXT.to_slice)]
       notes_as_markdown.each do |name, body|
         entries << ZipWriter::Entry.new(name, body.to_slice)
       end
-
-      File.open(@path, "a") { |f| f.write(ZipWriter.build(entries)) }
+      entries
     end
 
     private def notes_as_markdown : Hash(String, String)

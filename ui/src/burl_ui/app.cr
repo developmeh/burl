@@ -70,14 +70,23 @@ module Burl
         EditBody
         Settings
         ContextMenu
-        # The File dropdown (Open database / Settings / Quit), and the
-        # "Open database" file browser it leads to. Both are modal
-        # overlays over the tree exactly the way `Settings` already is --
-        # same shape, deliberately, rather than a second mechanism: each
-        # gets an `update_*`/`draw_*` pair (`app_file_menu.cr`) and
-        # leaves by the one `"escape"` action every other mode leaves by.
+        # The system menu (new/open/save/save a copy/settings/export/
+        # quit), and the file browser four of its entries lead to. Both
+        # are modal overlays over the tree exactly the way `Settings`
+        # already is -- same shape, deliberately, rather than a second
+        # mechanism: each gets an `update_*`/`draw_*` pair
+        # (`app_file_menu.cr`) and leaves by the one `"escape"` action
+        # every other mode leaves by.
+        #
+        # `FileBrowser` was `OpenDatabase` until the system menu grew
+        # four more entries that all need a path chosen ("New
+        # database...", "Save a copy...", and the two exports). It is one
+        # panel serving five verbs, not five panels -- which one is being
+        # served is `@browse_purpose` (`app_file_menu.cr`), and the mode
+        # is named for the surface rather than for whichever verb opened
+        # it, so that "the file browser is up" stays one fact.
         FileMenu
-        OpenDatabase
+        FileBrowser
         # Find-as-you-type (Ctrl-K, mockup rev 2 frame 4). The one mode
         # here that is *not* a modal overlay over the tree: it takes the
         # outline column's contents rather than floating above them, and
@@ -202,8 +211,9 @@ module Burl
       # (the early GL-failure exits) reach the same one rather than a
       # second reference that can go stale.
       getter db : Database
-      # The "Open database" browser, non-nil only while `Mode::OpenDatabase`
-      # is up -- see `app_file_menu.cr`.
+      # The file browser (open a database, or pick where to write a new
+      # one/a copy/an export), non-nil only while `Mode::FileBrowser` is
+      # up -- see `app_file_menu.cr`.
       getter file_browser : FileBrowser?
       # Set by the File menu's "Quit" entry; `ui.cr`'s frame loop reads it
       # (`until Raylib.close_window? || app.quit_requested?`). Deliberately
@@ -279,6 +289,13 @@ module Burl
 
       @ctrl_down : Proc(Bool)
       @shift_down : Proc(Bool)
+      # Alt, the third modifier, added for Alt+Up/Alt+Down (reorder
+      # within siblings). Both physical keys, like the two above: the
+      # right Alt is `AltGr` on many European layouts and does compose
+      # characters there, but nothing in the tree consumes typed
+      # characters, so accepting it costs nothing and refusing it would
+      # make the binding half-work on those keyboards.
+      @alt_down : Proc(Bool)
       @actions : Hash(String, Proc(Nil))
 
       def initialize(@notes : Notes, @db : Database)
@@ -460,6 +477,7 @@ module Burl
 
         @ctrl_down = -> { Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down? }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
+        @alt_down = -> { Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
         @actions = build_actions
 
         reset_to!(@notes, @db)
@@ -528,7 +546,19 @@ module Burl
       # had. Tearing down first and opening second would leave the App
       # holding a closed database on exactly that path.
       def open_database!(path : String) : Nil
-        flush_body! if @mode == Mode::EditBody
+        # `@body_autosaver.dirty?`, not `@mode == Mode::EditBody`. The
+        # mode check was wrong here and had been since this method was
+        # written -- found while adding the four write-somewhere-else
+        # entries below, which all need the same flush: every caller of
+        # this method comes *from the file browser*, so by the time it
+        # runs the mode is `FileBrowser` and the flush it asks for could
+        # never fire. An edit typed and then abandoned via the menu
+        # (Ctrl+E, type, F10, Open) survived only because `#update`'s
+        # 1.5s body-autosave debounce happened to get there first.
+        # Asking the autosaver whether there is anything to flush is the
+        # direct question, and it is true in exactly the cases where a
+        # write is needed, in any mode.
+        flush_body! if @body_autosaver.dirty?
         opened = Burl::Database.open(path)
         # The outgoing file gets the same treatment `#shutdown!` gives it
         # -- the lean tail is derived from the notes and would otherwise
@@ -537,6 +567,69 @@ module Burl
         @db.save if dirty_needs_save?
         @db.close
         reset_to!(Notes.new(opened.db), opened)
+      end
+
+      # Creates a brand-new `.burl` at `path` and switches to it -- the
+      # system menu's "New database..." landing point, and the other half
+      # of the pair `#open_database!` above is one of.
+      #
+      # Same ordering, for the same reason: `Database.create` runs
+      # *first*, so a path that already exists or a directory that cannot
+      # be written raises before anything about the currently-open file
+      # has been touched, and the caller (`app_file_menu.cr`) shows the
+      # message in the panel with the user's own database still open
+      # behind it.
+      #
+      # No in-memory or path-less database anywhere in this: `Database`
+      # has exactly two constructors and both take a real path
+      # (`backend/src/burl/database.cr`), so "new" means "a new file on
+      # disk", chosen the same way an existing one is.
+      def new_database!(path : String) : Nil
+        flush_body! if @body_autosaver.dirty?
+        created = Burl::Database.create(path)
+        @db.save if dirty_needs_save?
+        @db.close
+        reset_to!(Notes.new(created.db), created)
+      end
+
+      # A `Database#save` right now, on the user's say-so: the system
+      # menu's "Save" entry and Ctrl+S, which are one action with two
+      # callers rather than two paths that have to agree.
+      #
+      # Deliberately *not* routed through the announce-then-write dance
+      # `#update` performs for an autosave (see the `saving?` getter).
+      # That delay exists so a background save the user did not ask for
+      # is on screen for at least one presented frame before the blocking
+      # write happens -- the whole point being that nobody knew it was
+      # coming. A manual save is the opposite case: the user just asked
+      # for it and is waiting for it, the write is ~1-4ms
+      # (`backend/db/save_perf_bench.cr`), and deferring it two frames
+      # would only widen the window in which "I pressed save" and "it is
+      # saved" disagree. So it writes here, and the footer shows
+      # `saved HH:MM` on the very next frame from `@tail_autosaver`'s own
+      # timestamp -- the same field the autosave path updates, which is
+      # why the footer needed no changes for this at all.
+      #
+      # `@saving = false` because a manual save can land on top of an
+      # announced-but-not-yet-performed autosave; leaving that flag set
+      # would have `#update` write the whole file a second time two
+      # frames later, against a database nothing had touched in between.
+      #
+      # `db_on_disk?` guards the write for a reason this method predates:
+      # `Database#save` now raises for a never-written database (the
+      # empty-state screen's `Database.in_memory`, added after this was
+      # written), and Ctrl+S/menu-Save has no other guard between the
+      # keypress and this call -- unlike the file browser's four
+      # write-somewhere-else verbs, which already run inside a broad
+      # `rescue` (`#confirm_browse_destination`). Flushing still happens
+      # either way: there is a real body edit to keep even when there is
+      # nowhere yet to write the file it belongs to.
+      def save_now! : Nil
+        flush_body! if @body_autosaver.dirty?
+        return unless db_on_disk?
+        @db.save
+        @tail_autosaver.saved
+        @saving = false
       end
 
       # Everything that has to happen before the process exits, moved out
@@ -565,7 +658,12 @@ module Burl
       # a stale tail is a different (and worse) trade than the one this
       # setting offers.
       def shutdown! : Nil
-        flush_body! if @mode == Mode::EditBody
+        # `dirty?` rather than the mode, for the reason spelled out on
+        # `#open_database!` -- and it is not hypothetical here either:
+        # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
+        # mode at `FileMenu`, so the mode-gated flush this used to do
+        # would silently drop the last edit on the way out.
+        flush_body! if @body_autosaver.dirty?
         @db.save if @settings.save_on_close && dirty_needs_save?
         @db.close
         if ctx = @nk
@@ -691,7 +789,20 @@ module Burl
           # anyway: a menu entry that called `EditController` directly
           # would be exactly the second path `build_actions` exists to
           # prevent, and would be unscriptable besides.
+          # myBase's `[Outline - New child item]`, bound to Shift+Enter
+          # since this item (mockup rev 2, frame 7). It was in this table
+          # with no key at all before that, reachable only from the
+          # right-click menu -- which is exactly why it was one line away
+          # from having one.
           "create-child"   => ->{ @ctl.create_child_of_selected; @tail_autosaver.edited },
+          # Alt+Up / Alt+Down: reorder within the sibling list, leaving
+          # the parent alone. Two entries rather than one taking a
+          # direction, like `font-increase`/`font-decrease` above and for
+          # the same reason -- every entry in this table is
+          # zero-argument, so "up" and "down" are two verbs here even
+          # though they are one method with a sign underneath.
+          "reorder-up"     => ->{ @ctl.reorder_selected(-1); @tail_autosaver.edited },
+          "reorder-down"   => ->{ @ctl.reorder_selected(1); @tail_autosaver.edited },
           "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
           "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
           "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
@@ -746,8 +857,7 @@ module Burl
               # nothing else clears it.
               @wrap_dropdown_open = false
             end
-            @file_menu.close if @mode == Mode::FileMenu
-            close_file_browser! if @mode == Mode::OpenDatabase
+            close_file_browser! if @mode == Mode::FileBrowser
             # `Mode::Find` needs no cleanup branch of its own, and that
             # is a property of the mode rather than an omission: the
             # query is cleared on the way *in* (see `#open_find!` for
@@ -867,9 +977,13 @@ module Burl
             @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
             nil
           },
+          # The five entries that lead to the file browser. Each closes
+          # the dropdown and opens the one panel with a different purpose
+          # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about
+          # them differs, which is the point of there being one panel.
           "open-database" => ->{
             @file_menu.close
-            open_file_browser!
+            open_file_browser!(BrowsePurpose::OpenDatabase)
             nil
           },
           # Starts over against a brand-new database that has never been
@@ -907,6 +1021,38 @@ module Burl
             reset_to!(Notes.new(fresh.db), fresh)
             nil
           },
+          # "New database...": the menu's own way to reach the same
+          # destination as `"new-empty-database"` above, but via a real
+          # path the user picks instead of an in-memory placeholder --
+          # see `BrowsePurpose::NewDatabase` (`app_file_menu.cr`) for
+          # why these are two verbs, not one.
+          "new-database" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::NewDatabase)
+            nil
+          },
+          "save-copy" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::SaveCopy)
+            nil
+          },
+          "export-sql" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportSql)
+            nil
+          },
+          "export-markdown" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportMarkdown)
+            nil
+          },
+          # "Save" / Ctrl+S. One entry, two callers, no second save path
+          # -- see `#save_now!` for why this one does not go through
+          # `#update`'s announce-then-write delay.
+          "save" => ->{
+            @file_menu.close
+            save_now!
+          },
           # Sets a flag the frame loop reads; it does *not* call
           # `Raylib.close_window` (see `quit_requested?`). The actual
           # flush/save/close is `#shutdown!`, which runs once after the
@@ -942,12 +1088,20 @@ module Burl
           "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
 
           # The file browser's own verbs. Keyboard (arrows/Enter in
-          # `update_open_database`), the Nuklear buttons, and a scripted
+          # `update_file_browser`), the Nuklear buttons, and a scripted
           # step all go through these three rather than each poking
           # `FileBrowser` directly.
           "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
           "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
           "browse-open" => ->{ activate_browser_selection; nil },
+          # ...and the verb the other four purposes confirm with: write
+          # the new database/copy/export into the directory on screen.
+          # Separate from `"browse-open"` because they are separate
+          # gestures (Enter walks into a folder, Ctrl+Enter or the button
+          # writes) -- and because being a named action is what lets a
+          # render scenario reach the written state at all, the same
+          # reason every other entry here is one.
+          "browse-confirm" => ->{ confirm_browse_destination; nil },
 
           # Not a keybinding — a harness convenience, so a scenario can
           # reach a deep tree without spelling out a long path of arrow
@@ -1435,8 +1589,8 @@ module Burl
           update_context_menu
         when Mode::FileMenu
           update_file_menu
-        when Mode::OpenDatabase
-          update_open_database
+        when Mode::FileBrowser
+          update_file_browser
         when Mode::Find
           update_find
         else
@@ -1490,8 +1644,22 @@ module Burl
         # the note on `build_actions`. Anything reachable only by a
         # direct call here is unreachable from a render scenario, and so
         # goes unverified.
-        @actions["up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["down"].call if Raylib::KeyboardKey::Down.pressed?
+        #
+        # Alt turns the vertical arrows from "move the cursor" into
+        # "move the row" (mockup rev 2, frame 7), so it has to be read
+        # before them rather than beside them -- these four `if`s are
+        # deliberately independent rather than an `elsif` chain (two
+        # arrows pressed in one frame both count), so an Alt+Up that
+        # also fell through to `"up"` would reorder the row *and* walk
+        # off it in the same frame.
+        #
+        # Alt+Left/Alt+Right stay plain collapse/expand: the mockup
+        # reserves Alt+Left for "go back" through followed links, which
+        # is D7 work that does not exist yet, and binding half of a
+        # navigation pair now would be worse than binding neither.
+        alt = @alt_down.call
+        @actions[alt ? "reorder-up" : "up"].call if Raylib::KeyboardKey::Up.pressed?
+        @actions[alt ? "reorder-down" : "down"].call if Raylib::KeyboardKey::Down.pressed?
         @actions["left"].call if Raylib::KeyboardKey::Left.pressed?
         @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
 
@@ -1550,10 +1718,27 @@ module Burl
             # one `if` chain is what makes the keyboard model readable in
             # one place.
             @actions["find"].call
+            # The four file verbs the mockup's keyboard model gives a
+            # chord (frame 7). `"open-database"` and `"quit"` already
+            # existed and were reachable only through the menu; this is
+            # a second caller for each, not a second implementation --
+            # which is the whole reason they were in `@actions` rather
+            # than in the menu's own click handler.
+          elsif Raylib::KeyboardKey::S.pressed?
+            @actions["save"].call
+          elsif Raylib::KeyboardKey::O.pressed?
+            @actions["open-database"].call
+          elsif Raylib::KeyboardKey::N.pressed?
+            @actions["new-database"].call
+          elsif Raylib::KeyboardKey::Q.pressed?
+            @actions["quit"].call
           end
         else
           if Raylib::KeyboardKey::Enter.pressed?
-            @actions["create-sibling"].call
+            # Shift+Enter is "new child" (mockup frame 7), the binding
+            # `"create-child"` had been waiting for since the right-click
+            # menu introduced it.
+            @actions[@shift_down.call ? "create-child" : "create-sibling"].call
           elsif Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed?
             @actions["delete"].call
           elsif Raylib::KeyboardKey::Tab.pressed?

@@ -1,4 +1,5 @@
 require "./burl/zip_writer"
+require "./burl/sql_export"
 require "./burl/database"
 require "./burl/note"
 require "./burl/notes"

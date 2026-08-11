@@ -171,6 +171,157 @@ describe Burl::UI::EditController do
     end
   end
 
+  # Alt-Up / Alt-Down. Three siblings rather than two throughout, because
+  # two cannot tell "swapped with the neighbour" apart from "moved to the
+  # end of the list" -- the middle row passing exactly one of its
+  # neighbours is the assertion.
+  it "moves the selected row up past its previous sibling (Alt-Up)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      notes.create(root.id, "C", sort_key: 3.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(-1)
+
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "B", "A", "C"])
+      notes.find(b.id).try(&.parent_id).should eq(root.id)
+      ctl.tree.selected_row.try(&.item.id).should eq(b.id)
+    end
+  end
+
+  it "moves the selected row down past its next sibling (Alt-Down)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      notes.create(root.id, "C", sort_key: 3.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(1)
+
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "C", "B"])
+      ctl.tree.selected_row.try(&.item.id).should eq(b.id)
+    end
+  end
+
+  it "reorders root notes too, where the sibling list has no parent" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "First", sort_key: 1.0)
+      second = notes.create(nil, "Second", sort_key: 2.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(second.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(-1)
+
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Second", "First"])
+      notes.find(second.id).try(&.parent_id).should be_nil
+    end
+  end
+
+  # The boundaries, both of which have a specific way of going wrong:
+  # Crystal's `Array#[]?` counts a negative index from the *end*, so an
+  # unguarded `siblings[idx - 1]?` at the top of the list would swap the
+  # first row with the last one instead of doing nothing.
+  it "does nothing reordering the first sibling up" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A", sort_key: 1.0)
+      notes.create(root.id, "B", sort_key: 2.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(a.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(-1)
+
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "B"])
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  it "does nothing reordering the last sibling down" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(1)
+
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "B"])
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  it "does nothing reordering with no selection" do
+    with_test_db do |db|
+      ctl = controller_over(db)
+      ctl.reorder_selected(1)
+      ctl.can_undo?.should be_false
+    end
+  end
+
+  it "reorders past a sibling without disturbing that sibling's own children" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      a = notes.create(root.id, "A", sort_key: 1.0)
+      notes.create(a.id, "A's child")
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.expand(a.id)
+      tree.select_item(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(-1)
+
+      # B jumps the whole of A, subtree included -- reordering siblings
+      # moves a branch, not a visible row.
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "B", "A", "A's child"])
+    end
+  end
+
+  it "undoes and redoes a reorder, restoring the original sibling order" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B", sort_key: 2.0)
+      notes.create(root.id, "C", sort_key: 3.0)
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(b.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.reorder_selected(1)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "C", "B"])
+
+      ctl.undo
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "B", "C"])
+
+      ctl.redo
+      ctl.tree.visible_rows.map(&.item.title).should eq(["Root", "A", "C", "B"])
+    end
+  end
+
   it "moves the selected row and keeps it selected, even across a reorder" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
