@@ -1,0 +1,382 @@
+require "compress/zlib"
+require "digest/sha256"
+require "./attachment"
+
+module Burl
+  # Add/list/open/remove over `schema.sql`'s three attachment shapes
+  # (ADR-0011's two embedded tiers plus `shortcuts`), the same way `Notes`
+  # is add/list/move/remove over `notes` -- one class per domain concern,
+  # taking the same `DB::Database` every caller already has. Each method
+  # here is a transcription of one query in `backend/db/queries.sql`, in
+  # the same order and with the same caveats; if `queries.sql` changes,
+  # change this to match, not the other way around.
+  #
+  # ## Which tier a file lands in, and who decides
+  #
+  # Two independent boundaries, deliberately kept apart:
+  #
+  # - **link vs. embed** is a *preference*, so its threshold is a caller
+  #   parameter (`#add_file`'s `link_threshold_mb`), read by the UI from
+  #   `Settings` and passed down. This class never reads `Settings`, for
+  #   the same layering reason `Notes` doesn't: the backend must stay
+  #   usable without a UI.
+  # - **tier 1 vs. tier 2** is a *fact about the schema* -- `sqlar`'s own
+  #   `CHECK (sz <= 67108864)` -- so it is `SQLAR_MAX_BYTES` here, not a
+  #   parameter. Nothing about a user preference can move it.
+  #
+  # ## Compression
+  #
+  # `Compress::Zlib`, never `Compress::Deflate`, and the difference is not
+  # cosmetic. `Compress::Deflate::Writer` opens zlib with a *negative*
+  # window size (`deflateInit2(..., -MAX_BITS, ...)`, read in the stdlib
+  # source, not assumed), which is zlib's way of asking for raw RFC-1951
+  # DEFLATE: no header, no checksum trailer. SQLite's own
+  # `sqlar_uncompress()` -- what the stock `sqlite3 file.burl -A x`
+  # extractor calls, and the entire point of storing tier 1 in true sqlar
+  # layout -- calls `uncompress()`, which expects RFC-1950 zlib-wrapped
+  # DEFLATE. `Compress::Zlib::Writer` is the wrapped one (it writes the
+  # CMF/FLG header and the Adler-32 trailer around exactly that same
+  # deflate stream). Using the raw form would round-trip perfectly inside
+  # burl and silently break the "recoverable with zero burl code" promise
+  # schema.sql makes for this tier -- which is why `attachments_spec.cr`
+  # proves it by shelling out to the real `sqlite3` binary rather than
+  # trusting a Crystal-side round trip.
+  #
+  # Tier 2 uses the same zlib wrapping per chunk, for the analogous
+  # reason one tier down the recovery ladder: ADR-0011 documents tier-2
+  # recovery as a short Python `sqlite3` + `zlib` snippet, and
+  # `zlib.decompress(chunk)` with no arguments is the zlib-wrapped form.
+  # Per *chunk*, not one stream across the whole file, so a reader can
+  # inflate chunk N without walking the N-1 before it (the random access
+  # ADR-0011 names as a benefit of chunking at all).
+  class Attachments
+    # Raised by `#open_bytes` for a `Shortcut`: there are no bytes in the
+    # database to open. Its caller wants `Attachment#external_path` and
+    # the OS's default handler instead, which is a different action, not a
+    # recoverable form of this one.
+    #
+    # This is the only nested exception here, and that is deliberate. The
+    # other candidates are all already enforced by the schema and are
+    # better left to it, exactly as `Notes#set_format` leaves `format` to
+    # its CHECK: oversized tier-1 blobs raise on `sqlar`'s
+    # `CHECK (sz <= 67108864)`, a duplicate attachment raises on the
+    # relevant primary key, and a bad `codec` raises on `files`' CHECK.
+    # Tier 2 has no ceiling to check at all -- "arbitrarily large,
+    # chunked" is the design, and inventing a limit to raise about would
+    # be inventing a constraint burl does not have.
+    class NotEmbeddedError < Exception
+      def initialize(filename : String)
+        super("#{filename} is a shortcut, not an embedded attachment; use its external_path")
+      end
+    end
+
+    # `sqlar`'s own ceiling, from schema.sql's `CHECK (sz <= 67108864)` --
+    # 64 MiB, measured on the *original* bytes (`sz`), not the stored
+    # ones. At or below this, a file is one tier-1 blob; above it, tier 2.
+    SQLAR_MAX_BYTES = 67_108_864_i64
+
+    # How much of a tier-2 file goes in one `file_chunks` row. 1 MiB is
+    # small enough that inflating a single chunk to seek into a large
+    # attachment stays cheap, and large enough that a 1 GiB file is ~1000
+    # rows rather than ~4000. Nothing in the schema constrains it: it is
+    # written into each row's `seq`, so changing it later only affects
+    # newly stored files, and old ones keep reading back correctly.
+    CHUNK_BYTES = 1_048_576
+
+    # `mode`'s schema default spelled out, for `RETURNING`-free clarity:
+    # 33188 = 0100644, a regular file, rw-r--r--. Not passed on insert
+    # (the column defaults to it); named here so the one place that cares
+    # -- a reader wondering what `sqlite3 -A x` will chmod the extracted
+    # file to -- has something to read.
+    SQLAR_MODE = 33188
+
+    # Every `RETURNING`/`SELECT` in this class hands back the same nine
+    # columns in the same order, which is what lets one
+    # `Attachment.from_result_set` read all three storage shapes: kind,
+    # note_id, filename, mime, size, created_at, file_id, shortcut_id,
+    # external_path. The literals fill in the columns a given table simply
+    # does not have -- `shortcuts` has no size, `sqlar` has no file id --
+    # rather than each kind getting its own reader to keep in sync.
+    #
+    # Same shape and same reason as `Notes::RETURNING_NOTE`: the column
+    # list is written once, next to the struct that reads it positionally.
+    RETURNING_SQLAR = "RETURNING 'sqlar', note_id, filename, mime_type, sz, created_at, " \
+                      "NULL, NULL, NULL"
+
+    RETURNING_SHORTCUT = "RETURNING 'shortcut', note_id, filename, NULL, NULL, created_at, " \
+                         "NULL, id, external_path"
+
+    def initialize(@db : DB::Database)
+    end
+
+    # Attaches the file at `path` to `note_id`, choosing between linking
+    # and embedding by `link_threshold_mb` -- the settings-driven entry
+    # point (docs/design/mockups.html rev 2's "Link instead above [N] MB"),
+    # and the one method here that touches the filesystem.
+    #
+    # Strictly above the threshold links; at or below it embeds. MB means
+    # MiB (1024 * 1024), matching both `sqlar`'s own 64 MiB ceiling and
+    # `Burl::UI::Footer.human_size`, so a file the footer calls "3.0 MB"
+    # is the same 3.0 MB the threshold compares against.
+    #
+    # Above the threshold this never reads the file: it stats it, records
+    # the path, and returns. That is the whole point of the tier, and it
+    # is also why this is a separate method from `#add` rather than an
+    # optional path parameter on it -- `#add` takes the bytes it is going
+    # to store, and a signature that took both bytes and a path would be
+    # asking every caller to read a 4 GiB file into memory to be told burl
+    # was only ever going to store its name.
+    def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
+                 mime : String? = nil, filename : String = File.basename(path)) : Attachment
+      if File.size(path) > link_threshold_mb.to_i64 * 1024 * 1024
+        add_shortcut(note_id, path, filename)
+      else
+        add(note_id, filename, File.open(path, &.getb_to_end), mime)
+      end
+    end
+
+    # Embeds `bytes` under `note_id`, in whichever tier the schema allows
+    # for that size (see `SQLAR_MAX_BYTES`). The caller that already has
+    # the bytes in hand -- a paste, a generated export -- uses this
+    # directly; the one that has a path uses `#add_file`.
+    #
+    # Attaching the same `filename` to the same note twice raises out of
+    # SQLite on `sqlar`'s primary key (and, in tier 2, on `note_files`'),
+    # rather than being silently ignored or silently duplicated. That is
+    # the schema being the validator, the same call `Notes#set_format`
+    # makes; a UI that wants "replace" asks for `#remove` first.
+    def add(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      if bytes.size <= SQLAR_MAX_BYTES
+        add_sqlar(note_id, filename, bytes, mime)
+      else
+        add_chunked(note_id, filename, bytes, mime)
+      end
+    end
+
+    # Tier 1: one whole-file blob in `sqlar`, true sqlar layout.
+    #
+    # `sz` is the *original* size and `data` is the zlib-compressed form
+    # -- unless compressing made it bigger (already-compressed formats:
+    # JPEG, PNG, zip), in which case the raw bytes go in as-is and `sz`
+    # equals `length(data)`. That "equal means stored" convention is not
+    # burl's invention: it is exactly what `sqlar_uncompress()` tests, so
+    # matching it is what makes the stock shell's extractor read these
+    # rows without knowing burl exists.
+    #
+    # Public, though `#add` normally picks it: forcing a tier is a
+    # legitimate thing for a caller to do, and it is also how
+    # `attachments_spec.cr` exercises tier 2 without a 64 MiB fixture.
+    def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      compressed = deflate(bytes)
+      data = compressed.size < bytes.size ? compressed : bytes
+      @db.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data) { |rs| Attachment.from_result_set(rs) }
+        INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
+        VALUES (:name, :note_id, :filename, :mime_type, :sz, :data)
+        #{RETURNING_SQLAR}
+        SQL
+    end
+
+    # Tier 2: `files` + `file_chunks`, referenced by a `note_files` row.
+    #
+    # Content-hash deduped for real, not just schema-capable-of-dedup: the
+    # SHA-256 of the raw bytes is looked up first, and an existing `files`
+    # row means nothing is re-stored -- only the `note_files` row that
+    # references it. Two notes attaching the same 200 MiB video cost 200
+    # MiB once.
+    #
+    # The whole write is one `DB::Database#transaction`, the first in this
+    # codebase to need one: `files` + N `file_chunks` + `note_files` is
+    # three statement kinds, and a half-written file (chunks with no
+    # `files` row, or a `files` row with no chunks) is exactly the state
+    # `#open_bytes` could not distinguish from a truncated file. Every
+    # statement inside goes through `tx.connection`, not `@db` -- `@db`
+    # would check out a *second* pooled connection, which would neither
+    # join this transaction nor, for a `Database.in_memory` database
+    # (whose pool is pinned to one connection on purpose), succeed at all.
+    def add_chunked(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
+      hash = Digest::SHA256.hexdigest(bytes)
+      attachment = nil.as(Attachment?)
+
+      @db.transaction do |tx|
+        cnn = tx.connection
+        existing = cnn.query_one?(
+          "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
+          hash, as: {Int64, String, String?, Int64})
+
+        if existing
+          file_id, stored_name, stored_mime, size_raw = existing
+        else
+          chunks = chunk(bytes)
+          compressed = chunks.map { |c| deflate(c) }
+          # One codec for the whole file, because `files.codec` is one
+          # column for the whole file: compression "helped" only if it
+          # helped in total, and a mixed file would have no honest value
+          # to write here.
+          stored_total = compressed.sum(&.size)
+          use_deflate = stored_total < bytes.size
+          stored = use_deflate ? compressed : chunks
+
+          file_id = cnn.scalar(<<-SQL, hash, filename, mime, bytes.size, use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored").as(Int64)
+            INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+            VALUES (:content_hash, :name_hint, :mime, :size_raw, :size_stored, :codec)
+            RETURNING id
+            SQL
+
+          stored.each_with_index do |data, seq|
+            cnn.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data)",
+              file_id, seq, data
+          end
+
+          stored_name, stored_mime, size_raw = filename, mime, bytes.size.to_i64
+        end
+
+        # `RETURNING created_at` only: SQLite forbids subqueries in a
+        # RETURNING clause, so the filename/size half of the row -- which
+        # lives in `files`, not here -- is carried in Crystal from the
+        # values just written (or just read back, on the dedup path)
+        # rather than re-SELECTed.
+        created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
+          INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
+          RETURNING created_at
+          SQL
+
+        attachment = Attachment.new(
+          kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
+          mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
+      end
+
+      attachment.not_nil!
+    end
+
+    # A path outside the `.burl` file, recorded and nothing else -- myBase's
+    # Alt-drag shortcut, reached here by exceeding `#add_file`'s threshold.
+    # Nothing is copied and nothing is verified: the path is not read, not
+    # stat'd, and not required to exist, which is what makes this cheap for
+    # the multi-gigabyte files it exists for and what makes a shortcut able
+    # to dangle later.
+    def add_shortcut(note_id : Int64, external_path : String,
+                     filename : String = File.basename(external_path)) : Attachment
+      @db.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
+        INSERT INTO shortcuts (note_id, filename, external_path)
+        VALUES (:note_id, :filename, :external_path)
+        #{RETURNING_SHORTCUT}
+        SQL
+    end
+
+    # Every attachment of `note_id`, all three storage shapes in one list,
+    # ordered by filename so the CONTEXT column's ATTACHMENTS section has a
+    # stable order across refreshes regardless of which table a row is in.
+    #
+    # A SQL `UNION ALL` rather than three queries concatenated in Crystal:
+    # the ordering has to be across the whole list, not within each tier,
+    # and doing it here keeps `Attachment.from_result_set`'s one column
+    # order the single description of what a row looks like. `:note_id`
+    # appears three times but binds once -- see the note atop
+    # backend/db/queries.sql.
+    def list(note_id : Int64) : Array(Attachment)
+      rows(<<-SQL, note_id)
+        SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
+               created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
+        FROM sqlar WHERE note_id = :note_id
+        UNION ALL
+        SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+               nf.created_at, f.id, NULL, NULL
+        FROM note_files nf JOIN files f ON f.id = nf.file_id
+        WHERE nf.note_id = :note_id
+        UNION ALL
+        SELECT 'shortcut', note_id, filename, NULL, NULL,
+               created_at, NULL, id, external_path
+        FROM shortcuts WHERE note_id = :note_id
+        ORDER BY filename
+        SQL
+    end
+
+    # The original bytes of an embedded attachment, decompressed.
+    #
+    # Raises `NotEmbeddedError` for a `Shortcut` rather than returning nil:
+    # a shortcut is not an attachment whose bytes happen to be missing, it
+    # is a different kind of thing, and its caller has a different action
+    # to take (launch `Attachment#external_path`). A nil return would push
+    # that distinction into a nil check at every call site and lose the
+    # reason for it; `Attachment#embedded?` is there for callers that want
+    # to ask before calling.
+    def open_bytes(attachment : Attachment) : Bytes
+      case attachment.kind
+      in Attachment::Kind::Sqlar    then sqlar_bytes(attachment.sqlar_name)
+      in Attachment::Kind::Chunked  then chunked_bytes(attachment.file_id.not_nil!)
+      in Attachment::Kind::Shortcut then raise NotEmbeddedError.new(attachment.filename)
+      end
+    end
+
+    # Detaches `attachment` from its note.
+    #
+    # Tier 2 deletes only the `note_files` row: schema.sql's
+    # `note_files_gc_delete` trigger drops the `files` row (and its chunks,
+    # by `ON DELETE CASCADE`) if and only if that was the last reference,
+    # which is the one behaviour a Crystal-side delete could not get right
+    # -- it would either race the trigger or destroy a blob another note
+    # is still using.
+    def remove(attachment : Attachment) : Nil
+      case attachment.kind
+      in Attachment::Kind::Sqlar
+        @db.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name
+      in Attachment::Kind::Chunked
+        @db.exec "DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id",
+          attachment.note_id, attachment.file_id
+      in Attachment::Kind::Shortcut
+        @db.exec "DELETE FROM shortcuts WHERE id = :id", attachment.shortcut_id
+      end
+    end
+
+    # `length(data) = sz` is sqlar's own "stored, not compressed" marker
+    # (see `#add_sqlar`), and reading it the same way the extension does
+    # is what keeps a blob written by burl and one written by the stock
+    # `sqlite3 -A c` command mutually readable.
+    private def sqlar_bytes(name : String) : Bytes
+      size, data = @db.query_one("SELECT sz, data FROM sqlar WHERE name = :name", name,
+        as: {Int64, Bytes})
+      data.size == size ? data : inflate(data)
+    end
+
+    private def chunked_bytes(file_id : Int64) : Bytes
+      codec, size_raw = @db.query_one("SELECT codec, size_raw FROM files WHERE id = :id", file_id,
+        as: {String, Int64})
+      out = IO::Memory.new(size_raw)
+      @db.query("SELECT data FROM file_chunks WHERE file_id = :file_id ORDER BY seq", file_id) do |rs|
+        rs.each do
+          data = rs.read(Bytes)
+          out.write(codec == "deflate" ? inflate(data) : data)
+        end
+      end
+      out.to_slice
+    end
+
+    private def chunk(bytes : Bytes) : Array(Bytes)
+      out = [] of Bytes
+      offset = 0
+      while offset < bytes.size
+        out << bytes[offset, Math.min(CHUNK_BYTES, bytes.size - offset)]
+        offset += CHUNK_BYTES
+      end
+      out
+    end
+
+    # RFC 1950 (zlib-wrapped), never RFC 1951 (raw) -- see this class's own
+    # header for why that distinction is the whole ballgame here.
+    private def deflate(bytes : Bytes) : Bytes
+      io = IO::Memory.new
+      Compress::Zlib::Writer.open(io) { |writer| writer.write(bytes) }
+      io.to_slice
+    end
+
+    private def inflate(bytes : Bytes) : Bytes
+      Compress::Zlib::Reader.open(IO::Memory.new(bytes)) { |reader| reader.getb_to_end }
+    end
+
+    private def rows(sql : String, *args) : Array(Attachment)
+      attachments = [] of Attachment
+      @db.query(sql, *args) { |rs| rs.each { attachments << Attachment.from_result_set(rs) } }
+      attachments
+    end
+  end
+end
