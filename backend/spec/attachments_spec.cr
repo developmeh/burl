@@ -1,0 +1,359 @@
+require "./spec_helper"
+
+# Bytes that compress well (long runs) and bytes that do not (a pseudo-
+# random stream), because the two take different paths through both
+# storage tiers -- `sqlar`'s "store as-is when compression didn't help"
+# convention and `files.codec = 'stored'` are only reached by the latter,
+# and only the former ever exercises the inflate path on read.
+private def compressible_bytes(size : Int32 = 20_000) : Bytes
+  Bytes.new(size) { |i| (i % 7).to_u8 }
+end
+
+private def incompressible_bytes(size : Int32 = 20_000) : Bytes
+  random = Random.new(1234) # seeded: a failing spec must fail the same way twice
+  Bytes.new(size) { random.rand(256).to_u8 }
+end
+
+private def count(db, table : String) : Int64
+  db.db.scalar("SELECT COUNT(*) FROM #{table}").as(Int64)
+end
+
+describe Burl::Attachments do
+  it "embeds a small file as a tier-1 sqlar blob, compressed, with sz the original size" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = compressible_bytes
+      attachment = attachments.add(note.id, "notes.txt", bytes, "text/plain")
+
+      attachment.kind.should eq(Burl::Attachment::Kind::Sqlar)
+      attachment.filename.should eq("notes.txt")
+      attachment.mime.should eq("text/plain")
+      attachment.size.should eq(bytes.size)
+      attachment.file_id.should be_nil
+      attachment.external_path.should be_nil
+      attachment.sqlar_name.should eq("notes/#{note.id}/notes.txt")
+
+      # `sz` is the original size and `data` is smaller than it -- the
+      # compression actually happened, rather than "it round-tripped" being
+      # true trivially because nothing was compressed.
+      sz, stored = db.db.query_one("SELECT sz, length(data) FROM sqlar WHERE name = :name",
+        attachment.sqlar_name, as: {Int64, Int64})
+      sz.should eq(bytes.size)
+      stored.should be < sz
+
+      # Read back through `#list`'s SELECT as well as `add`'s RETURNING:
+      # the two produce this struct by different routes and have disagreed
+      # on a column's type before in this codebase (see
+      # `Notes::RETURNING_NOTE`'s CAST comment).
+      attachments.list(note.id).should eq([attachment])
+    end
+  end
+
+  it "stores incompressible tier-1 bytes as-is, per sqlar's own length(data) = sz convention" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = incompressible_bytes
+      attachment = attachments.add(note.id, "random.bin", bytes)
+
+      sz, stored = db.db.query_one("SELECT sz, length(data) FROM sqlar WHERE name = :name",
+        attachment.sqlar_name, as: {Int64, Int64})
+      # Equal is exactly what `sqlar_uncompress()` reads as "not
+      # compressed"; anything larger than `sz` here would mean burl had
+      # stored a compressed blob that made the file bigger.
+      stored.should eq(sz)
+      attachments.open_bytes(attachment).should eq(bytes)
+    end
+  end
+
+  it "round-trips both tiers byte-for-byte through open_bytes, compressed or stored" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      {"compressible"   => compressible_bytes(3_000_000),
+       "incompressible" => incompressible_bytes(3_000_000)}.each do |name, bytes|
+        tier1 = attachments.add(note.id, "#{name}-1.bin", bytes)
+        tier2 = attachments.add_chunked(note.id, "#{name}-2.bin", bytes)
+
+        tier1.kind.should eq(Burl::Attachment::Kind::Sqlar)
+        tier2.kind.should eq(Burl::Attachment::Kind::Chunked)
+        # Bigger than CHUNK_BYTES on purpose: a single-chunk file would
+        # never prove the chunks come back in `seq` order.
+        db.db.scalar("SELECT COUNT(*) FROM file_chunks WHERE file_id = :id", tier2.file_id)
+          .as(Int64).should be > 1
+
+        attachments.open_bytes(tier1).should eq(bytes)
+        attachments.open_bytes(tier2).should eq(bytes)
+      end
+
+      # ...and the codec column says which of the two paths tier 2 took.
+      codecs = [] of String
+      db.db.query("SELECT codec FROM files ORDER BY id") { |rs| rs.each { codecs << rs.read(String) } }
+      codecs.should eq(["deflate", "stored"])
+    end
+  end
+
+  it "routes a file past sqlar's own 64 MiB CHECK to tier 2, and refuses to force it into tier 1" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      # Zeroed, so this stays a cheap spec: 64 MiB + 1 compresses to a few
+      # KB, and what is under test is the routing decision and the CHECK,
+      # not compression ratios.
+      too_big = Bytes.new(Burl::Attachments::SQLAR_MAX_BYTES.to_i + 1)
+      attachments.add(note.id, "huge.bin", too_big).kind.should eq(Burl::Attachment::Kind::Chunked)
+      count(db, "sqlar").should eq(0)
+
+      # Forcing tier 1 hits schema.sql's `CHECK (sz <= 67108864)` -- the
+      # schema is the validator, so there is no Crystal-side check to
+      # duplicate it (the same division `Notes#set_format` keeps).
+      expect_raises(SQLite3::Exception) { attachments.add_sqlar(note.id, "huge.bin", too_big) }
+
+      # ...and exactly at the ceiling is tier 1, matching the CHECK's `<=`.
+      attachments.add(note.id, "exact.bin", Bytes.new(Burl::Attachments::SQLAR_MAX_BYTES.to_i))
+        .kind.should eq(Burl::Attachment::Kind::Sqlar)
+    end
+  end
+
+  it "dedups tier-2 content by hash: one files row, one set of chunks, two note_files rows" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      one = notes.create(nil, "One")
+      two = notes.create(nil, "Two")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = incompressible_bytes(2_000_000)
+      first = attachments.add_chunked(one.id, "report.pdf", bytes)
+      chunks_after_first = count(db, "file_chunks")
+      second = attachments.add_chunked(two.id, "same-report.pdf", bytes)
+
+      second.file_id.should eq(first.file_id)
+      count(db, "files").should eq(1)
+      count(db, "note_files").should eq(2)
+      count(db, "file_chunks").should eq(chunks_after_first) # nothing re-stored
+
+      # Both notes read the same content back.
+      attachments.open_bytes(second).should eq(bytes)
+      # The second note's display name is the first's `name_hint`: dedup
+      # means one `files` row, and `note_files` has no filename of its own
+      # (documented on `Attachment#filename`, and asserted here so a later
+      # schema change that fixes it fails this spec loudly).
+      attachments.list(two.id).map(&.filename).should eq(["report.pdf"])
+    end
+  end
+
+  it "links instead of embedding above the caller's threshold, copying no bytes" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      with_scratch_path(".bin") do |path|
+        File.write(path, Bytes.new(2 * 1024 * 1024))
+        attachment = attachments.add_file(note.id, path, link_threshold_mb: 1)
+
+        attachment.kind.should eq(Burl::Attachment::Kind::Shortcut)
+        attachment.filename.should eq(File.basename(path))
+        attachment.external_path.should eq(path)
+        attachment.size.should be_nil # `shortcuts` stores no size
+        attachment.shortcut_id.should_not be_nil
+        count(db, "sqlar").should eq(0)
+        count(db, "files").should eq(0)
+
+        attachments.list(note.id).should eq([attachment])
+      end
+    end
+  end
+
+  it "embeds a file exactly at the threshold, and links the one byte above it" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      with_scratch_path(".bin") do |at|
+        with_scratch_path(".bin") do |above|
+          File.write(at, Bytes.new(1024 * 1024))
+          File.write(above, Bytes.new(1024 * 1024 + 1))
+
+          attachments.add_file(note.id, at, link_threshold_mb: 1).kind
+            .should eq(Burl::Attachment::Kind::Sqlar)
+          attachments.add_file(note.id, above, link_threshold_mb: 1).kind
+            .should eq(Burl::Attachment::Kind::Shortcut)
+        end
+      end
+    end
+  end
+
+  it "reads a real file's bytes verbatim, binary included" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = Bytes[0, 255, 10, 13, 0, 0x80, 0xFE, 26, 0]
+      with_scratch_path(".bin") do |path|
+        File.write(path, bytes)
+        attachment = attachments.add_file(note.id, path, link_threshold_mb: 64, mime: "application/octet-stream")
+        attachments.open_bytes(attachment).should eq(bytes)
+      end
+    end
+  end
+
+  it "lists all three storage shapes for one note, ordered by filename" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Root")
+      other = notes.create(nil, "Other")
+      attachments = Burl::Attachments.new(db.db)
+
+      attachments.add(note.id, "c-small.txt", compressible_bytes(100))
+      attachments.add_chunked(note.id, "b-large.bin", compressible_bytes(100))
+      attachments.add_shortcut(note.id, "/mnt/media/a-movie.mkv")
+      attachments.add(other.id, "z-elsewhere.txt", compressible_bytes(100))
+
+      listed = attachments.list(note.id)
+      listed.map(&.filename).should eq(["a-movie.mkv", "b-large.bin", "c-small.txt"])
+      listed.map(&.kind).should eq([Burl::Attachment::Kind::Shortcut,
+                                    Burl::Attachment::Kind::Chunked,
+                                    Burl::Attachment::Kind::Sqlar])
+      listed.map(&.embedded?).should eq([false, true, true])
+      attachments.list(other.id).map(&.filename).should eq(["z-elsewhere.txt"])
+    end
+  end
+
+  it "raises rather than inventing bytes for a shortcut" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      shortcut = attachments.add_shortcut(note.id, "/mnt/media/movie.mkv")
+
+      expect_raises(Burl::Attachments::NotEmbeddedError, "movie.mkv") do
+        attachments.open_bytes(shortcut)
+      end
+    end
+  end
+
+  it "refuses a second attachment of the same filename on the same note" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      bytes = compressible_bytes(100)
+
+      attachments.add(note.id, "dup.txt", bytes)
+      # sqlar's own `name TEXT PRIMARY KEY`, not a Crystal-side check.
+      expect_raises(SQLite3::Exception) { attachments.add(note.id, "dup.txt", bytes) }
+      # ...and the same shape one tier up, on `note_files`' primary key.
+      attachments.add_chunked(note.id, "dup2.bin", bytes)
+      expect_raises(SQLite3::Exception) { attachments.add_chunked(note.id, "dup2.bin", bytes) }
+    end
+  end
+
+  it "removes a tier-1 blob and a shortcut by their own rows" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      blob = attachments.add(note.id, "gone.txt", compressible_bytes(100))
+      shortcut = attachments.add_shortcut(note.id, "/mnt/media/gone.mkv")
+
+      attachments.remove(blob)
+      count(db, "sqlar").should eq(0)
+      attachments.list(note.id).map(&.filename).should eq(["gone.mkv"])
+
+      attachments.remove(shortcut)
+      count(db, "shortcuts").should eq(0)
+      attachments.list(note.id).should be_empty
+    end
+  end
+
+  it "removes a tier-2 reference and lets the GC trigger drop the file with the last one" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      one = notes.create(nil, "One")
+      two = notes.create(nil, "Two")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = compressible_bytes(2_000_000)
+      first = attachments.add_chunked(one.id, "shared.bin", bytes)
+      second = attachments.add_chunked(two.id, "shared-too.bin", bytes)
+
+      attachments.remove(first)
+      count(db, "note_files").should eq(1)
+      # Still referenced: the trigger must NOT have fired, or the other
+      # note's attachment would have been destroyed under it.
+      count(db, "files").should eq(1)
+      attachments.open_bytes(second).should eq(bytes)
+
+      attachments.remove(second)
+      count(db, "note_files").should eq(0)
+      count(db, "files").should eq(0)       # note_files_gc_delete
+      count(db, "file_chunks").should eq(0) # ...and files' ON DELETE CASCADE
+    end
+  end
+
+  it "loses every attachment shape with the note itself, GC trigger included" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Doomed")
+      attachments = Burl::Attachments.new(db.db)
+
+      attachments.add(note.id, "small.txt", compressible_bytes(100))
+      attachments.add_chunked(note.id, "large.bin", compressible_bytes(2_000_000))
+      attachments.add_shortcut(note.id, "/mnt/media/movie.mkv")
+
+      notes.delete(note.id)
+
+      count(db, "sqlar").should eq(0)
+      count(db, "shortcuts").should eq(0)
+      count(db, "note_files").should eq(0)
+      # The cascade deletes `note_files`; the trigger on it is what
+      # collects the now-unreferenced blob (schema.sql says SQLite fires
+      # AFTER triggers on FK-action deletes -- this is that claim, run).
+      count(db, "files").should eq(0)
+      count(db, "file_chunks").should eq(0)
+    end
+  end
+
+  # The one spec here that leaves Crystal. Everything above proves burl
+  # can read what burl wrote, which is exactly what a `Compress::Deflate`
+  # (raw, RFC 1951) implementation would also have proved -- and it would
+  # have been unreadable by the stock tooling, silently breaking the
+  # "recoverable with zero burl code" promise schema.sql and the lean
+  # tail's own README both make for tier 1. So: write a real attachment
+  # into a real `.burl`, save it (so the file on disk is the actual
+  # polyglot, ZIP tail and all), then run the literal command the README
+  # advertises -- `sqlite3 file.burl -A x` -- as a real subprocess and
+  # compare the bytes it drops on the filesystem.
+  it "extracts a tier-1 attachment with the stock sqlite3 shell's own archive extractor" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      bytes = compressible_bytes(200_000)
+      attachment = attachments.add(note.id, "recoverable.txt", bytes, "text/plain")
+      db.save
+
+      with_scratch_path("") do |dir|
+        Dir.mkdir_p(dir)
+        output = IO::Memory.new
+        # `chdir`, and no `-C dir` flag: the shell parses options only
+        # before the archive command's own arguments, so `-A x -C dir`
+        # makes it look for a file named "-C" *inside* the archive (and
+        # still exits 0, which is why this spec compares bytes rather than
+        # trusting the status). Running it from the directory keeps the
+        # command identical to the one users are told to run.
+        status = Process.run("sqlite3", [File.expand_path(db.path), "-A", "x"],
+          chdir: dir, output: output, error: output)
+        status.success?.should be_true
+        output.to_s.should eq("")
+
+        extracted = File.join(dir, "notes", note.id.to_s, "recoverable.txt")
+        File.exists?(extracted).should be_true
+        File.open(extracted, &.getb_to_end).should eq(bytes)
+      end
+    end
+  end
+end

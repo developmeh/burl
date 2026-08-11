@@ -144,3 +144,103 @@ LIMIT 20;
 --
 -- SELECT id, title FROM notes WHERE title REGEXP :query OR body REGEXP :query
 -- ORDER BY title LIMIT 20;
+
+-- ------------------------------------------------------------ attachments
+
+-- The three storage shapes schema.sql defines (tier-1 `sqlar`, tier-2
+-- `files`/`file_chunks`/`note_files`, and `shortcuts`), as
+-- `backend/src/burl/attachments.cr` transcribes them. Which shape a given
+-- file lands in is a decision, not a query -- see that file for it.
+
+-- ---- Attachments.list: every attachment of one note, all three shapes
+
+-- UNION ALL rather than three queries the caller concatenates: the order
+-- has to be across the whole list, not within each tier, and the shared
+-- column list (kind, note_id, filename, mime, size, created_at, file_id,
+-- shortcut_id, external_path) is what lets one row reader handle all
+-- three. The literal NULLs stand in for the columns a given table does
+-- not have -- `shortcuts` records no size, `sqlar` has no file id.
+--
+-- Tier 2's filename is `files.name_hint`, which is per *file*: content-hash
+-- dedup means two notes attaching identical bytes share one `files` row,
+-- and `note_files` carries only `role`. A per-note tier-2 filename would
+-- be a schema change.
+--
+-- :note_id appears three times and binds once -- see the note at the top
+-- of this file.
+SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
+       created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
+FROM sqlar WHERE note_id = :note_id
+UNION ALL
+SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+       nf.created_at, f.id, NULL, NULL
+FROM note_files nf JOIN files f ON f.id = nf.file_id
+WHERE nf.note_id = :note_id
+UNION ALL
+SELECT 'shortcut', note_id, filename, NULL, NULL,
+       created_at, NULL, id, external_path
+FROM shortcuts WHERE note_id = :note_id
+ORDER BY filename;
+
+-- ---- tier 1: one whole-file blob in sqlar (<= 64 MiB)
+
+-- :name is 'notes/' || :note_id || '/' || :filename, which schema.sql's own
+-- CHECK enforces -- it is stored rather than computed so it can be the
+-- primary key the stock `sqlite3 -A x` extractor needs. :sz is the
+-- *original* size and :data is the zlib-compressed (RFC 1950, not raw
+-- DEFLATE) form, unless compressing made it larger, in which case the raw
+-- bytes go in and sz = length(data). `mode`/`mtime` are left to their
+-- schema defaults.
+INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
+VALUES (:name, :note_id, :filename, :mime_type, :sz, :data);
+
+-- Reading one back: `length(data) = sz` is sqlar's own "stored, not
+-- compressed" marker (exactly what sqlar_uncompress() tests), so the
+-- caller inflates only when they differ.
+SELECT sz, data FROM sqlar WHERE name = :name;
+
+DELETE FROM sqlar WHERE name = :name;
+
+-- ---- tier 2: chunked, content-hash deduped (> 64 MiB)
+
+-- The whole write below is one transaction: a half-written file (chunks
+-- with no `files` row, or the reverse) is indistinguishable from a
+-- truncated one on read.
+
+-- Dedup, for real: an existing row here means nothing gets re-stored, only
+-- a new `note_files` row referencing it. :content_hash is the lowercase
+-- hex SHA-256 of the *raw* bytes.
+SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash;
+
+-- :codec is 'deflate' when compressing the chunks helped in total and
+-- 'stored' when it did not -- one value for the whole file, because that
+-- is what the column is. Every chunk is separately zlib-wrapped so a
+-- reader can inflate chunk N alone (ADR-0011's random-access argument for
+-- chunking), and so the ADR's documented Python recovery snippet is a
+-- plain zlib.decompress() per row.
+INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+VALUES (:content_hash, :name_hint, :mime, :size_raw, :size_stored, :codec)
+RETURNING id;
+
+INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data);
+
+INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id);
+
+-- Reading one back: the caller inflates each chunk when codec = 'deflate'
+-- and concatenates in `seq` order.
+SELECT codec, size_raw FROM files WHERE id = :id;
+SELECT data FROM file_chunks WHERE file_id = :file_id ORDER BY seq;
+
+-- Detaching is a `note_files` delete and nothing else. schema.sql's
+-- `note_files_gc_delete` trigger drops the `files` row (and its chunks, by
+-- ON DELETE CASCADE) if and only if that was the last reference; deleting
+-- `files` here instead would either race that trigger or destroy a blob
+-- another note still uses.
+DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id;
+
+-- ---- shortcuts: a path, and nothing copied
+
+INSERT INTO shortcuts (note_id, filename, external_path)
+VALUES (:note_id, :filename, :external_path);
+
+DELETE FROM shortcuts WHERE id = :id;
