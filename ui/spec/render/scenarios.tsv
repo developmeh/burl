@@ -255,6 +255,52 @@ file-menu-open	file-menu
 # needs the harness to be able to pin a directory first.
 open-database-browser	file-menu,open-database
 
+# The system menu's four new destination entries (Item A2) all lead to
+# the very same panel, in a different `BrowsePurpose`: the listing drops
+# to directories only, the title says what is about to happen, the button
+# says the verb, and the hint line names the exact file that will be
+# written. "New database" stands in for all four here -- one golden of
+# the shape, rather than four near-identical images of one layout.
+#
+# The name in that hint is `untitled.burl` and not the scenario's own
+# file, which is the uniquifier doing its job: the temp directory holds
+# `scenario.burl` and nothing called untitled, so the first candidate is
+# free.
+new-database-browser	new-database
+
+# ...and the same flow carried through to the end, which is the only way
+# to prove a destination action really wrote something: `browse-confirm`
+# is what the panel's Create button dispatches. The tree that comes back
+# holds one note where the demo tree held six, and the footer's file
+# details name `untitled.burl` rather than `scenario.burl` -- nothing
+# else in the harness can distinguish "created a database and switched to
+# it" from "closed the panel", and those are exactly the two outcomes
+# worth telling apart here.
+#
+# The trailing `create-sibling` is not decoration. A brand-new `.burl`
+# has no notes at all, and rules.cr asserts globally that at least one
+# row was drawn and exactly one is selected -- an empty tree is the
+# empty-state screen's own item, not this one, so this scenario makes
+# the first note itself and proves the new database is *writable* into
+# the bargain.
+new-database-created	new-database,browse-confirm,create-sibling
+
+# Export SQL, end to end, for the same reason: this renders as an
+# ordinary collapsed tree, and that *is* the assertion -- a write that
+# raised would leave the browser panel up with the error in its hint
+# line, which is a very different frame. (What the .sql contains is
+# `backend/spec/sql_export_spec.cr`'s job, round-tripped back through
+# `Database.open`; this only proves the menu entry reaches it.)
+export-sql-written	export-sql,browse-confirm
+
+# Alt+Down: reorder within siblings (mockup rev 2, frame 7), the one new
+# tree mutation in this item. `down` selects "Getting started" (row 1
+# after expand-all) and `reorder-down` swaps it past "Examples" -- past
+# the whole of Examples' subtree, since a sibling reorder moves a branch
+# rather than a visible row, which is the part of this a golden shows
+# better than a spec does.
+reordered-down	expand-all,down,reorder-down
+
 # Read-only structural rendering of markdown and todo.txt bodies (Item
 # 3b). Nothing here is a new action -- the whole feature is what `#draw`
 # does with an already-selected note -- so these are ordinary selection

@@ -172,7 +172,7 @@ module Burl
         # moved into its own method: it used to end this one with an early
         # `return`, which would have left the file browser drawing
         # *underneath* the body text it overlaps.
-        draw_open_database
+        draw_file_browser
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared
@@ -198,7 +198,7 @@ module Burl
       # quietly stops meaning anything.
       private def modal_overlay_bounds : Tuple(Int32, Int32, Int32, Int32)?
         case @mode
-        when Mode::OpenDatabase
+        when Mode::FileBrowser
           file_browser_bounds
         when Mode::FileMenu
           popup_bounds(@file_menu)

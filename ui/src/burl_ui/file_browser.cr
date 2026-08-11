@@ -37,7 +37,23 @@ module Burl
       getter entries : Array(Entry)
       getter selected : Int32
 
-      def initialize(directory : String)
+      # True when this browser is picking a *destination* rather than a
+      # file to open ("New database...", "Save a copy...", the two
+      # exports): the listing then holds directories only, and the caller
+      # names the file itself.
+      #
+      # Hiding the `.burl` files in that mode is not tidiness. With no
+      # text field anywhere in this app (nuklear's `nk_edit_string` is not
+      # among the bindings `burl_ui/nuklear.cr` declares, and adding one
+      # is its own piece of work), a destination is a directory plus a
+      # name burl derives -- so a listed file is a row that cannot be
+      # chosen, and a picker whose rows do nothing when you press Enter on
+      # them is worse than one that only lists what it can act on. Enter
+      # therefore means exactly one thing here (go into this directory)
+      # and the panel's button means the other (write it here).
+      getter? directories_only : Bool
+
+      def initialize(directory : String, @directories_only : Bool = false)
         @directory = File.expand_path(directory)
         @entries = [] of Entry
         @selected = 0
@@ -68,7 +84,7 @@ module Burl
             full = File.join(@directory, name)
             if Dir.exists?(full)
               directories << Entry.new(name, full, true)
-            elsif name.ends_with?(EXTENSION) && File.file?(full)
+            elsif !@directories_only && name.ends_with?(EXTENSION) && File.file?(full)
               files << Entry.new(name, full, false)
             end
           end

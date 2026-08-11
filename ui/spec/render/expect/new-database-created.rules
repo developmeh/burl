@@ -1,0 +1,19 @@
+# The Create button, carried through: a brand-new `.burl` was written in
+# the directory the picker was showing, the app switched to it, and the
+# first note was made in it.
+#
+# One row where every other scenario in this suite renders six is the
+# whole assertion, and it is one nothing else here can make: they all
+# share the seeded demo tree, so "the App is looking at a different
+# database now" is invisible unless that database's contents are
+# different. `mode Tree` says the panel really closed rather than staying
+# up with its error line, and the footer naming `untitled.burl` says
+# which file the App ended up holding -- the manifest records what
+# `#draw_footer` actually drew, so this cannot agree with a frame that
+# still says `scenario.burl`.
+rows 1
+selected 0
+mode Tree
+row 0 title New note
+row 0 depth 0
+footer_chip nav

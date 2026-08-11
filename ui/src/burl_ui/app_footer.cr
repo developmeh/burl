@@ -311,7 +311,7 @@ module Burl
         # mode added later defaults to working -- HANDOFF.md's own
         # lesson from the `== Mode::Tree` check that stopped being true
         # the moment three more modes existed.
-        return if @mode == Mode::OpenDatabase || @mode == Mode::Rename
+        return if @mode == Mode::FileBrowser || @mode == Mode::Rename
         @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
       end
     end

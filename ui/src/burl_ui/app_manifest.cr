@@ -100,7 +100,7 @@ module Burl
                 # border -- which side of a coordinate a thin line lands
                 # on is a rasterisation detail, the same one the divider
                 # region above already allows for.
-                if @mode == Mode::OpenDatabase
+                if @mode == Mode::FileBrowser
                   bx, by, bw, bh = file_browser_bounds
                   emit_region.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
                 end

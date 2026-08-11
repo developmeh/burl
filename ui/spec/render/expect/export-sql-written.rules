@@ -1,0 +1,15 @@
+# "Export SQL...", confirmed. The frame is an ordinary collapsed tree
+# again, which is precisely the claim: the panel closed because the write
+# succeeded. A failed export leaves `Mode::FileBrowser` up with the
+# message in its hint line, so `mode Tree` here is a real assertion about
+# the write and not a restatement of the script.
+#
+# The database itself is untouched -- same file, same six notes, same
+# selection -- because an export reads and never writes to the open
+# `.burl`. That is what the row and footer expectations below are for.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+footer_file scenario.burl - 102.0 KB - 6 notes
+footer_chip nav

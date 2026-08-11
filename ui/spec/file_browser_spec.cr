@@ -126,6 +126,25 @@ describe Burl::UI::FileBrowser do
     browser.activate.should be_nil
   end
 
+  it "lists directories only when it is picking a destination" do
+    with_test_dir do |dir|
+      Dir.mkdir(File.join(dir, "projects"))
+      File.write(File.join(dir, "notes.burl"), "")
+
+      browser = Burl::UI::FileBrowser.new(dir, directories_only: true)
+      browser.directories_only?.should be_true
+      # No `.burl` row: "New database..."/"Save a copy..."/the exports
+      # choose a directory and let burl name the file, so a file row here
+      # would be one nothing could do anything with.
+      browser.entries.map(&.name).should eq ["..", "projects"]
+
+      # ...and navigation still works exactly as it does for "Open".
+      browser.select_index(1)
+      browser.activate.should be_nil
+      browser.directory.should eq File.join(dir, "projects")
+    end
+  end
+
   it "picks up files created after it was constructed, on refresh" do
     with_test_dir do |dir|
       browser = Burl::UI::FileBrowser.new(dir)

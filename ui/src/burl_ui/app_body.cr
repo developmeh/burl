@@ -204,6 +204,17 @@ module Burl
             # Sublime's Ctrl+D: select the word under the caret, then
             # add a caret at each further occurrence, one per press.
             @body_editor.select_next_occurrence
+          elsif Raylib::KeyboardKey::S.pressed?
+            # The one binding from `#update_tree`'s Ctrl block that also
+            # belongs here, and the only one: Ctrl+O/Ctrl+N/Ctrl+Q all
+            # abandon the note being typed into, which is not something
+            # a chord pressed mid-sentence should do without asking,
+            # while "save now" is exactly what someone mid-sentence
+            # means by it. Same `"save"` action the menu entry and the
+            # tree's own Ctrl+S dispatch -- `App#save_now!` flushes the
+            # editor buffer before writing, so the keystroke saves the
+            # sentence it was pressed in.
+            @actions["save"].call
           end
         else
           # raylib queues typed characters separately from key-press

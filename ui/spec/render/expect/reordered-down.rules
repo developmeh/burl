@@ -1,0 +1,23 @@
+# Alt+Down on "Getting started" (row 1 of the expanded demo tree).
+#
+# The row order is the assertion, and specifically that "Getting started"
+# lands *after* Examples' children rather than between Examples and the
+# first of them: reordering siblings moves a branch, so the row it swaps
+# with takes its whole subtree along. Depth is asserted alongside it
+# because a reorder that had accidentally become a reparent would produce
+# the same title order at a different indentation.
+rows 6
+selected 4
+mode Tree
+row 0 title Welcome
+row 0 depth 0
+row 1 title Examples
+row 1 depth 1
+row 2 title A nested note
+row 2 depth 2
+row 3 title Another one
+row 3 depth 2
+row 4 title Getting started
+row 4 depth 1
+row 5 title Second root note
+row 5 depth 0

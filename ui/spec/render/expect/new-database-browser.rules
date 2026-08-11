@@ -1,0 +1,14 @@
+# "New database...": the same panel `open-database-browser` renders, in a
+# different `BrowsePurpose` (app_file_menu.cr). Everything structural is
+# therefore identical -- one modal Nuklear region over both panes, the
+# collapsed tree still drawn behind it -- and what differs is entirely
+# inside the panel: its title, its Create button, its directories-only
+# listing, and a hint line naming `untitled.burl`. The golden is what
+# asserts those; this file asserts that adding a purpose did not quietly
+# change the panel's own contract with the rest of the frame.
+rows 2
+selected 0
+mode FileBrowser
+row 0 title Welcome
+body_text Start here.
+footer_chip nav
