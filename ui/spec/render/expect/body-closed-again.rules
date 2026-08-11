@@ -1,4 +1,9 @@
-# Escape returns to the tree, so no body region should be declared and
-# the second pane should be empty again — the "one way back" property.
+# Escape gives the caret back to the tree -- and, since this session,
+# leaves the body *on screen*, read-only, because it is a view of the
+# selected note rather than a mode. So: Tree mode, body region still
+# declared, same text, no caret. The golden is what records the missing
+# caret; these record everything else about the frame.
 rows 6
 selected 0
+mode Tree
+body_text Start here.

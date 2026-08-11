@@ -48,8 +48,8 @@ module Burl
             # Every region this frame is allowed to have drawn into. The
             # "no ink outside" rule tests against the union of these
             # rather than one panel, because D4 made the window
-            # genuinely multi-pane — tree, divider, and (only in
-            # EditBody mode) the body editor. A new pane that forgets to
+            # genuinely multi-pane — tree, divider, and (whenever a note
+            # is selected) the body pane. A new pane that forgets to
             # declare itself here fails that rule, which is the intended
             # pressure: regions are a claim about the layout, and the
             # pixels are what audits the claim.
@@ -72,13 +72,27 @@ module Burl
                 # disappears) without asserting a rasterisation
                 # convention we do not control. Measured, not assumed.
                 emit_region.call("divider", @tree_pane_width - 1, 0, 2, @window_h)
-                if @mode == Mode::EditBody
+                # Declared whenever a note is selected, not only while
+                # the body has the caret -- `app_draw.cr` draws the body
+                # pane on exactly the same condition, and these two are
+                # one decision written twice: ink outside a declared
+                # region fails every scenario at once.
+                if @body_note_id
                   emit_region.call("body", @body_pane_x, 0, @body_pane_width, @window_h)
                 end
               end
             end
             j.field "mode", @mode.to_s
             j.field "body_lines", @body_lines
+            # The text the body pane is showing. Model-side (the editor's
+            # buffer) rather than measured off the pixels, same as
+            # `body_lines` -- what it buys is a rule that can say *which
+            # note's text* is on screen, and specifically that an edit
+            # typed before the selection moved away came back when the
+            # selection came back. A golden proves that too, but only
+            # until the next font change re-records every golden; this
+            # survives that.
+            j.field "body_text", @body_note_id ? @body_editor.text : ""
             j.field "selected", @tree.selected
             j.field "rows" do
               j.array do

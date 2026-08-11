@@ -90,3 +90,37 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # through the very same App#build_actions entries these scenarios use.
 settings-open	settings
 settings-font-increased	settings,font-increase,font-increase
+
+# The body pane stopped being a mode you had to know about (this
+# session). Selecting a note shows its body; clicking into the body
+# starts editing it; clicking away or moving the selection saves it
+# immediately. Every golden above that has a selected note with a
+# non-empty body changed when this landed -- that pane is simply on
+# screen now, which is the point.
+#
+# No `edit-body` anywhere in this script: the body shows because a row
+# is selected, full stop. Down from the top of an expanded tree lands on
+# "Getting started" ("D2 tree spike."), so this also proves the pane
+# follows the selection rather than being stuck on whatever was selected
+# at startup.
+body-visible-without-edit-action	expand-all,down
+
+# Click-to-edit. The first click selects "Getting started" the ordinary
+# way (row 1 spans y 30-52); the second lands inside the body pane,
+# which `App#handle_click` routes to the editor instead of the tree --
+# the same router a real mouse press goes through, so this is not a
+# script-only path. x=445 is 45px into the pane at its default left edge
+# of 400, which is a few characters into "D2 tree spike." rather than at
+# column 0, so the caret this records would be visibly wrong if the
+# click -> column math regressed.
+body-click-to-edit	expand-all,click:100:35,click:445:12
+
+# Flush-on-blur, the half of this that a screenshot can only show
+# indirectly. Types into "Welcome"'s body, then moves the selection away
+# and straight back without ever pressing Escape and without waiting for
+# the 1.5s autosave debounce (scripted steps take no wall-clock time at
+# all, so the debounce provably cannot be what saved it). The typed text
+# reappearing is proof both that the selection change flushed it to
+# SQLite and that the tree's in-memory note snapshot was refreshed --
+# leave either out and this renders the pre-edit text.
+body-flushed-on-selection-change	expand-all,edit-body,type:EDITED-,down,up

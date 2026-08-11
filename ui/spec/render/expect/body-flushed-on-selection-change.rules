@@ -1,0 +1,11 @@
+# Typed into Welcome's body, moved the selection away, moved it back --
+# no Escape, no elapsed wall-clock time for the 1.5s debounce to have
+# used. The typed text is back on screen, which can only be true if
+# moving the selection off the note wrote it to SQLite *and* refreshed
+# the tree's in-memory copy of that note. Back in Tree mode, because
+# leaving the body is what did the saving.
+rows 6
+selected 0
+mode Tree
+row 0 title Welcome
+body_text EDITED-Start here.
