@@ -1,0 +1,20 @@
+# The one save state that only exists mid-operation: a `Database#save`
+# that has been announced and not yet performed.
+#
+# `Database#save` is synchronous and takes ~1-4ms even for a 500-note/
+# 40MB `.burl` (HANDOFF.md's bench), so an indicator raised immediately
+# before the call and lowered immediately after would live entirely
+# between two frames -- correct, and invisible to every eye and every
+# screenshot. `App::SAVE_ANNOUNCE_FRAMES` is the answer: the frame that
+# finds the save due puts the indicator up and the write happens two
+# frames later, once the announcement has actually been presented.
+#
+# So this asserts the *announced* state, which is the state a user with a
+# genuinely large database sees while the write blocks. The size is the
+# file's current size on disk -- the write hasn't happened yet, which is
+# exactly the point.
+rows 7
+selected 2
+footer_save writing 102.0 KB...
+footer_file scenario.burl - 102.0 KB - 7 notes
+footer_chip nav

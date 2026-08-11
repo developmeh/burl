@@ -62,7 +62,13 @@ module Burl
                   end
                   nil
                 end
-                emit_region.call("tree", 0, 0, @tree_pane_width, @window_h)
+                # `content_h`, not `@window_h`, for all three of these:
+                # the footer took the bottom `FOOTER_H` pixels, and a
+                # region still claiming them would let a pane draw over
+                # the footer with the "no ink outside" rule none the
+                # wiser -- which is the one rule that would otherwise
+                # have caught it.
+                emit_region.call("tree", 0, 0, @tree_pane_width, content_h)
                 # Two pixels wide for a one-pixel line: `draw_line(380, ...)`
                 # actually rasterises at x=379 here, and which side of
                 # the coordinate a thin line lands on is a GL/driver
@@ -71,14 +77,18 @@ module Burl
                 # meaningful (it still fails outright if the line
                 # disappears) without asserting a rasterisation
                 # convention we do not control. Measured, not assumed.
-                emit_region.call("divider", @tree_pane_width - 1, 0, 2, @window_h)
+                emit_region.call("divider", @tree_pane_width - 1, 0, 2, content_h)
+                # The footer bar, declared unconditionally -- it is drawn
+                # on every frame in every mode, which is exactly what
+                # makes it assertable (see the ink rule in rules.cr).
+                emit_region.call("footer", 0, footer_y, @window_w, FOOTER_H)
                 # Declared whenever a note is selected, not only while
                 # the body has the caret -- `app_draw.cr` draws the body
                 # pane on exactly the same condition, and these two are
                 # one decision written twice: ink outside a declared
                 # region fails every scenario at once.
                 if @body_note_id
-                  emit_region.call("body", @body_pane_x, 0, @body_pane_width, @window_h)
+                  emit_region.call("body", @body_pane_x, 0, @body_pane_width, content_h)
                 end
                 # The "Open database" browser is the first thing burl
                 # draws that is neither the tree pane nor the body pane:
@@ -97,6 +107,20 @@ module Burl
               end
             end
             j.field "mode", @mode.to_s
+            # The footer's three text zones, as `#draw_footer` recorded
+            # them at the moment it drew them (the truncated file string,
+            # not the one it started from). Model-side ground truth for a
+            # bar whose whole content is text -- a golden proves the
+            # pixels, but only these can say a scenario reached
+            # `writing 4.2 MB...` rather than merely something 90 pixels
+            # wide in the right place.
+            j.field "footer" do
+              j.object do
+                j.field "file", @footer_file_text
+                j.field "save", @footer_save_text
+                j.field "chip", @footer_chip
+              end
+            end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's
             # buffer) rather than measured off the pixels, same as

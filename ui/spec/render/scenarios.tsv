@@ -1,11 +1,16 @@
 # Render scenarios for the headless UI harness (ADR-0013).
 #
-# Format: <name><TAB><script>, where <script> is the comma-separated
-# action list handed to BURL_UI_SCRIPT. Action names come from
-# Burl::UI::App#build_actions (ui/src/burl_ui/app.cr) — the same table
-# the keyboard bindings dispatch through, so a scenario exercises the
-# real path, not a test-only one. Use "-" for an empty script (the view
-# as it opens).
+# Format: <name><TAB><script>[<TAB><frames>], where <script> is the
+# comma-separated action list handed to BURL_UI_SCRIPT. Action names come
+# from Burl::UI::App#build_actions (ui/src/burl_ui/app.cr) — the same
+# table the keyboard bindings dispatch through, so a scenario exercises
+# the real path, not a test-only one. Use "-" for an empty script (the
+# view as it opens).
+#
+# The optional third column is BURL_UI_SCREENSHOT_FRAMES. Leave it off
+# unless the scenario is about a state the app passes *through*: almost
+# every view here is static once the script has run, and the default (4)
+# exists to get past the first buffer swap.
 #
 # Each scenario renders one PNG and compares it against
 # ui/spec/render/golden/<name>.png. To add one: add a line here, then run
@@ -75,6 +80,15 @@ typed-text	edit-body,type:hello world
 # parent (row 1) and the insertion line (row 2's top edge) are two
 # different rows, exercising both halves of the visual in one frame.
 drag-hover-reparent	expand-all,drag-hover:100:103:45:52
+
+# ...and the same drag abandoned. `esc cancels` is what the footer's
+# status line promises during a drag, and until this item nothing
+# implemented it -- a drag could only be committed, by releasing. This
+# captures the state after: the tree is exactly as `expanded` leaves it,
+# and the footer is back to file details with the nav chip lit, which is
+# the whole assertion (a cancel that reverted the text but left the drag
+# live would look identical for one frame and diverge on the next).
+drag-cancelled	expand-all,drag-hover:100:103:45:52,escape
 
 # `"drag:x1:y1:x2:y2"` is the committing form -- this captures the
 # *result*, same as every other D3 mutation scenario above. Drags
@@ -309,3 +323,32 @@ richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900
 # the toolbar, surviving into the view renderer. The toolbar is gone
 # again here, and the body's first line has moved back up a row with it.
 richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:900:40,rich-bold,escape
+
+# Footer bar (this item). The four save states of mockups.html rev 2 are
+# not equally reachable, and the split is a fact about `Burl::Database`
+# rather than a gap here:
+#
+#   `saved HH:MM`             every scenario above; asserted in
+#                             expect/collapsed.rules.
+#   `unsaved - autosave in Ns` any scenario that edits; asserted in
+#                             expect/sibling-created.rules.
+#   `writing N.N MB...`       this scenario, below.
+#   `unsaved -- never written` unreachable: `Database.create` writes the
+#                             file before it returns and `.open`
+#                             refuses a path that does not exist, so
+#                             every App holds a database whose file is
+#                             already on disk. Covered by
+#                             ui/spec/footer_spec.cr instead, which is
+#                             the only place it can be.
+#
+# `"wait:5"` advances the autosave clocks by synthetic time -- exactly
+# what `Autosaver` was built for -- so the very next frame finds the tail
+# save due and puts the indicator up. The write itself is deliberately
+# deferred two frames past that announcement (App::SAVE_ANNOUNCE_FRAMES:
+# a save takes ~1-4ms, so an indicator raised and lowered inside one
+# frame is one no eye and no screenshot could ever catch), which is what
+# the frames column is for here: both frame 1 and frame 2 draw the
+# indicator, so whichever of the two the buffer swap hands the
+# screenshot, the state photographed is the one this scenario is named
+# for.
+footer-writing	expand-all,down,create-sibling,wait:5	2

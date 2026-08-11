@@ -193,6 +193,18 @@ module Burl
       rows("SELECT * FROM notes")
     end
 
+    # How many notes the database holds.
+    #
+    # A scalar rather than `all.size`, and that is the whole reason it
+    # exists as its own method: its caller is the UI footer's file-details
+    # zone (`Burl::UI::Footer`), which asks once per drawn frame, and
+    # materialising every row into a `Note` struct sixty times a second
+    # only to call `#size` on the array and throw it away is the one shape
+    # of this question that would actually cost something.
+    def count : Int64
+      @db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
+    end
+
     # Descendants of `id`, within `depth` levels. Tree structure can't
     # cycle by construction (`would_cycle?` below is what enforces that
     # before a move), so `UNION ALL` is safe and faster than the `UNION`

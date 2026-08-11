@@ -1,0 +1,17 @@
+# The drag from `drag-hover-reparent`, abandoned with Escape instead of
+# released.
+#
+# Nothing moved: "Another one" is still row 4 at depth 2, exactly where
+# `expanded` has it, because a cancelled drag has nothing to undo -- the
+# move only happens on release (`App#commit_drag`).
+#
+# The footer is the other half. Its file zone is back to file details
+# rather than the move status, and the tree-side chip is `nav` again
+# rather than `move`, which together are what "the drag is really over"
+# looks like from outside.
+rows 6
+selected 4
+row 4 title Another one
+row 4 depth 2
+footer_file scenario.burl - 102.0 KB - 6 notes
+footer_chip nav

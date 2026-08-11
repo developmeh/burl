@@ -11,6 +11,7 @@ require "./nuklear"
 require "./edit_controller"
 require "./autosaver"
 require "./settings"
+require "./footer"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
@@ -70,6 +71,41 @@ module Burl
       end
 
       ROW_HEIGHT = 22
+
+      # The footer bar (docs/design/mockups.html rev 2, frame 1): one
+      # strip across the bottom of the window carrying the system menu,
+      # the file details, the mode chips and the save state.
+      #
+      # 20px is the mockup's own figure and is kept literally, unlike its
+      # 26px rows -- a bar of fixed chrome has no reason to track
+      # `ROW_HEIGHT` (which is the *document's* row grid and moves with
+      # the font size the settings panel controls), and 20px is what the
+      # zones below were laid out against.
+      #
+      # Every other region in the window is now `#content_h` tall rather
+      # than `@window_h` tall, which is the whole geometric weight of
+      # this item: the tree, the divider and the body pane all stop at
+      # the footer's top edge, and `@visible_rows` counts rows into the
+      # smaller space.
+      FOOTER_H = 20
+      # Chrome, so a fixed size rather than `@settings.font_size` -- the
+      # same call `MENU_FONT_SIZE` already makes for the popup menus, and
+      # for the same reason: a 20px bar cannot grow with the document's
+      # font. Smaller than `MENU_FONT_SIZE` because it has to fit inside
+      # 20px rather than 22 and sits next to nothing it needs to match.
+      FOOTER_FONT_SIZE = 14
+      # The `☰ menu` trigger's width. Wide enough for the label at
+      # `FOOTER_FONT_SIZE` with raygui's own padding either side.
+      FOOTER_MENU_W = 64
+      # Gap between footer zones, and from the window's edges.
+      FOOTER_PAD = 8
+      # Frames the `writing N.N MB...` indicator is held up before the
+      # (blocking) write actually runs. Two, not one, because of the
+      # buffer swap: what `#draw` renders this frame is presented at the
+      # next one, so a single-frame announcement can be replaced by the
+      # post-save frame before it has ever been on screen.
+      SAVE_ANNOUNCE_FRAMES = 2
+
       # Where the tree/body split starts -- `Splitter` (raylib-widgets)
       # owns this at runtime, but the render harness's committed goldens
       # were all recorded with the divider here, so moving this default
@@ -143,13 +179,25 @@ module Burl
       SETTINGS_ROW_WRAP_AT       = 3
       SETTINGS_FORM_ROWS         = 4
 
-      # The File dropdown, anchored where a menu bar's "File" label would
-      # be if there were one -- the top-left corner of the tree pane. Same
-      # `PopupMenu` widget and same fixed-position treatment as the
-      # settings panel above, so its pixels also land inside the "tree"
-      # region the render manifest already declares unconditionally.
-      FILE_MENU_X = PANEL_X
-      FILE_MENU_Y = PANEL_Y
+      # The system menu, anchored at the footer's bottom-left corner and
+      # opening *upward* over the content (mockup rev 2, frame 2) --
+      # where it used to hang off the tree pane's top-left corner at
+      # `PANEL_X`/`PANEL_Y`, before there was a footer for it to belong
+      # to. Same `PopupMenu`, same entries, same `"file-menu"` action:
+      # only the anchor moved, which `PopupMenu#open_at` already made a
+      # position-only decision (`app_file_menu.cr` predicted exactly this
+      # follow-up).
+      #
+      # Upward means the y it opens at depends on how tall it is, and
+      # `PopupMenu` computes its height from the row height it was
+      # constructed with -- which is why `@file_menu` is now built with
+      # that number stated here rather than left to the widget's default.
+      # A menu that grew an entry and silently started opening 22px too
+      # low would be a genuinely confusing bug; this way the arithmetic
+      # is the widget's own.
+      FILE_MENU_X      = 0
+      FILE_MENU_ROW_H  = ROW_HEIGHT
+      FILE_MENU_WIDTH  = 160
 
       # A mixed-case-plus-digits sample for `#update`'s body-wrap-column
       # estimate -- long enough that per-glyph rounding averages out, and
@@ -234,6 +282,41 @@ module Burl
       getter body_wrap_columns : Int32 = 48
       getter visible_rows : Int32 = 0
 
+      # The database's size on disk and its note count, refreshed once
+      # per frame in `#update` for the footer's file-details zone. Ivars
+      # rather than queries at the point of drawing so that `#draw` and
+      # `#write_manifest` report the same numbers for the same frame,
+      # exactly like every layout value above.
+      #
+      # `nil` size means there is no file to size -- see
+      # `Footer.save_state` for why that is currently unreachable
+      # through the app and built anyway.
+      getter db_file_size : Int64?
+      getter note_count : Int64
+
+      # A `Database#save` that has been announced in the footer and not
+      # yet performed, plus the frame the announcement went up on.
+      #
+      # `Database#save` is synchronous and fast (HANDOFF.md's own bench:
+      # ~1-4ms for a 500-note/40MB `.burl`), so a naive "set a flag,
+      # save, clear it" would set and clear the flag *between* two
+      # frames and `writing N.N MB...` would be a state no eye and no
+      # screenshot could ever catch. Making the save asynchronous to fix
+      # that would be a much larger change to the durability story than
+      # an indicator is worth.
+      #
+      # So the frame that finds a save due does not perform it: it puts
+      # the indicator up and lets the write happen a couple of frames
+      # later, by which time the announcement has actually reached the
+      # glass. Two frames rather than one because of double buffering --
+      # the frame `#draw` renders is presented at the *next* swap (the
+      # same fact `ui.cr`'s screenshot code documents from the other
+      # side), so a one-frame announcement can be overwritten before
+      # anyone sees it. The cost is ~33ms of latency on an autosave that
+      # already waited five seconds for the user to stop typing.
+      getter? saving : Bool
+      @save_announced_frame : Int32
+
       @ctrl_down : Proc(Bool)
       @shift_down : Proc(Bool)
       @actions : Hash(String, Proc(Nil))
@@ -312,7 +395,11 @@ module Burl
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this
         # is that shape.
-        @file_menu = RaylibWidgets::PopupMenu.new
+        # Row height and width stated rather than defaulted: the menu now
+        # opens *upward* from the footer, so `#build_actions` has to know
+        # how tall it will be before it can say where its top edge goes
+        # (see `FILE_MENU_X`).
+        @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
         @file_browser = nil.as(FileBrowser?)
         @browse_error = nil.as(String?)
         # Nuklear (the file browser's scrollable list) is created lazily
@@ -367,6 +454,19 @@ module Burl
         @tree_pane_width = INITIAL_TREE_PANE_WIDTH
         @panel_w = @tree_pane_width - 8
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
+
+        # Footer state. The three text fields are recorded by
+        # `#draw_footer` at the moment it draws them and read back by
+        # `#write_manifest`, the same "ground truth of what was actually
+        # drawn" contract `@drawn_rows` follows -- a manifest that
+        # recomputed them would be free to disagree with the pixels.
+        @db_file_size = nil.as(Int64?)
+        @note_count = 0_i64
+        @saving = false
+        @save_announced_frame = 0
+        @footer_file_text = ""
+        @footer_save_text = ""
+        @footer_chip = Footer::NAV
 
         @ctrl_down = -> { Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down? }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
@@ -504,6 +604,133 @@ module Burl
         @tree.replace_items(@notes.all)
       end
 
+      # --- the footer bar: geometry, then what it says ------------------
+      #
+      # Geometry first because everything else in the window is defined
+      # against it now. `#content_h` is what `@window_h` used to be for
+      # every pane and for `@visible_rows`; `#footer_y` is the one line
+      # they all stop at.
+      #
+      # Methods rather than ivars recomputed in `#update`, unlike the
+      # rest of the layout: both are pure functions of `@window_h`, so
+      # there is nothing to keep in step and no frame in which they can
+      # be stale -- including the frames before the first `#update` runs
+      # at all, which is where `#run_script` and `#build_actions` (the
+      # menu's upward anchor) read them from.
+
+      def content_h : Int32
+        Math.max(@window_h - FOOTER_H, 1)
+      end
+
+      def footer_y : Int32
+        content_h
+      end
+
+      # The `☰ menu` trigger's rectangle. One definition, read by
+      # `#draw_footer` (which draws the real `Raygui.button` there) and
+      # by `#update_file_menu` (which has to know not to treat a press on
+      # it as a click-away) -- the same "computed once, not twice" rule
+      # `file_browser_bounds` follows.
+      def footer_menu_bounds : Tuple(Int32, Int32, Int32, Int32)
+        {0, footer_y + 1, FOOTER_MENU_W, FOOTER_H - 1}
+      end
+
+      def in_footer_menu?(px : Int32, py : Int32) : Bool
+        x, y, w, h = footer_menu_bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # `BURL_UI_CLOCK` pins what the `saved HH:MM` indicator prints, the
+      # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
+      # `MANIFEST`/`SCRIPT` already use -- and this one is not optional
+      # decoration: a wall clock in a pixel-exact golden would make every
+      # committed image expire after a minute. Only the *display* is
+      # pinned; whether there is a save to report at all still comes from
+      # `Autosaver#last_saved_at`.
+      CLOCK_OVERRIDE = ENV["BURL_UI_CLOCK"]?
+
+      private def saved_at_text : String?
+        return nil unless at = @tail_autosaver.last_saved_at
+        CLOCK_OVERRIDE || at.to_s("%H:%M")
+      end
+
+      # How long until the next autosave of either tier -- whichever is
+      # nearer, counting only the tiers that actually have something
+      # pending. Both count, because both are "work that is not on disk
+      # yet" from the user's side of the screen: the short one flushes
+      # the editor buffer into SQLite, the long one rebuilds the lean
+      # tail (see `Autosaver`'s own comment for the split).
+      private def seconds_to_autosave : Float64
+        pending = [] of Float64
+        pending << @body_autosaver.seconds_until_due if @body_autosaver.dirty?
+        pending << @tail_autosaver.seconds_until_due if @tail_autosaver.dirty?
+        pending.min? || 0.0
+      end
+
+      private def footer_save_state : String
+        Footer.save_state(
+          writing: saving?,
+          dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,
+          # No file, no size: `#update` leaves this nil for a path that
+          # isn't there, which is the one signal the app has for "none of
+          # this is on disk".
+          on_disk: !@db_file_size.nil?,
+          size_bytes: @db_file_size,
+          seconds_to_save: seconds_to_autosave,
+          saved_at: saved_at_text)
+      end
+
+      # The file-details zone, which doubles as the transient status line
+      # while an operation is in progress (mockup rev 2, frame 5) rather
+      # than being a second widget that is empty almost always.
+      private def footer_file_details : String
+        drag_status_text || Footer.file_details(
+          @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count)
+      end
+
+      # `move "Another one" -> Getting started - esc cancels`, or nil
+      # when no drag is in progress.
+      #
+      # Reads the drag state `#handle_tree_mouse` already keeps
+      # (`@drag_item_id` becomes non-nil only past `DRAG_THRESHOLD_PX`,
+      # and `@drag_target` is recomputed every frame for the insertion
+      # line) -- this adds no state to the drag and does not touch it.
+      # Titles come from the same `visible_rows` snapshot the rows are
+      # drawn from, so the footer can only ever name a row that is on
+      # screen.
+      private def drag_status_text : String?
+        return nil unless id = @drag_item_id
+        rows = @tree.visible_rows
+        return nil unless dragged = rows.find { |r| r.item.id == id }
+        parent_id = @drag_target.try(&.parent_id)
+        parent = parent_id ? rows.find { |r| r.item.id == parent_id }.try(&.item.title) : nil
+        Footer.drag_status(dragged.item.title, parent)
+      end
+
+      # Which mode chip is lit.
+      #
+      # A drag wins over the mode because it is the only one of these
+      # that is a *gesture in progress* rather than a resting state --
+      # the tree keeps `Mode::Tree` throughout a drag, so without this
+      # the chip would say `nav` during the one operation the footer is
+      # simultaneously narrating.
+      #
+      # Every modal overlay (`Settings`/`FileMenu`/`ContextMenu`/
+      # `OpenDatabase`/`Rename`) falls to `nav` through the `else`, which
+      # is deliberate rather than unhandled: the `Mode` enum's own
+      # comment calls them modal overlays *over the tree*, not a third
+      # place the keyboard can be. The same `else` is what a later
+      # `Mode::Find` displaces -- it adds one `when` here and nothing
+      # else (`Footer::FIND` already exists, and `Footer.chips` already
+      # handles a third chip name).
+      private def mode_chip : String
+        return Footer::MOVE if @drag_item_id
+        case @mode
+        when Mode::EditBody then Footer::SRC
+        else                     Footer::NAV
+        end
+      end
+
       # --- text: one pair of primitives, not seven raw raylib calls ---
       #
       # Every piece of text in the app goes through these two, and both
@@ -623,6 +850,22 @@ module Burl
             end
             @file_menu.close if @mode == Mode::FileMenu
             close_file_browser! if @mode == Mode::OpenDatabase
+            # ...and abandons a drag-to-reparent in progress. Added by
+            # the footer item rather than found there: the status line
+            # the mockup specifies for a drag ends in `esc cancels`, and
+            # nothing implemented that -- a drag could only ever be
+            # committed, by releasing. Shipping the sentence without the
+            # behaviour would make the footer lie about the one operation
+            # it is narrating, and this is the same "exactly one way back
+            # from every state" rule (docs/design/0003-ui-patterns.md)
+            # every other mode already follows.
+            #
+            # It clears the *press* as well as the drag, so the still-held
+            # button cannot immediately start a second drag from the same
+            # gesture: `#handle_tree_mouse`'s drag branch is guarded on
+            # `@press_item_id`, so a cancelled drag stays cancelled until
+            # the button goes up and comes down again.
+            cancel_drag
             @mode = Mode::Tree
             nil
           },
@@ -678,7 +921,13 @@ module Burl
           # than two that have to be kept agreeing.
           "file-menu" => ->{
             @mode = Mode::FileMenu
-            @file_menu.open_at(FILE_MENU_X, FILE_MENU_Y, file_menu_entries)
+            entries = file_menu_entries
+            # Opening upward: the menu's *bottom* edge is the footer's
+            # top edge, so the y it opens at is that minus its own
+            # height. F10 and a click on the footer's trigger both land
+            # here, so there is still exactly one place that decides
+            # where this menu appears.
+            @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
             nil
           },
           "open-database" => ->{
@@ -793,7 +1042,11 @@ module Burl
       # body pane at all, and a click in that empty space must not put
       # the caret into an editor bound to no note.
       private def in_body_pane?(px : Int32, py : Int32) : Bool
-        !@body_note_id.nil? && px >= @body_pane_x && py >= TEXT_TOP
+        # `py < footer_y` for the same reason the other two halves are
+        # here: the footer runs the full width of the window, so without
+        # it a click on the save-state text would put the caret in the
+        # body's last line.
+        !@body_note_id.nil? && px >= @body_pane_x && py >= TEXT_TOP && py < footer_y
       end
 
       # Where a left-click goes, for *every* caller: the real mouse (via
@@ -860,7 +1113,12 @@ module Burl
       # `build_actions` follows above, just not foldable into that table
       # since it takes coordinates rather than being zero-argument.
       def handle_tree_click(px : Int32, py : Int32) : Nil
-        return if py < PANEL_Y
+        # Below the last drawable row is the footer, not more tree. Rows
+        # are virtualised, so without this the arithmetic below happily
+        # resolves a y inside the footer to a scrolled-past row that is
+        # nowhere on screen -- selecting something the user cannot see by
+        # clicking on a status bar.
+        return if py < PANEL_Y || py >= footer_y
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
@@ -878,7 +1136,9 @@ module Burl
       # with it" for a plain click, kept separate because a press doesn't
       # yet know if it's going to become a click or a drag.
       private def tree_item_at(px : Int32, py : Int32) : Int64?
-        return nil if py < PANEL_Y
+        # Same footer guard, same reason as `#handle_tree_click` -- this
+        # is the press half of the gesture that one is the click half of.
+        return nil if py < PANEL_Y || py >= footer_y
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         @tree.visible_rows[row_index]?.try(&.item.id)
       end
@@ -934,6 +1194,16 @@ module Burl
       # drag or, for a press that never moved, falls back to
       # `handle_tree_click` -- an ordinary click and a zero-distance drag
       # are the same gesture until release decides which one happened.
+      # Abandons an in-progress drag, leaving the tree exactly as it was.
+      # A plain state reset, and deliberately not a "move it back" --
+      # nothing has been moved yet, which is the whole reason a drag can
+      # be cancelled at no cost.
+      private def cancel_drag : Nil
+        @press_item_id = nil
+        @drag_item_id = nil
+        @drag_target = nil
+      end
+
       private def handle_tree_mouse : Nil
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         in_tree_pane = mx < @tree_pane_width
@@ -1094,9 +1364,29 @@ module Burl
             step[5..].each_char { |c| type_char(c) }
             next
           end
+          # "wait:5" -- advances the autosave clocks by that many
+          # seconds of *synthetic* time, without acting on the result.
+          # The next `#update` ticks them again with a real frame's `dt`,
+          # finds the save due, and announces it exactly as if the user
+          # had stopped typing for five seconds.
+          #
+          # Synthetic rather than a real sleep because that is precisely
+          # what `Autosaver` was built for (see its own comment: explicit
+          # elapsed-time ticks, no clock of its own), and because a
+          # scenario that slept five seconds per capture would add
+          # minutes to every render run. Same family as
+          # `"drag-hover:"` above: a primitive whose only purpose is
+          # reaching a state the app really passes through but that
+          # nothing else can hold still long enough to photograph.
+          if step.starts_with?("wait:")
+            seconds = step[5..].to_f
+            @body_autosaver.tick(seconds)
+            @tail_autosaver.tick(seconds)
+            next
+          end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / wait:seconds"
             Raylib.close_window
             @db.close
             exit 2
@@ -1122,7 +1412,12 @@ module Burl
         @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         @tree_pane_width = @splitter.position
         @panel_w = @tree_pane_width - 8
-        @visible_rows = {(@window_h - PANEL_Y) // ROW_HEIGHT, 1}.max
+        # `content_h`, not `@window_h`: the footer owns the bottom
+        # `FOOTER_H` pixels now, and a row count computed against the
+        # whole window would draw its last row underneath it -- which the
+        # render harness's "no ink outside the declared regions" rule
+        # catches, but only after it has already looked wrong.
+        @visible_rows = {(content_h - PANEL_Y) // ROW_HEIGHT, 1}.max
         @panel_h = ROW_HEIGHT * @visible_rows
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
         @body_pane_width = {@window_w - @body_pane_x, 1}.max
@@ -1152,6 +1447,23 @@ module Burl
                                {(@body_pane_width / avg_char_px).to_i, 1}.max
                              end
 
+        # The footer's file details, refreshed here with the rest of the
+        # per-frame numbers rather than cached and invalidated. Both are
+        # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
+        # through crystal-db's prepared-statement cache -- and a cache
+        # would need invalidating from every one of the dozen places that
+        # can add or delete a note, which is precisely the "the one call
+        # site nobody remembered" shape of bug this codebase keeps
+        # finding by hand. If a database ever gets big enough for the
+        # count to matter, `Notes#count` is the one place to fix it.
+        #
+        # A missing file leaves the size nil rather than raising: the
+        # path can legitimately stop existing under a running app, and
+        # that is exactly the "nothing is on disk" state the footer has a
+        # reading for.
+        @db_file_size = File.exists?(@db.path) ? File.size(@db.path) : nil
+        @note_count = @notes.count
+
         # Once per frame, before any input is dispatched: whatever the
         # tree has selected is what the body pane shows, and the note
         # being navigated away from is saved on the way out. Every
@@ -1178,9 +1490,21 @@ module Burl
 
         dt = Raylib.get_frame_time.to_f64
         flush_body! if @body_autosaver.tick(dt)
-        if @tail_autosaver.tick(dt)
-          @db.save
-          @tail_autosaver.saved
+        # Announce, then write -- see the `saving?` getter for why the
+        # write is deliberately not done on the frame that finds it due.
+        # The `elsif` matters: while an announced save is outstanding the
+        # autosaver is still dirty and still reporting due on every tick,
+        # and re-announcing it every frame would push the write out
+        # forever.
+        if saving?
+          if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
+            @db.save
+            @tail_autosaver.saved
+            @saving = false
+          end
+        elsif @tail_autosaver.tick(dt)
+          @saving = true
+          @save_announced_frame = @frame
         end
       end
 
@@ -1617,6 +1941,18 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         if Raylib::MouseButton::Left.pressed? && in_body_pane?(mx, my)
           handle_click(mx, my)
+          return
+        end
+
+        # Escape, in `Tree` mode, means exactly one thing: abandon the
+        # drag in progress (the `esc cancels` the footer's status line
+        # promises). Gated on there *being* a drag so that Escape with
+        # nothing happening stays the no-op it has always been here --
+        # dispatching the action unconditionally would still be harmless
+        # today, but it would quietly make Tree mode a consumer of every
+        # side effect a future `"escape"` entry grows.
+        if Raylib::KeyboardKey::Escape.pressed? && @drag_item_id
+          @actions["escape"].call
           return
         end
 

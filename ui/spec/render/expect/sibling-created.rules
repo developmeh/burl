@@ -2,3 +2,13 @@
 # row 1 ("Getting started", depth 1) the new row lands at index 2.
 rows 7
 selected 2
+
+# A tree edit leaves the tail autosaver dirty, so the footer counts down
+# to the write instead of reporting a time. Five seconds is
+# `@tail_autosaver`'s idle window (app.cr), rounded up: scripted steps
+# take no wall-clock time at all, so the countdown is still at the top of
+# that window when the frame is captured.
+footer_save unsaved - autosave in 5s
+# The note count follows the edit immediately -- it is read per frame, not
+# cached and invalidated (see `App#update`).
+footer_file scenario.burl - 102.0 KB - 7 notes

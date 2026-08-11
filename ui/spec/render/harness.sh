@@ -38,7 +38,12 @@ mkdir -p "$OUT_DIR"
 failed=0
 ran=0
 
-while IFS=$'\t' read -r name script || [ -n "${name:-}" ]; do
+# Third column, optional: how many frames to draw before capturing
+# (BURL_UI_SCREENSHOT_FRAMES). Almost every scenario leaves the view
+# static, so the default is fine and the column is omitted -- it exists
+# for the handful whose whole point is a state the app passes *through*,
+# where "four frames later" is already past it.
+while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # Skip comments and blanks. Guard against a scenarios file edited to
   # use spaces instead of a tab, which would otherwise silently produce a
   # scenario named "foo bar" with an empty script and a confusing failure.
@@ -68,8 +73,13 @@ while IFS=$'\t' read -r name script || [ -n "${name:-}" ]; do
 
   manifest="$OUT_DIR/$name.json"
 
+  # A pinned clock, for the same reason the settings file is isolated
+  # above: the footer prints `saved HH:MM`, and a real wall clock in a
+  # pixel-exact golden would make every committed image expire within
+  # the minute. See App::CLOCK_OVERRIDE.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
-       BURL_UI_SETTINGS="$settings" \
+       BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" \
+       BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20

@@ -1,0 +1,15 @@
+# Mid-drag: "Another one" (row 4) held over the gap between "Getting
+# started" (row 1) and "Examples" (row 2), at depth 2 -- see the
+# scenario's own note in scenarios.tsv for why that particular drop.
+#
+# The footer's file-details zone doubles as the status line for an
+# operation in progress (mockups.html rev 2, frame 5: "one place for
+# ambient text rather than a separate status bar") rather than being a
+# second widget that is empty almost always, so the file details are
+# *replaced* here, not added to. The tree-side chip reads `move` for the
+# same reason: a drag is a gesture in progress, and the mode underneath
+# it is still `Tree`.
+rows 6
+selected 4
+footer_file move "Another one" -> Getting started - esc cancels
+footer_chip move

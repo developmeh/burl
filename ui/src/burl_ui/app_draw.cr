@@ -151,7 +151,10 @@ module Burl
           draw_drag_target(target, scroll_offset)
         end
 
-        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
+        # Stops at the footer's top edge, not the window's: the footer is
+        # one bar across the whole width (mockup rev 2), so a divider
+        # running through it would cut it in three.
+        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, content_h, Raylib::LIGHTGRAY)
 
         draw_settings_panel if @mode == Mode::Settings
         # Deliberately *not* gated on the mode the way its neighbours are
@@ -165,6 +168,14 @@ module Burl
         draw_file_menu if @mode == Mode::FileMenu
 
         draw_body_pane
+
+        # After both panes and all three raylib overlays, and before
+        # Nuklear: the footer owns pixels no other surface is allowed
+        # into (every region above it now stops at `content_h`), so
+        # z-order against them is moot -- but it contains a live
+        # `Raygui.button`, and drawing that last is what keeps a menu
+        # opened from it from being painted over on the frame it opens.
+        draw_footer
 
         # Nuklear last, on top of everything above -- the coexistence
         # contract in `burl_ui/nuklear.cr`, and the reason the body pane
@@ -874,6 +885,130 @@ module Burl
         draw_text(text, SETTINGS_PANEL_X + 6,
           bounds.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
           MENU_FONT_SIZE, Raylib::BLACK)
+      end
+
+      # --- the footer bar ---------------------------------------------
+
+      FOOTER_LINE      = Raylib::LIGHTGRAY
+      FOOTER_TEXT      = Raylib::DARKGRAY
+      FOOTER_CHIP_OFF  = Raylib::GRAY
+      FOOTER_CHIP_ON   = Raylib::BLACK
+      # Horizontal padding inside a chip, and the gap between two of
+      # them. Small: the pair is one control, not two buttons.
+      FOOTER_CHIP_PAD = 4
+      FOOTER_CHIP_GAP = 4
+
+      # `☰` in the mockup, and it is not drawn here for the reason
+      # `Burl::UI::Footer`'s own comment gives at length: the font atlas
+      # holds raylib's default 95 ASCII glyphs and nothing else, so a
+      # U+2630 TRIGRAM FOR HEAVEN would render as a tofu box. The word
+      # is what the mockup puts beside the glyph anyway.
+      FOOTER_MENU_LABEL = "menu"
+
+      # The footer: a 1px rule, the system-menu trigger, the file details
+      # (or the current operation's status line), the mode chips, and the
+      # save state. Laid out from both ends -- the trigger is pinned
+      # left, the save state right, the chips just inside it -- so the
+      # zone that can be any length (the file details) is the one that
+      # gets whatever is left and is truncated to fit.
+      #
+      # No filled background bar, unlike the mockup's grey strip: every
+      # other surface in this app is `BACKGROUND` with 1px rules dividing
+      # it (the pane divider is exactly this), and a filled bar here
+      # would also make the render harness's "is the footer actually
+      # drawn" ink check trivially true no matter what was in it.
+      private def draw_footer : Nil
+        y = footer_y
+        Raylib.draw_line(0, y, @window_w, y, FOOTER_LINE)
+        # Vertically centred by the same arithmetic the chips use, so
+        # text and chip fills sit on one baseline.
+        text_y = y + (FOOTER_H - FOOTER_FONT_SIZE) // 2
+
+        draw_footer_menu_button
+
+        save_text = footer_save_state
+        save_x = @window_w - FOOTER_PAD - measure_text(save_text, FOOTER_FONT_SIZE)
+        draw_text(save_text, save_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+
+        chips = Footer.chips(mode_chip)
+        widths = chips.map { |(label, _)| measure_text(label, FOOTER_FONT_SIZE) + 2 * FOOTER_CHIP_PAD }
+        chips_x = save_x - FOOTER_PAD - (widths.sum + (chips.size - 1) * FOOTER_CHIP_GAP)
+        x = chips_x
+        chips.each_with_index do |(label, lit), i|
+          # A filled band for the active chip rather than an outlined box
+          # for both: `draw_rectangle_lines` is the thin primitive
+          # HANDOFF.md records rasterising differently between hardware
+          # GL and llvmpipe, and the filled selection band is already
+          # this app's word for "this is the active one" everywhere else.
+          Raylib.draw_rectangle(x, y + 2, widths[i], FOOTER_H - 4, HIGHLIGHT) if lit
+          draw_text(label, x + FOOTER_CHIP_PAD, text_y, FOOTER_FONT_SIZE,
+            lit ? FOOTER_CHIP_ON : FOOTER_CHIP_OFF)
+          x += widths[i] + FOOTER_CHIP_GAP
+        end
+
+        _, _, menu_w, _ = footer_menu_bounds
+        file_x = menu_w + FOOTER_PAD
+        file_text = Footer.truncate(footer_file_details, chips_x - FOOTER_PAD - file_x) do |s|
+          measure_text(s, FOOTER_FONT_SIZE)
+        end
+        draw_text(file_text, file_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+
+        # Recorded as drawn, for `#write_manifest` -- the truncated
+        # string, not the one that was asked for, on the same "the
+        # manifest cannot disagree with the pixels" contract
+        # `@drawn_rows` keeps.
+        @footer_file_text = file_text
+        @footer_save_text = save_text
+        @footer_chip = mode_chip
+      end
+
+      # The system-menu trigger: a real `Raygui.button`, not a hand-drawn
+      # rectangle with a label on it.
+      #
+      # raygui is a live, already-font-synced dependency here
+      # (`Fonts.load` calls `GuiSetFont`; the rename row is a real
+      # `Raygui.text_box`), and a menu trigger is the single most stock
+      # control there is -- reimplementing its border, its hover state
+      # and its press state by hand would be inventing a worse copy of
+      # something already linked in.
+      #
+      # Being immediate-mode, it is its own hit test: raygui reports the
+      # click from inside this draw call, and it fires on *release*
+      # inside the bounds. That is why `#handle_tree_mouse`'s press half
+      # needs no footer case beyond the `tree_item_at` guard -- and why
+      # this dispatches through `@actions` by name like every other
+      # clickable thing in the app rather than calling anything directly.
+      #
+      # It toggles rather than only opening, because a menu button that
+      # cannot close its own menu is a menu button people click twice.
+      # `#update_file_menu` deliberately ignores presses inside these
+      # bounds so that its click-away path and this toggle do not both
+      # fire on the same gesture (close, then immediately reopen).
+      private def draw_footer_menu_button : Nil
+        x, y, w, h = footer_menu_bounds
+        # raygui sizes its own text from a global style property rather
+        # than from the font it was handed, and that default is 10px --
+        # the same trap `#draw`'s rename box documents. Set per draw
+        # because the rename box sets it to a different value on any
+        # frame it draws.
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, FOOTER_FONT_SIZE)
+        bounds = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32,
+          width: w.to_f32, height: h.to_f32)
+        return if Raygui.button(bounds, FOOTER_MENU_LABEL) == 0
+        # Drawn in every mode -- the footer is chrome, and a trigger that
+        # vanished while a panel was open would read as the app losing
+        # its menu -- but inert in the two modes that own input with
+        # something unfinished in hand: the "Open database" browser
+        # (which has no click-away dismissal, so this would open a menu
+        # *over* a live modal) and an in-progress rename (where it would
+        # silently discard the typed title). Stated as an exclusion
+        # rather than as a list of the modes where it *does* work, so a
+        # mode added later defaults to working -- HANDOFF.md's own
+        # lesson from the `== Mode::Tree` check that stopped being true
+        # the moment three more modes existed.
+        return if @mode == Mode::OpenDatabase || @mode == Mode::Rename
+        @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
       end
 
       # Both `PopupMenu` consumers draw identically -- a `BACKGROUND` box,

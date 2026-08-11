@@ -97,6 +97,13 @@ module Burl
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # The footer's own trigger is not a click-away. raygui's button
+        # fires on *release* (see `App#draw_footer_menu_button`), so
+        # without this a click on it while the menu is open would close
+        # the menu here on the press and reopen it there on the release
+        # -- a toggle that visibly does nothing. Left to the button,
+        # which closes it properly.
+        return if in_footer_menu?(mx, my)
         idx = @file_menu.index_at(mx, my)
         action = idx ? @file_menu.entries[idx].action : "escape" # click-away dismisses
         unless act = @actions[action]?
@@ -158,10 +165,15 @@ module Burl
       # the "file_browser" region `app_manifest.cr` declares, and
       # `app_draw.cr`'s occlusion test for tree rows hidden behind it --
       # so it is computed once here rather than three times.
+      # Centred in the *content* area rather than the window, now that
+      # the bottom `FOOTER_H` pixels are the footer: a panel centred on
+      # the whole window would sit over the save-state indicator, and
+      # this one is modal precisely while a database swap is being
+      # decided -- which is when that indicator matters most.
       def file_browser_bounds : Tuple(Int32, Int32, Int32, Int32)
         w = {FILE_BROWSER_MAX_W, @window_w - 2 * FILE_BROWSER_MARGIN}.min
-        h = {FILE_BROWSER_MAX_H, @window_h - 2 * FILE_BROWSER_MARGIN}.min
-        {(@window_w - w) // 2, (@window_h - h) // 2, w, h}
+        h = {FILE_BROWSER_MAX_H, content_h - 2 * FILE_BROWSER_MARGIN}.min
+        {(@window_w - w) // 2, (content_h - h) // 2, w, h}
       end
 
       # The Nuklear context, created on first use and rebuilt if the font

@@ -149,6 +149,11 @@ class Manifest
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
+  # The footer bar's three text zones, as drawn. Empty strings for a
+  # manifest that predates the footer, which is what those frames meant.
+  getter footer_file : String
+  getter footer_save : String
+  getter footer_chip : String
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -163,6 +168,10 @@ class Manifest
     # Older manifests predate this field; a missing one reads as "no
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
+    footer = j["footer"]?
+    @footer_file = footer.try(&.["file"].as_s) || ""
+    @footer_save = footer.try(&.["save"].as_s) || ""
+    @footer_chip = footer.try(&.["chip"].as_s) || ""
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -362,6 +371,24 @@ class Rules
       check "body editor reports at least one wrapped line" { m.body_lines > 0 }
     end
 
+    # The footer is drawn on every frame in every mode, so it is always
+    # assertable -- and it is the one surface whose entire content is
+    # text, which makes "did anything reach the framebuffer" the exact
+    # question worth asking about it. A tofu-free blank bar and a
+    # correctly-drawn one differ in nothing a structural check can see.
+    #
+    # The threshold is above what the 1px top rule alone scores (a
+    # 1-in-20 row of pixels, i.e. 0.05 at most, and far less once only
+    # the line's own colour counts) so that a footer that drew its
+    # separator and nothing else still fails.
+    if footer = m.regions.find { |r| r.name == "footer" }
+      fx, fy, fw, fh = footer.bbox
+      footer_ratio = f.ink_ratio(fx, fy, fw, fh, m.background)
+      check "footer bar has visible content (ink ratio #{footer_ratio.round(3)})" do
+        footer_ratio > 0.06
+      end
+    end
+
     # The divider is drawn unconditionally, so it is always assertable:
     # a two-pane layout whose panes are not visually separated is a
     # regression even when both panes are individually perfect.
@@ -384,6 +411,9 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   footer_save saved 14:32
+  #   footer_file scenario.burl - 20.0 KB - 6 notes
+  #   footer_chip nav
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -429,6 +459,22 @@ class Rules
         body_want = body_want.gsub("\\n", "\n")
         check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
           @manifest.body_text == body_want
+        end
+      when "footer_file", "footer_save", "footer_chip"
+        # Rest of line, unquoted, like `row N title` -- these strings
+        # contain spaces by nature (`scenario.burl - 20.0 KB - 6 notes`).
+        # Asserting them is what lets a scenario claim it reached a
+        # particular *state* rather than merely some text of about the
+        # right width: `writing 20.0 KB...` and `saved 14:32` are two
+        # frames apart and a golden alone cannot say which one it caught.
+        footer_want = line.split(' ', 2)[1]? || ""
+        got = case parts[0]
+              when "footer_file" then @manifest.footer_file
+              when "footer_save" then @manifest.footer_save
+              else                    @manifest.footer_chip
+              end
+        check "#{parts[0]}: expected #{footer_want.inspect}, got #{got.inspect}" do
+          got == footer_want
         end
       when "selected"
         want = parts[1].to_i
