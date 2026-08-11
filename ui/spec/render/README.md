@@ -28,9 +28,12 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-Fourteen scenarios today: tree navigation (D2), editing — create,
-delete, indent, undo, rename (D3) — and the body editor pane, opened
-from two different selections and closed again (D4).
+Twenty-one scenarios today: tree navigation (D2), editing — create,
+delete, indent, undo, rename (D3) — the body editor pane, opened from
+two different selections and closed again (D4), mouse click/toggle,
+typed text, drag-to-reparent (live and committed), and the settings
+panel. See `scenarios.tsv` for the exact list — this count is worth
+skimming for staleness, not trusting; nothing here regenerates it.
 
 The middle layer is the one worth explaining, because it is the reason
 this isn't just golden images.

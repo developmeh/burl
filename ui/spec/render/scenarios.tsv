@@ -82,3 +82,11 @@ drag-hover-reparent	expand-all,drag-hover:100:103:45:52
 # subtree to depth 0, landing as a new root note between Welcome and
 # Second root note.
 drag-promoted-to-root	expand-all,drag:100:35:15:110
+
+# Settings/fonts (this session). "settings" opens the panel at its fixed
+# spot inside the tree pane; "font-increase"/"font-decrease" are also
+# directly scriptable, same "no back door" reasoning as every other
+# action here -- a settings-panel click and a keyboard +/- both dispatch
+# through the very same App#build_actions entries these scenarios use.
+settings-open	settings
+settings-font-increased	settings,font-increase,font-increase

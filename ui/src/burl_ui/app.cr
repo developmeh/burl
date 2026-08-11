@@ -5,8 +5,10 @@ require "raylib-widgets/tree_view"
 require "raylib-widgets/text_editor"
 require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
+require "raylib-widgets/popup_menu"
 require "./edit_controller"
 require "./autosaver"
+require "./settings"
 
 module Burl
   module UI
@@ -32,6 +34,7 @@ module Burl
         Tree
         Rename
         EditBody
+        Settings
       end
 
       ROW_HEIGHT = 22
@@ -47,11 +50,28 @@ module Burl
       # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
       # per-frame recompute in `#update`), so those are instance
       # variables, not constants here.
-      PANEL_X   =  4
-      PANEL_Y   =  8
-      TEXT_X    = 10
-      TEXT_TOP  = 10
-      FONT_SIZE = 18
+      PANEL_X  = 4
+      PANEL_Y  = 8
+      TEXT_X   = 10
+      TEXT_TOP = 10
+
+      # Settings panel (docs/design/0001-ui-overview.md's font-size gap,
+      # closed this session): a fixed spot inside the tree pane, small
+      # enough at `PopupMenu`'s own default 160px width and four 22px
+      # rows to stay inside the "tree" region the render-harness manifest
+      # already declares unconditionally, so no new region is needed for
+      # it. Its own chrome uses a fixed size rather than `@settings.font_size`
+      # -- the menu that changes the document's font shouldn't itself
+      # balloon along with it.
+      SETTINGS_PANEL_X = 40
+      SETTINGS_PANEL_Y = 60
+      MENU_FONT_SIZE   = 16
+
+      # A mixed-case-plus-digits sample for `#update`'s body-wrap-column
+      # estimate -- long enough that per-glyph rounding averages out, and
+      # representative of real note text rather than e.g. an all-narrow
+      # "iiii" that would under-estimate every other line's width.
+      BODY_WRAP_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
       # Pixels the pointer must move from its mouse-down point before a
       # press on a tree row becomes a drag rather than a click -- without
@@ -117,6 +137,13 @@ module Burl
         @press_y = 0
         @drag_item_id = nil.as(Int64?)
         @drag_target = nil.as(RaylibWidgets::TreeView::DropTarget(Note)?)
+
+        # App-level preferences (currently just font size) -- loaded once
+        # at startup and saved back immediately on every change (a JSON
+        # file this small doesn't need the body editor's debounce), not
+        # per `.burl` file (see `Settings`'s own comment for why).
+        @settings = Settings.load
+        @settings_menu = RaylibWidgets::PopupMenu.new
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
         # tree/body panes' scroll position. Both start life owning
@@ -224,9 +251,37 @@ module Burl
 
           # "Exactly one way back from every state" (design 0003), so a
           # scenario can exercise leaving a mode and not only entering it.
+          # Doubles as the settings panel's "Close" entry and its
+          # click-away dismissal -- nothing settings-specific needs
+          # saving here since `font-increase`/`font-decrease` already
+          # persist immediately, unlike the body editor's debounced flush.
           "escape" => ->{
             flush_body! if @mode == Mode::EditBody
+            @settings_menu.close if @mode == Mode::Settings
             @mode = Mode::Tree
+            nil
+          },
+
+          # Settings/fonts (this session) -- a small floating panel built
+          # on `RaylibWidgets::PopupMenu`, the same widget a future
+          # right-click context menu will use. `refresh_settings_menu`
+          # rebuilds the entries so the "Font size: N" label reflects the
+          # new value immediately rather than on next open.
+          "settings" => ->{
+            @mode = Mode::Settings
+            refresh_settings_menu
+            nil
+          },
+          "font-increase" => ->{
+            @settings.increase_font!
+            @settings.save
+            refresh_settings_menu
+            nil
+          },
+          "font-decrease" => ->{
+            @settings.decrease_font!
+            @settings.save
+            refresh_settings_menu
             nil
           },
 
@@ -452,18 +507,26 @@ module Burl
         @panel_h = ROW_HEIGHT * @visible_rows
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
         @body_pane_width = {@window_w - @body_pane_x, 1}.max
-        # Still not a real font metric (that needs Raylib.measure_text
-        # against whatever font/size settings eventually control, see
-        # HANDOFF.md) -- just no longer a flat constant blind to how wide
-        # the pane actually is. 10px/char matches the same ratio the
-        # cursor-position math in `app_draw.cr` already assumes.
-        @body_wrap_columns = {@body_pane_width // 10, 1}.max
+        # A real font metric at last (HANDOFF.md's last-remaining flat
+        # guess): the average glyph width of a representative sample,
+        # measured with `Raylib.measure_text` against the actual font
+        # size settings now control, the same "measure the real glyphs"
+        # fix `App#visual_column_for_pixel`/`app_draw.cr`'s cursor math
+        # already made for click/cursor positioning. Still an average,
+        # not a real line-wrap layout pass -- raylib's font is
+        # proportional, so no single column count is exactly right for
+        # every line -- but it now tracks the pane width *and* the font
+        # size instead of being blind to either.
+        avg_char_px = Raylib.measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
+        @body_wrap_columns = {(@body_pane_width / avg_char_px).to_i, 1}.max
 
         case @mode
         when Mode::Rename
           update_rename
         when Mode::EditBody
           update_edit_body
+        when Mode::Settings
+          update_settings
         else
           update_tree
         end
@@ -474,6 +537,51 @@ module Burl
           @db.save
           @tail_autosaver.saved
         end
+      end
+
+      # The settings panel's current entries, rebuilt (not mutated) every
+      # time the font size changes so the "Font size: N" label is never
+      # stale -- `PopupMenu#open_at` accepts a fresh entries array either
+      # way, so re-opening at the same position is how a live label
+      # update happens here.
+      private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        [
+          RaylibWidgets::PopupMenu::Entry.new("Font size: #{@settings.font_size}", "noop"),
+          RaylibWidgets::PopupMenu::Entry.new("-  decrease", "font-decrease"),
+          RaylibWidgets::PopupMenu::Entry.new("+  increase", "font-increase"),
+          RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
+        ]
+      end
+
+      private def refresh_settings_menu : Nil
+        @settings_menu.open_at(SETTINGS_PANEL_X, SETTINGS_PANEL_Y, settings_entries)
+      end
+
+      # Keyboard and mouse both dispatch through `@actions` here too, same
+      # "no back door" rule `build_actions`'s own comment states -- the
+      # entries' `action` strings (`"font-increase"`, `"escape"`, ...)
+      # are literally the same table keys a keypress looks up, and
+      # `"noop"` (the label row) is the one entry deliberately absent
+      # from that table rather than mapped to a do-nothing proc, so a
+      # typo in a future entry's action string fails loudly here instead
+      # of silently doing nothing.
+      private def update_settings : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        @actions["font-increase"].call if Raylib::KeyboardKey::Equal.pressed?
+        @actions["font-decrease"].call if Raylib::KeyboardKey::Minus.pressed?
+
+        return unless Raylib::MouseButton::Left.pressed?
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        idx = @settings_menu.index_at(mx, my)
+        action = idx ? @settings_menu.entries[idx].action : "escape" # click-away dismisses
+        return if action == "noop"
+        unless act = @actions[action]?
+          raise "burl: settings entry #{action.inspect} has no matching action"
+        end
+        act.call
       end
 
       private def update_rename : Nil
@@ -589,7 +697,7 @@ module Burl
       private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
         return 0 if target_px <= 0
         0.upto(text.size) do |i|
-          return i if Raylib.measure_text(text[0, i], FONT_SIZE) >= target_px
+          return i if Raylib.measure_text(text[0, i], @settings.font_size) >= target_px
         end
         text.size
       end
@@ -615,6 +723,8 @@ module Burl
             @actions["redo"].call
           elsif Raylib::KeyboardKey::E.pressed?
             @actions["edit-body"].call
+          elsif Raylib::KeyboardKey::Comma.pressed?
+            @actions["settings"].call
           end
         else
           if Raylib::KeyboardKey::Enter.pressed?

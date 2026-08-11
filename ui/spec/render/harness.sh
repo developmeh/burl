@@ -59,9 +59,17 @@ while IFS=$'\t' read -r name script || [ -n "${name:-}" ]; do
   # writes leak into a later one's render.
   demo="$(mktemp -d)/scenario.burl"
 
+  # Likewise a fresh (nonexistent) settings file per scenario -- without
+  # this, `Burl::UI::Settings` falls back to whatever real XDG config the
+  # machine running the harness happens to have (Settings.default_path
+  # only isolates when BURL_UI_SETTINGS is set), so a developer who had
+  # bumped their own font size would silently bake it into every golden.
+  settings="$(mktemp -d)/settings.json"
+
   manifest="$OUT_DIR/$name.json"
 
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+       BURL_UI_SETTINGS="$settings" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20

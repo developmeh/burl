@@ -72,7 +72,7 @@ module Burl
             bounds = Raylib::Rectangle.new(x: TEXT_X, y: y - 2, width: @tree_pane_width - 20, height: ROW_HEIGHT)
             Raygui.text_box(bounds, @rename_buffer.to_unsafe.as(Pointer(LibC::Char)), RENAME_BUFFER_SIZE, true)
           else
-            Raylib.draw_text(text, TEXT_X, y, FONT_SIZE, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
+            Raylib.draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -88,8 +88,8 @@ module Burl
             text: text, selected: i == selected,
             rendered_as: rendered_as,
             text_x: TEXT_X, text_y: y,
-            text_w: renaming ? @tree_pane_width - 20 : Raylib.measure_text(text, FONT_SIZE),
-            text_h: renaming ? ROW_HEIGHT : FONT_SIZE,
+            text_w: renaming ? @tree_pane_width - 20 : Raylib.measure_text(text, @settings.font_size),
+            text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
         end
 
@@ -98,6 +98,8 @@ module Burl
         end
 
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
+
+        draw_settings_menu if @mode == Mode::Settings
 
         @body_lines = 0
         return unless @mode == Mode::EditBody
@@ -125,10 +127,10 @@ module Burl
             # does the same measurement in the other direction for
             # clicks).
             cursor_col = @body_editor.cursor.col - wl.start_col
-            cursor_x = @body_pane_x + Raylib.measure_text(wl.text[0, cursor_col], FONT_SIZE)
+            cursor_x = @body_pane_x + Raylib.measure_text(wl.text[0, cursor_col], @settings.font_size)
             Raylib.draw_rectangle(cursor_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
           end
-          Raylib.draw_text(wl.text, @body_pane_x, y, FONT_SIZE, Raylib::DARKGRAY)
+          Raylib.draw_text(wl.text, @body_pane_x, y, @settings.font_size, Raylib::DARKGRAY)
         end
       end
 
@@ -154,6 +156,21 @@ module Burl
         line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
         line_x = TEXT_X + target.depth * DEPTH_INDENT_PX
         Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
+      end
+
+      # The settings panel: a plain box at `@settings_menu`'s own
+      # geometry (`App#refresh_settings_menu` is what keeps its entries
+      # current), positioned inside the tree pane so its pixels stay
+      # within the "tree" region the manifest already declares
+      # unconditionally -- no new region needed for it.
+      private def draw_settings_menu : Nil
+        bounds = @settings_menu.menu_bounds
+        Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)
+        Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
+        @settings_menu.entries.each_with_index do |entry, i|
+          b = @settings_menu.bounds_for(i)
+          Raylib.draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)
+        end
       end
     end
   end
