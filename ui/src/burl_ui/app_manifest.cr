@@ -90,6 +90,18 @@ module Burl
                 if @body_note_id
                   emit_region.call("body", @body_pane_x, 0, @body_pane_width, content_h)
                 end
+                # The CONTEXT column, declared unconditionally for the
+                # same reason the footer above is: it is chrome, drawn
+                # in every mode and with or without a selected note
+                # (`App#draw_context_pane` degrades to a header and an
+                # empty row, it does not disappear), which is exactly
+                # what makes it assertable. One pixel wider than the
+                # column on its left edge, for the vertical rule the
+                # same way the divider's own region allows for it: which
+                # side of the coordinate a thin line rasterises on is a
+                # GL/driver detail, not something raylib pins down.
+                emit_region.call("context", @context_pane_x - 1, 0,
+                  @context_pane_width + 1, content_h)
                 # The "Open database" browser is the first thing burl
                 # draws that is neither the tree pane nor the body pane:
                 # a Nuklear panel centred over both, crossing the divider
@@ -120,6 +132,17 @@ module Burl
                 j.field "save", @footer_save_text
                 j.field "chip", @footer_chip
               end
+            end
+            # The CONTEXT column's backlink rows, as `#draw_context_pane`
+            # recorded them at the moment it drew them -- the truncated
+            # strings, not the titles they came from, on the same
+            # contract the footer's zones keep. Model-side ground truth
+            # for the one section of that column with a real query
+            # behind it: a golden proves *something* is listed there,
+            # only this can say the frame reached "two backlinks, these
+            # two" rather than "some text of about the right width".
+            j.field "backlinks" do
+              j.array { @drawn_backlinks.each { |t| j.string t } }
             end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's

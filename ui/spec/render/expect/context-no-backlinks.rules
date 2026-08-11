@@ -1,0 +1,12 @@
+# The same column one row down, where nothing links to the selected
+# note: BACKLINKS joins ATTACHMENTS and LINKS OUT in showing its header
+# and an explicit `(none)` rather than disappearing. The invariant in
+# rules.cr ("context column has visible content") is what proves those
+# three headers actually reached the framebuffer; this asserts that the
+# list behind the first of them is genuinely empty rather than
+# accidentally showing the previous selection's.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+backlinks none

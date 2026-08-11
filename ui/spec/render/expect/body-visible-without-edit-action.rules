@@ -9,3 +9,9 @@ selected 1
 mode Tree
 row 1 title Getting started
 body_text D2 tree spike.
+
+# ...and the CONTEXT column beside it lists the two notes that link to
+# this one, in Tree mode -- the `context-backlinks` scenario is the same
+# claim with the caret in the body, which is what proves the column
+# follows the selection rather than the mode.
+backlinks A nested note, Second root note
