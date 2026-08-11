@@ -2,7 +2,7 @@
 
 Written for context recovery after a `/clear`. Read this first. If this file
 disagrees with an ADR or the code, trust the ADR/code. `master` is at the
-settings-fonts merge, pushed, working tree clean.
+fix-real-input merge, pushed, working tree clean.
 
 ## What burl is
 
@@ -12,6 +12,18 @@ with rich attachments, cross-links, and export. Native desktop UI (raylib,
 no webview), one language (Crystal), one portable `.burl` file per database.
 
 ## Where things stand
+
+**Real X11 input testing is possible now, and it immediately found two
+showstopper bugs no prior session could have caught.** `nix shell
+nixpkgs#xdotool` (and `nixpkgs#xtrace`, an X11 protocol decoder) work with
+no sudo needed on this host, superseding the earlier "no xdotool, no
+python-xlib" finding -- that earlier finding was about the plain package
+managers, nobody had tried nix itself. This matters because
+`BURL_UI_SCRIPT` dispatches straight into `App#build_actions`/`#run_script`,
+never touching raylib's actual keyboard/mouse pipeline, so every render
+scenario -- 21 of them, all passing -- was structurally blind to bugs that
+only exist in that pipeline. Both bugs below are exactly that shape, and
+both are now fixed and merged. See "Verified facts" for the exact incantations.
 
 **Storage and process model are settled and shipped.** ADR-0011 (SQLite +
 lean-tail ZIP polyglot) through ADR-0013 (GL vendor-path fix + headless
