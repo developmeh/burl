@@ -61,4 +61,27 @@ describe Burl::UI::Autosaver do
     end
     a.tick(1.0).should be_true # seconds_since_save now at 10.0, hits the ceiling
   end
+
+  # `Settings#autosave_interval_seconds` is now settable from the
+  # settings panel while the app is running, so the ceiling has to be
+  # changeable on a live timer -- not just chosen at construction.
+  it "applies a changed max interval to the timer already running" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 30.0, max_interval_seconds: 60.0)
+    a.edited
+    a.tick(20.0).should be_false # 20s in: under both the idle window and the ceiling
+    # The user drags the interval down to 10s. The 20s already elapsed
+    # counts -- the save comes due at once rather than the wait
+    # restarting, which is what "the setting took effect" has to mean to
+    # anyone watching.
+    a.max_interval_seconds = 10.0
+    a.tick(0.1).should be_true
+  end
+
+  it "lets a raised max interval postpone a save that was about to be due" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 30.0, max_interval_seconds: 10.0)
+    a.edited
+    a.tick(9.0).should be_false
+    a.max_interval_seconds = 60.0
+    a.tick(2.0).should be_false # 11s in, but the ceiling moved out
+  end
 end

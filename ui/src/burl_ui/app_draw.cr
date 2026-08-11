@@ -153,7 +153,7 @@ module Burl
 
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
 
-        draw_settings_menu if @mode == Mode::Settings
+        draw_settings_panel if @mode == Mode::Settings
         # Deliberately *not* gated on the mode the way its neighbours are
         # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
         # its own reason to run on the frame the menu closes on, and
@@ -202,7 +202,11 @@ module Burl
         when Mode::FileMenu
           popup_bounds(@file_menu)
         when Mode::Settings
-          popup_bounds(@settings_menu)
+          # Not `popup_bounds(@settings_menu)` any more: the menu is now
+          # only the bottom strip of a panel that also holds four rows of
+          # controls above it and, while it is open, a dropdown list
+          # below. See `App#settings_panel_bounds`.
+          settings_panel_bounds
         end
       end
 
@@ -763,13 +767,113 @@ module Burl
         Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
       end
 
-      # The settings panel: a plain box at `@settings_menu`'s own
-      # geometry (`App#refresh_settings_menu` is what keeps its entries
-      # current), positioned inside the tree pane so its pixels stay
-      # within the "tree" region the manifest already declares
-      # unconditionally -- no new region needed for it.
-      private def draw_settings_menu : Nil
-        draw_popup_menu(@settings_menu)
+      # The settings panel: a form of real raygui controls over what is
+      # left of the old `PopupMenu` rows, both inside the tree pane so
+      # their pixels stay within the "tree" region the manifest already
+      # declares unconditionally -- no new region needed for it.
+      #
+      # **These controls are drawn and updated in the same call, because
+      # that is what an immediate-mode control is.** `GuiCheckBox` reads
+      # the mouse itself and writes through the pointer it is handed;
+      # `GuiSpinner`'s own buttons are `GuiButton`s that fire as they
+      # draw. So this method is not "the drawing half" of the three new
+      # rows -- it is all of them, and `App#update_settings` deliberately
+      # keeps its hands off any press that lands here (see its own note).
+      #
+      # The values are read out of `@settings` into locals every frame
+      # and committed back through `App`'s `set_*!` methods only when
+      # they actually changed. Locals rather than instance variables on
+      # purpose: `@settings` stays the single source of truth, so there
+      # is no second copy of a preference to fall out of step with the
+      # file on disk -- `pointerof` on a local is exactly as much state
+      # as a control needs to be handed for one frame.
+      private def draw_settings_panel : Nil
+        px, py, pw, _ = settings_panel_bounds
+        # Deliberately the *closed* height, not `settings_panel_bounds`'
+        # -- an open dropdown's list is meant to overhang the panel it
+        # belongs to, and those bounds exist for the manifest's occlusion
+        # bookkeeping, which has to account for the overhang even though
+        # nothing paints a box around it.
+        box_h = settings_form_h + @settings_menu.menu_bounds.h
+        Raylib.draw_rectangle(px, py, pw, box_h, BACKGROUND)
+        Raylib.draw_rectangle_lines(px, py, pw, box_h, Raylib::DARKGRAY)
+
+        # raygui sizes its own text from a global style property rather
+        # than from the font it was handed (`GuiSetFont` in raygui 4.0
+        # leaves `TEXT_SIZE` at its 10px default -- read out of the
+        # header, not assumed), so every control below would render in
+        # 10px text next to 16px labels without this. Set per draw for
+        # the same reason the rename box sets it per draw: the value can
+        # change between any two frames.
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+
+        draw_settings_label("Font size", SETTINGS_ROW_FONT_SIZE)
+        font_size = @settings.font_size
+        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_FONT_SIZE),
+          Pointer(LibC::Char).null, pointerof(font_size),
+          Settings::MIN_FONT_SIZE, Settings::MAX_FONT_SIZE, false)
+        set_font_size!(font_size)
+
+        draw_settings_label("Autosave (s)", SETTINGS_ROW_AUTOSAVE)
+        interval = @settings.autosave_interval_seconds
+        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_AUTOSAVE),
+          Pointer(LibC::Char).null, pointerof(interval),
+          Settings::MIN_AUTOSAVE_INTERVAL_SECONDS, Settings::MAX_AUTOSAVE_INTERVAL_SECONDS, false)
+        set_autosave_interval!(interval)
+
+        draw_settings_label("Save on close", SETTINGS_ROW_SAVE_ON_CLOSE)
+        save_on_close = @settings.save_on_close
+        # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and
+        # toggles through the pointer instead (checked in raygui.h, and
+        # it is the sort of thing that would otherwise read as a
+        # dead control) -- so the change is detected by comparing, not by
+        # believing the return value.
+        Raygui.check_box(settings_control_bounds(SETTINGS_ROW_SAVE_ON_CLOSE),
+          Pointer(LibC::Char).null, pointerof(save_on_close))
+        set_save_on_close!(save_on_close)
+
+        draw_settings_label("Wrap at", SETTINGS_ROW_WRAP_AT)
+        # The menu rows are drawn *before* the dropdown, so an open list
+        # covers them instead of being covered by them. Nothing else in
+        # the panel overlaps anything, and this is the only pair that
+        # can, so the ordering lives here rather than in a z-index.
+        draw_popup_entries(@settings_menu)
+        draw_wrap_dropdown
+      end
+
+      # `Raygui.dropdown_box` takes one `;`-separated string of options
+      # and an index into it -- not an array, and not one call per option
+      # (checked against `GuiTextSplit(text, ';', ...)` in raygui.h; this
+      # is burl's first dropdown, so there was no existing call site to
+      # copy). It also does not remember whether it is open: `edit_mode`
+      # goes *in* every frame, and a click asks the caller to flip it by
+      # returning non-zero. That is what `@wrap_dropdown_open` is, and
+      # why a checkbox needs no equivalent.
+      #
+      # The same non-zero return covers "clicked the closed box",
+      # "picked an item" and "clicked away while open", so flipping the
+      # flag on it is correct for all three: the first opens, the other
+      # two close.
+      private def draw_wrap_dropdown : Nil
+        active = @settings.wrap_at_index
+        clicked = Raygui.dropdown_box(settings_control_bounds(SETTINGS_ROW_WRAP_AT),
+          Settings::WRAP_AT_LABELS.to_unsafe.as(Pointer(LibC::Char)),
+          pointerof(active), @wrap_dropdown_open)
+        set_wrap_at_index!(active)
+        @wrap_dropdown_open = !@wrap_dropdown_open unless clicked.zero?
+      end
+
+      # A form row's label, in the app's own font at the panel's fixed
+      # chrome size -- see `App::SETTINGS_LABEL_W` for why raygui is not
+      # asked to draw these itself. Vertically centred against the
+      # control beside it rather than against the row, so a label and its
+      # control share a baseline.
+      private def draw_settings_label(text : String, row : Int32) : Nil
+        bounds = settings_control_bounds(row)
+        draw_text(text, SETTINGS_PANEL_X + 6,
+          bounds.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
+          MENU_FONT_SIZE, Raylib::BLACK)
       end
 
       # Both `PopupMenu` consumers draw identically -- a `BACKGROUND` box,
@@ -783,6 +887,14 @@ module Burl
         bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)
         Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
+        draw_popup_entries(menu)
+      end
+
+      # The labels alone, without the box around them -- split out
+      # because the settings panel draws one box for the form block and
+      # the menu together, and would otherwise paint a second border
+      # through the middle of itself.
+      private def draw_popup_entries(menu : RaylibWidgets::PopupMenu) : Nil
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
           draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)

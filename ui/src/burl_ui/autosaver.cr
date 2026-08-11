@@ -29,7 +29,23 @@ module Burl
     # job, the same division of responsibility as `TreeView`'s
     # virtualisation and `TextEditor`'s `wrap_width`.
     class Autosaver
-      def initialize(@idle_seconds : Float64 = 3.0, @max_interval_seconds : Float64 = 30.0)
+      # Settable, and only ever from `App`'s `Settings` wiring: this is
+      # the "autosave every N seconds" the user can now actually see and
+      # change (`Settings#autosave_interval_seconds`). Changing it takes
+      # effect on the *next* `#tick` against the timer already running,
+      # rather than resetting it -- turning 60s down to 30s mid-session
+      # should bring the pending save forward, not restart the wait, and
+      # `#tick` compares the accumulated time against whatever this holds
+      # at the moment it is asked.
+      #
+      # `@idle_seconds` deliberately stays a construction-time constant:
+      # the debounce is an implementation detail of "don't write while
+      # the user is mid-word", not a preference, and nothing in the
+      # settings panel offers it.
+      property max_interval_seconds : Float64
+
+      def initialize(@idle_seconds : Float64 = 3.0, max_interval_seconds : Float64 = 30.0)
+        @max_interval_seconds = max_interval_seconds
         @dirty = false
         @seconds_since_edit = 0.0
         @seconds_since_save = 0.0
