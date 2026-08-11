@@ -1,6 +1,7 @@
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "burl-backend/burl"
+require "./burl_ui/nuklear"
 require "./burl_ui/demo_seed"
 require "./burl_ui/app"
 require "./burl_ui/app_draw"
@@ -105,6 +106,64 @@ Raylib.set_target_fps(60)
 # nothing has tried to find the exact point they do, so this is a
 # conservative rather than a measured minimum.
 Raylib.set_window_min_size(500, 300)
+
+# ---------------------------------------------------------------------
+# THROWAWAY SMOKE TEST -- delete once Nuklear is really integrated.
+#
+# Not a feature. This exists only to prove, on a real display with real
+# input, that the vendored libraylibnuklear.a + the hand-written bindings
+# in burl_ui/nuklear.cr actually draw and actually receive clicks. The
+# real integration (context menus, file menu) is other work, and lives in
+# App, not here. Nothing in the normal app path touches this.
+#
+# The button's own label changes on click, so a screenshot taken after an
+# xdotool click is visibly different from one taken before -- which is the
+# only way to tell "nuklear is in raylib's input polling loop" apart from
+# "nuklear merely rendered once".
+if ENV["BURL_UI_NUKLEAR_SMOKE"]?
+  ctx = Nuklear.init_nuklear(18)
+  unless Nuklear.is_nuklear_valid(ctx)
+    STDERR.puts "burl: InitNuklear failed"
+    db.close
+    exit 1
+  end
+
+  clicks = 0
+  smoke_frame = 0
+  until Raylib.close_window?
+    # Input first (see the coexistence contract in burl_ui/nuklear.cr).
+    Nuklear.update_nuklear(ctx)
+
+    bounds = Nuklear::Rect.new(x: 60.0_f32, y: 60.0_f32, w: 320.0_f32, h: 140.0_f32)
+    flags = Nuklear::WindowFlags::Border | Nuklear::WindowFlags::Title |
+            Nuklear::WindowFlags::Movable
+    if Nuklear.nk_begin(ctx, "nuklear smoke", bounds, flags.value)
+      Nuklear.nk_layout_row_dynamic(ctx, 40.0_f32, 1)
+      clicks += 1 if Nuklear.nk_button_label(ctx, clicks.zero? ? "click me" : "clicked #{clicks}x")
+    end
+    # Always paired, even when nk_begin returned false.
+    Nuklear.nk_end(ctx)
+
+    Raylib.begin_drawing
+    Raylib.clear_background(Burl::UI::App::BACKGROUND)
+    # Nuklear draws last, on top of everything else.
+    Nuklear.draw_nuklear(ctx)
+    Raylib.end_drawing
+
+    smoke_frame += 1
+    if screenshot_path && smoke_frame >= screenshot_frames
+      Raylib.take_screenshot(File.basename(screenshot_path))
+      break
+    end
+  end
+
+  Nuklear.unload_nuklear(ctx)
+  Raylib.close_window
+  puts "burl: nuklear smoke test ended after #{clicks} button click(s)"
+  db.close
+  exit 0
+end
+# ---------------------------------------------------------------------
 
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view

@@ -1,0 +1,138 @@
+# Hand-written FFI bindings for Nuklear + raylib-nuklear.
+#
+# There is no Crystal shard for either (checked: no "cr-nuklear" or
+# equivalent exists), and nixpkgs has no `nuklear` attribute at all, so
+# both halves are ours: `ui/flake-module.nix`'s `nuklear-lib` derivation
+# compiles the one translation unit a single-header C library needs into
+# `libraylibnuklear.a` (exactly the shape `raygui-lib` already uses next
+# to it), and this file declares the Crystal side of it.
+#
+# Deliberately tiny. This is the *minimum* surface that proves the pipe
+# works end to end — one window, one button, real input. Other items add
+# their own `fun` declarations here as they need them (a popup/context
+# menu call, a scrollable list widget); nobody should try to bind all of
+# nuklear.h up front. Every signature below was read out of the actual
+# pinned headers, not guessed.
+#
+# ## Why one library, not two
+#
+# `raylib-nuklear.h`'s implementation block does `#define
+# NK_IMPLEMENTATION` + `#include "nuklear.h"` itself, so nuklear's own
+# symbols (`nk_begin`, `nk_button_label`, ...) and raylib-nuklear's
+# (`InitNuklear`, `DrawNuklear`, ...) all land in the same archive with
+# external linkage. Confirmed with `nm -g --defined-only` against the
+# built `.a`, not assumed. Hence a single `@[Link("raylibnuklear")]`
+# covers both APIs — there is no separate `libnuklear`.
+#
+# ## ABI note that is easy to get wrong later
+#
+# `raylib-nuklear.h` defines `NK_INCLUDE_FIXED_TYPES`,
+# `NK_INCLUDE_STANDARD_BOOL`, `NK_INCLUDE_STANDARD_VARARGS`,
+# `NK_INCLUDE_COMMAND_USERDATA` and `NK_KEYSTATE_BASED_INPUT` *before*
+# including nuklear.h. `NK_INCLUDE_STANDARD_BOOL` is the one that matters
+# here: it makes `nk_bool` a C `bool` (1 byte), not `int` (4 bytes). The
+# `Bool` returns below are only correct because that macro is on. If
+# anyone ever compiles nuklear.h standalone without going through
+# raylib-nuklear.h, these returns become wrong and will read garbage.
+#
+# ## Intended coexistence contract with raylib/raygui input (for the
+# ## items that build the real UI on top of this)
+#
+# burl has no event-propagation system and doesn't want one: every widget
+# is a flat, independent state machine that `App` routes to by hand (see
+# `RaylibWidgets::PopupMenu`'s own doc comment). Nuklear has to fit that,
+# not replace it. The intended frame shape once real UI is wired in:
+#
+#   1. `Nuklear.update_nuklear(ctx)` runs FIRST, before any of burl's own
+#      mouse/keyboard handling. It calls `nk_input_begin`, polls raylib's
+#      real input state (`nk_raylib_input_mouse`/`_keyboard` — raylib's
+#      normal `IsMouseButtonDown`/`GetCharPressed` etc., the same polling
+#      loop everything else here uses), and `nk_input_end`. Nuklear is
+#      therefore not a separate input path; it reads the same raylib state
+#      burl does, one frame at a time.
+#   2. All `nk_begin`/widget/`nk_end` calls for the frame happen next,
+#      because nuklear only learns what is hovered/active by running the
+#      layout. This is the awkward part of an immediate-mode library
+#      inside a retained-ish app: you cannot ask "did nuklear want this
+#      click?" before building the frame's nuklear UI.
+#   3. Whoever owns the frame then asks nuklear whether it consumed the
+#      input — `nk_window_is_any_hovered` (pointer is over some nuklear
+#      surface) and/or `nk_item_is_any_active` (a nuklear widget is
+#      mid-interaction, e.g. a text field has focus). If either is true,
+#      burl's own mouse/keyboard handling should SKIP that frame, exactly
+#      the "consumed" boolean checked in z-order that HANDOFF.md's item 2
+#      calls for — not a bubbling/capture system.
+#   4. `Nuklear.draw_nuklear(ctx)` is called LAST inside the existing
+#      `begin_drawing`/`end_drawing` bracket, after everything else the
+#      app draws, so nuklear surfaces (menus, popups) sit on top.
+#
+# So the natural wrapper for a later item is something like
+# `NuklearLayer#update -> Bool` returning "I consumed this frame's
+# input", called at the top of `App#update`, plus a `#draw` called at the
+# bottom of `App#draw`. That wrapper is deliberately NOT built here —
+# this item ships no real UI, only the proof that the pipe works.
+#
+# `nk_end` MUST be called for every `nk_begin`, including when `nk_begin`
+# returns false (a collapsed or closed window) — nuklear's own panel
+# stack requires the pairing. Not a Crystal-side detail; it's how the C
+# API works.
+@[Link("raylibnuklear")]
+lib Nuklear
+  # `struct nk_context` is opaque to us on purpose: its layout depends on
+  # the NK_INCLUDE_* macros above, and nothing here needs to reach inside
+  # it. Everything takes/returns a pointer.
+  type Context = Void
+
+  # struct nk_rect {float x,y,w,h;} — passed by value, the same way
+  # raylib-cr passes `Raylib::Rectangle` by value everywhere.
+  struct Rect
+    x : LibC::Float
+    y : LibC::Float
+    w : LibC::Float
+    h : LibC::Float
+  end
+
+  # enum nk_panel_flags, nuklear.h. Explicit values rather than relying on
+  # `@[Flags]` auto-numbering happening to line up.
+  @[Flags]
+  enum WindowFlags : UInt32
+    Border         =    1 # NK_WINDOW_BORDER
+    Movable        =    2 # NK_WINDOW_MOVABLE
+    Scalable       =    4 # NK_WINDOW_SCALABLE
+    Closable       =    8 # NK_WINDOW_CLOSABLE
+    Minimizable    =   16 # NK_WINDOW_MINIMIZABLE
+    NoScrollbar    =   32 # NK_WINDOW_NO_SCROLLBAR
+    Title          =   64 # NK_WINDOW_TITLE
+    ScrollAutoHide =  128 # NK_WINDOW_SCROLL_AUTO_HIDE
+    Background     =  256 # NK_WINDOW_BACKGROUND
+    ScaleLeft      =  512 # NK_WINDOW_SCALE_LEFT
+    NoInput        = 1024 # NK_WINDOW_NO_INPUT
+  end
+
+  # --- raylib-nuklear: lifecycle ------------------------------------
+  #
+  # `InitNuklear(int fontSize)` uses raylib's own default font (its text
+  # measurement callback calls `GetFontDefault`/`MeasureTextEx`), so it
+  # needs no font baking and no `RAYLIB_NUKLEAR_INCLUDE_DEFAULT_FONT`.
+  # It returns NULL if allocation failed. `InitNuklearEx(Font, float)`
+  # exists for a custom font and is left unbound until something wants it
+  # — it takes a raylib `Font` by value, which would mean redeclaring
+  # that struct here.
+  fun init_nuklear = InitNuklear(font_size : LibC::Int) : Context*
+  fun is_nuklear_valid = IsNuklearValid(ctx : Context*) : Bool
+  fun update_nuklear = UpdateNuklear(ctx : Context*)
+  fun draw_nuklear = DrawNuklear(ctx : Context*)
+  fun unload_nuklear = UnloadNuklear(ctx : Context*)
+
+  # --- nuklear core: one window with widgets in it ------------------
+  #
+  # C names kept verbatim so they map 1:1 onto nuklear.h's own docs.
+  fun nk_begin(ctx : Context*, title : LibC::Char*, bounds : Rect, flags : LibC::UInt) : Bool
+  fun nk_end(ctx : Context*)
+  fun nk_layout_row_dynamic(ctx : Context*, height : LibC::Float, cols : LibC::Int)
+  fun nk_button_label(ctx : Context*, title : LibC::Char*) : Bool
+
+  # --- input-consumption queries (see the contract note above) -------
+  fun nk_window_is_any_hovered(ctx : Context*) : Bool
+  fun nk_item_is_any_active(ctx : Context*) : Bool
+end
