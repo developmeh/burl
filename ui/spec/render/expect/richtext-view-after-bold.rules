@@ -1,0 +1,12 @@
+# Escape out of the editor: the caret goes back to the tree, so the same
+# note is now drawn by the read-only rich-text renderer.
+#
+# `mode Tree` is what separates this from richtext-bold-applied above --
+# the two frames are the same note and the same spans, drawn by two
+# different code paths, which is exactly the pair markdown-view /
+# body-open-nested already forms for markdown.
+rows 6
+selected 4
+mode Tree
+row 4 title Another one
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

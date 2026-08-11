@@ -1,0 +1,11 @@
+# Bold applied to the whole first line through the toolbar's own action.
+#
+# Same `body_text` as richtext-toolbar.rules, byte for byte, and that
+# repetition is the point rather than an oversight: applying a style is
+# an edit to `rich_spans` and to nothing else. If this line ever differs
+# from the one next door, formatting has leaked into the body.
+rows 6
+selected 4
+mode EditBody
+row 4 title Another one
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

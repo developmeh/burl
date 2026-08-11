@@ -1,0 +1,340 @@
+require "json"
+
+module Burl
+  module UI
+    # burl's own minimal rich-text model: bold/italic/colour runs held
+    # *beside* a note's plain-text body rather than as markers inside it.
+    #
+    # **This is not RTF.** `.rtf` the file format is explicitly out of
+    # scope; this is a handful of character offsets serialised as JSON
+    # into `notes.rich_spans` (see backend/db/schema.sql).
+    #
+    # ## Why the spans live outside `body`
+    #
+    # `body` stays exactly what it was — the plain text — which is what
+    # keeps `notes_fts` (an external-content FTS5 index over `title` and
+    # `body`) indexing words rather than markup, and keeps any plain-text
+    # export path working with the formatting silently dropped instead of
+    # leaking `\b{...}` noise into it. Losing formatting on export is an
+    # accepted v1 gap. The cost of the choice is this file: offsets into a
+    # buffer the user is actively editing have to be re-mapped after every
+    # edit, which is what `#shift` is.
+    #
+    # ## Raylib-free on purpose
+    #
+    # Same constraint `markdown.cr` and `todotxt.cr` next door hold to:
+    # nothing in here has heard of a font, a colour *type*, or a pixel, so
+    # `ui/spec/rich_text_spec.cr` runs under a bare `crystal spec` with no
+    # GPU and no display. A colour is three bytes, and it is
+    # `app_draw.cr`'s job to turn that into a `Raylib::Color`. The
+    # position-shifting algorithm is the whole risk in this feature, and
+    # keeping it here is what makes it testable exhaustively rather than
+    # by screenshot.
+    module RichText
+      # One styled run over `[from, to)` — a **half-open** character range
+      # into the note body's plain text, counted in characters (not bytes),
+      # the same unit `RaylibWidgets::TextEditor` counts columns in.
+      #
+      # Half-open, and not `start`/`end`, for two separate reasons. Half-open
+      # so an empty run is exactly `from == to` and adjacent runs share one
+      # number instead of disagreeing by one. `from`/`to` rather than the
+      # `start`/`end` pair this would read most naturally as because `end`
+      # is a Crystal keyword and cannot be a method name — the same
+      # `EditSpan#from`/`#to` naming `TextEditor` already uses for the same
+      # reason.
+      #
+      # `colour` is `nil` for "whatever the renderer's default body colour
+      # is", not black: a note should follow the theme unless it was
+      # explicitly given a colour.
+      record Span,
+        from : Int32,
+        to : Int32,
+        bold : Bool = false,
+        italic : Bool = false,
+        color : Tuple(UInt8, UInt8, UInt8)? = nil do
+        include JSON::Serializable
+
+        def empty? : Bool
+          to <= from
+        end
+
+        # Whether two runs carry the same styling (so a normalise pass may
+        # fuse them). Deliberately not `==`, which also compares offsets.
+        def same_style?(other : Span) : Bool
+          bold == other.bold && italic == other.italic && color == other.color
+        end
+
+        # True when this run carries no styling at all — the result of
+        # applying a style and then applying its opposite, and not worth
+        # storing or drawing.
+        def plain? : Bool
+          !bold && !italic && color.nil?
+        end
+      end
+
+      # Parses `notes.rich_spans`. Tolerant by design: this column is
+      # stored data, and a note whose spans are corrupt should render as
+      # unstyled text rather than take the whole app down mid-frame. The
+      # body itself is never at risk, since it lives in a different column.
+      def self.parse(json : String) : Array(Span)
+        return [] of Span if json.blank?
+        normalize(Array(Span).from_json(json))
+      rescue ex : JSON::Error
+        # `JSON::Error` covers both halves of what can go wrong here:
+        # `JSON::ParseException` for text that is not JSON at all, and
+        # `JSON::SerializableError` for JSON of the wrong shape.
+        [] of Span
+      end
+
+      def self.serialize(spans : Array(Span)) : String
+        normalize(spans).to_json
+      end
+
+      # Re-maps every span after an edit that replaced `removed_len`
+      # characters at `edit_start` with `inserted_len` new ones.
+      #
+      # This is the load-bearing function of the whole feature.
+      # `TextEditor` knows nothing about spans — it edits a plain buffer —
+      # so `App` calls this after every edit to keep its span list in step
+      # with the text, exactly the way `EditController`/`TreeView` keep
+      # derived state in step with the notes table elsewhere here.
+      #
+      # ## The rules, and why these ones
+      #
+      # Every endpoint is mapped independently, and both mappings fall out
+      # of one three-way comparison against the replaced region
+      # `[edit_start, edit_end)`:
+      #
+      #   from:  before the region  -> unchanged
+      #          at/after its end   -> slid by `inserted_len - removed_len`
+      #          inside it          -> collapses to just past the insertion
+      #   to:    at/before the start-> unchanged
+      #          at/after its end   -> slid by the same delta
+      #          inside it          -> collapses back to the edit point
+      #
+      # A run whose two endpoints meet (or cross) is dropped: a delete that
+      # subsumed it left nothing to style.
+      #
+      # **The boundary rule for a pure insert is the one real judgement
+      # call**, and it is *exclusive at both edges*: text typed exactly at
+      # a bold run's start, or exactly at its end, is **not** bold. Only
+      # text typed strictly inside it joins it. That is what every
+      # mainstream editor does — you can always type your way out of a
+      # formatted run by walking to its edge — and the alternative
+      # (inclusive at the end) makes bold formatting impossible to escape
+      # by typing, which is a far more annoying bug than the reverse. It
+      # falls out of the table above for free: with `removed_len == 0` the
+      # region is empty, so `from >= edit_end` catches an insert *at* the
+      # run's start (sliding the whole run forward), and `to <= edit_start`
+      # catches one *at* its end (leaving it alone).
+      def self.shift(spans : Array(Span), edit_start : Int32,
+                     removed_len : Int32, inserted_len : Int32) : Array(Span)
+        return spans if removed_len.zero? && inserted_len.zero?
+        edit_end = edit_start + removed_len
+        delta = inserted_len - removed_len
+        result = [] of Span
+        spans.each do |s|
+          from = if s.from < edit_start
+                   s.from
+                 elsif s.from >= edit_end
+                   s.from + delta
+                 else
+                   edit_start + inserted_len
+                 end
+          to = if s.to <= edit_start
+                 s.to
+               elsif s.to >= edit_end
+                 s.to + delta
+               else
+                 edit_start
+               end
+          result << Span.new(from, to, s.bold, s.italic, s.color) if to > from
+        end
+        result
+      end
+
+      # The `(edit_start, removed_len, inserted_len)` triple describing the
+      # change from `before` to `after`, derived by trimming the common
+      # prefix and the common suffix.
+      #
+      # `TextEditor` does not hand its caller an edit descriptor — its
+      # `EditSpan` is private and exists only for its own multi-cursor
+      # bookkeeping — so this compares the buffer before and after instead.
+      # That is exact for the lengths (`removed`/`inserted` are computed
+      # from the real sizes, so no offset can ever drift) and exact for the
+      # region whenever an edit touched one contiguous place, which is
+      # every single-cursor edit.
+      #
+      # **Multi-cursor is deliberately coarse**: two carets typing at once
+      # change two disjoint places, and prefix/suffix trimming reports the
+      # one region spanning both. Spans caught between the two carets are
+      # then treated as sitting inside a replaced region and dropped. That
+      # loses formatting rather than corrupting offsets — the text either
+      # side still maps exactly — and multi-cursor editing of a *richtext*
+      # note is the rarest corner this feature has. Recorded as a known v1
+      # gap rather than papered over.
+      def self.diff(before : String, after : String) : {Int32, Int32, Int32}
+        return {0, 0, 0} if before == after
+        # Character-wise, not byte-wise: span offsets are character
+        # offsets, and a multi-byte edit would otherwise report a start
+        # that lands mid-codepoint.
+        old_chars = before.chars
+        new_chars = after.chars
+        prefix = 0
+        limit = {old_chars.size, new_chars.size}.min
+        while prefix < limit && old_chars[prefix] == new_chars[prefix]
+          prefix += 1
+        end
+        # Bounded by what the prefix already claimed, so a shared
+        # character is never counted into both ends -- "a" -> "aa" would
+        # otherwise report a prefix of 1 *and* a suffix of 1 over a
+        # one-character string and produce a negative removed length.
+        suffix = 0
+        while suffix < limit - prefix &&
+              old_chars[old_chars.size - 1 - suffix] == new_chars[new_chars.size - 1 - suffix]
+          suffix += 1
+        end
+        {prefix, old_chars.size - prefix - suffix, new_chars.size - prefix - suffix}
+      end
+
+      # Folds a style over `[from, to)`, merging with whatever is already
+      # there rather than replacing it: a `nil` argument means "leave this
+      # attribute alone", so bolding an already-italic run gives a
+      # bold-italic run and not a bold one.
+      #
+      # This is what a toolbar button calls, and it lives here — not in
+      # `app_draw.cr` — precisely because "split the runs the selection
+      # cuts through, restyle the overlap, fill the gaps, fuse what now
+      # matches" is the fiddly part, and the fiddly part is the part that
+      # should be specced without a window open.
+      #
+      # v1 gap: attributes can be *set* but not cleared, because `nil`
+      # already means "don't touch". Un-bolding needs a second verb (a
+      # `clear` taking explicit falses) and no toolbar button asks for it
+      # yet.
+      def self.apply(spans : Array(Span), from : Int32, to : Int32,
+                     bold : Bool? = nil, italic : Bool? = nil,
+                     color : Tuple(UInt8, UInt8, UInt8)? = nil) : Array(Span)
+        base = normalize(spans)
+        return base if to <= from
+
+        pieces = [] of Span
+        cursor = from
+        base.each do |s|
+          # The part of `s` left of the selection keeps its own styling.
+          pieces << Span.new(s.from, {s.to, from}.min, s.bold, s.italic, s.color) if s.from < from
+          lo = {s.from, from}.max
+          hi = {s.to, to}.min
+          if lo < hi
+            # Unstyled text between the previous run and this one still
+            # has to receive the new style, or bolding a selection that
+            # straddles a plain gap would come out striped.
+            pieces << Span.new(cursor, lo, bold || false, italic || false, color) if cursor < lo
+            pieces << Span.new(lo, hi,
+              bold.nil? ? s.bold : bold,
+              italic.nil? ? s.italic : italic,
+              color.nil? ? s.color : color)
+            cursor = hi
+          end
+          pieces << Span.new({s.from, to}.max, s.to, s.bold, s.italic, s.color) if s.to > to
+        end
+        pieces << Span.new(cursor, to, bold || false, italic || false, color) if cursor < to
+        normalize(pieces)
+      end
+
+      # Sorted, non-overlapping, gap-preserving, no empties, adjacent runs
+      # with identical styling fused, and fully-plain runs dropped (they
+      # are indistinguishable from the absence of a run and only cost
+      # storage).
+      #
+      # Overlaps are resolved **last one wins**, which is what makes this
+      # safe to run over hand-edited or otherwise untrusted JSON straight
+      # out of the database: whatever the input looks like, everything
+      # downstream — `#shift`, `#apply`, and the renderer — gets to assume
+      # a tidy sorted list and needs no defensive cases of its own.
+      def self.normalize(spans : Array(Span)) : Array(Span)
+        live = spans.reject(&.empty?)
+        return [] of Span if live.empty?
+
+        # Every offset any run starts or stops at, so the elementary
+        # intervals between consecutive cuts are each covered by a fixed
+        # set of runs — no interval can be half-inside one.
+        cuts = Set(Int32).new
+        live.each { |s| cuts << s.from; cuts << s.to }
+        sorted = cuts.to_a.sort!
+
+        out = [] of Span
+        sorted.each_cons(2) do |(lo, hi)|
+          # Last writer wins, hence `reverse_each ... break`.
+          winner = nil
+          live.reverse_each do |s|
+            if s.from <= lo && s.to >= hi
+              winner = s
+              break
+            end
+          end
+          next unless winner
+          next if winner.plain?
+          piece = Span.new(lo, hi, winner.bold, winner.italic, winner.color)
+          last = out.last?
+          if last && last.to == lo && last.same_style?(piece)
+            out[-1] = Span.new(last.from, hi, last.bold, last.italic, last.color)
+          else
+            out << piece
+          end
+        end
+        out
+      end
+
+      # The styling over `[from, to)`, re-based so that `from` becomes 0.
+      #
+      # Spans are offsets into the whole body, but both things that draw
+      # them work on one piece of it at a time: a logical line (the
+      # read-only structural view), or one soft-wrapped segment of one
+      # (the editing view). Each needs "the styling of *this* piece, in
+      # this piece's own columns", and re-deriving that at both call
+      # sites is two chances to get the clipping off by one.
+      #
+      # Clips rather than drops at the edges, so a run straddling a
+      # newline or a wrap boundary styles its share of both pieces
+      # instead of vanishing from whichever one doesn't contain it whole.
+      def self.slice(spans : Array(Span), from : Int32, to : Int32) : Array(Span)
+        result = [] of Span
+        return result if to <= from
+        normalize(spans).each do |s|
+          lo = {s.from, from}.max
+          hi = {s.to, to}.min
+          next if hi <= lo
+          result << Span.new(lo - from, hi - from, s.bold, s.italic, s.color)
+        end
+        result
+      end
+
+      # The styling in force at each character of `[0, length)`, as
+      # `{from, to, span?}` runs that tile the range exactly with no gaps —
+      # what a renderer walks. `nil` in the third slot is unstyled text.
+      #
+      # Tiling exactly (rather than handing back only the styled parts) is
+      # the same contract `app_draw.cr`'s `token_runs` already keeps for
+      # syntax highlighting, and for the same reason: the draw loop walks
+      # the runs instead of the string, so a gap would be text that
+      # silently never got drawn.
+      def self.runs(spans : Array(Span), length : Int32) : Array({Int32, Int32, Span?})
+        result = [] of {Int32, Int32, Span?}
+        return result if length <= 0
+        at = 0
+        normalize(spans).each do |s|
+          from = s.from.clamp(0, length)
+          to = s.to.clamp(0, length)
+          next if to <= from || to <= at
+          from = {from, at}.max
+          result << {at, from, nil} if from > at
+          result << {from, to, s}
+          at = to
+        end
+        result << {at, length, nil} if at < length
+        result
+      end
+    end
+  end
+end

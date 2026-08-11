@@ -13,6 +13,7 @@ require "./autosaver"
 require "./settings"
 require "./fonts"
 require "./file_browser"
+require "./rich_text"
 
 module Burl
   module UI
@@ -217,6 +218,17 @@ module Burl
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil.as(Int64?)
+        # The `format` and `rich_spans` of the note `@body_editor` is
+        # currently holding -- deliberately *not* re-derived from
+        # `@tree.selected_row` at the point of use, even though the two
+        # agree for almost the whole frame. `#sync_body_to_selection!`
+        # flushes the outgoing note *after* the selection has already
+        # moved, so during that flush the selected row is the note being
+        # arrived at and these two are the note being left. Reading the
+        # format off the selection there would write one note's spans
+        # against another note's format.
+        @body_format = nil.as(String?)
+        @rich_spans = [] of RichText::Span
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
         @drawn_rows = [] of DrawnRow
@@ -317,6 +329,8 @@ module Burl
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil
+        @body_format = nil
+        @rich_spans = [] of RichText::Span
         @press_item_id = nil
         @drag_item_id = nil
         @drag_target = nil
@@ -376,6 +390,20 @@ module Burl
       def flush_body! : Nil
         return unless id = @body_note_id
         @notes.set_body(id, @body_editor.text)
+        # Styling rides the *same* flush the text does rather than
+        # getting a save path of its own, and that is the point: spans
+        # are character offsets into the body, so a build that could
+        # write one without the other has a window in which the file on
+        # disk holds formatting that describes text it doesn't have.
+        # Two writes rather than one because they are two columns (see
+        # `Notes#set_rich_spans` for why they are not one setter), but
+        # one caller, with no path between them that can fail.
+        #
+        # Skipped entirely for every other format: a plain or markdown
+        # note has no spans, and writing `"[]"` over its NULL would
+        # touch `updated_at` on every note the user so much as looked
+        # at, via schema.sql's `notes_set_updated_at` trigger.
+        @notes.set_rich_spans(id, RichText.serialize(@rich_spans)) if @body_format == "richtext"
         @body_autosaver.saved
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
@@ -560,6 +588,28 @@ module Burl
             nil
           },
 
+          # Rich text (this item). One entry per toolbar button, because
+          # every entry in this table is zero-argument and "bold" and
+          # "red" are different verbs, not one verb with an argument --
+          # the same shape the settings panel's `font-increase`/
+          # `font-decrease` pair already has.
+          #
+          # These are in the table rather than called from the toolbar's
+          # click handler directly for the reason the whole table exists:
+          # a button that reached `RichText.apply` by itself would be a
+          # path no render scenario could take, and the scenarios that
+          # cover this feature name these strings.
+          #
+          # No keyboard bindings yet (no Ctrl+B): the toolbar is this
+          # item's stated surface, and a binding would need a decision
+          # about what Ctrl+B does in a *non*-richtext note that nothing
+          # has asked for yet. Being in this table is what makes adding
+          # one later a one-line change in `#update_edit_body`.
+          "rich-bold"       => ->{ rich_apply_to_selection(bold: true) },
+          "rich-italic"     => ->{ rich_apply_to_selection(italic: true) },
+          "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
+          "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
+
           # The file browser's own verbs. Keyboard (arrows/Enter in
           # `update_open_database`), the Nuklear buttons, and a scripted
           # step all go through these three rather than each poking
@@ -616,6 +666,15 @@ module Burl
         # be a copy from the superseded array.
         row = @tree.selected_row
         @body_editor = RaylibWidgets::TextEditor.new(row.try(&.item.body) || "")
+        # Loaded here, beside the body, for exactly the reason the body
+        # is: this is the one place either can come from, so a note's
+        # text and the offsets describing it are always read out of the
+        # same row of the same snapshot. `RichText.parse` is tolerant by
+        # contract, so a NULL column (every note that has never been
+        # styled) and a corrupt one both arrive as "no styling" rather
+        # than needing a case here.
+        @body_format = row.try(&.item.format)
+        @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         @body_scroll.scroll_to(0)
       end
 
@@ -671,6 +730,11 @@ module Burl
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
         if in_body_pane?(px, py)
+          # Safe to switch mode before positioning only because the body
+          # pane's origin does not depend on the mode -- see
+          # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
+          # that established that, which this ordering would otherwise
+          # reintroduce.
           @mode = Mode::EditBody
           position_body_cursor(px, py, extending: false)
         else
@@ -881,6 +945,21 @@ module Burl
             open_context_menu_at(x_s.to_i, y_s.to_i)
             next
           end
+          # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
+          # body pane, which is two calls to the very same
+          # `#position_body_cursor` a real press and the frames of hold
+          # that follow it make (see `#update_edit_body`: a drag is
+          # nothing more than "move with extending: true"). Not a new
+          # capability, and not a call into `TextEditor`'s selection
+          # internals -- there was simply no way to reach a *selected
+          # range* from a script before, which left the one thing the
+          # rich-text toolbar acts on unscriptable.
+          if step.starts_with?("select:")
+            x1_s, y1_s, x2_s, y2_s = step[7..].split(':')
+            position_body_cursor(x1_s.to_i, y1_s.to_i, extending: false)
+            position_body_cursor(x2_s.to_i, y2_s.to_i, extending: true)
+            next
+          end
           # "add-cursor:x:y" -- Ctrl+click, through the same
           # `#add_body_cursor` a real Ctrl+click in the body pane goes
           # through (see `#update_edit_body`). Same colon-separated
@@ -907,7 +986,7 @@ module Burl
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
             Raylib.close_window
             @db.close
             exit 2
@@ -1070,6 +1149,20 @@ module Burl
         # the divider and its gap belong to `Splitter`, and a press there
         # is a divider drag, not a row selection.
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # The rich-text toolbar, checked before anything else the mouse
+        # can mean in here. It sits inside the body pane's x range but
+        # above its text, so `in_body_pane?` says yes to it -- without
+        # this the press would fall through to the caret-positioning
+        # path below and put the cursor somewhere the user was not
+        # pointing. Dispatched through `@actions` by name, the same way
+        # the settings panel and the File menu route their entries.
+        if Raylib::MouseButton::Left.pressed? && (button = rich_toolbar_button_at(mx, my))
+          unless act = @actions[button.action]?
+            raise "burl: toolbar button #{button.action.inspect} has no matching action"
+          end
+          act.call
+          return
+        end
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
           flush_body!
           @mode = Mode::Tree
@@ -1155,7 +1248,21 @@ module Burl
         # through every one of the dozen call sites above, including
         # undo/redo, which change the text without going through any
         # single "this is an edit" chokepoint.
-        @body_autosaver.edited if @body_editor.text != text_before
+        text_after = @body_editor.text
+        if text_after != text_before
+          # The same before/after compare, used a second time: the
+          # rich-text spans are offsets into this buffer, so every edit
+          # that moved a character has to move them too, and this is the
+          # one place in the app that knows an edit happened at all.
+          # Hanging the span update off the identical comparison the
+          # autosaver already needed is what keeps "the text changed"
+          # and "the spans were re-mapped" from being two conditions
+          # that can drift apart -- including for undo/redo, which
+          # change the text without passing through any single "this is
+          # an edit" call above.
+          sync_rich_spans!(text_before, text_after)
+          @body_autosaver.edited
+        end
       end
 
       # Puts the body editor's cursor under the pixel (`mx`, `my`), or
@@ -1192,7 +1299,17 @@ module Burl
       # wearing a hat.
       private def body_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
         wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
-        visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
+        # `body_text_top`, not `TEXT_TOP`: a richtext note's body starts
+        # one row lower, to leave the toolbar its strip
+        # (`#rich_toolbar_reserved?`), and `app_draw.cr` draws from this
+        # same method -- one origin for where a line is drawn and where
+        # a click is resolved, the same rule the horizontal
+        # `measure_text` half already follows.
+        visual_row = @body_scroll.offset + (my - body_text_top) // ROW_HEIGHT
+        # Crystal's negative array indexing counts from the end, so a
+        # click above the first body line would otherwise resolve to the
+        # *last* wrapped line rather than to nothing.
+        return nil if visual_row < 0
         return nil unless wl = wrapped[visual_row]?
         visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
         @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)

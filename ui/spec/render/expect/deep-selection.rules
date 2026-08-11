@@ -1,5 +1,21 @@
 # Four downs reaches the second depth-2 child.
+#
+# That note is also the richtext fixture (see demo_seed.cr), so this
+# frame doubles as the read-only rich-text view: bold, italic and two
+# coloured runs, drawn by `App#richtext_lines` from spans stored beside
+# the body rather than from markers inside it. There is deliberately no
+# separate `richtext-view` scenario, because its script would be this
+# one character for character.
+#
+# `body_text` is asserted here for the same reason markdown-view.rules
+# asserts it: the structural view is drawn *from* the editor's buffer and
+# never replaces it, so an unchanged buffer is the claim that this
+# renderer is read-only. The absence of any markup in it is the second
+# claim -- this is what a rich body looks like in the column that FTS
+# indexes.
 rows 6
 selected 4
 row 4 title Another one
 row 4 depth 2
+mode Tree
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

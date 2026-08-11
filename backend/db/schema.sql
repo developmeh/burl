@@ -39,10 +39,32 @@ CREATE TABLE notes (
     -- schema.sql is applied directly, pre-1.0), so editing this file in
     -- place is the sanctioned way to change the schema, not an ALTER.
     --
-    -- 'richtext' is reserved for the myBase-style rich body that
-    -- docs/design/0001-ui-overview.md SS4 defers; nothing writes it yet.
+    -- 'richtext' is burl's own minimal rich body (bold/italic/colour runs
+    -- over the plain `body` text, held in `rich_spans` below), not RTF the
+    -- file format, which docs/design/0001-ui-overview.md SS4 rules out.
     format        TEXT NOT NULL DEFAULT 'markdown'
-                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext'))
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
+    -- Styling runs for a 'richtext' note: a JSON array of
+    -- {from, to, bold, italic, color} objects whose `from`/`to` are
+    -- half-open *character* offsets into `body`. See
+    -- ui/src/burl_ui/rich_text.cr, which owns the shape and is the only
+    -- thing that writes it.
+    --
+    -- Beside `body`, not inside it, and that is the whole design decision
+    -- of the rich-text feature. `notes_fts` is an external-content FTS5
+    -- index over `title`/`body` (below): inline markers would put markup
+    -- into the search index, and any plain-text export would carry it too.
+    -- Keeping `body` plain means search and export both keep working
+    -- untouched, with formatting silently dropped on export -- an accepted
+    -- v1 gap. The price is that every edit to `body` has to re-map these
+    -- offsets (`RichText.shift`), which is why that function is specced to
+    -- death.
+    --
+    -- NULL for every note that has never been styled, which is every
+    -- non-richtext note. Appended last for exactly the reason `format`
+    -- above is: `Note.from_result_set` and `Notes::RETURNING_NOTE` read
+    -- this table positionally.
+    rich_spans    TEXT
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -52,7 +74,7 @@ CREATE INDEX notes_parent_id_idx ON notes (parent_id);
 -- actually stops an infinite loop: touching only updated_at doesn't match
 -- it, so the second UPDATE this trigger issues doesn't re-fire itself.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
