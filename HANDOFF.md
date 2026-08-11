@@ -1,8 +1,8 @@
 # Handoff — 2026-08-10
 
 Written for context recovery after a `/clear`. Read this first. If this file
-disagrees with an ADR or the code, trust the ADR/code. `master` is at
-`30562ef`, not yet pushed, working tree clean.
+disagrees with an ADR or the code, trust the ADR/code. `master` is at the
+settings-fonts merge, pushed, working tree clean.
 
 ## What burl is
 
@@ -31,12 +31,29 @@ full `Database#save` lean-tail rebuild (measured — see
 just built.** `packages.burl-ui` opens on a real display with hardware GL
 (Intel Iris Xe here), resizes, and responds to both keyboard and mouse:
 click-to-select/expand in the tree, a draggable pane divider, wheel
-scrolling on both panes, click/drag text selection in the body editor, and
-(this session) **drag-to-reparent** — press a row, move past a small pixel
-threshold to start a real drag, release to drop. `checks.burl-ui-render`
-(ADR-0013) renders 19 scenarios headlessly under llvmpipe with no GPU and
-no display and diffs them pixel-exact against committed goldens. `nix run
-.#verify-render` does the same against whatever real display is available.
+scrolling on both panes, click/drag text selection in the body editor,
+**drag-to-reparent** — press a row, move past a small pixel threshold to
+start a real drag, release to drop — and (this session) an adjustable font
+size via Ctrl+,. `checks.burl-ui-render` (ADR-0013) renders 21 scenarios
+headlessly under llvmpipe with no GPU and no display and diffs them
+pixel-exact against committed goldens. `nix run .#verify-render` does the
+same against whatever real display is available.
+
+**Settings/fonts** landed this session: `Burl::UI::Settings`
+(`ui/src/burl_ui/settings.cr`) is a small mutable class holding
+`font_size`, JSON-serialized to an XDG-style config file (`XDG_CONFIG_HOME`
+or `~/.config`, joined with `burl/settings.json`) — deliberately outside
+the `.burl` file, since font size isn't document data. `BURL_UI_SETTINGS`
+overrides the path, the same testability pattern `BURL_UI_SCREENSHOT`/
+`MANIFEST`/`SCRIPT` already use. Ctrl+, opens a small panel built on
+`RaylibWidgets::PopupMenu` — decrease/increase/close, all reachable as
+named actions (`"settings"`/`"font-increase"`/`"font-decrease"`) through
+the same `@actions` table keyboard bindings and `BURL_UI_SCRIPT` dispatch
+through, so nothing about the panel is a scripted-only back door. Also
+closed the last flat font-metric guess HANDOFF used to call out:
+`body_wrap_columns` now measures a representative sample string with
+`Raylib.measure_text` at the real font size instead of assuming
+`pane_width / 10`.
 
 **Drag-to-reparent** (mockup #3) landed this session:
 `RaylibWidgets::TreeView#drop_target` (`raylib-widgets/src/raylib-
@@ -156,23 +173,20 @@ In rough priority order:
    directly with raw SQL because no Crystal API for them exists yet —
    that's D5's actual scope (a `Burl::Attachments`-shaped class, then the
    UI panel).
-2. **Wire `PopupMenu` into `ui.cr`** — right-click context menu (row
-   actions: rename/delete/indent/outdent/new-child/new-sibling) and a
-   minimal top menu. This is also where a click-routing question needs an
-   answer: no event-propagation system exists anywhere here (every widget
-   is a flat, independent state machine `app.cr` routes to by hand), so
-   "did the menu consume this click, or does it fall through to the tree
+2. **Wire `PopupMenu` into `ui.cr` for the tree** — right-click context
+   menu (row actions: rename/delete/indent/outdent/new-child/new-sibling)
+   and a minimal top menu. `PopupMenu` now has a live consumer (the
+   settings panel, `App#update_settings`/`#draw_settings_menu` in
+   `app.cr`/`app_draw.cr`) to copy the shape from: entries dispatch
+   through `@actions` by string, the panel draws itself from
+   `menu_bounds`/`bounds_for`, click-away closes via `index_at` returning
+   nil. This is also where a click-routing question needs an answer: no
+   event-propagation system exists anywhere here (every widget is a flat,
+   independent state machine `app.cr` routes to by hand), so "did the
+   menu consume this click, or does it fall through to the tree
    underneath" needs a simple "consumed" boolean checked in z-order — not
    a general bubbling/capture system nothing else here needs.
-3. **Settings/fonts.** Not started. Recommended shape: an XDG-style
-   app-level config file (not inside `.burl` — font size isn't document
-   data), a small `Settings` struct, a settings panel reusing the
-   `PopupMenu` floating-panel mechanism. Would also finally replace the
-   last font-metric approximation left: `body_wrap_columns` (in
-   `app.cr` — *where a line wraps*, not cursor position within one, which
-   is already `Raylib.measure_text`-exact) is still a flat
-   `pane_width / 10` guess.
-4. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
+3. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
    logical-line only, documented as a simplification, not a bug); a real
    OS clipboard (`TextEditor#copy`/`cut`/`paste` use an in-process buffer
    today — wiring `SetClipboardText`/`GetClipboardText` is `ui.cr`'s job,
