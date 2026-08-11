@@ -30,6 +30,14 @@ module Burl
     # a thin entrypoint: env vars, window setup, the frame loop's own
     # begin/end-drawing bracket, nothing else.
     class App
+      # `Tree` and `EditBody` are not "body hidden" and "body shown" --
+      # that reading is what made the body pane a hidden mode nobody
+      # could discover without knowing Ctrl+E. The body pane is a *view*
+      # of the selected note and is drawn in both; the modes differ only
+      # in **who has the caret**. `Tree` = keys drive the tree, body
+      # shown read-only (no caret). `EditBody` = keys drive the body
+      # editor, caret drawn. See `#sync_body_to_selection!` for the one
+      # place that keeps the shown body and the tree selection agreeing.
       enum Mode
         Tree
         Rename
@@ -195,6 +203,19 @@ module Burl
         @notes.set_body(id, @body_editor.text)
         @body_autosaver.saved
         @tail_autosaver.edited
+        # `Note` is an immutable struct and `@tree` holds a snapshot of
+        # them taken at load time, so a body written to SQLite leaves the
+        # tree's own copy of that note stale. Harmless while the body was
+        # a hidden mode nobody re-entered often; a live bug now that
+        # `#sync_body_to_selection!` reloads the editor from
+        # `row.item.body` every time the selection comes back to a note
+        # -- without this, typing, selecting away, and selecting back
+        # would show the *old* text and then flush that old text over the
+        # good one. Same `replace_items` re-read `EditController#refresh`
+        # does after a structural edit, and for the same reason; it keeps
+        # `@expanded` and clamps rather than resets the selection, and a
+        # body edit changes no ordering, so nothing moves under the user.
+        @tree.replace_items(@notes.all)
       end
 
       # Named UI actions.
@@ -237,20 +258,29 @@ module Burl
             nil
           },
 
-          # D4. Opens the selected note's body in the editor pane — the
-          # only way a render scenario can reach the second pane at all.
+          # D4. Hands the caret to the body pane. It no longer *opens*
+          # anything: the selected note's body is already loaded and
+          # already on screen (`#sync_body_to_selection!`), so all that
+          # is left here is who receives keystrokes. Still calls the
+          # sync first, because a scripted run replays these actions
+          # before the first `#update` ever runs (`ui.cr` calls
+          # `run_script` before the frame loop), so "the sync already
+          # happened this frame" is true for a real keypress and not for
+          # a script step -- `run_script` calls it per step for the same
+          # reason, and a second call is a no-op once the ids agree.
           "edit-body" => ->{
-            if row = @tree.selected_row
-              flush_body! if @mode == Mode::EditBody
-              @body_note_id = row.item.id
-              @body_editor = RaylibWidgets::TextEditor.new(row.item.body)
-              @mode = Mode::EditBody
-            end
+            sync_body_to_selection!
+            @mode = Mode::EditBody if @tree.selected_row
             nil
           },
 
           # "Exactly one way back from every state" (design 0003), so a
           # scenario can exercise leaving a mode and not only entering it.
+          # Leaving `EditBody` now gives the caret back to the tree and
+          # saves immediately; it does *not* hide the body, which stays
+          # on screen as the read-only view of the selected note. The
+          # `body-closed-again` golden is the visible record of that
+          # difference.
           # Doubles as the settings panel's "Close" entry and its
           # click-away dismissal -- nothing settings-specific needs
           # saving here since `font-increase`/`font-decrease` already
@@ -298,6 +328,69 @@ module Burl
             nil
           },
         }
+      end
+
+      # Keeps the body pane showing whatever the tree has selected, and
+      # is the *only* place `@body_note_id`/`@body_editor` are loaded.
+      #
+      # That single-point-ness is the whole design. Every action that can
+      # change the selection -- arrows, a click, a completed drag-to-
+      # reparent, delete, undo/redo, and whatever gets added next -- gets
+      # the right body shown and the previous one saved without knowing
+      # this method exists, because `#update` calls it once per frame
+      # before dispatching any of them. The alternative (teaching each
+      # of those call sites to reload the body) is the shape of bug this
+      # codebase keeps finding by hand: the one call site nobody
+      # remembered.
+      #
+      # Order matters twice here. `flush_body!` reads `@body_note_id`, so
+      # the old note is saved *before* anything is reassigned. And the
+      # flush only happens when the caret was in the body (`EditBody`) --
+      # in `Tree` mode the pane is a read-only view that cannot have
+      # diverged from the database, and writing it back would resurrect
+      # the body of a note that was just deleted.
+      private def sync_body_to_selection! : Nil
+        id = @tree.selected_row.try(&.item.id)
+        return if id == @body_note_id
+
+        if @mode == Mode::EditBody
+          flush_body!
+          @mode = Mode::Tree
+        end
+        @body_note_id = id
+        # Re-read the row *after* the flush, not before: `flush_body!`
+        # re-snapshots the tree's items, so a row captured earlier would
+        # be a copy from the superseded array.
+        row = @tree.selected_row
+        @body_editor = RaylibWidgets::TextEditor.new(row.try(&.item.body) || "")
+        @body_scroll.scroll_to(0)
+      end
+
+      # Is (`px`, `py`) over the body pane *and* is there a body there to
+      # click into? Both halves matter: with nothing selected there is no
+      # body pane at all, and a click in that empty space must not put
+      # the caret into an editor bound to no note.
+      private def in_body_pane?(px : Int32, py : Int32) : Bool
+        !@body_note_id.nil? && px >= @body_pane_x && py >= TEXT_TOP
+      end
+
+      # Where a left-click goes, for *every* caller: the real mouse (via
+      # `#handle_tree_mouse` and `#update_tree`), the click-away path out
+      # of `EditBody`, and `run_script`'s `"click:x:y"`. One router rather
+      # than three, so a scripted click cannot reach a different outcome
+      # than a real one -- the same "no back door" rule `build_actions`
+      # states, applied to the one gesture that can't be a zero-argument
+      # action.
+      #
+      # A click in the body pane hands the caret to the editor *and*
+      # positions it in the same gesture; anything else is a tree click.
+      def handle_click(px : Int32, py : Int32) : Nil
+        if in_body_pane?(px, py)
+          @mode = Mode::EditBody
+          position_body_cursor(px, py, extending: false)
+        else
+          handle_tree_click(px, py)
+        end
       end
 
       # Mouse click on the tree pane at (`px`, `py`) -- a click in the
@@ -402,7 +495,7 @@ module Burl
           if @drag_item_id
             commit_drag(@drag_target)
           elsif @press_item_id
-            handle_tree_click(@press_x, @press_y)
+            handle_click(@press_x, @press_y)
           end
           @press_item_id = nil
           @drag_item_id = nil
@@ -430,9 +523,17 @@ module Burl
         script.split(',').each do |step|
           step = step.strip
           next if step.empty?
+          # One step stands in for one frame's input, so the body/
+          # selection sync `#update` runs before dispatching a frame's
+          # input has to run before dispatching a step's too -- otherwise
+          # a scripted "down, then edit-body" would open the body of the
+          # row that *was* selected. `run_script` runs before the first
+          # `#update` (see `ui.cr`), so there is no earlier sync to lean
+          # on here.
+          sync_body_to_selection!
           if step.starts_with?("click:")
             x_s, y_s = step[6..].split(':')
-            handle_tree_click(x_s.to_i, y_s.to_i)
+            handle_click(x_s.to_i, y_s.to_i)
             next
           end
           # "drag:x1:y1:x2:y2" -- picks up whatever's at (x1,y1) and drops
@@ -520,6 +621,13 @@ module Burl
         avg_char_px = Raylib.measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
         @body_wrap_columns = {(@body_pane_width / avg_char_px).to_i, 1}.max
 
+        # Once per frame, before any input is dispatched: whatever the
+        # tree has selected is what the body pane shows, and the note
+        # being navigated away from is saved on the way out. Every
+        # selection-changing action gets that for free by running after
+        # this line -- see `#sync_body_to_selection!`.
+        sync_body_to_selection!
+
         case @mode
         when Mode::Rename
           update_rename
@@ -605,6 +713,26 @@ module Burl
           return
         end
 
+        # Click-away: pressing anywhere outside the body pane gives the
+        # caret back to the tree and saves *now*, rather than leaving the
+        # note's text undurable until the 1.5s debounce happens to fire
+        # (that stays as the while-you-type backstop, not as the thing
+        # that makes leaving safe). The click is then routed exactly as
+        # if it had arrived in `Tree` mode -- a click that only dismissed
+        # the caret and swallowed itself would make selecting another row
+        # take two clicks, which is precisely the "hidden mode" feel this
+        # is removing. Restricted to the tree pane's own x range for the
+        # routing half, matching `#handle_tree_mouse`'s `in_tree_pane`:
+        # the divider and its gap belong to `Splitter`, and a press there
+        # is a divider drag, not a row selection.
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
+          flush_body!
+          @mode = Mode::Tree
+          handle_click(mx, my) if mx < @tree_pane_width
+          return
+        end
+
         text_before = @body_editor.text
         extending = @shift_down.call
         @body_editor.move_left(extending) if Raylib::KeyboardKey::Left.pressed?
@@ -617,36 +745,15 @@ module Burl
         @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
         @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
 
-        # Click (or click-and-drag) to position the cursor --
-        # `TextEditor#position_at` already did the screen-row/col ->
-        # logical-position math and `#move_to` jumps the cursor there
-        # directly. A press sets the cursor; continuing to hold and move
-        # extends the selection to the new point the same way Shift-
-        # arrow does, since both are "move with extending: true" as far
-        # as `TextEditor` is concerned -- a drag has no selection logic
-        # of its own beyond that.
-        #
-        # The pixel -> character column step uses `Raylib.measure_text`
-        # against the actual visual line's text (`visual_column_for_pixel`
-        # below), not a flat px-per-char division -- raylib's default
-        # font is proportional (an 'i' and a 'w' are not the same width),
-        # so a flat divisor drifts out of alignment with the real glyphs
-        # by more than a full character within a short line. Found by
-        # actually clicking/typing and looking at the cursor, not by
-        # reading the math: a screenshot after scripting `"type:hello
-        # world"` showed the cursor rendered two characters into the
-        # *next* word, not at the end of what was just typed.
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # Click (or click-and-drag) to position the cursor. A press sets
+        # the cursor; continuing to hold and move extends the selection
+        # to the new point the same way Shift-arrow does, since both are
+        # "move with extending: true" as far as `TextEditor` is concerned
+        # -- a drag has no selection logic of its own beyond that.
         clicking = Raylib::MouseButton::Left.pressed?
         dragging = Raylib::MouseButton::Left.down? && !clicking
-        if (clicking || dragging) && mx >= @body_pane_x && my >= TEXT_TOP
-          wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
-          visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
-          if wl = wrapped[visual_row]?
-            visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
-            pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
-            @body_editor.move_to(pos, extending: dragging)
-          end
+        if (clicking || dragging) && in_body_pane?(mx, my)
+          position_body_cursor(mx, my, extending: dragging)
         end
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
@@ -685,6 +792,35 @@ module Burl
         @body_autosaver.edited if @body_editor.text != text_before
       end
 
+      # Puts the body editor's cursor under the pixel (`mx`, `my`), or
+      # leaves it alone if that pixel is past the last wrapped line.
+      #
+      # Extracted from `#update_edit_body` because entering the editor by
+      # clicking into it (`#handle_click`, from `Tree` mode) has to place
+      # the cursor with the *same* arithmetic a click already inside the
+      # editor uses -- two copies of this would be two chances for the
+      # caret to disagree with the glyphs, which is exactly the bug this
+      # session's predecessor spent its time on.
+      #
+      # The pixel -> character column step uses `Raylib.measure_text`
+      # against the actual visual line's text (`visual_column_for_pixel`
+      # below), not a flat px-per-char division -- raylib's default font
+      # is proportional (an 'i' and a 'w' are not the same width), so a
+      # flat divisor drifts out of alignment with the real glyphs by more
+      # than a full character within a short line. Found by actually
+      # clicking/typing and looking at the cursor, not by reading the
+      # math: a screenshot after scripting `"type:hello world"` showed
+      # the cursor rendered two characters into the *next* word, not at
+      # the end of what was just typed.
+      private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
+        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
+        return unless wl = wrapped[visual_row]?
+        visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
+        pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
+        @body_editor.move_to(pos, extending: extending)
+      end
+
       # The character column in `text` whose glyph boundary is closest
       # to `target_px` pixels from the line's start, measured with
       # `Raylib.measure_text` against the real font/size rather than a
@@ -712,9 +848,32 @@ module Burl
         @actions["left"].call if Raylib::KeyboardKey::Left.pressed?
         @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
 
+        # Click into the shown body to start editing it -- the discovery
+        # path that replaces "you had to know about Ctrl+E". Handled on
+        # *press* rather than release (unlike a tree click, which can
+        # still turn out to be a drag-to-reparent): the caret lands where
+        # the pointer went down, and holding and moving from there is
+        # then an ordinary body selection drag, which `#update_edit_body`
+        # already implements for the next frame onward.
+        #
+        # Checked before `#handle_tree_mouse` and returning past it
+        # because that method's own hit test only ever looks at the tree
+        # pane -- a press out here would otherwise be silently dropped.
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if Raylib::MouseButton::Left.pressed? && in_body_pane?(mx, my)
+          handle_click(mx, my)
+          return
+        end
+
         # Click-to-select/expand, drag-to-reparent, and wheel scrolling --
         # see `#handle_tree_mouse`.
         handle_tree_mouse
+
+        # Wheel over the body pane scrolls it in `Tree` mode too: it is a
+        # real, readable view now, not a pane that only exists while it
+        # has the caret.
+        wheel = Raylib.get_mouse_wheel_move
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && mx >= @body_pane_x
 
         if @ctrl_down.call
           if Raylib::KeyboardKey::Z.pressed?

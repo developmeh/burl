@@ -1,0 +1,10 @@
+# Typing goes into the selected note's body at the cursor, which starts
+# at the top -- so the typed text lands in front of the seeded body
+# rather than replacing it. Asserted as text, not only as pixels,
+# because the golden's job here is the caret *position* and a font
+# change re-records that; this part shouldn't have to be re-reviewed
+# when it does.
+rows 2
+selected 0
+mode EditBody
+body_text hello worldStart here.

@@ -30,8 +30,10 @@ module Burl
         band_w : Int32,
         band_h : Int32
 
-      # Draws the tree pane, the divider, and (in `EditBody` mode) the
-      # body pane -- everything between `Raylib.begin_drawing` and
+      # Draws the tree pane, the divider, and -- whenever a note is
+      # selected, in either mode -- the body pane, with a caret only when
+      # `EditBody` says the body has it. Everything between
+      # `Raylib.begin_drawing` and
       # `Raylib.end_drawing`, which `ui.cr` itself brackets this call
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
@@ -102,7 +104,17 @@ module Burl
         draw_settings_menu if @mode == Mode::Settings
 
         @body_lines = 0
-        return unless @mode == Mode::EditBody
+        # Drawn whenever a note is selected, in `Tree` mode as much as in
+        # `EditBody` -- the body is a view of the selection, and gating it
+        # on the edit mode is what made it a pane nobody could find. The
+        # only thing the mode still decides down here is the caret.
+        #
+        # `app_manifest.cr`'s "body" region is gated on this same
+        # `@body_note_id`, and the two have to move together: the render
+        # harness fails any frame with ink outside a declared region, so
+        # drawing here without declaring there breaks every scenario at
+        # once.
+        return unless @body_note_id
 
         wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
         @body_lines = wrapped.size
@@ -116,7 +128,7 @@ module Burl
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
-          if i == cursor_idx
+          if i == cursor_idx && @mode == Mode::EditBody
             # Measured against the actual glyphs raylib is about to draw
             # on the next line, not a flat px-per-char guess -- raylib's
             # default font is proportional, and a flat divisor drifted

@@ -2,5 +2,7 @@
 # selection rather than only the default one.
 rows 6
 selected 3
+mode EditBody
 row 3 title A nested note
 row 3 depth 2
+body_text Depth 2.

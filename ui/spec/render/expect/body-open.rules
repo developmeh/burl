@@ -1,6 +1,8 @@
-# Ctrl-E on the first row opens its body ("Start here.") in the second
-# pane. The invariants carry the weight here: mode, a declared body
-# region, and actual ink in it.
+# Ctrl-E on the first row hands the caret to its body ("Start here."),
+# which was already on screen. The invariants carry the weight here:
+# mode, a declared body region, and actual ink in it.
 rows 6
 selected 0
+mode EditBody
 row 0 title Welcome
+body_text Start here.

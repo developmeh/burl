@@ -148,6 +148,7 @@ class Manifest
   getter regions : Array(Region)
   getter mode : String
   getter body_lines : Int32
+  getter body_text : String
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -159,6 +160,9 @@ class Manifest
     @selected = j["selected"].as_i
     @mode = j["mode"].as_s
     @body_lines = j["body_lines"].as_i
+    # Older manifests predate this field; a missing one reads as "no
+    # body", which is what those frames meant.
+    @body_text = j["body_text"]?.try(&.as_s) || ""
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -320,16 +324,23 @@ class Rules
       stray.nil?
     end
 
-    # D4: an editor pane that opens but renders nothing is the exact
+    # D4: a body pane that is on screen but renders nothing is the exact
     # failure a structural check cannot see -- the manifest would report
-    # a mode change and a line count regardless of whether a single
-    # glyph reached the framebuffer.
-    if m.mode == "EditBody"
-      body = m.regions.find { |r| r.name == "body" }
-      check "EditBody mode declares a body region" { !body.nil? }
-      if body
-        bx, by, bw, bh = body.bbox
-        body_ratio = f.ink_ratio(bx, by, bw, bh, m.background)
+    # a region and a line count regardless of whether a single glyph
+    # reached the framebuffer.
+    #
+    # The pane is no longer an `EditBody`-only thing (selecting a note
+    # shows its body read-only), so these are keyed to the declared
+    # region, not to the mode. The ink check is conditional on there
+    # being something to draw: a note with an empty body legitimately
+    # renders an empty pane in `Tree` mode, while in `EditBody` the caret
+    # alone is ink even then.
+    body = m.regions.find { |r| r.name == "body" }
+    check "EditBody mode declares a body region" { !body.nil? } if m.mode == "EditBody"
+    if body
+      bx, by, bw, bh = body.bbox
+      body_ratio = f.ink_ratio(bx, by, bw, bh, m.background)
+      if m.mode == "EditBody" || !m.body_text.empty?
         check "body pane has visible content (ink ratio #{body_ratio.round(4)})" do
           body_ratio > 0.0
         end
@@ -357,6 +368,8 @@ class Rules
   #
   #   rows 6
   #   selected 2
+  #   mode EditBody
+  #   body_text Start here.
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -373,6 +386,20 @@ class Rules
         want = parts[1].to_i
         check "expected #{want} rows, got #{@manifest.rows.size}" do
           @manifest.rows.size == want
+        end
+      when "mode"
+        want = parts[1]
+        check "expected mode #{want}, got #{@manifest.mode}" do
+          @manifest.mode == want
+        end
+      when "body_text"
+        # Rest of line, unquoted, so a body may contain spaces -- same
+        # convention `row N title` uses. "none" spells the empty body,
+        # which would otherwise be an invisible trailing token.
+        want = parts[1..].join(' ')
+        want = "" if want == "none"
+        check "expected body text #{want.inspect}, got #{@manifest.body_text.inspect}" do
+          @manifest.body_text == want
         end
       when "selected"
         want = parts[1].to_i
