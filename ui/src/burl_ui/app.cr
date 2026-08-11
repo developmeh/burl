@@ -3,6 +3,7 @@ require "raylib-cr/raygui"
 require "burl-backend/burl"
 require "raylib-widgets/tree_view"
 require "raylib-widgets/text_editor"
+require "raylib-widgets/syntax_highlighter"
 require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
@@ -426,6 +427,38 @@ module Burl
       # states, applied to the one gesture that can't be a zero-argument
       # action.
       #
+      # Ctrl+click's half of multi-cursor: drop an additional caret
+      # wherever the pointer is, leaving every existing one where it is.
+      #
+      # A `def`, not a `private def`, for the same reason `handle_click`
+      # is: `#update_edit_body`'s real Ctrl+click and `#run_script`'s
+      # `"add-cursor:x:y"` both go through this one method, so a
+      # scripted multi-cursor scenario exercises the gesture a user
+      # actually makes rather than poking `TextEditor` directly.
+      def add_body_cursor(px : Int32, py : Int32) : Nil
+        return unless in_body_pane?(px, py)
+        return unless pos = body_position_at(px, py)
+        @body_editor.add_cursor_at(pos)
+      end
+
+      # One typed character arriving at the body editor -- the single
+      # place that happens, for the real per-frame `GetCharPressed`
+      # drain in `#update_edit_body` and for `#run_script`'s `"type:"`
+      # alike.
+      #
+      # It used to be two: the script step called
+      # `TextEditor#insert_char` itself, which was harmlessly identical
+      # right up until "insert at the cursor" stopped being one
+      # unambiguous thing. A scripted typing test that quietly only
+      # ever fed one hardcoded cursor would assert nothing at all about
+      # the multi-cursor path it looks like it is covering -- the exact
+      # "no back door" failure `build_actions`' own comment is about,
+      # arrived at from the other direction.
+      def type_char(ch : Char) : Nil
+        return unless @mode == Mode::EditBody
+        @body_editor.insert_char(ch)
+      end
+
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
@@ -611,18 +644,33 @@ module Burl
             end
             next
           end
-          # "type:hello" -- calls the exact same TextEditor#insert_char
-          # a real keystroke does (see update_edit_body), one call per
-          # character, so a scenario can exercise typed text without a
-          # real keyboard. No-op outside EditBody mode, same as a real
-          # keypress would be (nothing listens for chars in Tree/Rename).
+          # "add-cursor:x:y" -- Ctrl+click, through the same
+          # `#add_body_cursor` a real Ctrl+click in the body pane goes
+          # through (see `#update_edit_body`). Same colon-separated
+          # shape as "click:x:y", and for the same reason: the outer
+          # script splits on comma.
+          if step.starts_with?("add-cursor:")
+            x_s, y_s = step[11..].split(':')
+            add_body_cursor(x_s.to_i, y_s.to_i)
+            next
+          end
+          # "type:hello" -- one `#type_char` per character, which is
+          # literally the body of the real `GetCharPressed` drain loop
+          # in `#update_edit_body`. It used to call
+          # `TextEditor#insert_char` here directly; that was the same
+          # thing only for as long as there could be one cursor, and a
+          # scripted "type" that fed a single hardcoded cursor while
+          # the real keyboard fed every one of them would be a harness
+          # verifying a path no user takes. `#type_char` is the no-op
+          # outside EditBody mode now, so this step behaves like a real
+          # keypress in Tree/Rename too (nothing listens for chars).
           if step.starts_with?("type:")
-            step[5..].each_char { |c| @body_editor.insert_char(c) } if @mode == Mode::EditBody
+            step[5..].each_char { |c| type_char(c) }
             next
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / add-cursor:x:y / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text"
             Raylib.close_window
             @db.close
             exit 2
@@ -752,6 +800,15 @@ module Burl
 
       private def update_edit_body : Nil
         if Raylib::KeyboardKey::Escape.pressed?
+          # Escape unwinds one layer at a time: with several carets it
+          # drops back to one and stays in the editor, and only a
+          # second press leaves. Collapsing *and* leaving on the same
+          # press would make an accidental Ctrl+D cost the caret
+          # position as well as the extra cursors.
+          if @body_editor.cursors.size > 1
+            @body_editor.collapse_to_primary
+            return
+          end
           flush_body!
           @mode = Mode::Tree
           return
@@ -797,7 +854,25 @@ module Burl
         clicking = Raylib::MouseButton::Left.pressed?
         dragging = Raylib::MouseButton::Left.down? && !clicking
         if (clicking || dragging) && in_body_pane?(mx, my)
-          position_body_cursor(mx, my, extending: dragging)
+          # Ctrl+click adds a caret instead of moving the one there --
+          # the gesture every multi-cursor editor uses, and the one
+          # `"add-cursor:x:y"` scripts through `#add_body_cursor`.
+          #
+          # The Ctrl branch has to swallow the *hold* as well as the
+          # press, not just the press: a real click keeps the button
+          # down for several frames, every one of which would otherwise
+          # fall through to the drag path below and `move_to` -- which
+          # collapses every cursor onto one, deleting the caret the
+          # press had just added, in the same gesture. Found by
+          # Ctrl+clicking the running app and seeing one caret where
+          # two were asked for; the scripted `"add-cursor:"` step
+          # cannot see it, because a script step is a single frame and
+          # this bug needs the second one.
+          if @ctrl_down.call
+            add_body_cursor(mx, my) if clicking
+          else
+            position_body_cursor(mx, my, extending: dragging)
+          end
         end
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
@@ -816,13 +891,17 @@ module Burl
             @body_editor.cut
           elsif Raylib::KeyboardKey::V.pressed?
             @body_editor.paste
+          elsif Raylib::KeyboardKey::D.pressed?
+            # Sublime's Ctrl+D: select the word under the caret, then
+            # add a caret at each further occurrence, one per press.
+            @body_editor.select_next_occurrence
           end
         else
           # raylib queues typed characters separately from key-press
           # events specifically so a caller can drain more than one per
           # frame; GetCharPressed returns 0 once the queue is empty.
           while (ch = Raylib.get_char_pressed) != 0
-            @body_editor.insert_char(ch.chr)
+            type_char(ch.chr)
           end
         end
 
@@ -857,12 +936,23 @@ module Burl
       # the cursor rendered two characters into the *next* word, not at
       # the end of what was just typed.
       private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
+        return unless pos = body_position_at(mx, my)
+        @body_editor.move_to(pos, extending: extending)
+      end
+
+      # The pixel -> logical position half of the above, split out so
+      # `#add_body_cursor` (Ctrl+click) computes exactly the same
+      # position an ordinary click does. Two copies of this arithmetic
+      # is the shape of the cursor-misalignment bug this codebase
+      # already had to find by hand once, and a second caret landing a
+      # character off from where a first one would is the same bug
+      # wearing a hat.
+      private def body_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
         wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
         visual_row = @body_scroll.offset + (my - TEXT_TOP) // ROW_HEIGHT
-        return unless wl = wrapped[visual_row]?
+        return nil unless wl = wrapped[visual_row]?
         visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
-        pos = @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
-        @body_editor.move_to(pos, extending: extending)
+        @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
       end
 
       # The character column in `text` whose glyph boundary is closest

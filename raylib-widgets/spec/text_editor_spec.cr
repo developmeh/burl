@@ -283,4 +283,430 @@ describe RaylibWidgets::TextEditor do
       ed.text.should eq("worldhello ")
     end
   end
+
+  # Everything above this line is the single-cursor contract, unchanged
+  # by multi-cursor and deliberately left alone: `#cursor`,
+  # `#selecting?`, `#selection_range` and `#selected_text` all still
+  # report the primary cursor alone, so no existing caller had to
+  # change. What follows is the new surface.
+  describe "multi-cursor" do
+    it "starts with exactly one cursor, which is the primary" do
+      ed = RaylibWidgets::TextEditor.new("abc")
+      ed.cursors.size.should eq(1)
+      ed.cursors[0].cursor.should eq(ed.cursor)
+    end
+
+    it "adds a cursor at an arbitrary position without moving the primary" do
+      ed = RaylibWidgets::TextEditor.new("abc\ndef")
+      ed.add_cursor_at(Pos.new(1, 2))
+      ed.cursors.map(&.cursor).should eq([Pos.new(0, 0), Pos.new(1, 2)])
+      ed.cursor.should eq(Pos.new(0, 0)) # primary is still index 0
+    end
+
+    it "clamps an out-of-range added cursor into the text" do
+      ed = RaylibWidgets::TextEditor.new("ab\ncdef")
+      ed.add_cursor_at(Pos.new(99, 99))
+      ed.cursors[1].cursor.should eq(Pos.new(1, 4))
+    end
+
+    it "refuses to stack a second cursor on an occupied position" do
+      ed = RaylibWidgets::TextEditor.new("abc")
+      ed.add_cursor_at(Pos.new(0, 0)) # where the primary already is
+      ed.cursors.size.should eq(1)
+    end
+
+    it "collapses back to the primary" do
+      ed = RaylibWidgets::TextEditor.new("abc\ndef")
+      ed.add_cursor_at(Pos.new(1, 1))
+      ed.add_cursor_at(Pos.new(1, 2))
+      ed.collapse_to_primary
+      ed.cursors.size.should eq(1)
+      ed.cursor.should eq(Pos.new(0, 0))
+    end
+
+    describe "add_cursor_below / add_cursor_above" do
+      it "adds a caret on the next visual line at the same column" do
+        ed = RaylibWidgets::TextEditor.new("hello\nworld")
+        3.times { ed.move_right }
+        ed.add_cursor_below(80)
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 3), Pos.new(1, 3)])
+      end
+
+      it "chains downward on repeated presses rather than fighting over one row" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nsix\nten")
+        2.times { ed.move_right }
+        ed.add_cursor_below(80)
+        ed.add_cursor_below(80)
+        ed.add_cursor_below(80)
+        ed.cursors.map(&.cursor).should eq([
+          Pos.new(0, 2), Pos.new(1, 2), Pos.new(2, 2), Pos.new(3, 2),
+        ])
+      end
+
+      it "clamps to a shorter line below" do
+        ed = RaylibWidgets::TextEditor.new("longer\nhi")
+        5.times { ed.move_right }
+        ed.add_cursor_below(80)
+        ed.cursors[1].cursor.should eq(Pos.new(1, 2))
+      end
+
+      it "does nothing at the last visual line" do
+        ed = RaylibWidgets::TextEditor.new("only")
+        ed.add_cursor_below(80)
+        ed.cursors.size.should eq(1)
+      end
+
+      it "grows upward from the top-most caret" do
+        ed = RaylibWidgets::TextEditor.new("aaa\nbbb\nccc")
+        ed.move_to(Pos.new(2, 1))
+        ed.add_cursor_above(80)
+        ed.add_cursor_above(80)
+        ed.cursors.map(&.cursor).should eq([Pos.new(2, 1), Pos.new(1, 1), Pos.new(0, 1)])
+      end
+
+      it "walks visual rows, not logical ones, on a wrapped line" do
+        # "one two three" at width 8 wraps to "one two " / "three", so
+        # a caret added below stays on logical row 0.
+        ed = RaylibWidgets::TextEditor.new("one two three")
+        2.times { ed.move_right }
+        ed.add_cursor_below(8)
+        ed.cursors[1].cursor.should eq(Pos.new(0, 10)) # start_col 8 + 2
+      end
+    end
+
+    describe "select_next_occurrence" do
+      it "selects the word under the primary cursor on the first press" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.move_to(Pos.new(0, 1)) # inside "foo"
+        ed.select_next_occurrence
+        ed.cursors.size.should eq(1)
+        ed.selected_text.should eq("foo")
+        ed.selection_range.should eq({Pos.new(0, 0), Pos.new(0, 3)})
+      end
+
+      it "selects the word when the cursor rests just past its end" do
+        ed = RaylibWidgets::TextEditor.new("foo bar")
+        ed.move_to(Pos.new(0, 3)) # right after "foo"
+        ed.select_next_occurrence
+        ed.selected_text.should eq("foo")
+      end
+
+      it "does nothing on whitespace with no word to grab" do
+        ed = RaylibWidgets::TextEditor.new("a  b")
+        ed.move_to(Pos.new(0, 2))
+        ed.select_next_occurrence
+        ed.selecting?.should be_false
+        ed.cursors.size.should eq(1)
+      end
+
+      it "adds a second cursor at the next occurrence on the second press" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.select_next_occurrence # selects "foo" at 0
+        ed.select_next_occurrence # adds one at 8
+        ed.cursors.size.should eq(2)
+        ed.cursors[1].cursor.should eq(Pos.new(0, 11))
+        ed.cursors[1].anchor.should eq(Pos.new(0, 8))
+        ed.cursor.should eq(Pos.new(0, 3)) # primary untouched
+      end
+
+      it "walks forward through every occurrence on repeated presses" do
+        ed = RaylibWidgets::TextEditor.new("x\nfoo\nfoo\nfoo")
+        ed.move_to(Pos.new(1, 0))
+        4.times { ed.select_next_occurrence }
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 3), Pos.new(2, 3), Pos.new(3, 3)])
+        ed.cursors.size.should eq(3) # the fourth press found nothing free
+      end
+
+      it "wraps around to an earlier occurrence" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.move_to(Pos.new(0, 8)) # the *second* "foo"
+        ed.select_next_occurrence # selects it
+        ed.select_next_occurrence # only the first one is left, before it
+        ed.cursors.map { |c| {c.anchor, c.cursor} }.should eq([
+          {Pos.new(0, 8), Pos.new(0, 11)},
+          {Pos.new(0, 0), Pos.new(0, 3)},
+        ])
+      end
+
+      it "finds a match across a line boundary" do
+        ed = RaylibWidgets::TextEditor.new("ab\ncd\nab\ncd")
+        ed.move_to(Pos.new(0, 0))
+        3.times { ed.move_right(extending: true) } # "ab\n"
+        ed.selected_text.should eq("ab\n")
+        ed.select_next_occurrence
+        ed.cursors[1].anchor.should eq(Pos.new(2, 0))
+        ed.cursors[1].cursor.should eq(Pos.new(3, 0))
+      end
+
+      it "does nothing when the word occurs only where a cursor already is" do
+        ed = RaylibWidgets::TextEditor.new("unique word")
+        ed.select_next_occurrence # selects "unique"
+        ed.select_next_occurrence
+        ed.cursors.size.should eq(1)
+      end
+    end
+
+    describe "editing at every cursor" do
+      it "inserts at two cursors on the same line, keeping both correct" do
+        # The case bottom-up ordering alone gets wrong: the lower
+        # cursor is edited first, and the *upper* cursor's insert then
+        # shifts it one more column right. Expect 3 and 7, not 3 and 6.
+        ed = RaylibWidgets::TextEditor.new("ab cd")
+        ed.move_to(Pos.new(0, 2))
+        ed.add_cursor_at(Pos.new(0, 5))
+        ed.insert_char('X')
+        ed.text.should eq("abX cdX")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 3), Pos.new(0, 7)])
+      end
+
+      it "keeps three cursors on one line correct through a run of typing" do
+        ed = RaylibWidgets::TextEditor.new("a.b.c")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(0, 3))
+        ed.add_cursor_at(Pos.new(0, 5))
+        "12".each_char { |c| ed.insert_char(c) }
+        ed.text.should eq("a12.b12.c12")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 3), Pos.new(0, 7), Pos.new(0, 11)])
+      end
+
+      it "inserts at cursors on different lines" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
+        ed.move_to(Pos.new(0, 0))
+        ed.add_cursor_at(Pos.new(1, 0))
+        ed.add_cursor_at(Pos.new(2, 0))
+        ed.insert_char('-')
+        ed.text.should eq("-one\n-two\n-three")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 1), Pos.new(1, 1), Pos.new(2, 1)])
+      end
+
+      it "splits a line at every cursor on insert_newline" do
+        ed = RaylibWidgets::TextEditor.new("abcd")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(0, 3))
+        ed.insert_newline
+        ed.text.should eq("a\nbc\nd")
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 0), Pos.new(2, 0)])
+      end
+
+      it "pastes multi-line text at every cursor, keeping row offsets right" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo")
+        ed.move_to(Pos.new(0, 3))
+        ed.add_cursor_at(Pos.new(1, 3))
+        ed.insert_text("X\nY")
+        ed.text.should eq("oneX\nY\ntwoX\nY")
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 1), Pos.new(3, 1)])
+      end
+
+      it "deletes backward at every cursor" do
+        ed = RaylibWidgets::TextEditor.new("aXbXc")
+        ed.move_to(Pos.new(0, 2))
+        ed.add_cursor_at(Pos.new(0, 4))
+        ed.delete_backward
+        ed.text.should eq("abc")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 1), Pos.new(0, 2)])
+      end
+
+      it "deletes forward at every cursor" do
+        ed = RaylibWidgets::TextEditor.new("aXbXc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(0, 3))
+        ed.delete_forward
+        ed.text.should eq("abc")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 1), Pos.new(0, 2)])
+      end
+
+      it "joins lines correctly when a lower cursor backspaces at column 0" do
+        ed = RaylibWidgets::TextEditor.new("ab\ncd\nef")
+        ed.move_to(Pos.new(1, 0))
+        ed.add_cursor_at(Pos.new(2, 0))
+        ed.delete_backward
+        ed.text.should eq("abcdef")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2), Pos.new(0, 4)])
+      end
+
+      it "replaces each cursor's own selection when typing over them" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.select_next_occurrence # "foo" at 0..3
+        ed.select_next_occurrence # "foo" at 8..11
+        ed.insert_char('Z')
+        ed.text.should eq("Z bar Z")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 1), Pos.new(0, 7)])
+      end
+
+      it "deletes every cursor's selection at once" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo baz")
+        ed.select_next_occurrence
+        ed.select_next_occurrence
+        ed.delete_selection
+        ed.text.should eq(" bar  baz")
+      end
+
+      it "clamps a bystander cursor swallowed by another cursor's selection delete" do
+        # Cursor 1 sits at (0,6), inside the selection cursor 2 is about
+        # to delete (0,2)..(0,9). It must land somewhere inside the
+        # resulting text -- at the edit point -- not dangle past the new
+        # end of the line.
+        ed = RaylibWidgets::TextEditor.new("ab-------cd")
+        ed.move_to(Pos.new(0, 6))
+        ed.add_cursor_at(Pos.new(0, 2))
+        ed.cursors[1] = RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, 9), Pos.new(0, 2))
+        ed.delete_selection
+        ed.text.should eq("abcd")
+        ed.cursors.each do |c|
+          c.cursor.row.should eq(0)
+          c.cursor.col.should be <= 4
+        end
+        # Both ended up at the edit point and merged into one cursor.
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2)])
+      end
+
+      it "clamps a bystander cursor past the new end of a shortened line" do
+        ed = RaylibWidgets::TextEditor.new("abcdefgh")
+        ed.move_to(Pos.new(0, 7))
+        ed.add_cursor_at(Pos.new(0, 0))
+        # Cursor 1 (the one at 7) selects the whole line and deletes it.
+        ed.cursors[0] = RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, 8), Pos.new(0, 0))
+        ed.delete_selection
+        ed.text.should eq("")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 0)])
+      end
+
+      it "merges two cursors that collide into one, so typing is not doubled" do
+        ed = RaylibWidgets::TextEditor.new("ab")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(0, 2))
+        ed.delete_backward # (0,1) -> (0,0) deleting "a"; (0,2) -> (0,1) deleting "b"
+        ed.text.should eq("")
+        ed.cursors.size.should eq(1)
+        ed.insert_char('z')
+        ed.text.should eq("z") # not "zz"
+      end
+
+      it "leaves cursor indices stable across an edit, so add_cursor_below chains" do
+        ed = RaylibWidgets::TextEditor.new("aaa\nbbb\nccc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_below(80)
+        ed.insert_char('!')
+        # Index 1 is still the second row's caret after the edit, so the
+        # next press extends the chain to row 2 rather than restarting.
+        ed.add_cursor_below(80)
+        ed.text.should eq("a!aa\nb!bb\nccc")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2), Pos.new(1, 2), Pos.new(2, 2)])
+      end
+    end
+
+    describe "movement with several cursors" do
+      it "moves every cursor" do
+        ed = RaylibWidgets::TextEditor.new("abcd\nefgh")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.move_right
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2), Pos.new(1, 2)])
+      end
+
+      it "gives each cursor its own sticky column on vertical moves" do
+        # One shared desired_col would drag both carets to the same
+        # column the moment either passed over a short line.
+        ed = RaylibWidgets::TextEditor.new("aaaaa\nx\naaaaa\nbbbbb\ny\nbbbbb")
+        ed.move_to(Pos.new(0, 4))
+        ed.add_cursor_at(Pos.new(3, 2))
+        ed.move_down(80) # both land on their short line, clamped
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 1), Pos.new(4, 1)])
+        ed.move_down(80) # both restore their own remembered column
+        ed.cursors.map(&.cursor).should eq([Pos.new(2, 4), Pos.new(5, 2)])
+      end
+
+      it "collapses to one cursor on a click (move_to)" do
+        ed = RaylibWidgets::TextEditor.new("abc\ndef")
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.move_to(Pos.new(1, 2))
+        ed.cursors.size.should eq(1)
+        ed.cursor.should eq(Pos.new(1, 2))
+      end
+    end
+
+    describe "selection_ranges" do
+      it "reports every selecting cursor's range while selection_range stays primary-only" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.select_next_occurrence
+        ed.select_next_occurrence
+        ed.selection_ranges.should eq([
+          {Pos.new(0, 0), Pos.new(0, 3)},
+          {Pos.new(0, 8), Pos.new(0, 11)},
+        ])
+        ed.selection_range.should eq({Pos.new(0, 0), Pos.new(0, 3)})
+        ed.selected_text.should eq("foo")
+      end
+
+      it "skips cursors that are not selecting" do
+        ed = RaylibWidgets::TextEditor.new("foo bar")
+        ed.select_next_occurrence # primary selects "foo"
+        ed.add_cursor_at(Pos.new(0, 6))
+        ed.selection_ranges.size.should eq(1)
+      end
+    end
+
+    describe "undo/redo with several cursors" do
+      it "restores the whole cursor list, not just the primary" do
+        ed = RaylibWidgets::TextEditor.new("aa\nbb")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.insert_char('X')
+        ed.text.should eq("aXa\nbXb")
+        ed.cursors.size.should eq(2)
+
+        ed.undo
+        ed.text.should eq("aa\nbb")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 1), Pos.new(1, 1)])
+
+        ed.redo
+        ed.text.should eq("aXa\nbXb")
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2), Pos.new(1, 2)])
+      end
+
+      it "restores the cursors' selections too" do
+        ed = RaylibWidgets::TextEditor.new("foo bar foo")
+        ed.select_next_occurrence
+        ed.select_next_occurrence
+        ed.insert_char('Z')
+        ed.undo
+        ed.selection_ranges.should eq([
+          {Pos.new(0, 0), Pos.new(0, 3)},
+          {Pos.new(0, 8), Pos.new(0, 11)},
+        ])
+      end
+
+      it "treats one multi-cursor keystroke as one undo step" do
+        # Not one step per cursor: undoing a two-caret insert has to
+        # remove both characters, or the buffer lands in a state the
+        # user never typed.
+        ed = RaylibWidgets::TextEditor.new("aa\nbb")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.insert_char('X')
+        ed.undo
+        ed.text.should eq("aa\nbb")
+        ed.can_undo?.should be_false
+      end
+
+      it "coalesces a multi-cursor run of typing into one undo step" do
+        ed = RaylibWidgets::TextEditor.new("aa\nbb")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        "XY".each_char { |c| ed.insert_char(c) }
+        ed.text.should eq("aXYa\nbXYb")
+        ed.undo
+        ed.text.should eq("aa\nbb")
+      end
+
+      it "records no undo step for an edit that changed nothing" do
+        # Every cursor already at the very start of the document, so
+        # Backspace is a no-op -- and a no-op must not leave a history
+        # entry that makes the *next* undo a surprise.
+        ed = RaylibWidgets::TextEditor.new("abc")
+        ed.delete_backward
+        ed.can_undo?.should be_false
+      end
+    end
+  end
 end

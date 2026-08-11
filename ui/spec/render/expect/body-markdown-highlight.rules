@@ -1,0 +1,7 @@
+# The raw markdown source is what is on screen -- the `# ` markers are
+# still in the buffer, coloured along with the rest of the heading line
+# rather than consumed the way a rendered view would consume them.
+rows 6
+selected 0
+mode EditBody
+body_text # TitleStart here.

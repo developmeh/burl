@@ -124,3 +124,38 @@ body-click-to-edit	expand-all,click:100:35,click:445:12
 # SQLite and that the tree's in-memory note snapshot was refreshed --
 # leave either out and this renders the pre-edit text.
 body-flushed-on-selection-change	expand-all,edit-body,type:EDITED-,down,up
+
+# Multi-cursor and markdown syntax highlighting (this session).
+#
+# `"add-cursor:x:y"` goes through `App#add_body_cursor`, the same method
+# a real Ctrl+click in the body pane calls -- the "no back door" rule
+# again, applied to the one new gesture this item adds. Coordinates are
+# against the default layout: the body pane starts at x=400, and its
+# first wrapped line's band spans y 8-30.
+#
+# Types "alpha beta" in front of Welcome's seeded body (leaving the
+# primary caret at column 10), then drops a second caret a few
+# characters in at x=430. Both carets have to be visible *and* in
+# different places for this golden to mean anything: a regression to
+# single-caret drawing renders one, and a second caret whose column
+# math drifted renders it somewhere it was never asked to go. Two thin
+# 2px rectangles is exactly the case HANDOFF.md warns rasterises
+# differently on hardware GL, hence recording with `env -u DISPLAY`.
+body-two-carets	expand-all,edit-body,type:alpha beta,add-cursor:430:12
+
+# The same, then one character typed at both carets at once. `"type:"`
+# calls the very same `App#type_char` the real GetCharPressed drain
+# does, so the "X" lands at every cursor here exactly as it would from a
+# keyboard -- if multi-cursor insertion regressed to "primary only",
+# this renders one X instead of two.
+body-two-carets-typed	expand-all,edit-body,type:alpha beta,add-cursor:430:12,type:X
+
+# Markdown source highlighting: the whole heading line in the heading
+# colour. Deliberately the *raw source* being edited, markers and all,
+# not a rendered view.
+body-markdown-highlight	expand-all,edit-body,type:# Title
+
+# An emphasis run and an inline code span on one prose line, each drawn
+# in its own colour by `app_draw.cr`'s per-token draw loop, with the
+# plain text between them still `DARKGRAY`.
+body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here

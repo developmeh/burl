@@ -8,6 +8,25 @@ module Burl
     # state `#update` (in `app.cr`) just finished computing for this
     # exact frame.
     class App
+      # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
+      # in. The mapping lives *here*, on the raylib side, and not in the
+      # highlighter: that module is part of a shard whose whole premise
+      # is zero dependencies (raylib-cr included), so it deals in
+      # `Symbol` kinds and column ranges and has never heard of
+      # `Raylib::Color`. `:plain` keeps the body pane's original
+      # `DARKGRAY` exactly, so a note with no markdown in it renders
+      # pixel-identically to before this existed -- which is what lets
+      # every pre-existing golden stand unchanged.
+      # A `Hash`, not a `NamedTuple`: the kind arrives as a runtime
+      # `Symbol` off a token, and a named tuple can only be indexed by a
+      # literal known at compile time.
+      TOKEN_COLORS = {
+        :heading  => Raylib::DARKBLUE,
+        :emphasis => Raylib::DARKPURPLE,
+        :code     => Raylib::MAROON,
+        :plain    => Raylib::DARKGRAY,
+      }
+
       # One drawn tree row's ground truth, recorded at the moment it's
       # actually drawn -- what `app_manifest.cr` reports as the render
       # harness's manifest (ADR-0013), not reconstructed afterwards from
@@ -130,33 +149,97 @@ module Burl
 
         wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
         @body_lines = wrapped.size
-        cursor_idx = @body_editor.visual_index_of(@body_editor.cursor, wrapped) || 0
+        # One visual row per caret. The *primary* (index 0) is what the
+        # viewport follows: with several carets there is no single
+        # "the" cursor to keep on screen, and scrolling to whichever
+        # one happens to be last in the list would yank the view around
+        # every time Ctrl+D found a match further down.
+        caret_rows = @body_editor.cursors.map { |c| @body_editor.visual_index_of(c.cursor, wrapped) || 0 }
+        line_tokens = body_line_tokens
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
         @body_scroll.update(wrapped.size, @visible_rows)
-        @body_scroll.ensure_visible(cursor_idx)
+        @body_scroll.ensure_visible(caret_rows[0])
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
-          if i == cursor_idx && @mode == Mode::EditBody
-            # Measured against the actual glyphs raylib is about to draw
-            # on the next line -- same font, same size, same spacing,
-            # because both go through `App#draw_text`/`#measure_text` --
-            # not a flat px-per-char guess. The UI font is proportional,
-            # and a flat divisor drifted the cursor a full character or
-            # more out of alignment with real text within a single short
-            # line. Found by actually typing into the editor and looking
-            # at the result, not by reading the math (see
+          if @mode == Mode::EditBody
+            # One caret per cursor, each measured against the actual
+            # glyphs raylib is about to draw on the next line -- same
+            # font, same size, same spacing, because both go through
+            # `App#draw_text`/`#measure_text` -- not a flat px-per-char
+            # guess. The UI font is proportional, and a flat divisor
+            # drifted the cursor a full character or more out of
+            # alignment with real text within a single short line.
+            # Found by actually typing into the editor and looking at
+            # the result, not by reading the math (see
             # `App#visual_column_for_pixel`, which does the same
-            # measurement in the other direction for clicks).
-            cursor_col = @body_editor.cursor.col - wl.start_col
-            cursor_x = @body_pane_x + measure_text(wl.text[0, cursor_col], @settings.font_size)
-            Raylib.draw_rectangle(cursor_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+            # measurement in the other direction for clicks). A second
+            # caret computed any other way would drift against the
+            # first, which is the same bug with an extra witness.
+            @body_editor.cursors.each_with_index do |state, ci|
+              next unless caret_rows[ci] == i
+              caret_col = (state.cursor.col - wl.start_col).clamp(0, wl.text.size)
+              caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
+              Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+            end
           end
-          draw_text(wl.text, @body_pane_x, y, @settings.font_size, Raylib::DARKGRAY)
+          # One `draw_text` per syntax token rather than one per line.
+          # Each run is positioned by measuring the segment's own prefix,
+          # the identical call the caret above uses, so a coloured run
+          # and the caret can never disagree about where a column is.
+          token_runs(wl, line_tokens[wl.logical_row]).each do |run|
+            from, to, kind = run
+            draw_text(wl.text[from...to],
+              @body_pane_x + measure_text(wl.text[0, from], @settings.font_size),
+              y, @settings.font_size, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain])
+          end
         end
+      end
+
+      # Tokens for every *logical* body line, in order.
+      #
+      # Computed for the whole buffer rather than only the visible rows,
+      # and per logical line rather than per wrapped segment, because
+      # both shortcuts are wrong for the same reason: a fenced code
+      # block's state is carried between lines, so a run starting above
+      # the scroll window still decides how the visible lines are
+      # coloured, and a token that straddles a soft-wrap boundary only
+      # exists if the tokenizer sees the unbroken line.
+      private def body_line_tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
+        in_code_block = false
+        (0...@body_editor.line_count).map do |row|
+          result = RaylibWidgets::SyntaxHighlighter.tokenize(@body_editor.line(row), in_code_block)
+          in_code_block = result.in_code_block
+          result.tokens
+        end
+      end
+
+      # `{from, to, kind}` runs covering one wrapped segment completely,
+      # in segment-local columns, with the gaps between tokens filled in
+      # as `:plain`. Complete coverage is the point: the draw loop walks
+      # these instead of the segment text, so a gap would be text that
+      # silently never got drawn.
+      private def token_runs(wl : RaylibWidgets::TextEditor::WrappedLine,
+                             tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array({Int32, Int32, Symbol})
+        runs = [] of {Int32, Int32, Symbol}
+        seg_start = wl.start_col
+        seg_end = seg_start + wl.text.size
+        at = seg_start
+        tokens.each do |token|
+          # Tokens are line-wide; clip them to this segment, since a
+          # soft wrap can cut one in half.
+          next if token.end_col <= seg_start || token.start_col >= seg_end
+          from = {token.start_col, seg_start}.max
+          to = {token.end_col, seg_end}.min
+          runs << {at - seg_start, from - seg_start, :plain} if from > at
+          runs << {from - seg_start, to - seg_start, token.kind}
+          at = to
+        end
+        runs << {at - seg_start, seg_end - seg_start, :plain} if at < seg_end
+        runs
       end
 
       # The insertion-line-and-highlighted-parent visual

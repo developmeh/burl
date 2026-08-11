@@ -1,0 +1,7 @@
+# Emphasis and an inline code span on one line, each its own colour,
+# with plain prose between them. The colours are the golden's job; this
+# pins the source text they were computed from.
+rows 6
+selected 0
+mode EditBody
+body_text a **bold** and `code` hereStart here.

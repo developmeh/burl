@@ -1,6 +1,7 @@
 require "spec"
 require "../src/raylib-widgets/tree_view"
 require "../src/raylib-widgets/text_editor"
+require "../src/raylib-widgets/syntax_highlighter"
 
 # `TreeView(T)` needs `T` to have `id`, `parent_id`, `sort_key` -- nothing
 # else -- so the fixture for its specs is deliberately minimal rather than

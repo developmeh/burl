@@ -1,0 +1,8 @@
+# Two carets on one line. The caret *positions* are the golden's job
+# (two 2px rectangles at measured glyph boundaries); what is asserted
+# here is the state they were drawn from, which survives a font change
+# that would re-record the image.
+rows 6
+selected 0
+mode EditBody
+body_text alpha betaStart here.

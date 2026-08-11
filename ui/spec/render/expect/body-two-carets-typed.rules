@@ -1,0 +1,10 @@
+# One keystroke, two insertions. This body text is the whole assertion
+# and it is not a pixel one: "alphXa betaXStart here." can only be
+# reached if `App#type_char` fed *both* cursors, and the second X's
+# column can only be right if the already-edited lower cursor was
+# shifted by the later, upstream edit (see `TextEditor#edit_all`).
+# A regression to primary-only insertion reads "alpha betaXStart here."
+rows 6
+selected 0
+mode EditBody
+body_text alphXa betaXStart here.
