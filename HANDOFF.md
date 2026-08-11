@@ -2,7 +2,10 @@
 
 Written for context recovery after a `/clear`. Read this first. If this file
 disagrees with an ADR or the code, trust the ADR/code. `master` is at the
-fix-real-input merge, pushed, working tree clean.
+Item 3b merge (`e3ebb3f`), pushed, working tree clean. One more item (a
+custom rich-text format) was in flight in its own worktree when this was
+written — check `git log --oneline -5` and this file's own git history for
+whether it landed since.
 
 ## What burl is
 
@@ -13,17 +16,122 @@ no webview), one language (Crystal), one portable `.burl` file per database.
 
 ## Where things stand
 
+**A large batch landed this session via parallel Opus subagents, each in
+its own git worktree, sequenced in dependency waves and merged back one at
+a time with real verification at each merge** -- not just "the diffs
+applied," a full `crystal spec` + `nix build .#burl-ui` + `nix flake check`
++ (for anything input-facing) a live `xdotool` pass after every single
+merge, in this same session, by the orchestrating context, not trusted from
+subagent self-reports alone. That discipline caught two real bugs that
+*only* existed at the intersection of two otherwise-correct, independently-
+verified worktrees -- see "Bugs only visible once separate worktrees met"
+below. The plan this batch came from is still at
+`~/.claude/plans/hazy-spinning-octopus.md` if the reasoning behind any of
+it needs re-reading.
+
 **Real X11 input testing is possible now, and it immediately found two
-showstopper bugs no prior session could have caught.** `nix shell
-nixpkgs#xdotool` (and `nixpkgs#xtrace`, an X11 protocol decoder) work with
-no sudo needed on this host, superseding the earlier "no xdotool, no
-python-xlib" finding -- that earlier finding was about the plain package
-managers, nobody had tried nix itself. This matters because
+showstopper bugs no prior session could have caught** (`ibus`/XIM eating
+every keystroke; Escape quitting the whole app -- both fixed, see "Verified
+facts"). `nix shell nixpkgs#xdotool` (and `nixpkgs#xtrace`, an X11 protocol
+decoder) work with no sudo needed on this host, superseding the earlier "no
+xdotool, no python-xlib" finding -- that earlier finding was about the
+plain package managers, nobody had tried nix itself. This matters because
 `BURL_UI_SCRIPT` dispatches straight into `App#build_actions`/`#run_script`,
 never touching raylib's actual keyboard/mouse pipeline, so every render
-scenario -- 21 of them, all passing -- was structurally blind to bugs that
-only exist in that pipeline. Both bugs below are exactly that shape, and
-both are now fixed and merged. See "Verified facts" for the exact incantations.
+scenario was structurally blind to bugs that only exist in that pipeline.
+Every item below that touches real input was verified live, not just
+scripted -- and where it mattered, that live pass is what found the bug.
+
+**The editor stopped being a mode you had to know about.** Selecting a note
+shows its body immediately (`App#sync_body_to_selection!`, `app.cr`) --
+`Mode::Tree` renders the body pane read-only, `Mode::EditBody` gives it the
+caret, and that split (not "hidden vs shown") is the whole design. Clicking
+into the body pane starts editing it (`App#handle_click`); clicking away or
+changing the tree selection saves immediately, not just on the 1.5s
+debounce. Fixed a real latent data-loss bug along the way: `Note` is an
+immutable struct and `TreeView` holds a snapshot of them, so writing a body
+to SQLite used to leave the tree's in-memory copy stale -- harmless while
+the body was a hidden mode nobody re-entered often, live the moment
+selection-driven reloading existed. `flush_body!` now re-snapshots
+(`@tree.replace_items(@notes.all)`) every time.
+
+**Text is a real antialiased TTF now** (`Burl::UI::Fonts`,
+`ui/src/burl_ui/fonts.cr`) -- DejaVu Sans Regular from `pkgs.dejavu_fonts`,
+referenced as a nixpkgs store path (never vendored as bytes, matching every
+other native dependency here), baked into `packages.burl-ui`'s build via a
+compile-time `{{ env("BURL_UI_FONT_PATH") }}` macro with a matching runtime
+override for testability. Loaded once at `Settings::MAX_FONT_SIZE` (not a
+bigger round number -- raylib generates no mipmaps for a font atlas, so
+loading bigger and scaling down made small sizes visibly mangled; loading
+at exactly the max means nothing in the app ever *magnifies* out of the
+atlas) with bilinear filtering, and every draw/measure call goes through
+two new private wrappers, `App#draw_text`/`#measure_text`
+(`app.cr`/`app_draw.cr`), specifically so font/size/spacing can never drift
+between what's drawn and what's measured again -- the exact shape of bug
+that once misaligned the cursor. `TEXT_SPACING` is `0.0`, not a "nicer-
+looking" nonzero value, because `DrawTextEx`/`MeasureTextEx` apply spacing
+differently (`advance+spacing` per glyph vs. `sum+  (n-1)*spacing` total),
+so any nonzero value makes the drawn caret and the measured width disagree
+by exactly one `spacing`.
+
+**Nuklear is vendored and has two real consumers.** `ui/src/burl_ui/
+nuklear.cr` hand-writes Crystal FFI bindings (`@[Link("raylibnuklear")]`)
+against a from-scratch-compiled `libraylibnuklear.a`
+(`ui/flake-module.nix`'s `nuklear-lib`, the same "compile the one
+translation unit a header-only C library needs" shape `raygui-lib` already
+used) -- there is no nixpkgs package for Nuklear and no existing Crystal
+binding shard, both confirmed, not assumed. Right-click a tree row for a
+context menu (New sibling/child, Rename, Delete --
+`ui/src/burl_ui/app_context_menu.cr`); F10 for a File menu (Open database…
+/ Settings / Quit -- `ui/src/burl_ui/app_file_menu.cr`), whose "Open
+database" leads to a real directory browser (`ui/src/burl_ui/
+file_browser.cr`, pure/headless logic) that can swap `App`'s live database
+out from under it (`App#open_database!`/`#reset_to!`). Both overlays
+coexist with everything else here by drawing last and consuming input
+first each frame -- the "consumed" boolean HANDOFF used to flag as an open
+question for a future context menu, now resolved and real.
+
+**Notes have a `format`** (`plain`/`markdown`/`todotxt`/`richtext`, default
+`markdown` -- `backend/db/schema.sql`, `Note#format`). Markdown is real
+`cr-cmark-gfm` (Crystal bindings to GitHub's own `cmark-gfm` C library,
+`ui/src/burl_ui/markdown.cr`); todo.txt is a small hand-rolled parser
+(`ui/src/burl_ui/todotxt.cr` -- no library exists for it, a deliberate,
+justified exception to "prefer bindings," not a lapse). Viewing (not
+editing) a markdown or todo.txt note draws a modest structural rendering
+instead of raw source -- headings/lists/emphasis/code spans for markdown,
+checkboxes/priority/projects/contexts for todo.txt -- one font face, so
+"bold" is a colour, not a weight, a stated v1 limit written up as a dated
+addendum in `docs/design/0001-ui-overview.md` acknowledging the deliberate,
+narrow reversal of that doc's own earlier "defer rich text" call. Editing
+is always over raw source through the unmodified `TextEditor` -- there is
+exactly one editable representation of a note, never a second thing the
+user can put a caret into.
+
+**`TextEditor` has multi-cursor editing and markdown syntax highlighting.**
+`raylib-widgets/src/raylib-widgets/text_editor.cr`'s `@cursor`/`@anchor`
+became `@cursors : Array(CursorState)` (index 0 primary; every pre-existing
+single-cursor caller needed zero changes). Ctrl+D
+(`select_next_occurrence`) and Ctrl+click (`add_cursor_at`) both work.
+Applying one edit at every cursor correctly needs *two* things, not one --
+bottom-up processing order alone keeps unprocessed cursors safe, but
+already-processed ones still have to be shifted by each later edit
+(`EditSpan` + `#shift_pos`); disabling just the shift-correction half fails
+8 of the ~30 new specs, which is the actual proof both halves are load-
+bearing. `raylib-widgets/src/raylib-widgets/syntax_highlighter.cr` is a
+separate, zero-dependency, per-line tokenizer (headings/emphasis/code/
+fenced blocks) colouring the *raw source* while editing -- deliberately
+independent of `cr-cmark-gfm`, and a different, complementary thing from
+the structural view above, not a duplicate of it.
+
+**`raylib-widgets/` is a top-level shard**, pulled out of `ui/` because
+`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`/
+`SyntaxHighlighter` all turned out to have zero burl-specific code in them
+-- pure state machines over plain values, zero dependencies including on
+raylib-cr itself, testable with bare `crystal spec`, no nix, no GPU, no
+display. `PopupMenu` now has two live consumers (Settings, the File menu);
+`TreeView`/`TextEditor` back the whole tree and body pane. A full migration
+of these widgets onto Nuklear was explicitly scoped OUT of this session's
+work -- Nuklear is used only for the two *new* overlays above.
 
 **Storage and process model are settled and shipped.** ADR-0011 (SQLite +
 lean-tail ZIP polyglot) through ADR-0013 (GL vendor-path fix + headless
@@ -94,49 +202,31 @@ row highlighted afterward — caught by looking at the `drag-promoted-to-
 root` golden image and noticing the wrong row was blue. Fixed and locked
 in with a regression spec (`ui/spec/edit_controller_spec.cr`).
 
-**`raylib-widgets/` is a new top-level shard**, pulled out of `ui/` because
-`TreeView` and `TextEditor` turned out to have zero burl-specific code in
-them. It now holds five widgets, all pure Crystal with **zero dependencies,
-including on raylib-cr itself** — every widget is a state machine over
-plain values; the caller (`ui.cr`/`app.cr`) does all drawing and owns all
-raylib calls. This is what makes every widget testable with bare
-`crystal spec`, no nix, no GPU, no display:
+**Current file map**, since it's grown a lot across sessions —
+`ui/src/ui.cr` stays a thin entrypoint (env vars, window setup, the frame
+loop's own `begin_drawing`/`end_drawing` bracket); everything else is
+`Burl::UI::App` (`ui/src/burl_ui/app.cr`) and the files that reopen it,
+split apart specifically because Crystal does not share top-level local
+variables across `require`d files, only `def`s/classes/constants, checked
+early on rather than assumed:
 
-- `TreeView(T)` — generic over anything with `id`/`parent_id`/`sort_key`
-  (duck-typed, checked at instantiation); `ui/` instantiates
-  `TreeView(Burl::Note)`. Virtualised row flattening, expand/collapse,
-  selection.
-- `TextEditor` — cursor/selection/word-wrap/undo/clipboard over plain
-  lines. `#position_at`/`#move_to` map a screen row/col to a logical
-  position and jump the cursor there — what mouse clicks need.
-- `Splitter` — press-near/drag/release state machine for a pane divider.
-- `Scrollbar` — offset-over-total/visible, `#ensure_visible` (auto-scroll),
-  thumb-drag geometry.
-- `PopupMenu` — a hand-built floating action menu, since raygui has no
-  context-menu or menu-bar widget at all (confirmed by reading its source).
-  **Built and specced but not wired into `ui.cr` yet** — no right-click
-  menu, no top menu exist in the running app.
+- `app.cr` — state, the `build_actions`/`@actions` table every keyboard
+  binding and `BURL_UI_SCRIPT` step dispatches through, `#update`.
+- `app_draw.cr` — `#draw`, including the markdown/todo.txt/syntax-
+  highlighting rendering added this session.
+- `app_manifest.cr` — `#write_manifest` (ADR-0013's `BURL_UI_MANIFEST`).
+- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays
+  added this session.
+- `settings.cr`, `fonts.cr`, `autosaver.cr`, `edit_controller.cr`,
+  `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `nuklear.cr` — each a
+  self-contained concern `app.cr` composes rather than owns directly.
 
-**`ui.cr` was split** once mouse input pushed it to 714 lines mixing app
-setup, the keyboard/mouse action table, drawing, and render-harness JSON
-manifest generation. Checked before splitting, not assumed: Crystal does
-not share top-level local variables across `require`d files, only
-`def`s/classes/constants — so the ~15 loose locals `ui.cr` held (`mode`,
-`tree`, `body_editor`, `splitter`, the autosavers, ...) needed a real class,
-not a file shuffle. Current shape:
-
-- `ui.cr` (155 lines) — thin entrypoint: env vars, window setup, the frame
-  loop's `begin_drawing`/`end_drawing` bracket around `app.update`/`app.draw`.
-- `ui/src/burl_ui/app.cr` — `Burl::UI::App`: all the state, the
-  `build_actions` table (keyboard bindings and `BURL_UI_SCRIPT` steps
-  dispatch through the same table — "no back door" for testability),
-  `#update` (per-mode input handling).
-- `ui/src/burl_ui/app_draw.cr` — reopens `App`, adds `#draw`.
-- `ui/src/burl_ui/app_manifest.cr` — reopens `App`, adds `#write_manifest`
-  (ADR-0013's `BURL_UI_MANIFEST` JSON support).
-
-If more work pushes `app.cr` past a few hundred lines again, split further
-the same way — e.g. a future `app_context_menu.cr` reopening `App`.
+`raylib-widgets/` (a top-level shard, pulled out of `ui/` because none of
+this turned out to be burl-specific) holds `TreeView`, `TextEditor`,
+`Splitter`, `Scrollbar`, `PopupMenu`, and — new this session —
+`SyntaxHighlighter`. All pure Crystal, **zero dependencies including on
+raylib-cr itself**, testable with bare `crystal spec`, no nix, no GPU, no
+display. `PopupMenu` now has two live consumers (Settings, the File menu).
 
 ## Two real bugs found by actually using the app, both fixed and merged
 
@@ -175,36 +265,102 @@ checks, measure the actual claim myself) before a fast-forward merge — same
 discipline `raylib-gl` (the GL/render-harness work) used earlier. Worktrees
 are cleaned up after merging; don't expect to find them still around.
 
+## Bugs only visible once separate worktrees met
+
+The parallel-subagent batch (see "Where things stand") produced several
+worktrees that each passed their own full verification — specs, hermetic
+render check, live `xdotool` pass — in isolation, and two of them still
+disagreed the moment they actually landed next to each other. Neither
+agent could plausibly have caught either bug; both were only ever visible
+to the merge step, which is exactly why that step ran a full re-verify
+every time rather than trusting a green worktree at face value:
+
+1. **Two files reopening the same class silently shared one instance
+   variable.** `app_context_menu.cr` (the right-click menu) and
+   `app_file_menu.cr` (the File menu/database browser) each independently
+   declared their own "was a Nuklear frame built this pass, pending draw"
+   flag, and both happened to name it `@nk_frame_built`. Crystal shares
+   instance variables across every file that reopens a class regardless of
+   which one declares them — so this was one field, not two, and whichever
+   overlay's draw method ran first each frame consumed the flag the other
+   had just set. The file browser's Nuklear frame got built and then
+   silently never drawn, and the next frame's `nk_begin` on the same
+   still-open window tripped Nuklear's own `NK_ASSERT(win->seq !=
+   ctx->seq)` re-entrancy check. Caught by the render harness itself: the
+   `open-database-browser` scenario, recorded and passing in its own
+   worktree, rendered a blank view once merged next to the context menu.
+   Root-caused by replaying the exact `BURL_UI_SCRIPT` sequence outside
+   the harness and reading stderr (`NUKLEAR: Initialized GUI` printed
+   twice, then three repeated assertion failures). Fixed by renaming one
+   copy to `@open_database_nk_frame_built` — **worth remembering for any
+   future file that reopens `App`: an ivar name is class-wide, not file-
+   scoped, and Crystal enforces nothing here.**
+2. **A mode-gated `case` didn't know about modes added after it was
+   written.** The markdown/todo.txt structural-view branch in
+   `app_draw.cr#draw_body_pane` checked `@mode == Mode::Tree` — correct
+   when written, since `Tree` was every non-editing mode that existed yet.
+   The context menu, File menu, and "Open database" browser all landed
+   afterward, none of which put a caret in the body, and none of which
+   the `== Mode::Tree` check knew to include. Caught the same way: the
+   `context-menu-open` scenario (right-click selects a row, same as
+   always) started showing raw todo.txt source behind the menu instead of
+   checkboxes, once the todo.txt fixture note and the context menu
+   existed in the same tree. Fixed by testing `!= Mode::EditBody` instead
+   — "not actively editing" was the real condition all along; `==
+   Mode::Tree` just couldn't know that yet. **Worth remembering: a
+   condition enumerating "every mode where X" is a trap the moment modes
+   are added elsewhere — prefer excluding the one or two modes where X
+   definitely doesn't apply, so new modes default to correct.**
+
+Both fixes are small (one rename, one operator), and both are proof the
+per-merge re-verification is pulling real weight, not ceremony — a
+plausible-looking merge with all the individual pieces "already tested"
+would have shipped either one silently.
+
 ## Next
 
 In rough priority order:
 
-1. **D5 — attachments panel.** The natural next backend+UI item per
-   docs/design/0001-ui-overview.md SS6. `backend/db/save_perf_bench.cr`
-   already pokes the `sqlar`/`files`/`file_chunks`/`note_files` tables
-   directly with raw SQL because no Crystal API for them exists yet —
-   that's D5's actual scope (a `Burl::Attachments`-shaped class, then the
-   UI panel).
-2. **Wire `PopupMenu` into `ui.cr` for the tree** — right-click context
-   menu (row actions: rename/delete/indent/outdent/new-child/new-sibling)
-   and a minimal top menu. `PopupMenu` now has a live consumer (the
-   settings panel, `App#update_settings`/`#draw_settings_menu` in
-   `app.cr`/`app_draw.cr`) to copy the shape from: entries dispatch
-   through `@actions` by string, the panel draws itself from
-   `menu_bounds`/`bounds_for`, click-away closes via `index_at` returning
-   nil. This is also where a click-routing question needs an answer: no
-   event-propagation system exists anywhere here (every widget is a flat,
-   independent state machine `app.cr` routes to by hand), so "did the
-   menu consume this click, or does it fall through to the tree
-   underneath" needs a simple "consumed" boolean checked in z-order — not
-   a general bubbling/capture system nothing else here needs.
-3. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
+1. **D5 — attachments panel.** Still the natural next backend+UI item per
+   docs/design/0001-ui-overview.md §6, and still untouched this session.
+   `backend/db/save_perf_bench.cr` already pokes the
+   `sqlar`/`files`/`file_chunks`/`note_files` tables directly with raw SQL
+   because no Crystal API for them exists yet — that's D5's actual scope
+   (a `Burl::Attachments`-shaped class, then the UI panel).
+2. **A real menu-bar row.** The File menu opens on F10 only right now —
+   `ui/src/burl_ui/app_file_menu.cr`'s own comment explains why (a visible
+   "File" label would shift `PANEL_Y`, which every golden/`click:x:y`
+   scenario/hit-test measures from, and that's a real layout change that
+   belongs on its own rather than smuggled in under a file menu while
+   three other things landed against the same coordinates in parallel).
+   The dropdown itself is already position-independent
+   (`PopupMenu#open_at`), so this is "add a second caller for the
+   `"file-menu"` action from a clickable label," not a rewrite.
+3. **Format-switching UI.** `notes.format` (plain/markdown/todotxt/
+   richtext) and `Notes#set_format` exist; nothing user-facing lets
+   someone actually change a note's format yet. A natural context-menu or
+   settings-panel addition.
+4. **Rich-text polish**, if the custom richtext format from this session's
+   Item 8 landed (check `git log`/this file's own recent history) — the
+   toolbar there is deliberately minimal (bold/italic/a color swatch or
+   two); a real color picker and more span types are natural follow-ups,
+   not gaps in what shipped.
+5. **A full `raylib-widgets` → Nuklear migration** was explicitly scoped
+   OUT of this session (`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/
+   `PopupMenu` all stayed as they were; Nuklear only backs the two new
+   overlays). Worth revisiting as its own initiative if the two systems
+   coexisting starts to feel like real friction rather than a clean
+   split — right now every Nuklear surface is a modal overlay and every
+   `raylib-widgets` one is the persistent tree/body, so the boundary is
+   still natural.
+6. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
    logical-line only, documented as a simplification, not a bug); a real
    OS clipboard (`TextEditor#copy`/`cut`/`paste` use an in-process buffer
    today — wiring `SetClipboardText`/`GetClipboardText` is `ui.cr`'s job,
    not `TextEditor`'s); links-aware undo (`EditController#delete_selected`'s
    undo restores deleted notes but not `links` rows referencing them —
-   natural to close once D6/links exists).
+   natural to close once D6/links exists); "New database" (only "Open" was
+   built, deliberately, per `app_file_menu.cr`'s own scope note).
 
 D6–D8 (search, links/backlinks, markdown rendering/export) follow after D5.
 
@@ -245,6 +401,88 @@ D6–D8 (search, links/backlinks, markdown rendering/export) follow after D5.
   `checks.burl-ui-render`'s — the existing divider line already worked
   around the same class of issue by asserting a 2px-wide region rather
   than an exact line position, not by relying on pixel-identical goldens.
+- **`nix shell nixpkgs#xdotool -c xdotool ...` and `nix shell
+  nixpkgs#xtrace -c xtrace ...` both work with no sudo needed on this
+  host.** This superseded an earlier, narrower finding ("no xdotool, no
+  python-xlib") that was really only about the plain OS package managers —
+  nix itself was never tried before this session. This is what made real
+  interactive verification of every input-facing item possible at all,
+  and it's what found the ibus/XIM and Escape-quits-the-app bugs below.
+- **`packages.burl-ui`'s wrapper forces `LC_ALL=C`.** Whenever the
+  desktop's `XMODIFIERS` points at a running `ibus` (a very common Linux
+  setup) and the process locale is UTF-8-capable, GLFW opens an XIM
+  connection for Unicode composition and every keystroke gets forwarded
+  to ibus's XIM server and never comes back — the window has real X input
+  focus, the X server genuinely delivers the `KeyPress` event (confirmed
+  with `xtrace`), and the app still never sees it. `LC_ALL=C` keeps
+  `XSupportsLocale()` false so GLFW never opens XIM at all. The narrower
+  `LC_CTYPE=C` does **not** work — Crystal's own runtime resolves the
+  process locale before GLFW's own check runs, undoing a category-scoped
+  override; only the full `LC_ALL` holds. Same fix is on `devShells.ui`.
+- **`Raylib.set_exit_key(Raylib::KeyboardKey::Null)` is required in
+  `ui.cr`.** raylib defaults the exit key to Escape, and nothing here had
+  ever called `SetExitKey` to change it — every Escape press was arming a
+  real window close *underneath* whatever `App#build_actions`'
+  `"escape"` entry did. `BURL_UI_SCRIPT`'s `"escape"` step calls the
+  action directly and never touches raylib's key callback, so no render
+  scenario could have caught this; only a real keypress could, and did.
+- **`xdotool key`/`xdotool click` send press+release close enough together
+  (~12ms) to land inside a single 60fps frame, and raylib's
+  `IsKeyPressed`/edge-triggered polling silently drops the whole gesture
+  when that happens** — it reads as "this key/click does nothing" with no
+  error. Every worktree agent this session hit this independently before
+  finding the fix: `xdotool keydown X; sleep ~0.15; xdotool keyup X` (and
+  the mouse equivalent, `mousedown`/sleep/`mouseup`) instead of the atomic
+  `key`/`click` forms. Typed *characters* (`GetCharPressed`, used for text
+  entry) are queued and unaffected — only discrete key-press/button-press
+  detection is at risk, which is why "typing works but shortcuts don't"
+  is the specific symptom to recognize.
+- **Mouse position drifts between separate `xdotool` invocations on this
+  setup** (real cursor movement between commands, possibly a real user or
+  another process on the same shared display — see below). Pin position
+  with `xdotool mousemove --sync --window <id> x y` immediately before
+  *both* `mousedown` and `mouseup`, not just once at the start of a drag.
+- **This machine's `DISPLAY=:0` is a real, shared, interactively-used
+  desktop, and multiple `burl-ui` windows from concurrent worktree agents
+  end up on it at once.** `xdotool search --name burl` is ambiguous the
+  moment more than one is running — several agents this session
+  accidentally drove *each other's* windows for a few keystrokes before
+  noticing (no persisted damage in any reported case, but it cost real
+  time to diagnose). Prefer `xdotool search --pid <your own launched
+  process's pid>`, or launch a private `Xvfb` (see `ui/flake-module.nix`'s
+  `softwareGlPreamble` for the exact `LIBGL_DRIVERS_PATH`/`+iglx` recipe)
+  when running any future multi-agent session that does live input testing.
+- **A Crystal object reachable only through local variables that stop
+  being read partway through a long-running loop can be garbage-collected
+  mid-use, not just mid-function.** `cr-cmark-gfm`'s `Cmark::Node`s are
+  owned by their document, which frees the whole tree once collectable;
+  a markdown-rendering method that used the document for its *last* time
+  early on (to get the root, walk from there) made the whole tree
+  collectable for the rest of the walk — and running inside `#draw` at
+  60fps allocated hard enough to actually trigger that GC within seconds,
+  segfaulting on real hardware while simply arrowing onto a markdown note.
+  Invisible to the render harness (four frames, then exit); found only by
+  driving the real binary and pinned down with a several-thousand-frame
+  soak run via `BURL_UI_SCREENSHOT_FRAMES`. Fix: read the object again
+  *after* the walk to keep it (and everything under it) live across the
+  whole method, the standard keepalive shape for exactly this class of
+  GC/FFI interaction.
+- **`Raylib.measure_text_ex`/`draw_text_ex` round to whole pixels, so
+  measuring a string in pieces and summing is not the same width as
+  measuring it once, whole.** A word-wrap pass that emits one span per
+  word for layout purposes has to *coalesce* adjacent same-styled spans
+  back into one string before the final measure/draw, or plain prose
+  renders up to a pixel off from the exact same text drawn by a single
+  `draw_text` call — eleven committed goldens disagreed the first time
+  this was tried without coalescing. Same family as the original cursor-
+  misalignment bug: a string's width is not the sum of its pieces' widths
+  once rounding is involved.
+- **`Fonts.load` rasterises only ~95 glyphs (raylib's default ASCII set)**
+  — `LoadFontEx` is called with a null codepoint list. Any UI text using a
+  Unicode symbol (a real bullet •, a real checkbox ☐/☑, etc.) falls back to
+  the atlas's tofu glyph. Confirmed by actually rendering one and looking,
+  not assumed — checkboxes/bullets in the markdown/todo.txt structural
+  view use plain ASCII (`"[x] "`, `"- "`) for exactly this reason.
 
 ## Gotchas that survive
 
