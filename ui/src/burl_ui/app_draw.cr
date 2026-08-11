@@ -72,9 +72,21 @@ module Burl
           end
           if @mode == Mode::Rename && i == selected
             bounds = Raylib::Rectangle.new(x: TEXT_X, y: y - 2, width: @tree_pane_width - 20, height: ROW_HEIGHT)
+            # raygui sizes its own text from a global style property, not
+            # from the font it was handed (`GuiSetFont` in raygui 4.0
+            # leaves `TEXT_SIZE` alone -- read out of the header, not
+            # assumed), and that default is 10px. Left alone, the rename
+            # box would be the one piece of text in the app ignoring the
+            # font size the settings panel controls -- barely noticeable
+            # with the old built-in bitmap font, which was 10px anyway,
+            # and glaring next to real 18px text. Set per draw rather
+            # than once at load because the user can change the size
+            # between any two frames.
+            Raygui.set_style(Raygui::Control::Default.value,
+              Raygui::DefaultProperty::TextSize.value, @settings.font_size)
             Raygui.text_box(bounds, @rename_buffer.to_unsafe.as(Pointer(LibC::Char)), RENAME_BUFFER_SIZE, true)
           else
-            Raylib.draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
+            draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -90,7 +102,7 @@ module Burl
             text: text, selected: i == selected,
             rendered_as: rendered_as,
             text_x: TEXT_X, text_y: y,
-            text_w: renaming ? @tree_pane_width - 20 : Raylib.measure_text(text, @settings.font_size),
+            text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
         end
@@ -130,19 +142,20 @@ module Burl
           y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
           if i == cursor_idx && @mode == Mode::EditBody
             # Measured against the actual glyphs raylib is about to draw
-            # on the next line, not a flat px-per-char guess -- raylib's
-            # default font is proportional, and a flat divisor drifted
-            # the cursor a full character or more out of alignment with
-            # real text within a single short line. Found by actually
-            # typing into the editor and looking at the result, not by
-            # reading the math (see `App#visual_column_for_pixel`, which
-            # does the same measurement in the other direction for
-            # clicks).
+            # on the next line -- same font, same size, same spacing,
+            # because both go through `App#draw_text`/`#measure_text` --
+            # not a flat px-per-char guess. The UI font is proportional,
+            # and a flat divisor drifted the cursor a full character or
+            # more out of alignment with real text within a single short
+            # line. Found by actually typing into the editor and looking
+            # at the result, not by reading the math (see
+            # `App#visual_column_for_pixel`, which does the same
+            # measurement in the other direction for clicks).
             cursor_col = @body_editor.cursor.col - wl.start_col
-            cursor_x = @body_pane_x + Raylib.measure_text(wl.text[0, cursor_col], @settings.font_size)
+            cursor_x = @body_pane_x + measure_text(wl.text[0, cursor_col], @settings.font_size)
             Raylib.draw_rectangle(cursor_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
           end
-          Raylib.draw_text(wl.text, @body_pane_x, y, @settings.font_size, Raylib::DARKGRAY)
+          draw_text(wl.text, @body_pane_x, y, @settings.font_size, Raylib::DARKGRAY)
         end
       end
 
@@ -181,7 +194,7 @@ module Burl
         Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
         @settings_menu.entries.each_with_index do |entry, i|
           b = @settings_menu.bounds_for(i)
-          Raylib.draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)
+          draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)
         end
       end
     end
