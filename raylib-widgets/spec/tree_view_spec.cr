@@ -106,6 +106,31 @@ describe RaylibWidgets::TreeView do
     tree.selected.should eq(0)
   end
 
+  it "reveal expands every ancestor of a buried item and selects it" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    # Grandchild(4) is two collapsed levels down -- exactly the case
+    # `select_item` above is documented to ignore.
+    tree.reveal(4_i64)
+    tree.expanded?(1_i64).should be_true
+    tree.expanded?(2_i64).should be_true
+    tree.selected_row.not_nil!.item.id.should eq(4_i64)
+    # Only the ancestors, not the whole tree: Tags(5) is untouched.
+    tree.expanded?(5_i64).should be_false
+  end
+
+  it "reveal selects a root-level item without expanding anything" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.reveal(5_i64)
+    tree.selected_row.not_nil!.item.id.should eq(5_i64)
+    tree.expanded?(5_i64).should be_false
+  end
+
+  it "reveal is a no-op for an id that isn't in the tree" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.reveal(99_i64)
+    tree.selected.should eq(0)
+  end
+
   it "move_right expands a collapsed parent, then descends into it" do
     tree = RaylibWidgets::TreeView.new(fixture_tree)
     tree.selected_row.not_nil!.item.id.should eq(1_i64) # Root

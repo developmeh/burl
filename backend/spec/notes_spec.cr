@@ -306,4 +306,32 @@ describe Burl::Notes do
       notes.search("Renamed").map(&.id).should_not contain(note.id)
     end
   end
+
+  it "searches titles only, ignoring bodies that match" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      in_title = notes.create(nil, "widget notes", body: "nothing relevant")
+      in_body = notes.create(nil, "unrelated", body: "all about the widget")
+
+      # `#search_like` finds both; the title-only form is the difference.
+      notes.search_like("widget").map(&.[0]).should contain(in_body.id)
+      ids = notes.search_titles_like("widget").map(&.[0])
+      ids.should contain(in_title.id)
+      ids.should_not contain(in_body.id)
+    end
+  end
+
+  it "does not let body matches consume the title search's limit" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      # Twenty body-only matches sorting *before* the one title match:
+      # this is the case a client-side filter over `#search_like` gets
+      # wrong, because the limit is spent before the filter runs.
+      20.times { |i| notes.create(nil, "aaa #{i}", body: "needle") }
+      wanted = notes.create(nil, "zzz needle", body: "")
+
+      notes.search_like("needle", limit: 20).map(&.[0]).should_not contain(wanted.id)
+      notes.search_titles_like("needle", limit: 20).map(&.[0]).should contain(wanted.id)
+    end
+  end
 end

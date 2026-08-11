@@ -1,0 +1,18 @@
+# The `tree` chip: substring, titles only.
+#
+# `note` appears in two titles and in at least one body, and this frame
+# has exactly one section. That is the scope doing its job at the query
+# level (`Notes#search_titles_like`, a second SQL statement rather than
+# a client-side filter over `#search_like` -- see its own comment for
+# why a limit makes filtering afterwards wrong), not a BODY group that
+# happened to come back empty.
+mode Find
+find_query note
+find_scope tree
+find_results 2
+
+rows 2
+row 0 title A nested note
+row 1 title Second root note
+selected 3
+footer_chip find

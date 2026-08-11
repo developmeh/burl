@@ -179,14 +179,15 @@ module Burl
       # `OpenDatabase`/`Rename`) falls to `nav` through the `else`, which
       # is deliberate rather than unhandled: the `Mode` enum's own
       # comment calls them modal overlays *over the tree*, not a third
-      # place the keyboard can be. The same `else` is what a later
-      # `Mode::Find` displaces -- it adds one `when` here and nothing
-      # else (`Footer::FIND` already exists, and `Footer.chips` already
-      # handles a third chip name).
+      # place the keyboard can be. `Mode::Find` is the one that is, and
+      # it displaced that `else` exactly as predicted here -- one `when`
+      # and nothing else, because `Footer::FIND` was already declared
+      # and `Footer.chips` already handled a third chip name.
       private def mode_chip : String
         return Footer::MOVE if @drag_item_id
         case @mode
         when Mode::EditBody then Footer::SRC
+        when Mode::Find     then Footer::FIND
         else                     Footer::NAV
         end
       end

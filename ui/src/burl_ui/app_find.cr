@@ -1,0 +1,458 @@
+require "raylib-cr"
+require "./app"
+require "./find"
+
+module Burl
+  module UI
+    # Find-as-you-type, whole: the query field's geometry, the scope
+    # chips, the results list that takes the outline column's place while
+    # `Mode::Find` is up, `#update_find`, and the drawing. Split out of
+    # `app.cr`/`app_draw.cr` on the pattern `app_settings.cr` and
+    # `app_footer.cr` set, and for the same reason both give: state,
+    # update and draw here are all about one surface nothing else owns,
+    # and splitting a concern by *kind* across two large files is what
+    # made every one of them expensive to read.
+    #
+    # The raylib-free half already lives elsewhere: `find.cr` holds the
+    # scope enum, the search dispatch and the TITLES/BODY grouping
+    # (`Find.run`, `Find.build`, `Find.header`), and is specced against a
+    # real `.burl` with no window.
+    #
+    # What deliberately stays behind, and where:
+    #   - `app.cr` keeps the ivars (`@find_query`, `@find_scope`,
+    #     `@find_results`, `@find_selected`, `@find_scroll`) in
+    #     `initialize` (Crystal rejects indirect initialization), keeps
+    #     `Mode::Find` in the enum, keeps the `"find"`/`"find-up"`/
+    #     `"find-down"`/`"find-open"`/`"find-backspace"`/
+    #     `"find-scope-next"` entries in `build_actions` -- that table
+    #     staying whole in one findable place is the "no back door" rule
+    #     itself -- and keeps `Ctrl-K` beside the other `Ctrl-` bindings
+    #     in `#update_tree`.
+    #   - `app.cr`'s `"escape"` action is the one way out, with a branch
+    #     per mode rather than a second dismissal mechanism per overlay.
+    #   - `app.cr` keeps `#handle_click`, the one router that decides
+    #     which surface a click belongs to; it gains a `Mode::Find` arm
+    #     rather than this file growing a second mouse entry point.
+    #   - `app_body.cr` keeps `#type_char`: one typed character has one
+    #     destination-deciding method for the whole app, and Find is now
+    #     its second destination.
+    #   - `app_draw.cr` keeps `#draw`'s composition, which chooses
+    #     between the tree rows and this panel.
+    class App
+      # Find-as-you-type (docs/design/mockups.html rev 2, frame 4): while
+      # `Mode::Find` is up, the outline column's *contents* are replaced
+      # by a query field, three scope chips and the results -- the column
+      # itself, the divider, the body pane and the footer are all
+      # untouched. That is the mockup's own framing ("results are a tree
+      # too"), and it is why nothing here needs new geometry outside the
+      # tree pane or a new render-harness region: every pixel below
+      # lands inside the "tree" region `app_manifest.cr` already declares
+      # unconditionally.
+      #
+      # The header line (`RESULTS - 6`), one row tall, where the tree's
+      # first row would be.
+      FIND_HEADER_H = ROW_HEIGHT
+      # The query field's box. Taller than a row: it is a control with a
+      # border, not a line of text.
+      FIND_FIELD_H = 24
+      # The chip row, and the air above and below each block. Small: the
+      # three chips are one control, not three buttons.
+      FIND_CHIP_H   = 20
+      FIND_CHIP_PAD = 6
+      FIND_CHIP_GAP = 4
+      FIND_GAP      = 6
+      # Left inset for everything in the panel, matching the tree rows'
+      # own `TEXT_X` so the results sit in the same column the outline
+      # they replaced did.
+      FIND_TEXT_X = TEXT_X
+      # The query caret, the same 2px bar the body editor draws.
+      FIND_CARET_W = 2
+
+      FIND_LABEL     = Raylib::GRAY
+      FIND_BORDER    = Raylib::DARKGRAY
+      FIND_CARET     = Raylib::BLACK
+      FIND_CHIP_OFF  = Raylib::GRAY
+      FIND_CHIP_ON   = Raylib::BLACK
+
+      # `esc ↩` in the mockup's header. ASCII, for the reason
+      # `Burl::UI::Footer`'s own comment gives at length: the atlas holds
+      # raylib's default 95 glyphs, so U+21A9 would be a tofu box.
+      FIND_HINT = "esc  enter"
+
+      # --- geometry ----------------------------------------------------
+      #
+      # Methods rather than ivars recomputed in `#update`, like
+      # `#content_h`/`#footer_y`: all of these are pure functions of
+      # `PANEL_Y`/`@panel_h`, so there is no frame in which they can be
+      # stale -- including the frames before the first `#update` runs at
+      # all, which is where `#run_script`'s `click:x:y` steps read them
+      # from.
+
+      def find_field_y : Int32
+        PANEL_Y + FIND_HEADER_H
+      end
+
+      def find_chips_y : Int32
+        find_field_y + FIND_FIELD_H + FIND_GAP
+      end
+
+      # Where the first result row's text baseline sits.
+      def find_list_top : Int32
+        find_chips_y + FIND_CHIP_H + FIND_GAP
+      end
+
+      # How many result rows fit between the chips and the bottom of the
+      # panel `app_manifest.cr` declares.
+      #
+      # Bounded by `@panel_h`, not by `content_h`, and that is the render
+      # harness's rule rather than taste: every drawn row is checked to
+      # be *inside the panel* (`rules.cr`'s "row N is inside the panel"),
+      # so a list that ran to the footer's edge would fail every find
+      # scenario at once on its last row.
+      def find_visible_rows : Int32
+        {(PANEL_Y + @panel_h - find_list_top) // ROW_HEIGHT, 1}.max
+      end
+
+      # One scope chip's box, in chip order. Widths are measured rather
+      # than fixed because the labels are three different lengths
+      # (`all`/`.re`/`tree`) in a proportional font -- the same reason
+      # `Footer.truncate` takes a measuring block.
+      def find_chip_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        x = FIND_TEXT_X
+        Find.scopes.each_with_index do |scope, i|
+          w = measure_text(Find.chip_label(scope), MENU_FONT_SIZE) + 2 * FIND_CHIP_PAD
+          return {x, find_chips_y, w, FIND_CHIP_H} if i == index
+          x += w + FIND_CHIP_GAP
+        end
+        {x, find_chips_y, 0, FIND_CHIP_H}
+      end
+
+      # --- query state: one committing path ----------------------------
+      #
+      # Every change to the query or the scope goes through
+      # `#refresh_find_results!`, from all four surfaces that can make
+      # one: a typed character, Backspace, the scope chips (clicked or
+      # cycled with Tab), and entering the mode. That is the same "no
+      # back door" rule `build_actions` states, applied one level down --
+      # exactly as `app_settings.cr`'s `set_*!` methods are.
+      #
+      # **No debounce, deliberately.** "As you type" is the entire
+      # feature (Tidwell's *Dynamic Queries*, which the mockup cites by
+      # name), and a debounce would be a timer whose only observable
+      # effect is making the claim false. The body editor's own 1.5s
+      # debounce is not a precedent for it: that one exists because its
+      # sink is a disk write, and this one's is an indexed read.
+
+      private def refresh_find_results! : Nil
+        @find_results = Find.run(@notes, @find_query, @find_scope)
+        # Back to the top on every change to the query: the previous
+        # selection was an index into a list that no longer exists, and
+        # keeping the number would land on an unrelated note.
+        @find_selected = 0
+        @find_scroll.scroll_to(0)
+        sync_find_selection!
+      end
+
+      # A result being selected *is* that note being selected -- the tree
+      # follows the list, and everything downstream of a tree selection
+      # then happens on its own: `#update` calls
+      # `#sync_body_to_selection!` once per frame, before dispatching any
+      # input, so the body pane shows the highlighted result without this
+      # file ever touching `@body_editor`. That is the whole reason not
+      # to load the body here: a second loader would be the one call site
+      # nobody remembered to keep in step (see
+      # `#sync_body_to_selection!`'s own comment).
+      #
+      # `TreeView#reveal`, not `#select_item`: a hit arrives as a bare id
+      # from a query that never looked at the outline, and `select_item`
+      # is documented to ignore an item buried inside a collapsed parent
+      # -- which, in the demo tree as it opens, is four of its six notes.
+      # So the
+      # ancestors are expanded on the way, which is also what makes the
+      # note visible in the tree the moment Escape returns to it.
+      private def sync_find_selection! : Nil
+        return unless hit = @find_results.hits[@find_selected]?
+        @tree.reveal(hit.id)
+      end
+
+      private def move_find_selection(delta : Int32) : Nil
+        count = @find_results.hits.size
+        return if count.zero?
+        @find_selected = (@find_selected + delta).clamp(0, count - 1)
+        sync_find_selection!
+      end
+
+      # One typed character reaching the query -- called from
+      # `#type_char` (app_body.cr), which is the single place a typed
+      # character is routed for the whole app, for the real per-frame
+      # `GetCharPressed` drain and `#run_script`'s `"type:"` alike.
+      #
+      # That routing is why this item adds no script primitive for
+      # typing: `"type:hello"` already means "one `#type_char` per
+      # character", and a scripted query is now the same code path a
+      # keyboard takes rather than a second one written to look like it.
+      def find_type_char(ch : Char) : Nil
+        @find_query += ch
+        refresh_find_results!
+      end
+
+      private def find_backspace! : Nil
+        return if @find_query.empty?
+        @find_query = @find_query[0, @find_query.size - 1]
+        refresh_find_results!
+      end
+
+      private def set_find_scope!(scope : Find::Scope) : Nil
+        return if scope == @find_scope
+        @find_scope = scope
+        refresh_find_results!
+      end
+
+      # Entering the mode. Clears the query rather than restoring the
+      # last one: a preserved query would re-run on open and *move the
+      # tree's selection* to its first hit, so merely pressing Ctrl-K
+      # would navigate somewhere. Opening a search box should ask a
+      # question, not answer an old one.
+      #
+      # The character queue is drained and discarded on the way in, and
+      # that is a real bug rather than defensiveness: raylib queues typed
+      # characters until someone reads them, and `#update_tree` never
+      # does -- so anything typed at the tree (where letters do nothing)
+      # would still be sitting in the queue and would land in the query
+      # box on the first frame of Find mode.
+      private def open_find! : Nil
+        @mode = Mode::Find
+        @find_query = ""
+        while Raylib.get_char_pressed != 0
+        end
+        refresh_find_results!
+      end
+
+      # --- input -------------------------------------------------------
+
+      private def update_find : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          @actions["find-open"].call
+          return
+        end
+        @actions["find-up"].call if Raylib::KeyboardKey::Up.pressed?
+        @actions["find-down"].call if Raylib::KeyboardKey::Down.pressed?
+        @actions["find-backspace"].call if Raylib::KeyboardKey::Backspace.pressed?
+        # Tab cycles the chips. The tree pane's own Tab (indent) is not
+        # reachable from here -- `#update` dispatches one mode's input
+        # per frame -- and a list with no text fields to move between has
+        # nothing else for Tab to mean.
+        @actions["find-scope-next"].call if Raylib::KeyboardKey::Tab.pressed?
+
+        if @ctrl_down.call
+          # Ctrl-K again closes, the same "a trigger that cannot undo
+          # itself is one people press twice" reasoning the footer's menu
+          # button already documents.
+          @actions["escape"].call if Raylib::KeyboardKey::K.pressed?
+        else
+          # raylib queues typed characters separately from key-press
+          # events specifically so a caller can drain more than one per
+          # frame; GetCharPressed returns 0 once the queue is empty.
+          # Guarded by the Ctrl branch for the same reason
+          # `#update_edit_body` guards it: a chord is not text.
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
+        end
+
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
+        wheel = Raylib.get_mouse_wheel_move
+        @find_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx < @tree_pane_width
+      end
+
+      # A click inside the outline column while Find is up: a chip, or a
+      # result row, or neither.
+      #
+      # Reached through `App#handle_click` rather than from
+      # `#update_find` directly, so the real mouse and `#run_script`'s
+      # `"click:x:y"` land in the same place -- the same one-router rule
+      # `handle_click`'s own comment states, and what lets a render
+      # scenario click a chip at all (raygui-style immediate-mode
+      # controls cannot be scripted, which is half of why this panel does
+      # not use them; see `#draw_find_field`).
+      def handle_find_click(px : Int32, py : Int32) : Nil
+        # Below the last drawable row is the footer, not more list --
+        # the same guard `#handle_tree_click` carries and for the same
+        # reason: the rows are virtualised, so without it a press on the
+        # save-state text resolves to a scrolled-past result nobody can
+        # see.
+        return if py >= footer_y
+        if py >= find_chips_y && py < find_chips_y + FIND_CHIP_H
+          Find.scopes.each_with_index do |scope, i|
+            x, y, w, h = find_chip_bounds(i)
+            next unless px >= x && px < x + w
+            set_find_scope!(scope)
+            return
+          end
+          return
+        end
+        return if py < find_list_top
+        row_index = @find_scroll.offset + (py - find_list_top) // ROW_HEIGHT
+        return unless row = @find_results.rows[row_index]?
+        # A section header is a label, not a row: clicking one does
+        # nothing rather than selecting whatever happens to be under it.
+        return unless index = row.hit_index
+        @find_selected = index
+        sync_find_selection!
+      end
+
+      # --- drawing -----------------------------------------------------
+
+      # The outline column, in find mode: header, query field, chips, and
+      # the grouped results.
+      #
+      # Populates `@drawn_rows` exactly as the tree's own row loop does,
+      # because for this frame these *are* the rows the outline column
+      # drew -- the render manifest's contract is "what was actually
+      # drawn", and a find frame reporting the tree's rows would be a
+      # manifest describing a pane that is not on screen.
+      private def draw_find_panel : Nil
+        @drawn_rows.clear
+        draw_find_header
+        draw_find_field
+        draw_find_chips
+        draw_find_results
+      end
+
+      private def draw_find_header : Nil
+        y = PANEL_Y + (FIND_HEADER_H - MENU_FONT_SIZE) // 2
+        draw_text(Find.header(@find_results), FIND_TEXT_X, y, MENU_FONT_SIZE, FIND_LABEL)
+        hint_w = measure_text(FIND_HINT, MENU_FONT_SIZE)
+        draw_text(FIND_HINT, PANEL_X + @panel_w - hint_w, y, MENU_FONT_SIZE, FIND_LABEL)
+      end
+
+      # The query box: a border, the query in the app's own font, and a
+      # caret after it.
+      #
+      # **Not a `Raygui.text_box`**, unlike the tree's rename row, and
+      # the difference is not stylistic. raygui's text box owns its own
+      # keyboard handling: it reads raylib's input itself, from inside
+      # the draw call, and writes into a C buffer. Three things follow.
+      # It cannot be driven by `BURL_UI_SCRIPT` at all -- scripted steps
+      # run before the first frame, so raygui never sees them, which is
+      # precisely why the `renaming` scenario can only ever photograph
+      # the box with a *pre-filled* title and why no golden could ever
+      # show a typed query. It reports no change, so "the query changed,
+      # re-run the search" would have to be re-derived by diffing the
+      # buffer every frame. And it takes the keystrokes away from the
+      # list, where Up/Down/Enter have to keep working while the caret is
+      # in the field.
+      #
+      # None of that applies to the rename row (a transient in-place
+      # editor committed with Enter), which is why raygui is still right
+      # there and wrong here. What this gives up is raygui's selection
+      # and cursor movement inside the field -- deliberately: a find
+      # query is a short string that is retyped rather than edited, and
+      # Backspace is the whole editing model the mockup shows.
+      private def draw_find_field : Nil
+        y = find_field_y
+        Raylib.draw_rectangle_lines(PANEL_X, y, @panel_w, FIND_FIELD_H, FIND_BORDER)
+        text_y = y + (FIND_FIELD_H - @settings.font_size) // 2
+        caret_x = FIND_TEXT_X + measure_text(@find_query, @settings.font_size) + 2
+        if @find_query.empty?
+          # Pushed past the caret rather than drawn under it: with an
+          # empty query the caret sits at the field's own left inset,
+          # and a placeholder starting there put a black bar through its
+          # first letter. Nothing shifts when the first character lands,
+          # because the placeholder is not there any more -- it is
+          # replaced, not moved.
+          draw_text(Find::PLACEHOLDER,
+            caret_x + FIND_CARET_W + 4, text_y, @settings.font_size, FIND_LABEL)
+        else
+          draw_text(@find_query, FIND_TEXT_X, text_y, @settings.font_size, Raylib::BLACK)
+        end
+        Raylib.draw_rectangle(caret_x, text_y, FIND_CARET_W, @settings.font_size, FIND_CARET)
+      end
+
+      # The three chips, drawn the way the footer's mode chips are: a
+      # filled band for the active one rather than an outlined box for
+      # each. `draw_rectangle_lines` is the thin primitive HANDOFF.md
+      # records rasterising differently between hardware GL and llvmpipe,
+      # and a filled band is already this app's word for "this is the
+      # active one" everywhere else.
+      private def draw_find_chips : Nil
+        Find.scopes.each_with_index do |scope, i|
+          x, y, w, h = find_chip_bounds(i)
+          lit = scope == @find_scope
+          Raylib.draw_rectangle(x, y, w, h, HIGHLIGHT) if lit
+          draw_text(Find.chip_label(scope), x + FIND_CHIP_PAD,
+            y + (h - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+            lit ? FIND_CHIP_ON : FIND_CHIP_OFF)
+        end
+      end
+
+      # The results themselves: section headers and hits on one row grid,
+      # virtualised through the same `RaylibWidgets::Scrollbar` the tree
+      # and the body pane use.
+      #
+      # This is deliberately *not* a `TreeView`. The mockup's "results
+      # are a tree too, so the same virtualised widget renders both" is
+      # right about the mechanism and this reuses all of it -- one
+      # `ROW_HEIGHT` grid, `Scrollbar` for the virtualisation, the same
+      # filled selection band, the same `DrawnRow` ground truth. What it
+      # cannot reuse is `TreeView` itself, and the reason is what that
+      # class actually is: a projection of `parent_id`/`sort_key` into a
+      # flattened list with per-item expand state. A result list has no
+      # hierarchy to flatten (a note whose parent also matched is not its
+      # child *here*), its two group headers are not notes and have no
+      # id, and `TreeView(T)` is generic over items with an id, a parent
+      # and a sort key -- so feeding it results would mean fabricating a
+      # fake `Note` per section header purely to make the type check.
+      # Every part of the widget that would then run is the part being
+      # worked around.
+      private def draw_find_results : Nil
+        rows = @find_results.rows
+        if rows.empty?
+          # `nil` for a query nobody has typed yet: the box's own
+          # placeholder is already saying what to do, and repeating it
+          # here said the same thing twice in one column.
+          if text = Find.empty_text(@find_query, @find_results)
+            draw_text(text, FIND_TEXT_X, find_list_top, @settings.font_size, FIND_LABEL)
+          end
+          return
+        end
+
+        visible = find_visible_rows
+        @find_scroll.update(rows.size, visible)
+        # Follows the *selection*, not the caret: keeping the highlighted
+        # result on screen is what makes Down past the bottom edge work
+        # at all, and it is the same call the tree's own draw loop makes.
+        if selected_row = rows.index { |r| r.hit_index == @find_selected }
+          @find_scroll.ensure_visible(selected_row)
+        end
+
+        rows.each_with_index do |row, i|
+          next if i < @find_scroll.offset || i >= @find_scroll.offset + visible
+          y = (i - @find_scroll.offset) * ROW_HEIGHT + find_list_top
+          unless index = row.hit_index
+            # A section header, in the app's fixed chrome size rather
+            # than the document font: it is a label about the list, not
+            # an item in it.
+            draw_text(row.text, FIND_TEXT_X, y, MENU_FONT_SIZE, FIND_LABEL)
+            next
+          end
+          selected = index == @find_selected
+          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT) if selected
+          draw_text(row.text, FIND_TEXT_X, y, @settings.font_size, Raylib::BLACK)
+          @drawn_rows << DrawnRow.new(
+            index: index, depth: 0, marker: "", title: row.text,
+            text: row.text, selected: selected, rendered_as: "text",
+            text_x: FIND_TEXT_X, text_y: y,
+            text_w: measure_text(row.text, @settings.font_size),
+            text_h: @settings.font_size,
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+        end
+      end
+    end
+  end
+end

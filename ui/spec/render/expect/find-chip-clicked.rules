@@ -1,0 +1,26 @@
+# A scope chip switched with the mouse, not the keyboard.
+#
+# `find_scope .re` is the whole assertion: the click had to be resolved
+# against `App#find_chip_bounds` (measured widths, not fixed ones -- the
+# three labels are three different lengths in a proportional font) and
+# then committed through the same `set_find_scope!` the Tab key uses.
+mode Find
+find_query one
+find_scope .re
+find_results 3
+
+# Three hits, where the identical query under `all` finds two -- which
+# is the clearest evidence available that the chip changed the *engine*
+# and not just the highlight. A regex `one` is an unanchored substring
+# match, so it also catches "phone" inside "Second root note"'s
+# `@phone` tag, a note FTS5 does not return because `one` is not a token
+# there.
+#
+# Grouped the same way regardless: "Another one" matched in its title,
+# the other two only in their bodies.
+rows 3
+row 0 title Another one
+row 1 title A nested note
+row 2 title Second root note
+selected 4
+footer_chip find

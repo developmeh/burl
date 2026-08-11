@@ -57,6 +57,39 @@ module RaylibWidgets
       end
     end
 
+    # Expands every ancestor of `item_id` and then selects it -- the
+    # "I know the id and I do not care where it is buried" form of
+    # `select_item`, which is a deliberate no-op on a row hidden inside a
+    # collapsed parent.
+    #
+    # That gap is named in `select_item`'s own comment ("callers that
+    # want a freshly-created or -moved item selected must `expand` its
+    # new parent first"), and every caller that has needed it so far knew
+    # the parent it had just created the item under. A search result does
+    # not: it arrives as a bare id from a query that never looked at the
+    # outline, and may be three collapsed levels down. Walking the chain
+    # belongs here rather than in that caller because `@children` -- the
+    # only structure that knows an item's parent without re-reading the
+    # data source -- is this class's own.
+    #
+    # A no-op for an id that is not in the tree at all, matching
+    # `select_item`.
+    def reveal(item_id : Int64) : Nil
+      # Guarded against a parent cycle rather than trusting the data:
+      # this walks a hash built from whatever array it was handed, and an
+      # infinite loop here would hang the frame rather than raise.
+      seen = Set(Int64).new
+      current = item_id
+      ancestors = [] of Int64
+      while (parent = parent_of(current)) && !seen.includes?(parent)
+        seen << parent
+        ancestors << parent
+        current = parent
+      end
+      ancestors.each { |id| expand(id) }
+      select_item(item_id)
+    end
+
     # Selects by visible-row index directly, clamped into range -- what a
     # mouse click maps a hit-tested row to, as distinct from
     # `select_item`'s "I know the id, find its row" (a click only ever
@@ -209,6 +242,18 @@ module RaylibWidgets
 
       line_row_index = ins < candidates.size ? candidates[ins][1] : rows.size
       DropTarget(T).new(parent_id, prev_sibling, next_sibling, depth, line_row_index)
+    end
+
+    # `item_id`'s parent, from the same projection `visible_rows` is
+    # built from -- a scan rather than a second `id -> parent` index,
+    # because `@children` is rebuilt on every `replace_items` and a
+    # cached index would be one more thing to keep in step with it for a
+    # lookup that happens on a keypress, not per frame.
+    private def parent_of(item_id : Int64) : Int64?
+      @children.each do |parent_id, items|
+        return parent_id if items.any? { |i| i.id == item_id }
+      end
+      nil
     end
 
     private def build_rows(parent_id : Int64?, depth : Int32, rows : Array(Row(T))) : Nil

@@ -154,6 +154,13 @@ class Manifest
   getter footer_file : String
   getter footer_save : String
   getter footer_chip : String
+  # Find-as-you-type's model side: the query the results were run
+  # against, the scope chip they ran under, and how many hits came back.
+  # A manifest that predates find reads as "no query, all scope, no
+  # hits", which is what those frames meant.
+  getter find_query : String
+  getter find_scope : String
+  getter find_results : Int32
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -172,6 +179,10 @@ class Manifest
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
+    find = j["find"]?
+    @find_query = find.try(&.["query"].as_s) || ""
+    @find_scope = find.try(&.["scope"].as_s) || "all"
+    @find_results = find.try(&.["results"].as_i) || 0
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -234,7 +245,34 @@ class Rules
       f.width == m.window_w && f.height == m.window_h
     end
 
-    check "at least one row was drawn" { !m.rows.empty? }
+    # Find-as-you-type replaces the outline column's *contents* while it
+    # is up, so in that mode "the rows" are the search results and there
+    # legitimately may be none of them: an empty query has not asked
+    # anything yet, and a query that matched nothing is an answer. Both
+    # are states this feature is expected to sit in, not failures.
+    #
+    # Two invariants below are about a populated outline and so are
+    # keyed to that -- but the *claim* they exist to make ("the column
+    # is not silently blank") still has to hold, so the replacement
+    # below is stricter about find frames than the row rules were, not
+    # weaker: it goes to the pixels and requires the query field, the
+    # chips and the header to have actually reached the framebuffer.
+    find_mode = m.mode == "Find"
+    empty_results = find_mode && m.rows.empty?
+
+    check "at least one row was drawn" { !m.rows.empty? } unless empty_results
+
+    if find_mode && (tree = m.regions.find { |r| r.name == "tree" })
+      tx, ty, tw, th = tree.bbox
+      find_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
+      # The header, a bordered query box the width of the panel, and
+      # three chips are a lot more than a blank column, and far more
+      # than the ~0.001 a single row of text would score over a region
+      # this size. A find frame that drew nothing scores 0.
+      check "find panel has visible content (ink ratio #{find_ratio.round(4)})" do
+        find_ratio > 0.01
+      end
+    end
 
     m.rows.each do |row|
       # `"occluded"` is a row the frame drew and a modal panel then
@@ -292,7 +330,13 @@ class Rules
     end
 
     selected = m.rows.select(&.selected)
-    check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+    # ...and with no results there is nothing to be selected, which is
+    # the same fact as above rather than a second exception: the rule is
+    # "a list of rows has exactly one highlighted row", and an empty
+    # list is not a list of rows.
+    unless empty_results
+      check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
+    end
 
     # Skipped entirely when the selected row is behind a modal panel:
     # what is painted in that band is the panel, and "the selection is
@@ -414,6 +458,9 @@ class Rules
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
+  #   find_query one
+  #   find_scope .re
+  #   find_results 2
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -459,6 +506,25 @@ class Rules
         body_want = body_want.gsub("\\n", "\n")
         check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
           @manifest.body_text == body_want
+        end
+      when "find_results"
+        # The hit count, which is deliberately *not* the drawn-row count
+        # (section headers are rows and are not results) and is the only
+        # assertion available at all for a scenario whose whole point is
+        # that a query found nothing.
+        want = parts[1].to_i
+        check "expected #{want} find result(s), got #{@manifest.find_results}" do
+          @manifest.find_results == want
+        end
+      when "find_query", "find_scope"
+        # Rest of line, unquoted, like `row N title` -- a query may
+        # contain spaces, and asserting it is what lets a scenario claim
+        # it typed `one` rather than merely that *something* is in the
+        # box.
+        find_want = line.split(' ', 2)[1]? || ""
+        got = parts[0] == "find_query" ? @manifest.find_query : @manifest.find_scope
+        check "#{parts[0]}: expected #{find_want.inspect}, got #{got.inspect}" do
+          got == find_want
         end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings

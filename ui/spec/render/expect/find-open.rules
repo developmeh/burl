@@ -1,0 +1,17 @@
+# Find, just opened: the mode is entered, the query is empty, and
+# nothing has been searched for.
+#
+# `rows 0` is the assertion, not a concession. Ctrl-K must not run a
+# query of its own -- a preserved or implied query would auto-select its
+# first hit and so *navigate* the tree just by opening the find box (see
+# `App#open_find!`). Zero rows is how that stays visible.
+mode Find
+rows 0
+find_query
+find_scope all
+find_results 0
+
+# The footer's third chip, declared unused since the footer landed and
+# wired up by this item. Every other scenario in this file's directory
+# asserts `nav` or `src`; this is the one that can say `find`.
+footer_chip find
