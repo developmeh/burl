@@ -9,9 +9,9 @@ module RaylibWidgets
   # is: this is the part with real logic worth testing without a GPU.
   #
   # Model: a logical line array (`@lines`, no element ever contains
-  # "\n") plus a `{row, col}` cursor into it, `col` counted in
-  # characters. Word wrap is a read-only *projection* of that model at
-  # a caller-supplied `wrap_width` -- `wrapped_lines` -- computed on
+  # "\n") plus a *list* of `{row, col}` cursors into it, `col` counted
+  # in characters. Word wrap is a read-only *projection* of that model
+  # at a caller-supplied `wrap_width` -- `wrapped_lines` -- computed on
   # demand rather than kept incrementally in sync, the same
   # not-worth-optimising-yet call `TreeView#visible_rows` makes, and
   # for the same reason: application text bodies here are not
@@ -20,6 +20,20 @@ module RaylibWidgets
   # because only the caller (the raylib draw loop) knows the viewport
   # width, same division of responsibility as `TreeView`'s
   # "virtualising is the caller's job" (see its own comment).
+  #
+  # ## Multi-cursor
+  #
+  # `@cursors` is never empty, and index 0 is the *primary* cursor.
+  # `#cursor`, `#selecting?`, `#selection_range` and `#selected_text`
+  # all report the primary alone, so every single-cursor caller written
+  # before multi-cursor existed keeps working unchanged; `#cursors` and
+  # `#selection_ranges` are the multi-cursor views for a renderer that
+  # wants to draw every caret and every highlight.
+  #
+  # Applying one edit at N cursors is the part with a real invariant in
+  # it, and `#edit_all` below is where it lives -- see its comment for
+  # why the cursors are processed bottom-up and why the ones already
+  # processed still have to be shifted afterwards.
   class TextEditor
     record Pos, row : Int32, col : Int32 do
       include Comparable(Pos)
@@ -30,6 +44,16 @@ module RaylibWidgets
       end
     end
 
+    # One cursor and its selection anchor (`nil` when it isn't
+    # selecting), plus the sticky column vertical movement remembers.
+    #
+    # `desired_col` is per-cursor rather than one shared field on the
+    # editor, which it was while there could only ever be one cursor:
+    # two cursors in different columns pressing Down together would
+    # otherwise both snap to whichever column the last one to move
+    # happened to store, i.e. silently collapse toward each other.
+    record CursorState, cursor : Pos, anchor : Pos? = nil, desired_col : Int32? = nil
+
     # One visually-wrapped segment of logical line `logical_row`,
     # `text` being `lines[logical_row][start_col, text.size]`. Segments
     # for a given logical row tile it exactly -- no gap, no overlap,
@@ -38,19 +62,35 @@ module RaylibWidgets
     # than needing any special-casing at segment boundaries.
     record WrappedLine, logical_row : Int32, start_col : Int32, text : String
 
-    private record Snapshot, lines : Array(String), cursor : Pos
+    # Undo captures the whole cursor *list*, not just the primary:
+    # undoing a multi-cursor edit that left three carets behind and
+    # getting one caret back would strand the user in a state the edit
+    # never produced.
+    private record Snapshot, lines : Array(String), cursors : Array(CursorState)
 
-    getter cursor : Pos
+    # The half-open region of the *old* document one single-cursor edit
+    # replaced -- `from` where the replacement starts, `to` where the
+    # untouched suffix used to begin. Every private `*_at_active` method
+    # returns one (or `nil` if it changed nothing), and `#edit_all` uses
+    # it to move the cursors that edit shifted. See `#shift_pos`.
+    private record EditSpan, from : Pos, to : Pos
+
+    # Every cursor, primary first. Mutating methods apply at all of
+    # them; a renderer draws a caret per entry.
+    getter cursors : Array(CursorState)
 
     def initialize(text : String = "")
       @lines = text.split('\n')
       @lines = [""] of String if @lines.empty?
-      @cursor = Pos.new(0, 0)
-      @anchor = nil.as(Pos?)
+      @cursors = [CursorState.new(Pos.new(0, 0))]
+      # Which cursor the single-cursor internals are currently acting
+      # on. Only ever non-zero *inside* `#edit_all`/`#each_cursor`,
+      # which restore it before returning, so every public reader can
+      # assume index 0 is the primary and nothing is mid-flight.
+      @active = 0
       @undo = [] of Snapshot
       @redo = [] of Snapshot
       @last_action = nil.as(Symbol?)
-      @desired_col = nil.as(Int32?)
       @clipboard = ""
     end
 
@@ -66,17 +106,29 @@ module RaylibWidgets
       @lines[row]
     end
 
-    def selecting? : Bool
-      !!@anchor
+    # The primary cursor. Deliberately *not* "the first cursor in
+    # document order" -- callers that ask for "the cursor" mean the one
+    # the user is driving, and `#add_cursor_below`/`#select_next_occurrence`
+    # both leave the primary where it was and append.
+    def cursor : Pos
+      @cursors[0].cursor
     end
 
-    # Normalized `{from, to}` (from <= to), or `nil` if there is no
-    # selection (anchor unset, or anchor == cursor).
+    def selecting? : Bool
+      !@cursors[0].anchor.nil?
+    end
+
+    # Normalized `{from, to}` (from <= to) for the *primary* cursor, or
+    # `nil` if it has no selection (anchor unset, or anchor == cursor).
     def selection_range : {Pos, Pos}?
-      a = @anchor
-      return nil unless a
-      return nil if a == @cursor
-      a < @cursor ? {a, @cursor} : {@cursor, a}
+      range_of(@cursors[0])
+    end
+
+    # Every cursor's selection, in cursor-list order, skipping cursors
+    # that aren't selecting -- what a renderer highlighting selections
+    # needs, where `#selection_range` answers "what would Copy copy".
+    def selection_ranges : Array({Pos, Pos})
+      @cursors.compact_map { |c| range_of(c) }
     end
 
     def selected_text : String
@@ -84,6 +136,13 @@ module RaylibWidgets
       return "" unless range
       from, to = range
       slice(from, to)
+    end
+
+    private def range_of(state : CursorState) : {Pos, Pos}?
+      a = state.anchor
+      return nil unless a
+      return nil if a == state.cursor
+      a < state.cursor ? {a, state.cursor} : {state.cursor, a}
     end
 
     # ---------------------------------------------------------- wrap
@@ -148,12 +207,55 @@ module RaylibWidgets
     # `paste`'s own spec relies on ("select word, arrow off it, paste
     # right where the selection ended").
     def move_left(extending : Bool = false) : Nil
-      @desired_col = nil
-      if !extending && (range = selection_range)
+      each_cursor { move_left_at_active(extending) }
+    end
+
+    def move_right(extending : Bool = false) : Nil
+      each_cursor { move_right_at_active(extending) }
+    end
+
+    def move_up(wrap_width : Int32, extending : Bool = false) : Nil
+      each_cursor { move_visual(wrap_width, -1, extending) }
+    end
+
+    def move_down(wrap_width : Int32, extending : Bool = false) : Nil
+      each_cursor { move_visual(wrap_width, 1, extending) }
+    end
+
+    # Logical-line Home/End. A soft-wrap-aware Home/End (jump to the
+    # start/end of the *visual* row instead) is a reasonable follow-up
+    # but not implemented here -- most plain-text editors ship
+    # logical-line Home/End first and add the wrap-aware variant later
+    # as a refinement, not a prerequisite.
+    def move_home(extending : Bool = false) : Nil
+      each_cursor { set_cursor(Pos.new(active.cursor.row, 0), extending) }
+    end
+
+    def move_end(extending : Bool = false) : Nil
+      each_cursor { set_cursor(Pos.new(active.cursor.row, @lines[active.cursor.row].size), extending) }
+    end
+
+    # Jump the cursor directly to an arbitrary position -- what a mouse
+    # click needs (paired with `position_at` to get there from a pixel)
+    # that none of the relative `move_*` methods above provide on their
+    # own. Clamped defensively even though `position_at` already produces
+    # an in-range `Pos`, since this is a public entry point on its own,
+    # not only `position_at`'s partner.
+    #
+    # With several cursors this collapses back to one, because they all
+    # land on the same spot and `#each_cursor` drops the duplicates --
+    # which is exactly what clicking should do to a multi-cursor state,
+    # and matches every editor that has both features.
+    def move_to(pos : Pos, extending : Bool = false) : Nil
+      each_cursor { set_cursor(clamp_pos(pos), extending) }
+    end
+
+    private def move_left_at_active(extending : Bool) : Nil
+      if !extending && (range = range_of(active))
         set_cursor(range[0], false)
         return
       end
-      p = @cursor
+      p = active.cursor
       new_pos = if p.col > 0
                   Pos.new(p.row, p.col - 1)
                 elsif p.row > 0
@@ -164,13 +266,12 @@ module RaylibWidgets
       set_cursor(new_pos, extending)
     end
 
-    def move_right(extending : Bool = false) : Nil
-      @desired_col = nil
-      if !extending && (range = selection_range)
+    private def move_right_at_active(extending : Bool) : Nil
+      if !extending && (range = range_of(active))
         set_cursor(range[1], false)
         return
       end
-      p = @cursor
+      p = active.cursor
       new_pos = if p.col < @lines[p.row].size
                   Pos.new(p.row, p.col + 1)
                 elsif p.row < @lines.size - 1
@@ -181,185 +282,421 @@ module RaylibWidgets
       set_cursor(new_pos, extending)
     end
 
-    def move_up(wrap_width : Int32, extending : Bool = false) : Nil
-      move_visual(wrap_width, -1, extending)
-    end
-
-    def move_down(wrap_width : Int32, extending : Bool = false) : Nil
-      move_visual(wrap_width, 1, extending)
-    end
-
-    # Logical-line Home/End. A soft-wrap-aware Home/End (jump to the
-    # start/end of the *visual* row instead) is a reasonable follow-up
-    # but not implemented here -- most plain-text editors ship
-    # logical-line Home/End first and add the wrap-aware variant later
-    # as a refinement, not a prerequisite.
-    def move_home(extending : Bool = false) : Nil
-      @desired_col = nil
-      set_cursor(Pos.new(@cursor.row, 0), extending)
-    end
-
-    def move_end(extending : Bool = false) : Nil
-      @desired_col = nil
-      set_cursor(Pos.new(@cursor.row, @lines[@cursor.row].size), extending)
-    end
-
-    # Jump the cursor directly to an arbitrary position -- what a mouse
-    # click needs (paired with `position_at` to get there from a pixel)
-    # that none of the relative `move_*` methods above provide on their
-    # own. Clamped defensively even though `position_at` already produces
-    # an in-range `Pos`, since this is a public entry point on its own,
-    # not only `position_at`'s partner.
-    def move_to(pos : Pos, extending : Bool = false) : Nil
-      @desired_col = nil
-      row = pos.row.clamp(0, @lines.size - 1)
-      col = pos.col.clamp(0, @lines[row].size)
-      set_cursor(Pos.new(row, col), extending)
-    end
-
     private def move_visual(wrap_width : Int32, direction : Int32, extending : Bool) : Nil
       wrapped = wrapped_lines(wrap_width)
-      idx = visual_index_of(@cursor, wrapped)
+      state = active
+      idx = visual_index_of(state.cursor, wrapped)
       return unless idx
       current = wrapped[idx]
-      col_in_seg = @desired_col || (@cursor.col - current.start_col)
+      col_in_seg = state.desired_col || (state.cursor.col - current.start_col)
       target_idx = idx + direction
       return unless target_idx >= 0 && target_idx < wrapped.size
       target = wrapped[target_idx]
       new_col = (target.start_col + col_in_seg).clamp(target.start_col, target.start_col + target.text.size)
-      set_cursor(Pos.new(target.logical_row, new_col), extending)
-      @desired_col = col_in_seg # sticky column -- set_cursor itself never touches this
+      # The sticky column rides along on the cursor it belongs to, so a
+      # second cursor in a different column keeps its own.
+      set_cursor(Pos.new(target.logical_row, new_col), extending, desired_col: col_in_seg)
     end
 
-    private def set_cursor(pos : Pos, extending : Bool) : Nil
-      @anchor = extending ? (@anchor || @cursor) : nil
-      @cursor = pos
+    # ------------------------------------------------- multi-cursor
+
+    # A second (third, ...) caret at `pos`. A no-op if a cursor is
+    # already sitting there -- two cursors at one position would type
+    # every character twice and are indistinguishable on screen.
+    def add_cursor_at(pos : Pos) : Nil
+      p = clamp_pos(pos)
+      return if @cursors.any? { |c| c.cursor == p }
+      @cursors << CursorState.new(p)
+    end
+
+    # Sublime's Ctrl+Alt+Down: a new caret one *visual* line below the
+    # bottom-most existing one, in the same column. Visual rather than
+    # logical so that repeatedly pressing it down a soft-wrapped
+    # paragraph walks the screen the way it looks like it should.
+    def add_cursor_below(wrap_width : Int32) : Nil
+      add_cursor_visual(wrap_width, 1)
+    end
+
+    # Ctrl+Alt+Up: the same, above the top-most existing caret.
+    def add_cursor_above(wrap_width : Int32) : Nil
+      add_cursor_visual(wrap_width, -1)
+    end
+
+    private def add_cursor_visual(wrap_width : Int32, direction : Int32) : Nil
+      wrapped = wrapped_lines(wrap_width)
+      # Grow from the far end in the direction of travel, so pressing
+      # the key N times gives N new carets marching away rather than N
+      # attempts to occupy the one row next to the primary.
+      from = direction > 0 ? @cursors.max_by(&.cursor) : @cursors.min_by(&.cursor)
+      idx = visual_index_of(from.cursor, wrapped)
+      return unless idx
+      current = wrapped[idx]
+      col_in_seg = from.cursor.col - current.start_col
+      target_idx = idx + direction
+      return unless target_idx >= 0 && target_idx < wrapped.size
+      target = wrapped[target_idx]
+      new_col = (target.start_col + col_in_seg).clamp(target.start_col, target.start_col + target.text.size)
+      add_cursor_at(Pos.new(target.logical_row, new_col))
+    end
+
+    # Sublime's Ctrl+D, in its two halves: with no selection it selects
+    # the word under the primary cursor (and stops there -- the first
+    # press is "what am I matching?"); with a selection it adds another
+    # cursor at the next occurrence of that text.
+    #
+    # The search starts after the *last* existing selection rather than
+    # after the primary's, and skips occurrences some cursor already
+    # owns, so pressing it repeatedly walks forward through the document
+    # instead of re-finding the second match every time. It wraps around
+    # to the top of the document once, and finding nothing free (the
+    # word occurs only where cursors already are) is a no-op.
+    def select_next_occurrence : Nil
+      unless range = selection_range
+        select_word_at_primary
+        return
+      end
+      needle = slice(range[0], range[1])
+      return if needle.empty?
+      doc = text
+      taken = @cursors.compact_map { |c| range_of(c).try { |r| offset_of(r[0]) } }
+      start = @cursors.map { |c| offset_of(range_of(c).try(&.[1]) || c.cursor) }.max
+      return unless found = next_free_occurrence(doc, needle, start, taken)
+      @cursors << CursorState.new(pos_of(found + needle.size), pos_of(found))
+    end
+
+    # Back to a single caret -- Escape, and anything else that ends a
+    # multi-cursor gesture. The primary keeps its selection: collapsing
+    # the *cursor list* and clearing the *selection* are two different
+    # user intentions.
+    def collapse_to_primary : Nil
+      @cursors = [@cursors[0]]
+      @active = 0
+    end
+
+    private def select_word_at_primary : Nil
+      state = @cursors[0]
+      line = @lines[state.cursor.row]
+      from = state.cursor.col
+      to = state.cursor.col
+      # Expands in both directions, so a cursor resting just past the
+      # end of a word still selects that word rather than nothing --
+      # which is where the caret lands after double-clicking or after
+      # typing one, and the single most common place Ctrl+D is pressed.
+      while from > 0 && word_char?(line[from - 1])
+        from -= 1
+      end
+      while to < line.size && word_char?(line[to])
+        to += 1
+      end
+      return if from == to
+      @cursors[0] = CursorState.new(Pos.new(state.cursor.row, to), Pos.new(state.cursor.row, from))
+    end
+
+    private def word_char?(ch : Char) : Bool
+      ch.alphanumeric? || ch == '_'
+    end
+
+    private def next_free_occurrence(doc : String, needle : String, start : Int32, taken : Array(Int32)) : Int32?
+      at = start
+      # Two passes: `start`..end, then 0..end for the wrap-around. The
+      # second pass re-scans the region before `start` and stops at the
+      # first free hit, so a document whose every occurrence is already
+      # claimed terminates rather than cycling.
+      2.times do
+        while idx = doc.index(needle, at)
+          return idx unless taken.includes?(idx)
+          at = idx + 1
+        end
+        at = 0
+      end
+      nil
+    end
+
+    private def offset_of(pos : Pos) : Int32
+      off = 0
+      pos.row.times { |r| off += @lines[r].size + 1 }
+      off + pos.col
+    end
+
+    private def pos_of(offset : Int32) : Pos
+      remaining = offset
+      @lines.each_with_index do |line, row|
+        return Pos.new(row, remaining) if remaining <= line.size
+        remaining -= line.size + 1
+      end
+      Pos.new(@lines.size - 1, @lines[-1].size)
+    end
+
+    # ------------------------------------------ cursor bookkeeping
+
+    private def active : CursorState
+      @cursors[@active]
+    end
+
+    # Writes the active cursor. `desired_col` defaults to "forget the
+    # sticky column", so only `#move_visual` -- the one method that
+    # wants it kept -- has to say so.
+    private def set_cursor(pos : Pos, extending : Bool, desired_col : Int32? = nil) : Nil
+      state = @cursors[@active]
+      anchor = extending ? (state.anchor || state.cursor) : nil
+      @cursors[@active] = CursorState.new(pos, anchor, desired_col)
       @last_action = nil
+    end
+
+    # Runs `block` once per cursor with that cursor active. Movement
+    # only -- nothing here shifts any other cursor's position, so
+    # (unlike `#edit_all`) the order does not matter.
+    private def each_cursor(& : -> _) : Nil
+      (0...@cursors.size).each do |i|
+        @active = i
+        yield
+      end
+      @active = 0
+      dedupe_cursors
+    end
+
+    # Applies one edit at every cursor.
+    #
+    # The order is the whole trick. Cursors are processed **bottom-up**
+    # (descending document position), so every cursor still waiting its
+    # turn sits earlier in the document than the edit just made and is
+    # therefore untouched by it -- the standard way to apply
+    # simultaneous edits without them corrupting each other's positions.
+    #
+    # The half that is easy to forget: the cursors *already* processed
+    # sit **after** the current edit, so they very much are shifted by
+    # it. Typing "X" at columns 2 and 5 of "ab cd" has to end at columns
+    # 3 and 7, not 3 and 6, and only the second of those falls out of
+    # bottom-up ordering alone. `EditSpan` + `#shift_pos` is that
+    # correction: each single-cursor step reports which region of the
+    # old document it replaced, and every already-placed cursor after
+    # that region is moved by the same amount the suffix moved.
+    #
+    # Undo is pushed once for the whole sweep (one keystroke, one undo
+    # step) and only if something actually changed, so a Backspace with
+    # every cursor already at the start of the document leaves no empty
+    # history entry behind.
+    private def edit_all(coalesce : Bool, & : -> EditSpan?) : Bool
+      before = current_snapshot
+      edited = false
+      order = (0...@cursors.size).to_a.sort! { |a, b| region_start(@cursors[b]) <=> region_start(@cursors[a]) }
+      done = [] of Int32
+      order.each do |i|
+        @active = i
+        rows_before = @lines.size
+        if span = yield
+          edited = true
+          landed = @cursors[i].cursor
+          drows = @lines.size - rows_before
+          done.each { |j| @cursors[j] = shift_state(@cursors[j], span, landed, drows) }
+        end
+        done << i
+      end
+      @active = 0
+      return false unless edited
+      unless coalesce
+        @undo << before
+        @redo.clear
+      end
+      clamp_cursors
+      dedupe_cursors
+      true
+    end
+
+    # Where a cursor's edit *starts*: the selection's near end, or the
+    # bare cursor. Sorting on this (rather than on the cursor itself)
+    # is what makes "everything not yet processed lies before the
+    # current edit" true for selections as well as for plain carets.
+    private def region_start(state : CursorState) : Pos
+      range_of(state).try(&.[0]) || state.cursor
+    end
+
+    private def shift_state(state : CursorState, span : EditSpan, landed : Pos, drows : Int32) : CursorState
+      CursorState.new(
+        shift_pos(state.cursor, span, landed, drows),
+        state.anchor.try { |a| shift_pos(a, span, landed, drows) },
+        state.desired_col)
+    end
+
+    # Where old position `q` ends up after an edit that replaced
+    # `span.from...span.to` and left the cursor at `landed` (which is
+    # exactly where the untouched suffix now begins), changing the line
+    # count by `drows`.
+    private def shift_pos(q : Pos, span : EditSpan, landed : Pos, drows : Int32) : Pos
+      return q if q <= span.from
+      # Inside the replaced region there is no "corresponding" position
+      # left to map to, so it collapses onto the edit point -- the
+      # clamped-into-the-result behaviour a cursor caught inside another
+      # cursor's deleted selection needs.
+      return landed if q < span.to
+      if q.row == span.to.row
+        Pos.new(landed.row, landed.col + (q.col - span.to.col))
+      else
+        Pos.new(q.row + drows, q.col)
+      end
+    end
+
+    private def clamp_pos(pos : Pos) : Pos
+      row = pos.row.clamp(0, @lines.size - 1)
+      Pos.new(row, pos.col.clamp(0, @lines[row].size))
+    end
+
+    private def clamp_cursors : Nil
+      @cursors = @cursors.map do |c|
+        CursorState.new(clamp_pos(c.cursor), c.anchor.try { |a| clamp_pos(a) }, c.desired_col)
+      end
+    end
+
+    # Two cursors that have arrived at the same position are one
+    # cursor: keeping both would double every subsequent keystroke.
+    # Lowest index wins, so the primary is never the one dropped.
+    private def dedupe_cursors : Nil
+      return if @cursors.size == 1
+      seen = Set(Pos).new
+      kept = [] of CursorState
+      @cursors.each do |c|
+        next if seen.includes?(c.cursor)
+        seen << c.cursor
+        kept << c
+      end
+      @cursors = kept
     end
 
     # ------------------------------------------------------- editing
 
     def insert_char(ch : Char) : Nil
-      replace_selection_if_any
-      line = @lines[@cursor.row]
-      coalesce = @last_action == :type && @anchor.nil?
-      push_undo unless coalesce
-      @lines[@cursor.row] = line[0, @cursor.col] + ch + line[@cursor.col..]
-      @cursor = Pos.new(@cursor.row, @cursor.col + 1)
-      @anchor = nil
-      @desired_col = nil
+      coalesce = @last_action == :type && @cursors.all? { |c| c.anchor.nil? }
+      edit_all(coalesce) { insert_char_at_active(ch) }
       @last_action = :type
     end
 
     def insert_newline : Nil
-      replace_selection_if_any
-      push_undo
-      line = @lines[@cursor.row]
-      before = line[0, @cursor.col]
-      after = line[@cursor.col..]
-      @lines[@cursor.row] = before
-      @lines.insert(@cursor.row + 1, after)
-      @cursor = Pos.new(@cursor.row + 1, 0)
-      @anchor = nil
-      @desired_col = nil
+      edit_all(false) { insert_newline_at_active }
       @last_action = nil
     end
 
     def insert_text(str : String) : Nil
       return if str.empty?
-      replace_selection_if_any
-      push_undo
-      parts = str.split('\n')
-      line = @lines[@cursor.row]
-      before = line[0, @cursor.col]
-      after = line[@cursor.col..]
-      if parts.size == 1
-        @lines[@cursor.row] = before + parts[0] + after
-        @cursor = Pos.new(@cursor.row, before.size + parts[0].size)
-      else
-        @lines[@cursor.row] = before + parts.first
-        middle = parts[1...-1]
-        # `Array#insert` takes one object at a time (no variadic
-        # form) -- insert each middle line in order, one index
-        # further along each time.
-        middle.each_with_index { |m, i| @lines.insert(@cursor.row + 1 + i, m) }
-        last_row = @cursor.row + parts.size - 1
-        @lines.insert(last_row, parts.last + after)
-        @cursor = Pos.new(last_row, parts.last.size)
-      end
-      @anchor = nil
-      @desired_col = nil
+      edit_all(false) { insert_text_at_active(str) }
       @last_action = nil
     end
 
     def delete_backward : Nil
-      if selecting?
-        delete_selection
-        return
-      end
-      return if @cursor.row == 0 && @cursor.col == 0
-      coalesce = @last_action == :delete_backward
-      push_undo unless coalesce
-      if @cursor.col > 0
-        line = @lines[@cursor.row]
-        @lines[@cursor.row] = line[0, @cursor.col - 1] + line[@cursor.col..]
-        @cursor = Pos.new(@cursor.row, @cursor.col - 1)
-      else
-        prev_len = @lines[@cursor.row - 1].size
-        @lines[@cursor.row - 1] += @lines[@cursor.row]
-        @lines.delete_at(@cursor.row)
-        @cursor = Pos.new(@cursor.row - 1, prev_len)
-      end
-      @desired_col = nil
-      @last_action = :delete_backward
+      any_selection = @cursors.any? { |c| range_of(c) }
+      coalesce = !any_selection && @last_action == :delete_backward
+      edit_all(coalesce) { delete_backward_at_active }
+      @last_action = any_selection ? nil : :delete_backward
     end
 
     def delete_forward : Nil
-      if selecting?
-        delete_selection
-        return
-      end
-      return if @cursor.row == @lines.size - 1 && @cursor.col == @lines[@cursor.row].size
-      coalesce = @last_action == :delete_forward
-      push_undo unless coalesce
-      line = @lines[@cursor.row]
-      if @cursor.col < line.size
-        @lines[@cursor.row] = line[0, @cursor.col] + line[@cursor.col + 1..]
-      else
-        @lines[@cursor.row] = line + @lines[@cursor.row + 1]
-        @lines.delete_at(@cursor.row + 1)
-      end
-      @desired_col = nil
-      @last_action = :delete_forward
+      any_selection = @cursors.any? { |c| range_of(c) }
+      coalesce = !any_selection && @last_action == :delete_forward
+      edit_all(coalesce) { delete_forward_at_active }
+      @last_action = any_selection ? nil : :delete_forward
     end
 
     def delete_selection : Nil
-      range = selection_range
-      return unless range
-      push_undo
-      from, to = range
-      prefix = @lines[from.row][0, from.col]
-      suffix = @lines[to.row][to.col..]
-      @lines[from.row] = prefix + suffix
-      @lines.delete_at((from.row + 1)..(to.row)) if to.row > from.row
-      @cursor = from
-      @anchor = nil
-      @desired_col = nil
+      edit_all(false) { take_selection_at_active }
       @last_action = nil
     end
 
-    private def replace_selection_if_any : Nil
-      return unless selecting?
-      range = selection_range
-      return unless range
-      push_undo
+    # Removes the active cursor's selected text, if it has any, and
+    # reports the region it removed. The shared first step of every
+    # insert as well as of the deletes: typing over a selection is a
+    # delete followed by an insert, and both halves have to land in the
+    # same `EditSpan` for `#shift_pos` to move the other cursors right.
+    private def take_selection_at_active : EditSpan?
+      range = range_of(active)
+      return nil unless range
       from, to = range
       prefix = @lines[from.row][0, from.col]
       suffix = @lines[to.row][to.col..]
       @lines[from.row] = prefix + suffix
       @lines.delete_at((from.row + 1)..(to.row)) if to.row > from.row
-      @cursor = from
-      @anchor = nil
+      @cursors[@active] = CursorState.new(from, nil)
+      EditSpan.new(from, to)
+    end
+
+    private def insert_char_at_active(ch : Char) : EditSpan?
+      span = take_selection_at_active
+      p = active.cursor
+      span ||= EditSpan.new(p, p)
+      line = @lines[p.row]
+      @lines[p.row] = line[0, p.col] + ch + line[p.col..]
+      @cursors[@active] = CursorState.new(Pos.new(p.row, p.col + 1), nil)
+      span
+    end
+
+    private def insert_newline_at_active : EditSpan?
+      span = take_selection_at_active
+      p = active.cursor
+      span ||= EditSpan.new(p, p)
+      line = @lines[p.row]
+      @lines[p.row] = line[0, p.col]
+      @lines.insert(p.row + 1, line[p.col..])
+      @cursors[@active] = CursorState.new(Pos.new(p.row + 1, 0), nil)
+      span
+    end
+
+    private def insert_text_at_active(str : String) : EditSpan?
+      span = take_selection_at_active
+      p = active.cursor
+      span ||= EditSpan.new(p, p)
+      parts = str.split('\n')
+      line = @lines[p.row]
+      before = line[0, p.col]
+      after = line[p.col..]
+      if parts.size == 1
+        @lines[p.row] = before + parts[0] + after
+        landed = Pos.new(p.row, before.size + parts[0].size)
+      else
+        @lines[p.row] = before + parts.first
+        middle = parts[1...-1]
+        # `Array#insert` takes one object at a time (no variadic
+        # form) -- insert each middle line in order, one index
+        # further along each time.
+        middle.each_with_index { |m, i| @lines.insert(p.row + 1 + i, m) }
+        last_row = p.row + parts.size - 1
+        @lines.insert(last_row, parts.last + after)
+        landed = Pos.new(last_row, parts.last.size)
+      end
+      @cursors[@active] = CursorState.new(landed, nil)
+      span
+    end
+
+    private def delete_backward_at_active : EditSpan?
+      return take_selection_at_active if range_of(active)
+      p = active.cursor
+      return nil if p.row == 0 && p.col == 0
+      if p.col > 0
+        from = Pos.new(p.row, p.col - 1)
+        line = @lines[p.row]
+        @lines[p.row] = line[0, p.col - 1] + line[p.col..]
+      else
+        prev_len = @lines[p.row - 1].size
+        from = Pos.new(p.row - 1, prev_len)
+        @lines[p.row - 1] += @lines[p.row]
+        @lines.delete_at(p.row)
+      end
+      @cursors[@active] = CursorState.new(from, nil)
+      EditSpan.new(from, p)
+    end
+
+    private def delete_forward_at_active : EditSpan?
+      return take_selection_at_active if range_of(active)
+      p = active.cursor
+      line = @lines[p.row]
+      return nil if p.row == @lines.size - 1 && p.col == line.size
+      if p.col < line.size
+        to = Pos.new(p.row, p.col + 1)
+        @lines[p.row] = line[0, p.col] + line[p.col + 1..]
+      else
+        to = Pos.new(p.row + 1, 0)
+        @lines[p.row] = line + @lines[p.row + 1]
+        @lines.delete_at(p.row + 1)
+      end
+      @cursors[@active] = CursorState.new(p, nil)
+      EditSpan.new(p, to)
     end
 
     # ------------------------------------------------- clipboard/undo
@@ -405,20 +742,14 @@ module RaylibWidgets
       restore(snap)
     end
 
-    private def push_undo : Nil
-      @undo << current_snapshot
-      @redo.clear
-    end
-
     private def current_snapshot : Snapshot
-      Snapshot.new(@lines.dup, @cursor)
+      Snapshot.new(@lines.dup, @cursors.dup)
     end
 
     private def restore(snap : Snapshot) : Nil
       @lines = snap.lines.dup
-      @cursor = snap.cursor
-      @anchor = nil
-      @desired_col = nil
+      @cursors = snap.cursors.dup
+      @active = 0
       @last_action = nil
     end
 

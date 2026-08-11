@@ -1,0 +1,185 @@
+require "./spec_helper"
+
+private alias Token = RaylibWidgets::SyntaxHighlighter::Token
+
+private def tokenize(line : String, in_code_block : Bool = false)
+  RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block)
+end
+
+# `{start_col, end_col, kind}` triples, which is what almost every
+# assertion below is really about -- boundaries, not object identity.
+private def spans(line : String, in_code_block : Bool = false)
+  tokenize(line, in_code_block).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
+describe RaylibWidgets::SyntaxHighlighter do
+  it "returns no tokens for ordinary prose" do
+    spans("just some plain text").should be_empty
+  end
+
+  it "returns no tokens for an empty line" do
+    result = tokenize("")
+    result.tokens.should be_empty
+    result.in_code_block.should be_false
+  end
+
+  describe "headings" do
+    it "tokenizes the whole heading line, markers included" do
+      spans("# Title").should eq([{0, 7, :heading}])
+    end
+
+    it "accepts every level from one to six hashes" do
+      (1..6).each do |level|
+        line = "#{"#" * level} Title"
+        spans(line).should eq([{0, line.size, :heading}])
+      end
+    end
+
+    it "rejects a seventh hash -- that is literal text in CommonMark" do
+      spans("####### Title").should be_empty
+    end
+
+    it "requires the space after the hashes, so #hashtag stays prose" do
+      spans("#hashtag").should be_empty
+    end
+
+    it "does not treat a hash mid-line as a heading" do
+      spans("not a # heading").should be_empty
+    end
+
+    it "swallows inline markup inside the heading rather than nesting it" do
+      # One `:heading` token spanning the line, not heading + emphasis:
+      # tokens are non-overlapping by contract.
+      spans("# a **bold** title").should eq([{0, 18, :heading}])
+    end
+  end
+
+  describe "emphasis" do
+    it "tokenizes **bold** including both pairs of markers" do
+      spans("**bold**").should eq([{0, 8, :emphasis}])
+    end
+
+    it "tokenizes *italic* including both markers" do
+      spans("*italic*").should eq([{0, 8, :emphasis}])
+    end
+
+    it "tokenizes _underscore italic_" do
+      spans("_it_").should eq([{0, 4, :emphasis}])
+    end
+
+    it "finds emphasis mid-line at the right columns" do
+      # "say **hi** now" -- the run starts at column 4 and ends at 10.
+      spans("say **hi** now").should eq([{4, 10, :emphasis}])
+    end
+
+    it "finds two emphasis runs on one line without overlapping them" do
+      # "*a* and *b*": 0-3 and 8-11.
+      spans("*a* and *b*").should eq([{0, 3, :emphasis}, {8, 11, :emphasis}])
+    end
+
+    it "ignores an unclosed marker -- half-typed markup is not markup yet" do
+      spans("**bold").should be_empty
+      spans("*italic").should be_empty
+      spans("_it").should be_empty
+    end
+
+    it "ignores an empty marker pair, which has no text to emphasise" do
+      spans("a ** b").should be_empty
+      spans("a __ b").should be_empty
+    end
+
+    it "prefers bold over italic when both readings are possible" do
+      # "**x**" must be one 0-5 token, not "*" + "*x*" + "*".
+      spans("**x**").should eq([{0, 5, :emphasis}])
+    end
+  end
+
+  describe "inline code spans" do
+    it "tokenizes a `code` span including the backticks" do
+      spans("a `code` b").should eq([{2, 8, :code}])
+    end
+
+    it "wins over emphasis inside it, rather than splitting the span" do
+      spans("`**not bold**`").should eq([{0, 14, :code}])
+    end
+
+    it "ignores an unclosed backtick" do
+      spans("a `code").should be_empty
+    end
+
+    it "handles two spans on one line" do
+      spans("`a` and `b`").should eq([{0, 3, :code}, {8, 11, :code}])
+    end
+  end
+
+  describe "fenced code blocks" do
+    it "reports the fence line as code and flips the state on" do
+      result = tokenize("```")
+      result.tokens.should eq([Token.new(0, 3, :code)])
+      result.in_code_block.should be_true
+    end
+
+    it "treats an info string on the fence as part of the fence line" do
+      result = tokenize("```crystal")
+      result.tokens.should eq([Token.new(0, 10, :code)])
+      result.in_code_block.should be_true
+    end
+
+    it "recognises an indented fence" do
+      tokenize("  ```").in_code_block.should be_true
+    end
+
+    it "flips the state back off on the closing fence" do
+      tokenize("```", in_code_block: true).in_code_block.should be_false
+    end
+
+    it "tags a whole line inside the block as code" do
+      result = tokenize("x = 1", in_code_block: true)
+      result.tokens.should eq([Token.new(0, 5, :code)])
+      result.in_code_block.should be_true
+    end
+
+    it "does not colour markup inside the block as markup" do
+      # The single most valuable thing the state parameter buys: a `#`
+      # in a code block is a comment, not a heading.
+      spans("# not a heading", in_code_block: true).should eq([{0, 15, :code}])
+      spans("**not bold**", in_code_block: true).should eq([{0, 12, :code}])
+    end
+
+    it "emits no token for a blank line inside the block" do
+      result = tokenize("", in_code_block: true)
+      result.tokens.should be_empty
+      result.in_code_block.should be_true
+    end
+
+    it "carries the state across a whole document, line by line" do
+      # The case a per-line signature exists for: a fence opens, the
+      # lines between are code regardless of what they contain, and a
+      # matching fence closes it, after which prose is prose again.
+      doc = [
+        "# Real heading",
+        "```",
+        "# not a heading",
+        "**not bold**",
+        "```",
+        "# Real heading again",
+      ]
+      state = false
+      kinds = doc.map do |line|
+        result = tokenize(line, state)
+        state = result.in_code_block
+        result.tokens.map(&.kind)
+      end
+      kinds.should eq([[:heading], [:code], [:code], [:code], [:code], [:heading]])
+      state.should be_false
+    end
+  end
+
+  it "returns tokens in ascending, non-overlapping column order" do
+    tokens = tokenize("`a` *b* **c** _d_").tokens
+    tokens.each_cons(2) do |(a, b)|
+      a.end_col.should be <= b.start_col
+    end
+    tokens.map(&.kind).should eq([:code, :emphasis, :emphasis, :emphasis])
+  end
+end
