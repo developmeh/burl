@@ -64,7 +64,7 @@ module Burl
     # because schema.sql appends it last, deliberately (see the comment on
     # that column).
     RETURNING_NOTE = "RETURNING id, parent_id, CAST(sort_key AS REAL) AS sort_key, " \
-                     "title, body, icon, created_at, updated_at, format"
+                     "title, body, icon, created_at, updated_at, format, rich_spans"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -96,10 +96,15 @@ module Burl
     # todotxt or plain note into a markdown one on undo. It stays an
     # explicit parameter so a caller reinserting a row under a deliberately
     # different format still can.
+    #
+    # `rich_spans` rides along for the same reason and is not a parameter:
+    # nobody restoring a note wants *different* styling than it had, and
+    # leaving it out would silently strip a richtext note's formatting on
+    # undo while giving its text back intact -- the worst of both.
     def restore(note : Note, format : String = note.format) : Note
-      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format)
-        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format)
+      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans)
+        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans)
         #{RETURNING_NOTE}
         SQL
     end
@@ -118,6 +123,23 @@ module Burl
     # forget to update. An invalid value raises out of SQLite.
     def set_format(id : Int64, format : String) : Nil
       @db.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+    end
+
+    # Replaces a `"richtext"` note's styling runs. Mirrors `set_body`
+    # exactly, including having no validation of its own: `json` is
+    # `ui/src/burl_ui/rich_text.cr`'s serialisation and that module is the
+    # authority on its shape, the same way schema.sql's CHECK is the
+    # authority on `format`. A backend that parsed this would be a second
+    # place to keep the format definition, and `burl-backend` deliberately
+    # doesn't know what a span is.
+    #
+    # Kept separate from `set_body` rather than folded into it even though
+    # the UI always calls both together: the two columns have genuinely
+    # different lifetimes -- every note has a body, only a styled note has
+    # spans -- and a combined setter would have to invent something to
+    # write for the notes that don't.
+    def set_rich_spans(id : Int64, json : String) : Nil
+      @db.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
     end
 
     def find(id : Int64) : Note?

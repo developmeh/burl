@@ -252,10 +252,19 @@ module Burl
         # lines: the render harness asserts every declared body region
         # reports at least one wrapped line, and the plain path already
         # renders an empty body correctly.
+        # `@body_format`, not `@tree.selected_row.try(&.item.format)`:
+        # both name the same note for the whole of every drawn frame,
+        # but only one of them is *by construction* the format of the
+        # note `@body_editor` is holding (see `App#sync_body_to_selection!`,
+        # where the two genuinely differ for the length of a flush).
+        # Deriving it from the selection was one more place that had to
+        # be kept agreeing with the buffer, which is precisely the shape
+        # of bug this pane already produced once.
         if @mode != Mode::EditBody
-          structured = case @tree.selected_row.try(&.item.format)
+          structured = case @body_format
                        when "markdown" then markdown_lines(@body_editor.text)
                        when "todotxt"  then todotxt_lines(@body_editor.text)
+                       when "richtext" then richtext_lines(@body_editor.text)
                        else                 nil
                        end
           if structured && !structured.empty?
@@ -272,16 +281,21 @@ module Burl
         # one happens to be last in the list would yank the view around
         # every time Ctrl+D found a match further down.
         caret_rows = @body_editor.cursors.map { |c| @body_editor.visual_index_of(c.cursor, wrapped) || 0 }
-        line_tokens = body_line_tokens
+        # A richtext note's colours come from its spans, not from
+        # markdown tokens, so the whole tokenizer pass is skipped rather
+        # than run and discarded -- and, more to the point, a stray `*`
+        # in a richtext body is a literal asterisk, not emphasis.
+        rich = @body_format == "richtext"
+        line_tokens = rich ? [] of Array(RaylibWidgets::SyntaxHighlighter::Token) : body_line_tokens
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
-        @body_scroll.update(wrapped.size, @visible_rows)
+        @body_scroll.update(wrapped.size, body_visible_rows)
         @body_scroll.ensure_visible(caret_rows[0])
         wrapped.each_with_index do |wl, i|
-          next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
-          y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
+          next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
+          y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
           if @mode == Mode::EditBody
             # One caret per cursor, each measured against the actual
             # glyphs raylib is about to draw on the next line -- same
@@ -303,17 +317,29 @@ module Burl
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
             end
           end
-          # One `draw_text` per syntax token rather than one per line.
-          # Each run is positioned by measuring the segment's own prefix,
-          # the identical call the caret above uses, so a coloured run
-          # and the caret can never disagree about where a column is.
-          token_runs(wl, line_tokens[wl.logical_row]).each do |run|
-            from, to, kind = run
+          # One `draw_text` per coloured run rather than one per line --
+          # markdown tokens for most notes, rich-text spans for a
+          # richtext one. Both branches produce the same
+          # `{from, to, colour}` shape so the placement arithmetic below
+          # is written once: whatever decided the colour, a run is
+          # positioned by measuring the segment's own prefix, the
+          # identical call the caret above uses, so a coloured run and
+          # the caret can never disagree about where a column is.
+          runs = if rich
+                   rich_segment_runs(wl)
+                 else
+                   token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
+                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain]}
+                   end
+                 end
+          runs.each do |(from, to, color)|
             draw_text(wl.text[from...to],
               @body_pane_x + measure_text(wl.text[0, from], @settings.font_size),
-              y, @settings.font_size, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain])
+              y, @settings.font_size, color)
           end
         end
+
+        draw_rich_toolbar if rich_toolbar_visible?
       end
 
       # Tokens for every *logical* body line, in order.
@@ -434,10 +460,10 @@ module Burl
       # to the cursor's line, which is always 0, every frame.)
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
-        @body_scroll.update(lines.size, @visible_rows)
+        @body_scroll.update(lines.size, body_visible_rows)
         lines.each_with_index do |line, i|
-          next if i < @body_scroll.offset || i >= @body_scroll.offset + @visible_rows
-          y = (i - @body_scroll.offset) * ROW_HEIGHT + TEXT_TOP
+          next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
+          y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
           x = @body_pane_x + line.indent
           line.spans.each do |span|
             draw_text(span.text, x, y, span.size, span.color)

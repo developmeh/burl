@@ -1,0 +1,498 @@
+require "./spec_helper"
+require "../src/burl_ui/rich_text"
+
+# The load-bearing spec for the rich-text item.
+#
+# `RichText.shift` re-maps character offsets after every edit the user
+# makes, and there is no way to look at a screenshot and tell a span that
+# is one character off from one that is right -- it only shows up later,
+# as formatting that crept, drifted, or vanished. So every case is
+# enumerated here, boundaries included, before any of it is wired to a
+# window. Same discipline `TreeView#drop_target`'s geometry and the
+# multi-cursor shift correction were both built under.
+
+alias Span = Burl::UI::RichText::Span
+
+private def span(from, to, **rest)
+  Span.new(from, to, **rest)
+end
+
+# `{from, to}` pairs, which is what almost every assertion below is about
+# -- comparing whole `Span`s would drag styling into failures that are
+# entirely about arithmetic.
+private def offsets(spans : Array(Span))
+  spans.map { |s| {s.from, s.to} }
+end
+
+describe Burl::UI::RichText do
+  describe ".shift -- insert" do
+    # "abcdefghij" with [3, 6) styled; inserts are two characters ("XX")
+    # unless a case needs otherwise.
+    it "slides a span forward when text is inserted strictly before it" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 0, 0, 2)
+      offsets(got).should eq([{5, 8}])
+    end
+
+    it "slides a span forward when text is inserted just before its start" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 2, 0, 2)
+      offsets(got).should eq([{5, 8}])
+    end
+
+    # The judgement call, half one: typing at the *start* boundary is
+    # outside the run. The run slides; the new text is unstyled.
+    it "does NOT extend a span when text is inserted exactly at its start" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 3, 0, 2)
+      offsets(got).should eq([{5, 8}])
+    end
+
+    it "extends a span's end when text is inserted strictly inside it" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 4, 0, 2)
+      offsets(got).should eq([{3, 8}])
+    end
+
+    it "extends a span when text is inserted one character before its end" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 5, 0, 2)
+      offsets(got).should eq([{3, 8}])
+    end
+
+    # The judgement call, half two, and the one that matters most in
+    # practice: this is what happens every time the caret is parked at the
+    # end of a bold word and the user keeps typing. Extending here would
+    # make bold impossible to type your way out of.
+    it "does NOT extend a span when text is inserted exactly at its end" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 6, 0, 2)
+      offsets(got).should eq([{3, 6}])
+    end
+
+    it "leaves a span untouched when text is inserted after its end" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 7, 0, 2)
+      offsets(got).should eq([{3, 6}])
+    end
+
+    it "handles a one-character span, whose start and end boundaries touch" do
+      # Nothing is 'strictly inside' a one-character run, so both
+      # boundaries behave like boundaries: at 3 it slides, at 4 it is
+      # untouched.
+      offsets(Burl::UI::RichText.shift([span(3, 4)], 3, 0, 1)).should eq([{4, 5}])
+      offsets(Burl::UI::RichText.shift([span(3, 4)], 4, 0, 1)).should eq([{3, 4}])
+    end
+
+    it "shifts every span in a list independently" do
+      got = Burl::UI::RichText.shift([span(0, 2), span(4, 7), span(9, 12)], 5, 0, 3)
+      offsets(got).should eq([{0, 2}, {4, 10}, {12, 15}])
+    end
+
+    it "preserves styling through a shift" do
+      got = Burl::UI::RichText.shift([span(3, 6, bold: true, italic: true, color: {1_u8, 2_u8, 3_u8})], 0, 0, 2)
+      got.size.should eq(1)
+      got[0].bold.should be_true
+      got[0].italic.should be_true
+      got[0].color.should eq({1_u8, 2_u8, 3_u8})
+    end
+  end
+
+  describe ".shift -- delete" do
+    it "leaves a span untouched when the deletion is entirely after it" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 7, 2, 0)
+      offsets(got).should eq([{3, 6}])
+    end
+
+    it "leaves a span untouched when the deletion ends exactly at its start" do
+      # Deleting [1, 3) removes text before the run, so the run slides
+      # back; nothing of it is lost.
+      got = Burl::UI::RichText.shift([span(3, 6)], 1, 2, 0)
+      offsets(got).should eq([{1, 4}])
+    end
+
+    it "leaves a span untouched when the deletion starts exactly at its end" do
+      got = Burl::UI::RichText.shift([span(3, 6)], 6, 2, 0)
+      offsets(got).should eq([{3, 6}])
+    end
+
+    it "slides a span back when the deletion is entirely before it" do
+      got = Burl::UI::RichText.shift([span(5, 9)], 0, 2, 0)
+      offsets(got).should eq([{3, 7}])
+    end
+
+    it "shrinks a span when the deletion is strictly inside it" do
+      got = Burl::UI::RichText.shift([span(3, 9)], 5, 2, 0)
+      offsets(got).should eq([{3, 7}])
+    end
+
+    it "truncates a span's left edge when the deletion cuts into it from before" do
+      # "0123456789" with [5, 10) styled, deleting [3, 7): characters 7..9
+      # survive and now live at 3..5.
+      got = Burl::UI::RichText.shift([span(5, 10)], 3, 4, 0)
+      offsets(got).should eq([{3, 6}])
+    end
+
+    it "truncates a span's right edge when the deletion cuts into it from after" do
+      # [5, 10) styled, deleting [7, 12): characters 5..6 survive in place.
+      got = Burl::UI::RichText.shift([span(5, 10)], 7, 5, 0)
+      offsets(got).should eq([{5, 7}])
+    end
+
+    it "drops a span the deletion exactly covers" do
+      Burl::UI::RichText.shift([span(5, 10)], 5, 5, 0).should be_empty
+    end
+
+    it "drops a span the deletion strictly subsumes" do
+      Burl::UI::RichText.shift([span(6, 9)], 5, 5, 0).should be_empty
+    end
+
+    it "drops a span whose surviving remainder is empty on both sides" do
+      # A one-character run inside a larger deletion.
+      Burl::UI::RichText.shift([span(7, 8)], 5, 5, 0).should be_empty
+    end
+
+    it "keeps only the spans that survive, dropping the rest" do
+      spans = [span(0, 2), span(4, 6), span(8, 12)]
+      # Delete [3, 9): the first is untouched, the second is subsumed, the
+      # third is left-truncated down to what was [9, 12).
+      got = Burl::UI::RichText.shift(spans, 3, 6, 0)
+      offsets(got).should eq([{0, 2}, {3, 6}])
+    end
+
+    it "handles deleting the whole document" do
+      Burl::UI::RichText.shift([span(0, 4), span(6, 9)], 0, 12, 0).should be_empty
+    end
+  end
+
+  describe ".shift -- replacement (a delete and an insert at once)" do
+    it "slides spans after the replacement by the net delta" do
+      # Replace [1, 3) with five characters: everything after moves +3.
+      got = Burl::UI::RichText.shift([span(5, 8)], 1, 2, 5)
+      offsets(got).should eq([{8, 11}])
+      # And the other way round, when the replacement is shorter.
+      got = Burl::UI::RichText.shift([span(5, 8)], 1, 4, 1)
+      offsets(got).should eq([{2, 5}])
+    end
+
+    it "does not adopt the replacement text into a left-truncated span" do
+      # [5, 10) styled; replace [3, 7) with two characters. The surviving
+      # styled characters are the old 7..9, which now start at 5 -- right
+      # after the two inserted ones, which stay unstyled.
+      got = Burl::UI::RichText.shift([span(5, 10)], 3, 4, 2)
+      offsets(got).should eq([{5, 8}])
+    end
+
+    it "does not adopt the replacement text into a right-truncated span" do
+      # [5, 10) styled; replace [7, 12) with three characters. Only 5..6
+      # survive, and the replacement sits outside them.
+      got = Burl::UI::RichText.shift([span(5, 10)], 7, 5, 3)
+      offsets(got).should eq([{5, 7}])
+    end
+
+    it "drops a span whose whole text was replaced, however long the replacement" do
+      # Typing over a fully-selected bold word: v1 treats the new text as
+      # new, unstyled text rather than inheriting the old run's styling.
+      Burl::UI::RichText.shift([span(5, 10)], 5, 5, 4).should be_empty
+    end
+
+    it "grows a span whose interior was replaced by something longer" do
+      got = Burl::UI::RichText.shift([span(3, 9)], 5, 2, 6)
+      offsets(got).should eq([{3, 13}])
+    end
+  end
+
+  describe ".shift -- degenerate input" do
+    it "is the identity for a no-op edit" do
+      spans = [span(3, 6)]
+      Burl::UI::RichText.shift(spans, 4, 0, 0).should eq(spans)
+    end
+
+    it "is the identity on an empty span list" do
+      Burl::UI::RichText.shift([] of Span, 0, 4, 2).should be_empty
+    end
+  end
+
+  describe ".diff" do
+    it "reports nothing for identical text" do
+      Burl::UI::RichText.diff("hello", "hello").should eq({0, 0, 0})
+    end
+
+    it "reports a pure insertion" do
+      Burl::UI::RichText.diff("hello", "heXXllo").should eq({2, 0, 2})
+    end
+
+    it "reports an append at the very end" do
+      Burl::UI::RichText.diff("hello", "hello!").should eq({5, 0, 1})
+    end
+
+    it "reports an insertion at the very start" do
+      Burl::UI::RichText.diff("hello", "!hello").should eq({0, 0, 1})
+    end
+
+    it "reports a pure deletion" do
+      Burl::UI::RichText.diff("hello", "hlo").should eq({1, 2, 0})
+    end
+
+    it "reports a replacement" do
+      Burl::UI::RichText.diff("hello there", "hello world").should eq({6, 5, 5})
+    end
+
+    it "reports a newline insertion, so multi-line edits shift too" do
+      Burl::UI::RichText.diff("ab", "a\nb").should eq({1, 0, 1})
+    end
+
+    it "counts characters, not bytes" do
+      # 'é' is two bytes; the insertion after it must be reported at
+      # character offset 2, or every span past it moves by one too many.
+      Burl::UI::RichText.diff("aéb", "aéXb").should eq({2, 0, 1})
+    end
+
+    it "does not let a repeated character inflate the common suffix past the prefix" do
+      # Naive prefix+suffix trimming double-counts the shared "a" here if
+      # the suffix scan is not bounded by what the prefix already claimed.
+      Burl::UI::RichText.diff("a", "aa").should eq({1, 0, 1})
+      Burl::UI::RichText.diff("aa", "a").should eq({1, 1, 0})
+    end
+
+    it "round-trips through shift for a realistic typing sequence" do
+      # The exact case the live interactive test checks by hand: bold a
+      # word, then type before it and after it, and see it neither drift
+      # nor swallow the new text.
+      before = "hello world"
+      spans = [span(6, 11, bold: true)] # "world"
+      after = "hello brave world"
+      spans = Burl::UI::RichText.shift(spans, *Burl::UI::RichText.diff(before, after))
+      offsets(spans).should eq([{12, 17}])
+      after.chars[12...17].join.should eq("world")
+
+      final = "hello brave world!"
+      spans = Burl::UI::RichText.shift(spans, *Burl::UI::RichText.diff(after, final))
+      offsets(spans).should eq([{12, 17}])
+      final.chars[12...17].join.should eq("world")
+    end
+  end
+
+  describe ".normalize" do
+    it "drops empty and inverted spans" do
+      Burl::UI::RichText.normalize([span(3, 3, bold: true), span(6, 4, bold: true)]).should be_empty
+    end
+
+    it "drops runs that carry no styling at all" do
+      Burl::UI::RichText.normalize([span(0, 4)]).should be_empty
+    end
+
+    it "sorts spans by position" do
+      got = Burl::UI::RichText.normalize([span(6, 9, italic: true), span(0, 3, bold: true)])
+      offsets(got).should eq([{0, 3}, {6, 9}])
+    end
+
+    it "fuses adjacent spans with identical styling" do
+      got = Burl::UI::RichText.normalize([span(0, 3, bold: true), span(3, 6, bold: true)])
+      offsets(got).should eq([{0, 6}])
+    end
+
+    it "leaves adjacent spans with different styling alone" do
+      got = Burl::UI::RichText.normalize([span(0, 3, bold: true), span(3, 6, italic: true)])
+      offsets(got).should eq([{0, 3}, {3, 6}])
+    end
+
+    it "leaves a gap between non-adjacent spans" do
+      got = Burl::UI::RichText.normalize([span(0, 3, bold: true), span(5, 6, bold: true)])
+      offsets(got).should eq([{0, 3}, {5, 6}])
+    end
+
+    it "resolves overlaps last-writer-wins" do
+      got = Burl::UI::RichText.normalize([span(0, 6, bold: true), span(3, 9, italic: true)])
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{0, 3, true, false}, {3, 9, false, true}])
+    end
+  end
+
+  describe ".apply" do
+    it "styles a range of previously-plain text" do
+      got = Burl::UI::RichText.apply([] of Span, 2, 5, bold: true)
+      offsets(got).should eq([{2, 5}])
+      got[0].bold.should be_true
+    end
+
+    it "is a no-op for an empty or inverted range" do
+      Burl::UI::RichText.apply([] of Span, 4, 4, bold: true).should be_empty
+      Burl::UI::RichText.apply([] of Span, 6, 2, bold: true).should be_empty
+    end
+
+    it "merges with existing styling instead of replacing it" do
+      got = Burl::UI::RichText.apply([span(2, 5, italic: true)], 2, 5, bold: true)
+      got.size.should eq(1)
+      got[0].bold.should be_true
+      got[0].italic.should be_true
+    end
+
+    it "splits an existing span the new range cuts into from the left" do
+      got = Burl::UI::RichText.apply([span(2, 8, italic: true)], 0, 5, bold: true)
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{0, 2, true, false}, {2, 5, true, true}, {5, 8, false, true}])
+    end
+
+    it "splits an existing span the new range cuts into from the right" do
+      got = Burl::UI::RichText.apply([span(2, 8, italic: true)], 5, 10, bold: true)
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{2, 5, false, true}, {5, 8, true, true}, {8, 10, true, false}])
+    end
+
+    it "splits an existing span the new range sits strictly inside" do
+      got = Burl::UI::RichText.apply([span(0, 10, italic: true)], 4, 6, bold: true)
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{0, 4, false, true}, {4, 6, true, true}, {6, 10, false, true}])
+    end
+
+    it "fills plain gaps between existing spans so the result is not striped" do
+      got = Burl::UI::RichText.apply([span(0, 2, italic: true), span(6, 8, italic: true)], 0, 8, bold: true)
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{0, 2, true, true}, {2, 6, true, false}, {6, 8, true, true}])
+    end
+
+    it "fuses the result when the new style makes neighbours identical" do
+      got = Burl::UI::RichText.apply([span(0, 3, bold: true)], 3, 6, bold: true)
+      offsets(got).should eq([{0, 6}])
+    end
+
+    it "sets a colour, leaving bold/italic alone" do
+      got = Burl::UI::RichText.apply([span(0, 4, bold: true)], 0, 4, color: {190_u8, 33_u8, 55_u8})
+      got.size.should eq(1)
+      got[0].bold.should be_true
+      got[0].color.should eq({190_u8, 33_u8, 55_u8})
+    end
+
+    it "survives being applied over a selection that covers everything" do
+      got = Burl::UI::RichText.apply([span(3, 5, italic: true)], 0, 20, bold: true)
+      got.map { |s| {s.from, s.to, s.bold, s.italic} }
+        .should eq([{0, 3, true, false}, {3, 5, true, true}, {5, 20, true, false}])
+    end
+  end
+
+  describe ".slice" do
+    it "re-bases a span that sits entirely inside the slice" do
+      offsets(Burl::UI::RichText.slice([span(12, 15, bold: true)], 10, 20)).should eq([{2, 5}])
+    end
+
+    it "drops spans entirely outside the slice" do
+      spans = [span(0, 5, bold: true), span(30, 40, bold: true)]
+      Burl::UI::RichText.slice(spans, 10, 20).should be_empty
+    end
+
+    it "clips a span that overhangs the slice's start" do
+      # The straddling case is the whole reason this clips rather than
+      # filters: a bold run crossing a newline or a soft-wrap boundary
+      # has to style its share of both pieces.
+      offsets(Burl::UI::RichText.slice([span(5, 15, bold: true)], 10, 20)).should eq([{0, 5}])
+    end
+
+    it "clips a span that overhangs the slice's end" do
+      offsets(Burl::UI::RichText.slice([span(15, 30, bold: true)], 10, 20)).should eq([{5, 10}])
+    end
+
+    it "clips a span that covers the slice entirely" do
+      offsets(Burl::UI::RichText.slice([span(0, 100, bold: true)], 10, 20)).should eq([{0, 10}])
+    end
+
+    it "treats the slice's own bounds as half-open, like every other offset here" do
+      # A run ending exactly where the slice starts contributes nothing;
+      # one starting exactly where the slice ends likewise. Adjacent
+      # lines must not each claim the other's boundary character.
+      Burl::UI::RichText.slice([span(5, 10, bold: true)], 10, 20).should be_empty
+      Burl::UI::RichText.slice([span(20, 25, bold: true)], 10, 20).should be_empty
+    end
+
+    it "keeps styling through the re-basing" do
+      got = Burl::UI::RichText.slice([span(12, 15, italic: true, color: {1_u8, 2_u8, 3_u8})], 10, 20)
+      got.map { |s| {s.from, s.to, s.italic, s.color} }.should eq([{2, 5, true, {1_u8, 2_u8, 3_u8}}])
+    end
+
+    it "returns nothing for an empty or inverted slice" do
+      Burl::UI::RichText.slice([span(0, 100, bold: true)], 10, 10).should be_empty
+      Burl::UI::RichText.slice([span(0, 100, bold: true)], 20, 10).should be_empty
+    end
+
+    it "keeps several spans in order, each re-based" do
+      spans = [span(2, 4, bold: true), span(12, 14, italic: true), span(22, 24, bold: true)]
+      offsets(Burl::UI::RichText.slice(spans, 10, 20)).should eq([{2, 4}])
+    end
+
+    it "composes with .runs to tile one line exactly" do
+      # How both renderers actually use it: slice the body's spans down
+      # to one line's range, then tile that line.
+      line_spans = Burl::UI::RichText.slice([span(8, 12, bold: true)], 6, 16)
+      got = Burl::UI::RichText.runs(line_spans, 10)
+      got.map { |r| {r[0], r[1], r[2].nil?} }
+        .should eq([{0, 2, true}, {2, 6, false}, {6, 10, true}])
+    end
+  end
+
+  describe ".runs" do
+    it "tiles the whole length with one plain run when there is no styling" do
+      Burl::UI::RichText.runs([] of Span, 5).map { |r| {r[0], r[1]} }.should eq([{0, 5}])
+    end
+
+    it "returns nothing for an empty string" do
+      Burl::UI::RichText.runs([span(0, 3, bold: true)], 0).should be_empty
+    end
+
+    it "tiles the length exactly, with gaps as nil runs" do
+      got = Burl::UI::RichText.runs([span(2, 5, bold: true)], 8)
+      got.map { |r| {r[0], r[1], r[2].nil?} }
+        .should eq([{0, 2, true}, {2, 5, false}, {5, 8, true}])
+      # The tiling contract itself: consecutive, no gaps, ends at `length`.
+      got.first[0].should eq(0)
+      got.last[1].should eq(8)
+      got.each_cons(2) { |(a, b)| b[0].should eq(a[1]) }
+    end
+
+    it "clamps a span that runs past the end of the text" do
+      # Spans and text can disagree if the column was written by an older
+      # build or hand-edited; the renderer must not index past the string.
+      got = Burl::UI::RichText.runs([span(2, 99, bold: true)], 5)
+      got.map { |r| {r[0], r[1]} }.should eq([{0, 2}, {2, 5}])
+    end
+
+    it "drops a span that starts past the end of the text" do
+      got = Burl::UI::RichText.runs([span(20, 30, bold: true)], 5)
+      got.map { |r| {r[0], r[1], r[2].nil?} }.should eq([{0, 5, true}])
+    end
+  end
+
+  describe ".parse / .serialize" do
+    it "round-trips a list of spans" do
+      spans = [
+        span(0, 4, bold: true),
+        span(6, 9, italic: true, color: {0_u8, 121_u8, 241_u8}),
+      ]
+      got = Burl::UI::RichText.parse(Burl::UI::RichText.serialize(spans))
+      got.should eq(spans)
+    end
+
+    it "round-trips through an empty list" do
+      Burl::UI::RichText.serialize([] of Span).should eq("[]")
+      Burl::UI::RichText.parse("[]").should be_empty
+    end
+
+    it "reads an empty or blank column as no spans" do
+      Burl::UI::RichText.parse("").should be_empty
+      Burl::UI::RichText.parse("   ").should be_empty
+    end
+
+    it "reads a malformed column as no spans rather than raising" do
+      # This runs inside `#draw`, sixty times a second; a corrupt column
+      # must degrade to unstyled text, not take the window down.
+      Burl::UI::RichText.parse("not json at all").should be_empty
+      Burl::UI::RichText.parse(%({"from": 1})).should be_empty
+      Burl::UI::RichText.parse(%([{"from": "x", "to": 2}])).should be_empty
+    end
+
+    it "tolerates spans written without the optional style fields" do
+      got = Burl::UI::RichText.parse(%([{"from":0,"to":3,"bold":true}]))
+      offsets(got).should eq([{0, 3}])
+      got[0].italic.should be_false
+      got[0].color.should be_nil
+    end
+
+    it "normalizes on the way in and out, so stored data is always tidy" do
+      messy = %([{"from":6,"to":9,"bold":true},{"from":0,"to":3,"bold":true},{"from":3,"to":6,"bold":true}])
+      offsets(Burl::UI::RichText.parse(messy)).should eq([{0, 9}])
+      Burl::UI::RichText.serialize([span(3, 3, bold: true)]).should eq("[]")
+    end
+  end
+end

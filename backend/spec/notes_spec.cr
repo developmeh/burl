@@ -219,6 +219,64 @@ describe Burl::Notes do
     end
   end
 
+  it "defaults a new note's rich_spans to NULL" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Unstyled")
+      # Through RETURNING and through a plain SELECT, same as `format`
+      # above: the two read this column by position, and this one is the
+      # newest and so the most likely to be missed by one of them.
+      note.rich_spans.should be_nil
+      notes.find(note.id).try(&.rich_spans).should be_nil
+    end
+  end
+
+  it "round-trips rich_spans JSON, bumping updated_at" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+      json = %([{"from":0,"to":5,"bold":true,"italic":false}])
+
+      notes.set_rich_spans(note.id, json)
+
+      fetched = notes.find(note.id).not_nil!
+      fetched.rich_spans.should eq(json)
+      fetched.body.should eq("hello world") # the plain text is untouched
+      fetched.updated_at.should be >= note.updated_at
+    end
+  end
+
+  it "keeps body and rich_spans independent, so search still sees plain text" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Styled", body: "findable prose", format: "richtext")
+      notes.set_rich_spans(note.id, %([{"from":0,"to":8,"bold":true}]))
+
+      # The whole reason spans live in their own column: FTS indexes
+      # `body`, and `body` is still nothing but words.
+      notes.search("findable").map(&.id).should contain(note.id)
+
+      notes.set_body(note.id, "findable rewritten prose")
+      notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":8,"bold":true}]))
+    end
+  end
+
+  it "restores a deleted note with its rich_spans intact" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Styled", body: "hello", format: "richtext")
+      notes.set_rich_spans(note.id, %([{"from":0,"to":5,"bold":true}]))
+      # Re-read so the captured row carries the spans -- `create`'s
+      # RETURNING predates them, exactly as an undo capture would.
+      captured = notes.find(note.id).not_nil!
+      notes.delete(note.id)
+
+      restored = notes.restore(captured)
+      restored.rich_spans.should eq(%([{"from":0,"to":5,"bold":true}]))
+      notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":5,"bold":true}]))
+    end
+  end
+
   it "keeps FTS in sync through create/rename/delete (search reflects live state)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

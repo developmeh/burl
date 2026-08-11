@@ -1,0 +1,369 @@
+require "./app"
+require "./app_draw"
+require "./rich_text"
+
+module Burl
+  module UI
+    # The raylib half of the rich-text item: the editing toolbar, the
+    # bridge between `TextEditor`'s `{row, col}` world and `RichText`'s
+    # character offsets, and the two renderers that turn spans into
+    # colours.
+    #
+    # Its own file, reopening `App`, for the reason
+    # `app_context_menu.cr` gives for being one: state, update and draw
+    # here are all about one feature nothing else touches, and splitting
+    # them across `app.cr`/`app_draw.cr` by *kind* would scatter three
+    # halves of one thing through two thousand lines of unrelated code.
+    # What deliberately stays in `app.cr` is only what has to: the two
+    # instance variables (Crystal rejects indirect initialization), and
+    # the three call sites that hang off methods living there --
+    # `#sync_body_to_selection!` loads the spans, `#flush_body!` writes
+    # them, `#update_edit_body` re-maps them.
+    #
+    # Nothing here parses, merges or shifts anything itself. Every one
+    # of those is `rich_text.cr`, which has never heard of raylib and is
+    # specced exhaustively without a window; this file is the part that
+    # knows what a pixel is.
+    class App
+      # --- the toolbar ------------------------------------------------
+      #
+      # Hand-rolled rather than Nuklear (which the file browser uses) or
+      # `PopupMenu` (the settings and File panels): both of those are
+      # *floating* surfaces that take over input until dismissed, and
+      # this is the opposite -- a strip that is simply part of the body
+      # pane while a richtext note is being edited, with the caret
+      # staying in the text the whole time.
+
+      # A swatch's colour, as `RichText::Span` stores one: three bytes,
+      # no alpha, no `Raylib::Color`. The same division `rich_text.cr`'s
+      # own comment draws -- the model deals in bytes, and turning them
+      # into something raylib can draw is this file's job (`#rich_color`).
+      #
+      # These two are raylib's own `RED` and `BLUE` by value, so a
+      # swatch button and the text it produces are visibly the same
+      # colour without the model having to import a palette.
+      RICH_RED  = {230_u8, 41_u8, 55_u8}
+      RICH_BLUE = {0_u8, 121_u8, 241_u8}
+
+      # One toolbar button. `swatch` non-nil means "draw this colour as
+      # the button" instead of drawing `label` -- a colour button whose
+      # face is the colour it applies needs no legend, and the app has
+      # exactly one font face to write one in anyway.
+      record ToolbarButton,
+        label : String,
+        action : String,
+        swatch : Tuple(UInt8, UInt8, UInt8)? = nil
+
+      # The strip is exactly one `ROW_HEIGHT` tall so that the body text
+      # beneath it stays on the same 22px grid every other pane here
+      # draws on -- `#body_text_top` shifts the whole pane down by one
+      # row rather than by some toolbar-specific number of pixels, which
+      # is what keeps the caret, the click hit-test and the scrollbar
+      # arithmetic from each needing a special case.
+      RICH_TOOLBAR_H     = ROW_HEIGHT
+      RICH_TOOLBAR_BTN_W = 22
+      RICH_TOOLBAR_BTN_H = ROW_HEIGHT - 4
+      RICH_TOOLBAR_GAP   =  4
+      # Filled, not outlined. `draw_rectangle_lines` is exactly the thin
+      # primitive HANDOFF.md records as rasterising ~122 pixels
+      # differently between hardware GL and llvmpipe; a filled rectangle
+      # is byte-identical on both, so the goldens for this stay
+      # meaningful under either renderer rather than only the one they
+      # were recorded on.
+      RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
+
+      # Bold and italic are **colours**, not weights, and that is the
+      # convention `app_draw.cr`'s markdown renderer already set for the
+      # same reason it gives there: `Fonts.load` rasterises one DejaVu
+      # Sans regular atlas, so there is no bold face and no italic face
+      # to draw with. Deliberately the *same* two colours markdown's
+      # `**strong**` and `*emphasis*` use -- a user who has seen one of
+      # burl's two rendered formats has already learnt this palette, and
+      # a second one would be a second thing to learn for no gain.
+      RT_TEXT   = MD_TEXT
+      RT_BOLD   = MD_STRONG
+      RT_ITALIC = MD_EMPHASIS
+
+      # Whether the toolbar's row is *reserved* in the body pane's
+      # layout -- true for any richtext note, in either mode.
+      #
+      # Deliberately **not** the same condition as
+      # `#rich_toolbar_visible?` below, and the difference is a real bug
+      # rather than a nicety. Reserving the row only while the strip is
+      # drawn means the body's first line moves down 22px at the exact
+      # instant a click hands the caret to the editor -- and a mouse
+      # button stays down for many frames after that press, every one of
+      # which re-resolves the pointer to a position (`#update_edit_body`
+      # treats a held button as a selection drag). So the press lands on
+      # the line the user aimed at and the very next frame drags the
+      # caret one line above it.
+      #
+      # Found by clicking into the third line of a richtext note in the
+      # running app and watching the caret arrive on the blank line
+      # above it. Invisible to every render scenario twice over: scripted
+      # clicks are a single frame with no hold, and they land on the
+      # first line, which is the one row where the two layouts agree.
+      #
+      # The fix is that the layout simply never moves. A richtext note's
+      # text sits one row down whether it is being read or edited, and
+      # the strip above it is either the toolbar or empty. Text that
+      # stays put when you click into it is the better behaviour anyway.
+      def rich_toolbar_reserved? : Bool
+        @body_format == "richtext"
+      end
+
+      # Whether the toolbar is actually drawn this frame. `EditBody`
+      # because the strip is an editing control and the read-only view
+      # of a note should be the note; `"richtext"` because bolding a
+      # markdown note's source would produce styling its own format
+      # can't represent and `#flush_body!` deliberately won't store.
+      def rich_toolbar_visible? : Bool
+        @mode == Mode::EditBody && rich_toolbar_reserved?
+      end
+
+      # Where the body pane's first line of text starts.
+      #
+      # Every consumer of this goes through this one method --
+      # `app_draw.cr`'s two draw loops and `App#body_position_at`'s
+      # click resolution -- for the same reason `#measure_text` is one
+      # method: an origin that drawing and hit-testing each computed for
+      # themselves is the cursor-misalignment bug this codebase already
+      # had to find by hand once, rotated ninety degrees.
+      def body_text_top : Int32
+        TEXT_TOP + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0)
+      end
+
+      # How many body rows fit once the toolbar's row has been taken.
+      # Read by the virtualised draw loops *and* by `Scrollbar#update`,
+      # so a body long enough to scroll doesn't scroll one row further
+      # than it can show.
+      def body_visible_rows : Int32
+        {@visible_rows - (rich_toolbar_reserved? ? 1 : 0), 1}.max
+      end
+
+      # Bold, italic, and two colours. A deliberately small fixed set:
+      # this item's scope is the mechanism, and every additional button
+      # is another `@actions` entry and another golden, not another
+      # design decision.
+      #
+      # There is no "remove formatting" button, and that is the visible
+      # face of `RichText.apply`'s stated v1 gap -- `nil` there already
+      # means "leave this attribute alone", so clearing needs a second
+      # verb rather than a second button.
+      def rich_toolbar_buttons : Array(ToolbarButton)
+        [
+          ToolbarButton.new("B", "rich-bold"),
+          ToolbarButton.new("I", "rich-italic"),
+          ToolbarButton.new("", "rich-color-red", RICH_RED),
+          ToolbarButton.new("", "rich-color-blue", RICH_BLUE),
+        ]
+      end
+
+      # `{x, y, w, h}` for button `index`, laid out left to right from
+      # the body pane's own left edge. Aligned to `TEXT_TOP - 2`, which
+      # is where every row band in the app starts.
+      def rich_toolbar_bounds_for(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        x = @body_pane_x + index * (RICH_TOOLBAR_BTN_W + RICH_TOOLBAR_GAP)
+        {x, TEXT_TOP - 2, RICH_TOOLBAR_BTN_W, RICH_TOOLBAR_BTN_H}
+      end
+
+      # The button under (`px`, `py`), or nil -- including nil whenever
+      # the toolbar isn't drawn, so a caller never has to check both.
+      def rich_toolbar_button_at(px : Int32, py : Int32) : ToolbarButton?
+        return nil unless rich_toolbar_visible?
+        rich_toolbar_buttons.each_with_index do |button, i|
+          x, y, w, h = rich_toolbar_bounds_for(i)
+          return button if px >= x && px < x + w && py >= y && py < y + h
+        end
+        nil
+      end
+
+      # --- spans <-> the editor ---------------------------------------
+
+      # Folds a style over the body editor's current selection.
+      #
+      # A no-op with no selection rather than styling the whole note or
+      # the word under the caret: pressing B with nothing selected is
+      # far more often a misfire than a request, and a v1 with no way to
+      # clear formatting (see `RichText.apply`) should not have an easy
+      # way to apply it to everything by accident.
+      #
+      # The *primary* cursor's selection (`#selection_range`), not all
+      # of them. Multi-cursor styling would be a genuine feature rather
+      # than a free one -- `RichText.apply` takes one range -- and
+      # `rich_text.cr` already records multi-cursor as this feature's
+      # known-coarse corner.
+      def rich_apply_to_selection(bold : Bool? = nil, italic : Bool? = nil,
+                                  color : Tuple(UInt8, UInt8, UInt8)? = nil) : Nil
+        return unless @body_format == "richtext"
+        return unless range = @body_editor.selection_range
+        from = body_offset_of(range[0])
+        to = body_offset_of(range[1])
+        @rich_spans = RichText.apply(@rich_spans, from, to, bold, italic, color)
+        # Styling *is* an edit, even though not one character changed.
+        # Without this the new span sits in memory with nothing marking
+        # it dirty, and a user who bolds a word and quits loses it --
+        # the debounced flush is what writes `rich_spans`, and it only
+        # runs for a body the autosaver was told about.
+        @body_autosaver.edited
+      end
+
+      # Re-maps every span after the body text changed from `before` to
+      # `after`.
+      #
+      # `TextEditor` does not hand its caller an edit descriptor -- its
+      # `EditSpan` is `private` and exists only for its own multi-cursor
+      # bookkeeping -- so the change is recovered by comparing the two
+      # buffers (`RichText.diff`, which trims the common prefix and
+      # suffix). Checked against the widget's real API rather than
+      # assumed: nothing public reports where an edit landed, and adding
+      # something that did would mean teaching a shard with no
+      # dependencies about a consumer's needs.
+      #
+      # Returning early on an empty span list is not just a fast path.
+      # It means a plain, markdown or todo.txt note -- every note that
+      # has never been styled -- pays nothing at all for this feature
+      # beyond one `Array#empty?` per keystroke.
+      def sync_rich_spans!(before : String, after : String) : Nil
+        return if @rich_spans.empty?
+        edit_start, removed, inserted = RichText.diff(before, after)
+        @rich_spans = RichText.shift(@rich_spans, edit_start, removed, inserted)
+      end
+
+      # A `TextEditor::Pos` as the character offset `RichText` counts
+      # in: every preceding line's length, plus one for each newline
+      # that joins them, plus the column.
+      #
+      # `String#size` is characters in Crystal, and `TextEditor` counts
+      # `col` in characters too, so this is exact for multi-byte text
+      # without a byte/char conversion anywhere -- the same unit
+      # `RichText.diff` deliberately works in.
+      #
+      # Computed here rather than added to `TextEditor` because the
+      # widget has no use for it: its whole model is `{row, col}`, and a
+      # flat offset is a thing only this consumer wants.
+      def body_offset_of(pos : RaylibWidgets::TextEditor::Pos) : Int32
+        offset = 0
+        row = 0
+        while row < pos.row && row < @body_editor.line_count
+          offset += @body_editor.line(row).size + 1
+          row += 1
+        end
+        offset + pos.col
+      end
+
+      # --- rendering --------------------------------------------------
+
+      # What one run is drawn in. An explicit colour always wins -- the
+      # user asked for that exact colour and nothing else in the model
+      # outranks that.
+      #
+      # Italic beats bold when a run is both, which is the one arbitrary
+      # call here and is made to match what `app_draw.cr`'s markdown
+      # renderer already does with `**bold *and italic***`: the inner
+      # run's colour replaces the outer's. So bold-italic reads as
+      # italic. With one font face there is no third thing it could
+      # honestly read as, and inventing a fourth colour for it would
+      # claim a distinction the rest of the app doesn't make.
+      def rich_color(span : RichText::Span?) : Raylib::Color
+        return RT_TEXT unless span
+        if c = span.color
+          Raylib::Color.new(r: c[0], g: c[1], b: c[2], a: 255_u8)
+        elsif span.italic
+          RT_ITALIC
+        elsif span.bold
+          RT_BOLD
+        else
+          RT_TEXT
+        end
+      end
+
+      # `{from, to, colour}` runs covering one soft-wrapped segment
+      # completely, in segment-local columns -- the *editing* view's
+      # styling, drawn straight over the source the user is typing.
+      #
+      # Showing spans while editing rather than only in the read-only
+      # view is not decoration: with no markers in the text, an unstyled
+      # editing view would make the B button look broken. Pressing it
+      # would change nothing visible until the caret left the note.
+      #
+      # Complete coverage, gaps included, because the draw loop walks
+      # these instead of the string -- the same contract `#token_runs`
+      # next door keeps, and `RichText.runs` guarantees it.
+      def rich_segment_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color})
+        base = body_offset_of(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col))
+        line_spans = RichText.slice(@rich_spans, base, base + wl.text.size)
+        RichText.runs(line_spans, wl.text.size).map do |(from, to, span)|
+          {from, to, rich_color(span)}
+        end
+      end
+
+      # A whole richtext body laid out for the read-only view, as the
+      # very same `StyledLine`/`StyledSpan` records markdown and todo.txt
+      # already produce -- so this flows through `#draw_structured`'s
+      # virtualised drawing and word wrap untouched rather than
+      # reinventing either.
+      #
+      # Line by line, not over the whole buffer at once, and that is the
+      # substance of this method: `#wrapped_spans` breaks on *any*
+      # whitespace, so handing it a body containing newlines would
+      # silently reflow the whole note into one paragraph. Slicing the
+      # spans per line (`RichText.slice`) is what keeps a run that
+      # straddles a newline styling its share of both lines.
+      #
+      # An empty body returns nothing at all, which makes
+      # `#draw_body_pane` fall through to the plain path -- the same
+      # thing `#markdown_lines` does with one, and for the same reason:
+      # the render harness asserts every declared body region reports at
+      # least one wrapped line.
+      def richtext_lines(source : String) : Array(StyledLine)
+        lines = [] of StyledLine
+        return lines if source.empty?
+        size = @settings.font_size
+        base = 0
+        source.split('\n').each do |line|
+          before_count = lines.size
+          unless line.empty?
+            line_spans = RichText.slice(@rich_spans, base, base + line.size)
+            spans = RichText.runs(line_spans, line.size).map do |(from, to, span)|
+              StyledSpan.new(line[from...to], rich_color(span), size)
+            end
+            append_wrapped(lines, spans, 0)
+          end
+          # A blank line -- or one of nothing but spaces, which
+          # `#wrapped_spans` legitimately lays out to no lines at all --
+          # still occupies a row. Without this a note's paragraph breaks
+          # would collapse on the way from the editor to the view, and
+          # the two would disagree about how long the note is.
+          lines << StyledLine.new([] of StyledSpan, 0) if lines.size == before_count
+          # +1 for the newline `split` consumed: `RichText`'s offsets are
+          # into the body as stored, which still has it.
+          base += line.size + 1
+        end
+        lines
+      end
+
+      # The strip itself. Drawn after the body's text rather than before
+      # it so that a long first line can never paint over a button --
+      # nothing here clips, and z-order is the cheapest way to be sure.
+      def draw_rich_toolbar : Nil
+        rich_toolbar_buttons.each_with_index do |button, i|
+          x, y, w, h = rich_toolbar_bounds_for(i)
+          if swatch = button.swatch
+            Raylib.draw_rectangle(x, y, w, h,
+              Raylib::Color.new(r: swatch[0], g: swatch[1], b: swatch[2], a: 255_u8))
+          else
+            Raylib.draw_rectangle(x, y, w, h, RICH_TOOLBAR_BG)
+            # Centred by measuring the label with the same primitive it
+            # is drawn with, not by a guessed half-width -- `MENU_FONT_SIZE`
+            # is the app's other fixed chrome size (the popup menus'),
+            # deliberately not `@settings.font_size`: a button 22px wide
+            # cannot grow with the document's font.
+            label_w = measure_text(button.label, MENU_FONT_SIZE)
+            draw_text(button.label, x + (w - label_w) // 2, y + 1, MENU_FONT_SIZE, Raylib::BLACK)
+          end
+        end
+      end
+    end
+  end
+end

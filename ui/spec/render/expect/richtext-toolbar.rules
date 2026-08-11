@@ -1,0 +1,16 @@
+# The rich-text fixture with the caret in it: EditBody, so the toolbar is
+# drawn and the body shows its source (which, for a richtext note, is
+# also its text -- there are no markers to hide).
+#
+# `body_text` is the seeded body unchanged, and that is the assertion
+# this file exists for: nothing about styling a note touches its text.
+# The spans live in a different column entirely (see schema.sql), which
+# is what keeps FTS and plain-text export working, and a build that
+# started writing markers into the buffer would fail here rather than
+# merely look different.
+rows 6
+selected 4
+mode EditBody
+row 4 title Another one
+row 4 depth 2
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

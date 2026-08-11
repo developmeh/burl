@@ -9,12 +9,13 @@ require "./burl_ui/app_draw"
 require "./burl_ui/app_manifest"
 require "./burl_ui/app_context_menu"
 require "./burl_ui/app_file_menu"
+require "./burl_ui/app_rich_text"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
 # the render-harness manifest -- lives in `Burl::UI::App` and its
 # reopened-class files (`burl_ui/app_draw.cr`, `burl_ui/app_manifest.cr`,
-# `burl_ui/app_context_menu.cr`),
+# `burl_ui/app_context_menu.cr`, `burl_ui/app_rich_text.cr`),
 # split out this session specifically because Crystal does not share
 # top-level local variables across `require`d files (checked, not
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
