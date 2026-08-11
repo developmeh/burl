@@ -214,6 +214,12 @@ module Burl
       getter body_pane_width : Int32 = 0
       getter body_wrap_columns : Int32 = 48
       getter visible_rows : Int32 = 0
+      # The CONTEXT column (`app_context_pane.cr`): a fixed width off the
+      # right edge, which the body pane above now stops short of. Ivars
+      # rather than the methods the footer's geometry uses -- see the
+      # geometry note in that file for the difference.
+      getter context_pane_x : Int32
+      getter context_pane_width : Int32
 
       # The database's size on disk and its note count, refreshed once
       # per frame in `#update` for the footer's file-details zone. Ivars
@@ -226,6 +232,16 @@ module Burl
       # through the app and built anyway.
       getter db_file_size : Int64?
       getter note_count : Int64
+
+      # The selected note's backlinks, refreshed once per frame in
+      # `#update` -- see `App#refresh_backlinks` (app_context_pane.cr)
+      # for why they are queried there rather than cached beside the
+      # body editor in `#sync_body_to_selection!`. `@drawn_backlinks` is
+      # what `#draw_context_pane` actually put on screen (truncated to
+      # the column's width), for `#write_manifest` to report, exactly
+      # like the footer's three text zones.
+      getter backlinks : Array(Note)
+      getter drawn_backlinks : Array(String)
 
       # A `Database#save` that has been announced in the footer and not
       # yet performed, plus the frame the announcement went up on.
@@ -387,6 +403,20 @@ module Burl
         @tree_pane_width = INITIAL_TREE_PANE_WIDTH
         @panel_w = @tree_pane_width - 8
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
+        @context_pane_x = context_pane_left
+        @context_pane_width = @window_w - @context_pane_x
+        # Given a real value here, not left at the getter's 0 until the
+        # first `#update`, because `#in_body_pane?` now has an upper
+        # bound and `#run_script` hit-tests against it *before* any
+        # frame has run: a zero-width body pane made every scripted
+        # click into the editor land in the tree instead. Found by the
+        # render harness, which failed `body-click-to-edit` and
+        # `body-two-carets-typed` the moment the bound went in -- the
+        # pane's pre-first-frame width had simply never been able to
+        # matter before.
+        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
+        @backlinks = [] of Note
+        @drawn_backlinks = [] of String
 
         # Footer state. The three text fields are recorded by
         # `#draw_footer` at the moment it draws them and read back by
@@ -440,6 +470,14 @@ module Burl
         @tail_autosaver.saved
         @drawn_rows.clear
         @body_lines = 0
+        # Backlinks name notes by id, and the ids in the file just
+        # closed mean something else (or nothing) in the one being
+        # opened. `#update` recomputes these on the next frame anyway;
+        # clearing them here is the same "no state from the old
+        # database survives into the new one" rule the two scrollbars
+        # and the body editor above follow.
+        @backlinks.clear
+        @drawn_backlinks.clear
       end
 
       # Opens a different `.burl` in place, the File menu's "Open
@@ -1182,7 +1220,16 @@ module Burl
         @visible_rows = {(content_h - PANEL_Y) // ROW_HEIGHT, 1}.max
         @panel_h = ROW_HEIGHT * @visible_rows
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
-        @body_pane_width = {@window_w - @body_pane_x, 1}.max
+        # The CONTEXT column takes its fixed width off the right edge
+        # first, and the body pane gets what is left between the divider
+        # and it (`app_context_pane.cr`). The gutter subtracted here is
+        # `DIVIDER_GAP` again -- the same air the divider already leaves
+        # on the body's *other* side, so the editor sits in the middle
+        # with equal space either side rather than pressed against one
+        # of its two neighbours.
+        @context_pane_x = context_pane_left
+        @context_pane_width = @window_w - @context_pane_x
+        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
         # A real font metric at last (HANDOFF.md's last-remaining flat
         # guess): the average glyph width of a representative sample,
         # measured with `#measure_text` against the actual font and font
@@ -1232,6 +1279,14 @@ module Burl
         # selection-changing action gets that for free by running after
         # this line -- see `#sync_body_to_selection!`.
         sync_body_to_selection!
+        # ...and the CONTEXT column follows the very same
+        # `@body_note_id` the body pane does, so this is deliberately
+        # *after* the sync rather than up with the footer's per-frame
+        # queries: a backlink list computed before it would describe the
+        # note being navigated away from while the body beside it
+        # already showed the new one. Both now lag a selection change by
+        # exactly the same nothing.
+        refresh_backlinks
 
         case @mode
         when Mode::Rename

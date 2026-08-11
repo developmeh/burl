@@ -352,3 +352,27 @@ richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:
 # screenshot, the state photographed is the one this scenario is named
 # for.
 footer-writing	expand-all,down,create-sibling,wait:5	2
+
+# CONTEXT column (this item) -- the third pane, and specifically the one
+# section of it with a real query behind it.
+#
+# Both scripts put the caret in the body on purpose. The column follows
+# `@body_note_id`, not `@mode`, so photographing it from inside EditBody
+# is the assertion that it is selection-driven chrome rather than a
+# Tree-mode decoration -- and it is also what keeps these two from being
+# byte-identical duplicates of `body-visible-without-edit-action` and
+# `selection-moved`, which already photograph these very two notes in
+# Tree mode (and now assert the same two backlink states in their own
+# expectation files, which is where the Tree-mode half of this is
+# covered).
+#
+# "Getting started" is the note the demo seed links to twice (see
+# demo_seed.cr -- nothing in burl writes a `ref` link yet, so the
+# fixture is inserted as schema rows); "Examples", one row below it, is
+# linked from nowhere, so the same column has to render three empty
+# sections instead. ATTACHMENTS and LINKS OUT are `(none)` in both:
+# there is no attachments API and no link write path yet, and drawing
+# the sections anyway is what means neither has to invent a layout when
+# it lands.
+context-backlinks	expand-all,down,edit-body
+context-no-backlinks	expand-all,down,down,edit-body

@@ -16,3 +16,8 @@ row 1 marker none
 footer_file scenario.burl - 102.0 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
+
+# The CONTEXT column has nothing to list for "Welcome" -- nothing links
+# to it. The empty case, asserted on the frame everything else about the
+# default view is asserted on.
+backlinks none

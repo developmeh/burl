@@ -1,0 +1,14 @@
+# The CONTEXT column with something real in it: "Getting started" is
+# linked from two notes, and BACKLINKS lists both, ordered by title the
+# way `Notes#backlinks`' own `ORDER BY n.title` returns them.
+#
+# `backlinks` asserts the *drawn* rows (marker stripped), so this fails
+# both for a column that listed the wrong notes and for one whose rows
+# were truncated away to nothing by a narrower column -- neither of
+# which a "the corner of the frame changed" golden diff could tell
+# apart.
+rows 6
+selected 1
+mode EditBody
+row 1 title Getting started
+backlinks A nested note, Second root note

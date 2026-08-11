@@ -154,6 +154,9 @@ class Manifest
   getter footer_file : String
   getter footer_save : String
   getter footer_chip : String
+  # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
+  # that predates the column, which is what those frames meant.
+  getter backlinks : Array(String)
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -172,6 +175,7 @@ class Manifest
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
+    @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -389,6 +393,23 @@ class Rules
       end
     end
 
+    # The CONTEXT column, like the footer, is drawn in every mode and
+    # whether or not a note is selected -- so, like the footer, it is
+    # always assertable, and for the same reason: its whole content is
+    # text, and a blank column and a correctly-drawn one differ in
+    # nothing a structural check can see. Its own header alone
+    # ("CONTEXT" plus the rule under it) clears this threshold, which is
+    # what makes the check meaningful when a note has no backlinks at
+    # all -- the section headers and their `(none)` rows still have to
+    # have reached the framebuffer.
+    if context = m.regions.find { |r| r.name == "context" }
+      cx, cy, cw, ch = context.bbox
+      context_ratio = f.ink_ratio(cx, cy, cw, ch, m.background)
+      check "context column has visible content (ink ratio #{context_ratio.round(4)})" do
+        context_ratio > 0.005
+      end
+    end
+
     # The divider is drawn unconditionally, so it is always assertable:
     # a two-pane layout whose panes are not visually separated is a
     # regression even when both panes are individually perfect.
@@ -414,6 +435,7 @@ class Rules
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
+  #   backlinks A nested note, Second root note
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -475,6 +497,28 @@ class Rules
               end
         check "#{parts[0]}: expected #{footer_want.inspect}, got #{got.inspect}" do
           got == footer_want
+        end
+      when "backlinks"
+        # The CONTEXT column's BACKLINKS rows, as drawn, comma-separated
+        # and in drawn order -- `backlinks A nested note, Second root
+        # note`, or `backlinks none` for a note nothing links to.
+        #
+        # Worth asserting separately from the golden because the two
+        # states this column has to get right differ by a few dozen
+        # pixels of text in one corner of the frame: a golden proves
+        # the corner changed, and only this says it changed to the right
+        # two titles rather than to some other note's.
+        want_backlinks = line.split(' ', 2)[1]? || ""
+        want_backlinks = "" if want_backlinks == "none"
+        expected_backlinks = want_backlinks.split(',').map(&.strip).reject(&.empty?)
+        # Compared against the *marker-stripped* titles: the row is
+        # drawn as `<- Getting started` (the ASCII stand-in for the
+        # mockup's `↩`, see App::CONTEXT_BACKLINK_MARKER), and an
+        # expectation file that had to spell the marker would be
+        # asserting a decoration rather than a link.
+        got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
+        check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
+          got_backlinks == expected_backlinks
         end
       when "selected"
         want = parts[1].to_i

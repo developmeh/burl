@@ -157,7 +157,23 @@ module Burl
         draw_context_menu
         draw_file_menu if @mode == Mode::FileMenu
 
+        # Clipped to its own pane, which it never was before there was
+        # anything to its right: the wrap column count is an *average*
+        # glyph width (see `#update`), so a line of unusually wide
+        # characters can measure a little past `@body_pane_width`. That
+        # overshoot used to run off the right edge of the window, where
+        # nothing could see it; with the CONTEXT column there it would
+        # paint over a backlink instead. One scissor rectangle is the
+        # cheap, exact fix -- and it is what makes the "body" region in
+        # `app_manifest.cr` a true statement about where the body pane's
+        # pixels can be rather than an approximate one.
+        Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
         draw_body_pane
+        Raylib.end_scissor_mode
+
+        # The third column, after the body pane it now bounds and before
+        # the footer that bounds them both.
+        draw_context_pane
 
         # After both panes and all three raylib overlays, and before
         # Nuklear: the footer owns pixels no other surface is allowed

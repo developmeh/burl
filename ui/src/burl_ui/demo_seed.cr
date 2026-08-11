@@ -84,5 +84,26 @@ def seed_demo(db : Burl::Database)
     RICHTEXT_DEMO_BODY, RICHTEXT_DEMO_SPANS
   sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (6, NULL, 2.0, 'Second root note', :body, 'todotxt')",
     TODOTXT_DEMO_BODY
+
+  # Two `ref` links into `Getting started` (id 2), which is what gives the
+  # CONTEXT column's BACKLINKS section something real to list -- and what
+  # makes `Welcome`/`Examples`/the rest, which nothing links to, the
+  # equally necessary fixture for the empty case.
+  #
+  # Written as literal rows rather than through any user-facing flow for
+  # the same reason `RICHTEXT_DEMO_SPANS` above is: there *is* no
+  # user-facing flow. Nothing in burl writes a `ref` link today -- the
+  # `links` table is read-only in practice (`Notes#backlinks`,
+  # `#tagged_with`, `#symlink_children` all read it, nothing inserts),
+  # and extracting `[[wikilinks]]` out of a body into it is its own
+  # planned item. So the fixture is the schema's own shape, inserted
+  # directly, exactly as a body-scanning link pass would eventually leave
+  # it.
+  #
+  # No new *notes*: every `expect/*.rules` file asserts a row count and
+  # most assert row indices (see this file's own header), and these rows
+  # deliberately keep that untouched -- a link is not an outline row.
+  sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (4, 2, 'ref')"
+  sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (6, 2, 'ref')"
   db.save
 end
