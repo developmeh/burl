@@ -1,0 +1,17 @@
+# The markdown fixture, viewed rather than edited: Tree mode, so the body
+# pane draws `App#markdown_lines`' structural layout -- heading larger and
+# black, `- ` markers indented, bold/italic as distinct colours, the fence
+# as green code lines -- instead of the raw source `body-open-nested`
+# photographs from the very same buffer.
+#
+# `body_text` is deliberately still the *source*, not the rendering: the
+# structural view is drawn from the editor's buffer and never replaces it,
+# so this line asserting an unchanged `@body_editor.text` is exactly the
+# claim that this feature is read-only. It is byte-identical to
+# body-open-nested.rules' for the same reason.
+rows 6
+selected 3
+mode Tree
+row 3 title A nested note
+row 3 depth 2
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```

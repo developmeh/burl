@@ -1,8 +1,15 @@
 # Same, from a depth-2 row, so the pane is reached from a non-trivial
 # selection rather than only the default one.
+#
+# This note is also the markdown fixture the structural-view scenarios
+# use (see demo_seed.cr), which makes this scenario do double duty: it is
+# the proof that *editing* a markdown note still shows raw source, with
+# every `#`, `**` and backtick on screen, drawn by the same unmodified
+# TextEditor path that has always drawn it. Compare markdown-view below,
+# which is the same note one mode over.
 rows 6
 selected 3
 mode EditBody
 row 3 title A nested note
 row 3 depth 2
-body_text Depth 2.
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```

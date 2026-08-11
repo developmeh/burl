@@ -1,0 +1,15 @@
+# The other half of the pair: the same note, one `edit-body` later. The
+# structural branch must not fire in EditBody mode, so this frame shows
+# the raw todo.txt source -- the leading `x`, the completion date the
+# parser strips, the bare `(A)` -- with a caret in it, drawn by the
+# unmodified TextEditor path.
+#
+# Worth a scenario of its own rather than trusting the code comment: the
+# whole risk of a read-only rendering layer is that it quietly starts
+# being what you edit, and no rule short of a picture of the source can
+# say it hasn't.
+rows 6
+selected 5
+mode EditBody
+row 5 title Second root note
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk\n(B) Review the render goldens +burl

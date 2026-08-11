@@ -205,3 +205,26 @@ file-menu-open	file-menu
 # enough to navigate by ("../" is the way out), and a real path display
 # needs the harness to be able to pin a directory first.
 open-database-browser	file-menu,open-database
+
+# Read-only structural rendering of markdown and todo.txt bodies (Item
+# 3b). Nothing here is a new action -- the whole feature is what `#draw`
+# does with an already-selected note -- so these are ordinary selection
+# scripts and the entire difference is in the pixels.
+#
+# The fixtures are two existing demo notes given real bodies rather than
+# two new rows; see demo_seed.cr for why (every expect/*.rules file
+# asserts a row count, so a seventh note would have rewritten a dozen of
+# them to prove one rendering change).
+#
+# "A nested note" (row 3 after expand-all) is the markdown fixture, and
+# `body-open-nested` above is its editing counterpart -- same note, same
+# body, EditBody instead of Tree. That pair is the real assertion of this
+# item: structure when you look at it, source when you edit it.
+markdown-view	expand-all,down,down,down
+
+# "Second root note" (row 5 after expand-all) is the todo.txt fixture,
+# and this pair does the same job for it. `click-selects-second-root`
+# further up also shows it now, from the collapsed tree -- a different
+# frame, and the reason this one navigates with arrows instead.
+todotxt-view	expand-all,down,down,down,down,down
+todotxt-edit-shows-source	expand-all,down,down,down,down,down,edit-body

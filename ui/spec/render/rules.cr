@@ -410,10 +410,25 @@ class Rules
         # Rest of line, unquoted, so a body may contain spaces -- same
         # convention `row N title` uses. "none" spells the empty body,
         # which would otherwise be an invisible trailing token.
-        want = parts[1..].join(' ')
-        want = "" if want == "none"
-        check "expected body text #{want.inspect}, got #{@manifest.body_text.inspect}" do
-          @manifest.body_text == want
+        #
+        # Split off the keyword rather than re-joining tokens, unlike
+        # every other rule here: a note body's *exact* whitespace is
+        # content (two spaces are what indent a nested markdown list),
+        # and `parts.join(' ')` silently collapses runs of it. Likewise
+        # a literal `\n` in the expectation means a real newline -- the
+        # DSL is one rule per line, so a multi-line body is otherwise
+        # inexpressible, and a markdown or todo.txt fixture is nothing
+        # but multi-line.
+        #
+        # A name used in no other branch: `want` is assigned an `Int32`
+        # by the `rows`/`selected` branches, and Crystal unions a local
+        # across every assignment in the method, so reusing it here makes
+        # this an `(Int32 | String)` and `#gsub` stops compiling.
+        body_want = line.split(' ', 2)[1]? || ""
+        body_want = "" if body_want == "none"
+        body_want = body_want.gsub("\\n", "\n")
+        check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
+          @manifest.body_text == body_want
         end
       when "selected"
         want = parts[1].to_i

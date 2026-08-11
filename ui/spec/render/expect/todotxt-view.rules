@@ -1,0 +1,14 @@
+# The todo.txt fixture, viewed: each task drawn with an ASCII checkbox
+# reflecting `TodoLine#done`, its priority tag in its own colour, and
+# +project/@context tokens coloured in place rather than pulled out of the
+# sentence (which is what `Todotxt` parses them as -- see todotxt.cr).
+#
+# ASCII "[x]"/"[ ]" and not U+2611: `Fonts.load` rasterises raylib's
+# default 95-glyph ASCII set and nothing else, so a real checkbox
+# character would draw as the atlas fallback. Checked by rendering it.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+row 5 depth 0
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk\n(B) Review the render goldens +burl
