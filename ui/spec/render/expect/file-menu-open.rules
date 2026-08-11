@@ -1,0 +1,9 @@
+# F10 (or, here, the `file-menu` action it dispatches to) opens the File
+# dropdown over the collapsed tree. The tree is still there underneath --
+# two rows, the first still selected -- which is what makes this a
+# dropdown rather than a screen of its own.
+rows 2
+selected 0
+mode FileMenu
+row 0 title Welcome
+row 1 title Second root note

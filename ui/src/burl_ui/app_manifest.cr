@@ -80,6 +80,20 @@ module Burl
                 if @body_note_id
                   emit_region.call("body", @body_pane_x, 0, @body_pane_width, @window_h)
                 end
+                # The "Open database" browser is the first thing burl
+                # draws that is neither the tree pane nor the body pane:
+                # a Nuklear panel centred over both, crossing the divider
+                # and the gap beside it, which belongs to no region. It
+                # gets its own, computed from the same
+                # `file_browser_bounds` `nk_begin` is handed, plus a
+                # pixel of slack on each side for the panel's own 1px
+                # border -- which side of a coordinate a thin line lands
+                # on is a rasterisation detail, the same one the divider
+                # region above already allows for.
+                if @mode == Mode::OpenDatabase
+                  bx, by, bw, bh = file_browser_bounds
+                  emit_region.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
+                end
               end
             end
             j.field "mode", @mode.to_s

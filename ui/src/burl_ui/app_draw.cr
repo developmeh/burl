@@ -59,6 +59,13 @@ module Burl
       def draw : Nil
         rows = @tree.visible_rows
         selected = @tree.selected
+        # A modal panel drawn on top of the tree (currently only the file
+        # browser -- the settings panel paints itself in `BACKGROUND` and
+        # so hides nothing the render rules can see). Rows underneath it
+        # are still *drawn*, they are simply invisible afterwards, and the
+        # manifest has to say so or the rules will fail them for having no
+        # ink of their own. See `rendered_as` below.
+        overlay = modal_overlay_bounds
         # Keep the selected row inside the visible window -- the
         # "virtualised" half of D2, delegated to `Scrollbar#ensure_visible`
         # rather than hand-rolled. `update` first so a resize or an edit
@@ -115,7 +122,19 @@ module Burl
           # assumed "text" (a highlight-filled band) for all of them
           # would assert the wrong thing about two thirds.
           renaming = @mode == Mode::Rename && i == selected
-          rendered_as = dragging_this_row ? "drag_outline" : (renaming ? "text_box" : "text")
+          rendered_as = if overlay && covers_row?(overlay, y)
+                          # Drawn, then covered by a modal panel: the
+                          # pixels in this band belong to that panel now,
+                          # so the row's own ink/selection-colour rules
+                          # cannot hold and `rules.cr` skips them.
+                          "occluded"
+                        elsif dragging_this_row
+                          "drag_outline"
+                        elsif renaming
+                          "text_box"
+                        else
+                          "text"
+                        end
           @drawn_rows << DrawnRow.new(
             index: i, depth: row.depth, marker: marker.strip, title: row.item.title,
             text: text, selected: i == selected,
@@ -133,14 +152,64 @@ module Burl
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
 
         draw_settings_menu if @mode == Mode::Settings
-        # Deliberately *not* gated on the mode the way its neighbour is
+        # Deliberately *not* gated on the mode the way its neighbours are
         # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
         # its own reason to run on the frame the menu closes on, and
-        # explains it there. Both overlays draw here, before the body
-        # pane, which costs nothing in z-order: both live inside the tree
-        # pane, and the body pane starts on the far side of the divider.
+        # explains it there. All three overlays draw here, before the
+        # body pane, which costs nothing in z-order: all live inside the
+        # tree pane, and the body pane starts on the far side of the
+        # divider.
         draw_context_menu
+        draw_file_menu if @mode == Mode::FileMenu
 
+        draw_body_pane
+
+        # Nuklear last, on top of everything above -- the coexistence
+        # contract in `burl_ui/nuklear.cr`, and the reason the body pane
+        # moved into its own method: it used to end this one with an early
+        # `return`, which would have left the file browser drawing
+        # *underneath* the body text it overlaps.
+        draw_open_database
+      end
+
+      # Whether a row band starting at `y` is behind `overlay`. Compared
+      # against the band, not the text: a panel edge cutting through the
+      # highlight band but missing the glyphs still breaks the
+      # selected-row colour rule.
+      private def covers_row?(overlay : Tuple(Int32, Int32, Int32, Int32), y : Int32) : Bool
+        ox, oy, ow, oh = overlay
+        band_top = y - 2
+        band_bottom = band_top + ROW_HEIGHT
+        ox < PANEL_X + @panel_w && ox + ow > PANEL_X && oy < band_bottom && oy + oh > band_top
+      end
+
+      # Whichever modal panel is currently covering the tree, or `nil`.
+      #
+      # All three are listed, not just the file browser, even though the
+      # two `PopupMenu` panels fill themselves with `BACKGROUND` and the
+      # settings panel is narrow enough that row text still peeks out
+      # from under it today. "A panel is drawn over this row, so the
+      # row's own ink rules don't apply to it" is either true of a
+      # covering panel or it isn't; making it depend on which panel, or
+      # on how wide the text under it happens to be, is how a rule
+      # quietly stops meaning anything.
+      private def modal_overlay_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        case @mode
+        when Mode::OpenDatabase
+          file_browser_bounds
+        when Mode::FileMenu
+          popup_bounds(@file_menu)
+        when Mode::Settings
+          popup_bounds(@settings_menu)
+        end
+      end
+
+      private def popup_bounds(menu : RaylibWidgets::PopupMenu) : Tuple(Int32, Int32, Int32, Int32)
+        b = menu.menu_bounds
+        {b.x, b.y, b.w, b.h}
+      end
+
+      private def draw_body_pane : Nil
         @body_lines = 0
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
@@ -279,11 +348,22 @@ module Burl
       # within the "tree" region the manifest already declares
       # unconditionally -- no new region needed for it.
       private def draw_settings_menu : Nil
-        bounds = @settings_menu.menu_bounds
+        draw_popup_menu(@settings_menu)
+      end
+
+      # Both `PopupMenu` consumers draw identically -- a `BACKGROUND` box,
+      # a border, one label per entry -- so this is that drawing, once.
+      # The `BACKGROUND` fill is load-bearing beyond looks: it means a
+      # panel over the tree adds no ink of its own where a row's text
+      # used to be, which is why the settings panel (and now the File
+      # dropdown) need no occlusion handling the way the file browser
+      # does.
+      private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
+        bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)
         Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
-        @settings_menu.entries.each_with_index do |entry, i|
-          b = @settings_menu.bounds_for(i)
+        menu.entries.each_with_index do |entry, i|
+          b = menu.bounds_for(i)
           draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)
         end
       end

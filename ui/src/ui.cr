@@ -8,6 +8,7 @@ require "./burl_ui/app"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_manifest"
 require "./burl_ui/app_context_menu"
+require "./burl_ui/app_file_menu"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
@@ -20,9 +21,10 @@ require "./burl_ui/app_context_menu"
 # `tree`, `body_editor`, `splitter`, the autosavers, ...) had nowhere
 # else to go otherwise.
 
-# D2 spike: no `.burl` picker yet (that's later UI work), so a path can be
-# given on the command line; absent that, open (or seed, on first run) a
-# small demo file so there is always something real to render against.
+# The `.burl` this run starts against. There *is* a picker now (File >
+# Open database), but a path on the command line is still how a run
+# begins; absent that, open (or seed, on first run) a small demo file so
+# there is always something real to render against.
 path = File.expand_path(ARGV[0]? || File.join(Dir.tempdir, "burl-ui-demo.burl"))
 
 # Headless verification hook (ADR-0013). With BURL_UI_SCREENSHOT set to a
@@ -46,9 +48,20 @@ screenshot_frames = (ENV["BURL_UI_SCREENSHOT_FRAMES"]? || "4").to_i
 # against the directory the user ran from.
 manifest_path = ENV["BURL_UI_MANIFEST"]?.try { |p| File.expand_path(p) }
 
-db = File.exists?(path) ? Burl::Database.open(path) : Burl::Database.create(path).tap { |d| seed_demo(d) }
-notes = Burl::Notes.new(db.db)
-app = Burl::UI::App.new(notes, db)
+# Constructed here and then deliberately never referred to again: `app`
+# owns the open database from this line onward, and File > Open database
+# can replace it with a different one mid-run. Everything after this
+# reaches it through `app.db` (or, for the end-of-run flush/save/close,
+# through `app.shutdown!`).
+#
+# That is not a stylistic preference. A second, separate `db` local here
+# was the shape of a real bug: the shutdown code below used to `save` and
+# `close` *this* reference, which after an "Open database" would be the
+# original file -- saving and closing a database nobody was using while
+# leaking the one actually open, with the current file's last unsaved
+# edits going nowhere.
+initial_db = File.exists?(path) ? Burl::Database.open(path) : Burl::Database.create(path).tap { |d| seed_demo(d) }
+app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 
 # raylib's TakeScreenshot ignores the directory part of the path it is
 # given -- it takes the basename and writes it under the working
@@ -99,7 +112,7 @@ unless Raylib.window_ready?
     STDERR.puts "  Run the wrapped `burl-ui` from packages.burl-ui, or use `nix develop`."
     STDERR.puts "  With no display at all, try: xvfb-run -a burl-ui"
   {% end %}
-  db.close
+  app.db.close
   exit 1
 end
 
@@ -149,7 +162,7 @@ if ENV["BURL_UI_NUKLEAR_SMOKE"]?
   ctx = Nuklear.init_nuklear(18)
   unless Nuklear.is_nuklear_valid(ctx)
     STDERR.puts "burl: InitNuklear failed"
-    db.close
+    app.db.close
     exit 1
   end
 
@@ -185,7 +198,7 @@ if ENV["BURL_UI_NUKLEAR_SMOKE"]?
   Nuklear.unload_nuklear(ctx)
   Raylib.close_window
   puts "burl: nuklear smoke test ended after #{clicks} button click(s)"
-  db.close
+  app.db.close
   exit 0
 end
 # ---------------------------------------------------------------------
@@ -197,7 +210,12 @@ if script = ENV["BURL_UI_SCRIPT"]?
   app.run_script(script)
 end
 
-until Raylib.close_window?
+# `app.quit_requested?` is File > Quit: the menu sets a flag rather than
+# calling `Raylib.close_window` itself, which would tear down GLFW state
+# from the middle of a frame this loop is still in the middle of running.
+# Both ways out land on the same `app.shutdown!` below, so quitting from
+# the menu saves exactly as much as closing the window does.
+until Raylib.close_window? || app.quit_requested?
   app.update
 
   Raylib.begin_drawing
@@ -214,9 +232,13 @@ until Raylib.close_window?
 end
 
 # Final flush on window close -- whatever the debounce timers hadn't
-# gotten to yet still has to land before the process exits.
-app.flush_body! if app.mode == Burl::UI::App::Mode::EditBody
-db.save if app.dirty_needs_save?
+# gotten to yet still has to land before the process exits. This used to
+# be spelled out here, against this file's own `db` local; it now lives in
+# `App#shutdown!` so that it acts on whichever database the app currently
+# holds (File > Open database can have replaced it), and so that Nuklear's
+# GL textures are freed while the window they belong to still exists --
+# hence before `close_window`, not after.
+app.shutdown!
 Raylib.close_window
 
 # Written after the loop, from the records captured on the frame that was
@@ -233,8 +255,6 @@ if screenshot_path
     puts "burl: wrote screenshot #{written} (#{File.size(written)} bytes)"
   else
     STDERR.puts "burl: screenshot was requested but #{written} was not written"
-    db.close
     exit 1
   end
 end
-db.close

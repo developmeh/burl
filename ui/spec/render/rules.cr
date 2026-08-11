@@ -228,6 +228,15 @@ class Rules
     check "at least one row was drawn" { !m.rows.empty? }
 
     m.rows.each do |row|
+      # `"occluded"` is a row the frame drew and a modal panel then
+      # covered (the "Open database" browser, the File dropdown, the
+      # settings panel -- see `App#modal_overlay_bounds`). It stays in
+      # the manifest because it really was drawn, and its *geometry* is
+      # still checked below, but every rule about its own pixels now
+      # describes the panel's pixels instead: asserting them anyway would
+      # be asserting that a modal panel is see-through.
+      occluded = row.rendered_as == "occluded"
+
       x, y, w, h = row.text_bbox
       # Deliberately a name used nowhere else in this method. Crystal
       # treats a local as method-scoped if it is assigned anywhere at
@@ -238,8 +247,10 @@ class Rules
       # printed the true value. Found by running it.
       row_ratio = f.ink_ratio(x, y, w, h, row_background(row))
 
-      check "row #{row.index} (#{row.title.inspect}) has visible ink" do
-        row_ratio > 0.0
+      unless occluded
+        check "row #{row.index} (#{row.title.inspect}) has visible ink" do
+          row_ratio > 0.0
+        end
       end
 
       # A fully-inked text box is not text. Catches a solid fill drawn
@@ -274,7 +285,10 @@ class Rules
     selected = m.rows.select(&.selected)
     check "exactly one row is selected (got #{selected.size})" { selected.size == 1 }
 
-    if row = selected.first?
+    # Skipped entirely when the selected row is behind a modal panel:
+    # what is painted in that band is the panel, and "the selection is
+    # visibly the selection" is not a claim a covered row can make.
+    if (row = selected.first?) && row.rendered_as != "occluded"
       x, y, w, h = row.band_bbox
       actual = f.most_common(x, y, w, h)
       if row.rendered_as == "text_box"

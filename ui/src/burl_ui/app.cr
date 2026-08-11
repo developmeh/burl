@@ -7,10 +7,12 @@ require "raylib-widgets/syntax_highlighter"
 require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
+require "./nuklear"
 require "./edit_controller"
 require "./autosaver"
 require "./settings"
 require "./fonts"
+require "./file_browser"
 
 module Burl
   module UI
@@ -56,6 +58,14 @@ module Burl
         EditBody
         Settings
         ContextMenu
+        # The File dropdown (Open database / Settings / Quit), and the
+        # "Open database" file browser it leads to. Both are modal
+        # overlays over the tree exactly the way `Settings` already is --
+        # same shape, deliberately, rather than a second mechanism: each
+        # gets an `update_*`/`draw_*` pair (`app_file_menu.cr`) and
+        # leaves by the one `"escape"` action every other mode leaves by.
+        FileMenu
+        OpenDatabase
       end
 
       ROW_HEIGHT = 22
@@ -87,6 +97,14 @@ module Burl
       SETTINGS_PANEL_X = 40
       SETTINGS_PANEL_Y = 60
       MENU_FONT_SIZE   = 16
+
+      # The File dropdown, anchored where a menu bar's "File" label would
+      # be if there were one -- the top-left corner of the tree pane. Same
+      # `PopupMenu` widget and same fixed-position treatment as the
+      # settings panel above, so its pixels also land inside the "tree"
+      # region the render manifest already declares unconditionally.
+      FILE_MENU_X = PANEL_X
+      FILE_MENU_Y = PANEL_Y
 
       # A mixed-case-plus-digits sample for `#update`'s body-wrap-column
       # estimate -- long enough that per-glyph rounding averages out, and
@@ -132,6 +150,31 @@ module Burl
       getter body_editor : RaylibWidgets::TextEditor
       getter rename_buffer : Bytes
 
+      # The database this App currently has open -- *the* one, not a copy
+      # of whichever one it was handed at startup.
+      #
+      # This exists because `#open_database!` can now swap it. `ui.cr`
+      # used to keep its own top-level `db` local and run the end-of-run
+      # `save`/`close` against that, which was already a latent bug and
+      # became a real one the moment the App could be holding a different
+      # database than the local did: the shutdown would have saved and
+      # closed the *original* file while leaking the one actually in use.
+      # `#shutdown!` (below) is the fix -- the cleanup lives here, where
+      # it can only ever see the current `@db` -- and this getter is what
+      # lets the few remaining places in `ui.cr` that need the database
+      # (the early GL-failure exits) reach the same one rather than a
+      # second reference that can go stale.
+      getter db : Database
+      # The "Open database" browser, non-nil only while `Mode::OpenDatabase`
+      # is up -- see `app_file_menu.cr`.
+      getter file_browser : FileBrowser?
+      # Set by the File menu's "Quit" entry; `ui.cr`'s frame loop reads it
+      # (`until Raylib.close_window? || app.quit_requested?`). Deliberately
+      # a flag rather than a `Raylib.close_window` call from inside the
+      # menu: that is a mid-frame call into GLFW state the frame loop
+      # around it does not expect to have been torn down.
+      getter? quit_requested : Bool = false
+
       # Layout, recomputed every frame by `#update` -- `app_draw.cr` and
       # `app_manifest.cr` both read these afterwards, so they have to be
       # instance state, not method-locals of `#update` itself.
@@ -152,12 +195,32 @@ module Burl
 
       def initialize(@notes : Notes, @db : Database)
         @font = Raylib.get_font_default
-        @tree = RaylibWidgets::TreeView(Note).new(@notes.all)
+        @rename_buffer = Bytes.new(RENAME_BUFFER_SIZE, 0_u8)
+
+        # --- placeholders, immediately replaced by `reset_to!` below ---
+        #
+        # Everything derived from a `Notes`+`Database` pair is built by
+        # `#reset_to!`, which `#open_database!` calls again when the user
+        # opens a different file. It would be assigned *only* there if
+        # Crystal allowed it, but it does not: assigning an instance
+        # variable inside a method `initialize` calls is rejected outright
+        # ("instance variable '@tree' ... was not initialized directly in
+        # all of the 'initialize' methods ... Indirect initialization is
+        # not supported" -- checked against the compiler, not assumed).
+        #
+        # So these are deliberately the emptiest possible values rather
+        # than a second copy of the real construction: `reset_to!` on the
+        # last line of this method replaces every one of them, and a real
+        # duplicate is exactly what would drift out of step with it later.
+        @tree = RaylibWidgets::TreeView(Note).new([] of Note)
         @ctl = EditController.new(@notes, @tree)
         @mode = Mode::Tree
-        @rename_buffer = Bytes.new(RENAME_BUFFER_SIZE, 0_u8)
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil.as(Int64?)
+        @tree_scroll = RaylibWidgets::Scrollbar.new
+        @body_scroll = RaylibWidgets::Scrollbar.new
+        @drawn_rows = [] of DrawnRow
+        @body_lines = 0
 
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
@@ -176,6 +239,22 @@ module Burl
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
         @settings_menu = RaylibWidgets::PopupMenu.new
+        # The File dropdown, the same widget the settings panel uses --
+        # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
+        # below a label)" as the second shape it was built for, and this
+        # is that shape.
+        @file_menu = RaylibWidgets::PopupMenu.new
+        @file_browser = nil.as(FileBrowser?)
+        @browse_error = nil.as(String?)
+        # Nuklear (the file browser's scrollable list) is created lazily
+        # on first use and torn down in `#shutdown!` -- `InitNuklear`
+        # needs a live window, and `App.new` deliberately runs *before*
+        # `Raylib.init_window` (see `ui.cr`, and `@font` above for the
+        # same constraint). `@nk_font_size` records what the context was
+        # built with so a font-size change rebuilds it.
+        @nk = nil.as(Pointer(Nuklear::Context)?)
+        @nk_font_size = 0
+        @nk_frame_built = false
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
         # tree/body panes' scroll position. Both start life owning
@@ -184,9 +263,13 @@ module Burl
         # in the draw loop), so a default run's first frame is pixel-
         # identical to before either widget existed -- verified by the
         # unchanged golden images, not assumed.
+        #
+        # The splitter is *not* rebuilt by `#reset_to!`: where the user
+        # put the divider is a property of the window, not of the file
+        # being looked at, so opening a different database leaves it
+        # where it was. The two scrollbars are rebuilt, because a scroll
+        # offset into the old file's rows means nothing in the new one.
         @splitter = RaylibWidgets::Splitter.new(position: INITIAL_TREE_PANE_WIDTH, min: 200, max: 700)
-        @tree_scroll = RaylibWidgets::Scrollbar.new
-        @body_scroll = RaylibWidgets::Scrollbar.new
 
         # Two-tier autosave (HANDOFF.md's previously-open question): a
         # short debounce flushes the in-memory `TextEditor` buffer into
@@ -206,16 +289,84 @@ module Burl
         @panel_w = @tree_pane_width - 8
         @body_pane_x = @tree_pane_width + DIVIDER_GAP
 
-        # Populated by `#draw` (app_draw.cr), read by `#write_manifest`
-        # (app_manifest.cr) -- declared here rather than in either of
-        # those so a run that closes before ever drawing a frame still
-        # leaves them defined.
-        @drawn_rows = [] of DrawnRow
-        @body_lines = 0
-
         @ctrl_down = -> { Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down? }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
         @actions = build_actions
+
+        reset_to!(@notes, @db)
+      end
+
+      # (Re)builds everything that is a function of one `Notes`+`Database`
+      # pair. Called once from `#initialize` and again from
+      # `#open_database!` -- the two ways an App can come to be looking at
+      # a database, deliberately sharing one implementation so "open a
+      # different file" and "start up against a file" cannot diverge.
+      #
+      # What is *not* here is as deliberate: `@settings`, `@splitter`, the
+      # font, the action table and the two autosavers all outlive a
+      # database swap, because none of them describe the document. The
+      # autosavers are reset rather than replaced (`#saved` clears the
+      # dirty flag and the timers) -- a pending "this needs saving" from
+      # the file just closed must not survive into the new one, where it
+      # would trigger a `Database#save` of something nothing had edited.
+      private def reset_to!(notes : Notes, db : Database) : Nil
+        @notes = notes
+        @db = db
+        @tree = RaylibWidgets::TreeView(Note).new(notes.all)
+        @ctl = EditController.new(notes, @tree)
+        @mode = Mode::Tree
+        @body_editor = RaylibWidgets::TextEditor.new
+        @body_note_id = nil
+        @press_item_id = nil
+        @drag_item_id = nil
+        @drag_target = nil
+        @tree_scroll = RaylibWidgets::Scrollbar.new
+        @body_scroll = RaylibWidgets::Scrollbar.new
+        @body_autosaver.saved
+        @tail_autosaver.saved
+        @drawn_rows.clear
+        @body_lines = 0
+      end
+
+      # Opens a different `.burl` in place, the File menu's "Open
+      # database" landing point.
+      #
+      # Order matters: the new database is opened *first*, so a path that
+      # turns out to be missing, unreadable or not a database raises
+      # before anything about the currently-open one has been touched --
+      # the caller (`app_file_menu.cr`) catches it and shows the message
+      # in the browser, and the user is still looking at the file they
+      # had. Tearing down first and opening second would leave the App
+      # holding a closed database on exactly that path.
+      def open_database!(path : String) : Nil
+        flush_body! if @mode == Mode::EditBody
+        opened = Burl::Database.open(path)
+        # The outgoing file gets the same treatment `#shutdown!` gives it
+        # -- the lean tail is derived from the notes and would otherwise
+        # be left stale on disk (ADR-0011) just because the user switched
+        # files instead of quitting.
+        @db.save if dirty_needs_save?
+        @db.close
+        reset_to!(Notes.new(opened.db), opened)
+      end
+
+      # Everything that has to happen before the process exits, moved out
+      # of `ui.cr` (where it ran against `ui.cr`'s own `db` local) so that
+      # it can only ever act on the database this App is *currently*
+      # holding. See the `db` getter above for why that distinction is
+      # load-bearing now that `#open_database!` exists.
+      #
+      # Called from `ui.cr` after the frame loop and *before*
+      # `Raylib.close_window`: `UnloadNuklear` frees GL textures, so it
+      # needs the window it allocated them against to still be there.
+      def shutdown! : Nil
+        flush_body! if @mode == Mode::EditBody
+        @db.save if dirty_needs_save?
+        @db.close
+        if ctx = @nk
+          Nuklear.unload_nuklear(ctx)
+          @nk = nil
+        end
       end
 
       def dirty_needs_save? : Bool
@@ -352,6 +503,8 @@ module Burl
           "escape" => ->{
             flush_body! if @mode == Mode::EditBody
             @settings_menu.close if @mode == Mode::Settings
+            @file_menu.close if @mode == Mode::FileMenu
+            close_file_browser! if @mode == Mode::OpenDatabase
             @mode = Mode::Tree
             nil
           },
@@ -378,6 +531,42 @@ module Burl
             refresh_settings_menu
             nil
           },
+
+          # File menu (this session) -- see `app_file_menu.cr` for the
+          # panel itself, and for why F10 opens it. Every entry in the
+          # dropdown dispatches through this same table by name, exactly
+          # as the settings panel's entries do, so "click File > Quit"
+          # and the scripted `"quit"` step are the same code path rather
+          # than two that have to be kept agreeing.
+          "file-menu" => ->{
+            @mode = Mode::FileMenu
+            @file_menu.open_at(FILE_MENU_X, FILE_MENU_Y, file_menu_entries)
+            nil
+          },
+          "open-database" => ->{
+            @file_menu.close
+            open_file_browser!
+            nil
+          },
+          # Sets a flag the frame loop reads; it does *not* call
+          # `Raylib.close_window` (see `quit_requested?`). The actual
+          # flush/save/close is `#shutdown!`, which runs once after the
+          # loop for every way of leaving it -- so quitting from the menu
+          # and closing the window with the title bar's X save exactly the
+          # same amount.
+          "quit" => ->{
+            @file_menu.close
+            @quit_requested = true
+            nil
+          },
+
+          # The file browser's own verbs. Keyboard (arrows/Enter in
+          # `update_open_database`), the Nuklear buttons, and a scripted
+          # step all go through these three rather than each poking
+          # `FileBrowser` directly.
+          "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
+          "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
+          "browse-open" => ->{ activate_browser_selection; nil },
 
           # Not a keybinding — a harness convenience, so a scenario can
           # reach a deep tree without spelling out a long path of arrow
@@ -777,6 +966,10 @@ module Burl
           update_settings
         when Mode::ContextMenu
           update_context_menu
+        when Mode::FileMenu
+          update_file_menu
+        when Mode::OpenDatabase
+          update_open_database
         else
           update_tree
         end
@@ -1078,6 +1271,10 @@ module Burl
             @shift_down.call ? @actions["outdent"].call : @actions["indent"].call
           elsif Raylib::KeyboardKey::F2.pressed?
             @actions["rename"].call
+          elsif Raylib::KeyboardKey::F10.pressed?
+            # F10 opens the File menu -- see `app_file_menu.cr` for why
+            # this key and not a clickable "File" label in the tree pane.
+            @actions["file-menu"].call
           end
         end
       end
