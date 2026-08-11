@@ -1,10 +1,13 @@
-# Handoff — 2026-08-10
+# Handoff — 2026-08-11
 
 Written for context recovery after a `/clear`. Read this first. If this file
-disagrees with an ADR or the code, trust the ADR/code. All 8 items of the
-parallel-subagent batch (see "Where things stand") are merged, pushed, and
-`nix flake check` green — `master` is at the Item 8 merge, working tree
-clean.
+disagrees with an ADR or the code, trust the ADR/code. Two batches have
+landed via parallel Opus subagents now — the rich-text/editor/formats batch
+this file already documented, and a second one built from
+`docs/design/mockups.html` rev 2 (footer chrome, settings expansion, a third
+CONTEXT column, empty state, find-as-you-type, the system menu). Both are
+fully merged, pushed, and `nix flake check` is green. The mockup batch's own
+plan is at `~/.claude/plans/hazy-spinning-octopus.md`.
 
 ## What burl is
 
@@ -256,14 +259,26 @@ early on rather than assumed:
   geometry every pane stops at), the three text zones' per-frame
   decisions, `#draw_footer`. (Its raylib-free string logic is
   `footer.cr`.)
+- `app_context_pane.cr` — the CONTEXT column: its geometry, the
+  per-frame backlinks query, the three sections' drawing.
+- `app_empty_state.cr` — the no-notes-at-all screen, both panes.
+- `app_find.cr` — find-as-you-type's raylib half: geometry,
+  `#update_find`, the query field/chips/results drawing. (Its
+  raylib-free query model is `find.cr`.)
 - `app_manifest.cr` — `#write_manifest` (ADR-0013's `BURL_UI_MANIFEST`).
-- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays.
+- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays;
+  `app_file_menu.cr`'s system menu now has eight entries and its file
+  browser serves five `BrowsePurpose`s, not just "open."
 - `app_rich_text.cr` — the rich-text toolbar and span <-> editor
   plumbing.
 - `settings.cr`, `fonts.cr`, `autosaver.cr`, `edit_controller.cr`,
-  `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `footer.cr`,
+  `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `footer.cr`, `find.cr`,
   `rich_text.cr`, `nuklear.cr` — each a self-contained concern `app.cr`
   composes rather than owns directly.
+
+Backend gained one file this batch: `backend/src/burl/sql_export.cr`
+(`Burl::SqlExport`, the "Export SQL..." writer — a real `sqlite3 .dump`
+equivalent, not the shell's own, see "The mockup batch" above for why).
 
 `raylib-widgets/` (a top-level shard, pulled out of `ui/` because none of
 this turned out to be burl-specific) holds `TreeView`, `TextEditor`,
@@ -271,6 +286,142 @@ this turned out to be burl-specific) holds `TreeView`, `TextEditor`,
 `SyntaxHighlighter`. All pure Crystal, **zero dependencies including on
 raylib-cr itself**, testable with bare `crystal spec`, no nix, no GPU, no
 display. `PopupMenu` now has two live consumers (Settings, the File menu).
+
+## The mockup batch: footer, settings, a third column, empty state, find, menu
+
+A second parallel-subagent batch, built from `docs/design/mockups.html` rev
+2 — which was sitting **uncommitted** in the working tree the whole time the
+first batch shipped (committed history only had rev 1, five sections, no
+footer/settings/find content at all). Found and fixed while reviewing the
+first worktree's report; every agent before that fix was building blind to
+the real mockup, working only from the plan's paraphrase. Committed now
+(`c37be93`, `8cc6c54`) — check it's still there before trusting a future
+"the mockup doesn't have this section" claim.
+
+**A 20px footer bar is now the app's one chrome surface**
+(`ui/src/burl_ui/app_footer.cr`, pure string decisions in `footer.cr`):
+`content_h`/`footer_y` are what every pane's height is computed from now,
+not `@window_h` directly. Four save states (`saved HH:MM` / `unsaved -
+autosave in Ns` / `writing N.N MB...` / `unsaved -- never written`), mode
+chips (`nav`/`src`/`move`/`find`), and the system menu's `☰` trigger — a
+real `Raygui.button`, relocated from its old top-left spot, opening the
+same `PopupMenu` *upward* now. `writing N.N MB...` and `unsaved -- never
+written` were **not reachable through the running app at the time they
+were built** (`Database#save` was synchronous and every database was
+on-disk) — specced directly rather than only through a scenario, and both
+became reachable for real once empty-state landed (below).
+
+**The settings panel gained three real rows, and they're raygui controls,
+not hand-drawn text** (`ui/src/burl_ui/app_settings.cr`): autosave
+interval (`Raygui.spinner`), save-on-close (`Raygui.check_box`), wrap-at
+window-vs-fixed-columns (`Raygui.dropdown_box` — burl's first dropdown;
+it takes one `;`-separated string plus an index, not an array, and
+remembers no state of its own between frames, unlike a checkbox or
+spinner). Prompted by the user noticing raygui was already a live
+dependency (the rename textbox) and asking why new form-heavy surfaces
+weren't using it — a good catch, applied narrowly: raygui is for new
+form-control surfaces, not a retroactive migration of `TreeView`/
+`PopupMenu`/anything already shipped.
+
+**A third CONTEXT column, fixed-width off the right edge**
+(`ui/src/burl_ui/app_context_pane.cr`): BACKLINKS is wired for real
+(`Notes#backlinks`, already existed); ATTACHMENTS and LINKS OUT render as
+visibly-present, explicitly-empty `(none)` sections — not hidden, not
+fake data — because neither has a backend yet (D5 attachments, D7 links
+write-path, both still open). Forced two real fixes to the body pane it
+now bounds: a scissor-mode clip (the wrap-column estimate is an *average*
+glyph width, so an unusually wide line could measure past
+`@body_pane_width` and, with a column to its right now, paint over a
+backlink) and an upper bound on `#in_body_pane?`'s hit test (previously
+open-ended since nothing was ever past it — a click on a backlink was
+landing in the editor as a caret move).
+
+**The empty-state screen is real now, and getting there surfaced a
+genuine hidden behavior**: burl was **silently demo-seeding on every
+launch with no `.burl` argument**, so a first-time user's very first
+launch showed six notes about burl instead of their own empty database —
+and there was no way to reach "no file, in-memory, never written" at all,
+which is exactly the state the footer's fourth save-state variant needed.
+Fixed with `Burl::Database.in_memory` (backend/src/burl/database.cr): a
+real, schema-applied SQLite `:memory:` database whose connection pool is
+pinned to exactly one connection (`:memory:` is per-*connection* in
+SQLite — a second pooled connection would silently be a second, empty
+database) and whose `path` still names where it *would* save. `Database#save`
+now raises `NotFoundError` for a database with nothing at `path` rather
+than failing on a raw errno mid-checkpoint. `ui/src/burl_ui/app_empty_state.cr`
+draws both panes' placeholders, ASCII-only like everything else here.
+
+**Find-as-you-type (Ctrl-K)** (`ui/src/burl_ui/find.cr` — pure query
+model, `app_find.cr` — the raylib half): three scope chips, `all`
+(`Notes#search`, FTS5), `.re` (`Notes#search_regexp`), `tree`
+(new `Notes#search_titles_like`, titles only — a *second* query rather
+than filtering `#search_like`'s results, because that method's `LIMIT`
+is applied before any filter could look at them). Query field is a
+hand-drawn caret-and-buffer, deliberately not `Raygui.text_box`: raygui's
+box owns its own keyboard reads from inside the draw call, which
+`BURL_UI_SCRIPT` (steps run before the first frame) can never reach —
+Item G's "use raygui for form controls" call still holds where a scripted
+test doesn't need to type into the thing live. `App#type_char` became a
+real router (`Mode::EditBody`/`Mode::Find`/nothing) rather than a
+single-destination guard, so `"type:"` reaches the query field for free.
+Selecting a result calls the new `TreeView#reveal` (expand every ancestor
+of an id, then select it — `select_item` alone is a documented no-op on
+a row inside a collapsed parent, which a bare search hit usually is).
+
+**The system menu grew to eight entries, and the "Open database" browser
+became one panel serving five purposes**
+(`ui/src/burl_ui/app_file_menu.cr`'s `BrowsePurpose` enum): New database,
+Open database, Save, Save a copy, Settings, Export SQL, Export Markdown,
+Quit. `Mode::OpenDatabase` renamed to `Mode::FileBrowser` to match. Real
+new backend surface, not stubs:
+- `Database#save_copy_to` uses `VACUUM INTO` — writes a fresh copy from
+  a read transaction on the *live* connection, sees committed WAL content
+  with no checkpoint needed, and leaves `@path`/the pool/the running app
+  completely untouched. The alternative (close, copy bytes, reopen) would
+  have put the app through an open/close cycle just to make a backup.
+- `Database#export_sql` (`backend/src/burl/sql_export.cr`) is a real
+  `sqlite3 .dump` equivalent, deliberately **not** the shell's own
+  `.dump` — that requires `SQLITE_DBCONFIG_DEFENSIVE` disabled and dumps
+  FTS5's shadow tables as raw blobs (checked by running it, not assumed).
+  Emits ordinary `CREATE VIRTUAL TABLE` plus one documented
+  `INSERT INTO notes_fts(notes_fts) VALUES('rebuild')` after the data,
+  with every trigger deferred until after the last row (`schema.sql`'s
+  `notes_set_updated_at` would otherwise rewrite the very timestamps the
+  export is trying to preserve).
+- `Database#export_markdown` writes from the *same* `#notes_as_markdown`
+  hash `#save`'s ZIP tail already builds — not a second export path —
+  with a path-traversal guard for a note titled e.g. `../../etc` (a
+  legal ZIP entry name, an escape as a filesystem path).
+- `EditController#reorder_selected` (Alt-Up/Alt-Down): only the moved
+  note's `sort_key` changes, computed as the midpoint of the gap beyond
+  the neighbour it's passing — one `UPDATE`, no two-note swap that could
+  half-fail.
+
+No filename field anywhere in the browser (nuklear's `nk_edit_string`
+isn't bound, and can't easily coexist with a raygui field drawn on a
+different pass) — the four write-somewhere purposes are directory
+pickers with a burl-derived, uniquified name (`untitled.burl`,
+`untitled-2.burl`, ...) shown in the hint line and written on confirm.
+
+Also fixed while wiring the menu, found by reading rather than by a
+crash: `#open_database!` and `#shutdown!` both gated `flush_body!` on
+`@mode == Mode::EditBody`, a condition **neither call site could ever
+observe** — both always run from a different mode (`FileBrowser`,
+`FileMenu`) several steps past the editor. Ctrl+E, type, F10, Quit
+silently dropped the last edit unless the 1.5s autosave debounce beat it
+there first. Fixed by asking `@body_autosaver.dirty?` instead of the mode.
+
+**`app.cr`/`app_draw.cr` were split again**, same reopened-class pattern
+as `app_context_menu.cr` before them, prompted by the user noticing the
+per-agent token cost of reading two ~2000-line files before every item:
+`app_body.cr` (editor input, caret/click pixel math), `app_structured_view.cr`
+(the `StyledLine` markdown/todo.txt layout engine), `app_settings.cr`,
+`app_footer.cr`, and — added by later items in the same batch —
+`app_context_pane.cr`, `app_empty_state.cr`, `app_find.cr`. Verified as a
+pure move the sharpest way available: re-recorded every golden and
+confirmed the diff was empty (`git diff --stat -- ui/spec/render/golden/`
+showed nothing), not just that the app still built. `app.cr` is down to
+~1360 lines, `app_draw.cr` to under 300.
 
 ## Two real bugs found by actually using the app, both fixed and merged
 
@@ -361,25 +512,87 @@ per-merge re-verification is pulling real weight, not ceremony — a
 plausible-looking merge with all the individual pieces "already tested"
 would have shipped either one silently.
 
+## More bugs only visible once separate worktrees met (the mockup batch)
+
+The mockup batch's four Wave-1 items (CONTEXT column, find-as-you-type,
+empty state, system menu) all forked from the same commit and each
+independently touched `app.cr`'s `Mode` enum and `app_draw.cr`'s `#draw`.
+Two of the four merges needed real hand-reconstruction, not just conflict-
+marker removal — worth reading before assuming a clean `git merge` exit
+means the result is correct:
+
+1. **A structural extraction (splitting `#draw` into a dispatch plus
+   `draw_tree_column`) collided with two branches that never saw the
+   split.** Find-as-you-type's own branch did the extraction; the
+   CONTEXT-column and system-menu branches had each been written against
+   the older, unsplit `#draw` and both still ended with a full copy of
+   the tail (divider/overlays/body/footer/Nuklear draw calls). Git's
+   line-based merge auto-resolved the *textual* insertion cleanly both
+   times, which produced a real bug silently: a stale, incomplete
+   duplicate of the tail sitting inside `draw_tree_column` (missing
+   whichever of the CONTEXT column/empty-state/scissor-clip additions
+   postdated the branch that duplicate came from), with the *correct*
+   tail sitting unreachable above it in the real `#draw`. `nix build`
+   compiled it — two copies of straight-line drawing code is completely
+   valid Crystal — so this needed to be read and understood, not just
+   built, to catch. Happened twice (merging find, then merging the
+   system menu), fixed the same way both times: delete the stale
+   duplicate, leave `draw_tree_column` ending cleanly after the drag-
+   target draw.
+2. **A guard added for one database state didn't know about a second
+   state added after it.** `Database#save` was changed (empty-state item)
+   to raise for a database with nothing at `path`; `save_now!` (Ctrl+S,
+   the system-menu item) called `@db.save` unconditionally, with no
+   rescue between the keypress and the call — unlike the file browser's
+   four write-somewhere verbs, which already ran inside a broad `rescue`.
+   Both were independently correct against the world each branch was
+   written against; only true simultaneously did Ctrl+S on the empty-
+   state screen become a real, uncaught crash. Same shape as the
+   `== Mode::Tree` bug above: a condition (or absence of one) written
+   before a later state existed, silently wrong the moment that state
+   landed. Fixed with a `db_on_disk?` guard, found by reading the diff
+   during merge review, confirmed live (`Ctrl+S` on the empty-state
+   screen, process survives, footer text unchanged) rather than assumed
+   fixed from the code alone.
+
+Neither would have been caught by a green `nix build` — both compiled;
+two duplicate copies of straight-line drawing code and a missing runtime
+guard are both completely valid Crystal. And neither is caught by
+"resolve until the `<<<<<<<` markers are gone," on its own: bug #1's
+duplicate tail *did* sit inside real conflict markers each time, but the
+git-supplied "combine both sides" instinct is exactly what produces a
+stale duplicate when one side is a structural extraction the other
+branch never saw — the fix needs understanding what changed, not just
+picking or merging text. Bug #2 wasn't a text conflict at all; `app.cr`
+auto-merged clean there. The discipline that caught both: read every
+hand-merged method in full after the markers are gone, not just far
+enough to make the diff look plausible, and re-run the *live* app for
+anything a compiler can't check.
+
 ## Next
 
 In rough priority order:
 
-1. **D5 — attachments panel.** Still the natural next backend+UI item per
-   docs/design/0001-ui-overview.md §6, and still untouched this session.
-   `backend/db/save_perf_bench.cr` already pokes the
-   `sqlar`/`files`/`file_chunks`/`note_files` tables directly with raw SQL
-   because no Crystal API for them exists yet — that's D5's actual scope
-   (a `Burl::Attachments`-shaped class, then the UI panel).
-2. **A real menu-bar row.** The File menu opens on F10 only right now —
-   `ui/src/burl_ui/app_file_menu.cr`'s own comment explains why (a visible
-   "File" label would shift `PANEL_Y`, which every golden/`click:x:y`
-   scenario/hit-test measures from, and that's a real layout change that
-   belongs on its own rather than smuggled in under a file menu while
-   three other things landed against the same coordinates in parallel).
-   The dropdown itself is already position-independent
-   (`PopupMenu#open_at`), so this is "add a second caller for the
-   `"file-menu"` action from a clickable label," not a rewrite.
+1. **D5 — attachments.** Still the natural next backend+UI item per
+   docs/design/0001-ui-overview.md §6, and now has a concrete UI target
+   waiting for it: `app_context_pane.cr`'s ATTACHMENTS section is already
+   built and already draws a correct `(none)` for every note, on purpose
+   — `#draw_context_section` takes the titles it should show, so this
+   lands as a query, not a layout change. `backend/db/save_perf_bench.cr`
+   still pokes `sqlar`/`files`/`file_chunks`/`note_files` directly with
+   raw SQL because no Crystal API exists yet — that's the actual scope (a
+   `Burl::Attachments`-shaped class, then wire the section, then the
+   settings panel's embed-default/link-above-threshold rows, which were
+   deliberately left off `app_settings.cr` until this exists).
+2. **D7 — links.** Nothing writes a `ref` row into `links` yet (the
+   table's fully readable — `#backlinks`/`#tagged_with`/
+   `#symlink_children` all exist and `#backlinks` already backs the
+   CONTEXT column) — this is wikilink (`[[...]]`) extraction from a
+   note's body on save, which unlocks LINKS OUT (also already built,
+   also already correctly empty), clickable in-body links, Ctrl-Enter/
+   Alt-Left follow/back, and the settings panel's "show link targets"
+   row (also deliberately absent until this exists). Bigger than D5 —
+   touches the editor, not just a new backend class.
 3. **Format-switching UI.** `notes.format` (plain/markdown/todotxt/
    richtext) and `Notes#set_format` exist; nothing user-facing lets
    someone actually change a note's format yet. A natural context-menu or
@@ -395,24 +608,44 @@ In rough priority order:
    verb, drawing `TextEditor`'s selection ranges (pre-existing gap, not
    richtext-specific), and closing the multi-cursor gap are the natural
    follow-ups.
-5. **A full `raylib-widgets` → Nuklear migration** was explicitly scoped
-   OUT of this session (`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/
-   `PopupMenu` all stayed as they were; Nuklear only backs the two new
-   overlays). Worth revisiting as its own initiative if the two systems
-   coexisting starts to feel like real friction rather than a clean
-   split — right now every Nuklear surface is a modal overlay and every
-   `raylib-widgets` one is the persistent tree/body, so the boundary is
-   still natural.
-6. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
+5. **A real menu-bar row.** F10 still opens the system menu with no
+   clickable label anywhere — the dropdown is already position-
+   independent (`PopupMenu#open_at`, and now anchored off the footer's
+   `☰` button rather than a fixed top-left point), so this is "add a
+   second caller for `"file-menu"` from a clickable label," not a
+   rewrite. Lower priority now that the footer's `☰` button gives the
+   mouse a real, discoverable way in — this closes the keyboard-only gap
+   more than a missing feature.
+6. **A theme system.** The settings panel's mockup has an Appearance/
+   Theme row; nothing backs it (`app_settings.cr` omits the row entirely
+   rather than shipping an inert dropdown, matching the same call D5/D7's
+   rows got). One hardcoded raygui style plus scattered `Raylib::Color`
+   constants today — a real initiative to thread a colour scheme through
+   every draw call site, not a quick add.
+7. **A full `raylib-widgets` → Nuklear migration** remains explicitly OUT
+   of scope (`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`
+   all stay as they are; Nuklear backs the context menu and the file
+   browser only). Every Nuklear surface is still a modal overlay and
+   every `raylib-widgets` one is still the persistent tree/body/chrome,
+   so the boundary remains natural — revisit only if that stops being
+   true.
+8. **Import myBase `.nyf`.** A proprietary binary format parser and its
+   own initiative — deliberately not a menu entry at all (see
+   `app_file_menu.cr`'s own note: a greyed-out row promising it would be
+   a claim this build can't keep).
+9. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
    logical-line only, documented as a simplification, not a bug); a real
    OS clipboard (`TextEditor#copy`/`cut`/`paste` use an in-process buffer
    today — wiring `SetClipboardText`/`GetClipboardText` is `ui.cr`'s job,
    not `TextEditor`'s); links-aware undo (`EditController#delete_selected`'s
    undo restores deleted notes but not `links` rows referencing them —
-   natural to close once D6/links exists); "New database" (only "Open" was
-   built, deliberately, per `app_file_menu.cr`'s own scope note).
+   natural to close once D7 exists); "Open recent" (needs a small
+   persisted recent-paths list that doesn't exist yet — the menu entry
+   itself was left off `app_file_menu.cr`'s entry list for exactly this
+   reason).
 
-D6–D8 (search, links/backlinks, markdown rendering/export) follow after D5.
+D8 (export beyond the SQL/Markdown this batch already shipped) follows
+after D5/D7.
 
 ## Verified facts to carry forward (don't re-derive)
 
@@ -527,6 +760,34 @@ D6–D8 (search, links/backlinks, markdown rendering/export) follow after D5.
   this was tried without coalescing. Same family as the original cursor-
   misalignment bug: a string's width is not the sum of its pieces' widths
   once rounding is involved.
+- **SQLite's `:memory:` database is per-*connection*, not per-process** —
+  two connections opened against `:memory:` are two unrelated, empty
+  databases. A pooled `DB.open("sqlite3::memory:...")` will silently open
+  a second connection the moment two operations overlap, unless the pool
+  is pinned to exactly one (`initial_pool_size=1&max_pool_size=1
+  &max_idle_pool_size=1`) — `Burl::Database.in_memory` does this and a
+  spec (`backend/spec/database_spec.cr`) exercises 100 overlapping
+  checkouts to prove it holds under real pressure, not just once.
+- **`VACUUM INTO :path` writes a fresh copy of a live SQLite database from
+  a read transaction on the current connection**, sees committed WAL
+  content with no checkpoint required first, and touches nothing about
+  the connection, its pool, or `@path` — the right primitive for "save a
+  copy elsewhere while staying open on the original," confirmed by
+  copying without checkpointing and reading the copy's rows back
+  (`Database#save_copy_to`). Its own output size is exactly
+  `page_count * page_size` with no trailing slack, so a lean tail appends
+  straight onto it the same way `#save`'s does.
+- **The `sqlite3` shell's own `.dump` is not cleanly replayable into a
+  plain connection** for a schema using FTS5 — confirmed by running it,
+  not assumed. It requires `SQLITE_DBCONFIG_DEFENSIVE` disabled, writes
+  `notes_fts` back by inserting into `sqlite_schema` under
+  `PRAGMA writable_schema=ON`, and dumps FTS5's private shadow tables
+  (`_data`/`_idx`/`_docsize`/`_config`) as raw blobs. A real export
+  (`backend/src/burl/sql_export.cr`) instead emits the ordinary
+  `CREATE VIRTUAL TABLE` and one documented `INSERT INTO
+  notes_fts(notes_fts) VALUES('rebuild')` after the data, skipping shadow
+  tables entirely — FTS5's own supported reindex path for an
+  external-content index whose content table was just repopulated.
 - **`Fonts.load` rasterises only ~95 glyphs (raylib's default ASCII set)**
   — `LoadFontEx` is called with a null codepoint list. Any UI text using a
   Unicode symbol (a real bullet •, a real checkbox ☐/☑, etc.) falls back to
