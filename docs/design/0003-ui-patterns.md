@@ -83,6 +83,53 @@ state.
 carrying the eye, striping adds visual noise and fights the selection
 highlight. Indentation is the structure cue.
 
+## Chrome: one footer bar, no menu bar
+
+All application chrome lives in a single 20 px footer: a menu button, the
+open file's details, mode chips, and save state. Four consequences worth
+stating, because each was a choice:
+
+**One popup menu instead of a menu bar or ribbon.** raygui provides neither,
+so a menu bar is a menu system to hand-build — submenu hit-testing, keyboard
+traversal, hover timing. A single popup anchored bottom-left is one widget.
+It opens upward over the content, holds the whole session surface (new, open,
+save, import, export, settings, quit), and closes on `Esc` or any click
+outside.
+
+**Save state is the reason the bar earns its height.** Under
+[ADR-0010](../adr/0010-single-portable-file.md) the database is resident in
+memory and written out whole, so there is no WAL protecting unsaved work —
+autosave *is* the durability story, and the user needs to see it. The bar
+shows four conditions: saved with a timestamp, unsaved with the autosave
+countdown, actively writing with the size, and never-written for a new
+in-memory database.
+
+**The file zone doubles as a transient status line.** During a drag or other
+modal operation it shows what is happening and how to cancel, then returns to
+file details. One place for ambient text rather than a second status bar.
+
+**Mode chips, not mode switches.** They report state (`nav`/`find`/`move`,
+`src`/`rendered`) rather than offering controls. Editing is not among them,
+because editing is always on — see below.
+
+## Editing is always on
+
+myBase gated editing behind `F2`. Burl's editor is live whenever a note is
+selected, which removes a binding, a state, and the entire "why isn't my
+typing appearing" failure mode.
+
+The cost is that `F2` was also an unambiguous answer to *where do my
+keystrokes go*, and that burden now falls entirely on focus. `Enter` creates
+a sibling in the tree and inserts a newline in the editor; with no mode, only
+the focused pane distinguishes them. So the tree needs a **focus indicator
+visibly distinct from selection** — selection says "this note is open," focus
+says "this pane receives keys." Getting that wrong makes the app feel
+unpredictable in a way that is hard to diagnose after the fact, so it belongs
+in the D2 tree spike rather than in polish.
+
+`Ctrl-E` moves focus between tree and editor. It is the only replacement
+`F2` needs.
+
 ## Patterns deliberately not adopted
 
 **MDI / multiple document windows.** myBase opened a child window per item.
@@ -94,9 +141,8 @@ hand-writing a window manager.
 **A separate Labels tab.** Per the IA argument above, this becomes a saved
 query over links rather than a parallel tree with its own menu.
 
-**Ribbon or deep menu bars.** The command surface is a command palette plus
-keyboard bindings. raygui gives no menu bar for free, so building one is a
-deliberate cost, and outliner users work from the keyboard anyway.
+**Ribbon or deep menu bars.** See the chrome section above: one footer popup,
+plus keyboard bindings for everything in it.
 
 ## What the mockups encode
 
@@ -110,7 +156,8 @@ soft shadows, variable line heights, proportional type — would set an
 expectation the toolkit cannot meet, and the gap would only surface after the
 widget work was underway. Everything in those frames is buildable as drawn.
 
-Five frames: the main window, find-as-you-type, drag-to-re-parent, the
+Seven frames: the main window (plus a strip showing the footer's four save
+states), the system menu, settings, find-as-you-type, drag-to-re-parent, the
 first-launch empty state, and the keyboard model. The empty state is included
 because it is the only place the embedded-Postgres decision from
 [ADR 0005](../adr/0005-embedding-postgres.md) is ever allowed to be visible to

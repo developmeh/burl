@@ -232,6 +232,11 @@ engine back in.
 └──────────────────┴──────────────────────────────────┴───────────────┘
 ```
 
+One 20 px footer bar carries all application chrome — a menu button, the
+open file's details, mode chips, and save state — so no menu bar, no ribbon,
+and no toolbar competes for vertical space. raygui provides none of those for
+free, and a single popup menu is one widget rather than a menu system.
+
 Single window, three columns, no MDI. Left column switches between the
 outline and search results in place — search results are a tree too, so the
 same widget renders both. The right column is one stack of context panels
@@ -239,9 +244,16 @@ rather than myBase's scattered panes: attachments and backlinks, both
 about "what else is attached to this note."
 
 Keyboard first, since that is what heavy outliner users want: arrows and
-`Tab`/`Shift-Tab` for navigation and re-parenting, `Enter` for a sibling,
-`F2` for edit mode (myBase's binding, worth keeping), and a single
-find-as-you-type box that always focuses with one chord.
+`Tab`/`Shift-Tab` for navigation and re-parenting, `Enter` for a sibling, and
+a single find-as-you-type box that always focuses with one chord.
+
+**There is no edit mode.** myBase gated editing behind `F2`; burl's editor is
+live whenever a note is selected. That drops one of myBase's bindings and the
+whole "why isn't my typing appearing" class of confusion with it — but it
+moves the burden onto *focus*: with no mode, the only thing distinguishing
+`Enter` creating a sibling from `Enter` inserting a newline is which pane has
+focus, so the tree needs a focus indicator visibly distinct from selection.
+`Ctrl-E` moves focus between tree and editor.
 
 ---
 
@@ -281,49 +293,3 @@ not part of it.
 - Is there an import path from real `.nyf` files? Migrating one's own myBase
   data is the difference between a project and a replacement. Clean-room
   format work only.
-
----
-
-## Addendum — 2026-08-10: a narrow, deliberate reversal on structural rendering
-
-§4 above says rich text is a research project, not a feature, and that "the
-editor should start as plain text/Markdown source, not rich text."
-[0003](0003-ui-patterns.md)'s open questions call styled runs in the editor
-"the thin end of the rich-text wedge." **A read-only structural view of two
-formats has now shipped anyway, and this note is the record that it was a
-choice, not a drift.**
-
-What shipped: when a note is *selected but not being edited*, a
-`format = "markdown"` body draws with its headings larger and darker, its
-list items bulleted and indented, its emphasis and inline code in distinct
-colours; a `format = "todotxt"` body draws each task with an ASCII checkbox,
-its priority tag, and its `+project`/`@context` tokens coloured in place.
-`ui/src/burl_ui/app_draw.cr` (`#markdown_lines`, `#todotxt_lines`,
-`#draw_structured`) is the whole of it.
-
-Why this is not the thing §4 warned off, kept narrow on purpose:
-
-- **View only.** Editing is always over raw source, through the same
-  unmodified `TextEditor`. There is exactly one editable representation of a
-  note, and it is the text a user typed. The `markdown-view` /
-  `body-open-nested` scenario pair in `ui/spec/render/scenarios.tsv` is the
-  same note in the two modes, and exists to keep that true.
-- **One font face.** No bold or italic face is loaded, and none is
-  synthesised. "Bold" is a colour. Anyone tempted to fix that is back in the
-  font-atlas-management work §4 costed, and should read this note first.
-- **Two formats, both already parsed.** `Burl::UI::Markdown` (cmark-gfm) and
-  `Burl::UI::Todotxt` landed as parsers with no renderer; this is a modest
-  consumer of ASTs that already existed, not new grammar work.
-- **No layout engine.** One greedy word-wrap pass on the plain path's own
-  fixed 22px row grid, measuring with the same `App#measure_text` everything
-  else uses. No tables, no images, no embedded anything.
-
-What §4 got right and this does not touch: burl still has no text-shaping
-stack, no rich-text *editing*, no RTF, and no webview. Build-order step 7
-("Markdown rendering, then export") is only partly discharged — export is
-untouched, and `richtext` remains a schema value nothing renders.
-
-The line to hold: **structure may be shown, but only source may be edited.**
-The moment a caret has to land inside rendered structure, this is the
-research project again, and it needs its own ADR rather than another
-addendum.
