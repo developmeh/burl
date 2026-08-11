@@ -290,6 +290,15 @@ not part of it.
   [0002](0002-schema.md#attachments--embedded-by-default-shortcuts-as-the-alternative).
 - ~~How is tree order stored?~~ Resolved: `parent_id` + a `numeric`
   `sort_key` — see [0002](0002-schema.md#notes--every-node-is-both-folder-and-note).
-- Is there an import path from real `.nyf` files? Migrating one's own myBase
-  data is the difference between a project and a replacement. Clean-room
-  format work only.
+- ~~Is there an import path from real `.nyf` files?~~ Resolved 2026-08-11:
+  **no.** Decided against rather than deferred — a clean-room parser for a
+  proprietary binary format is its own multi-week initiative, and the
+  argument for it ("migrating one's own myBase data is the difference
+  between a project and a replacement") turned out to assume there is no
+  other way across. There is: myBase exports HTML and plain text, and burl
+  already imports neither — but *that* is a tractable feature against a
+  documented format, where `.nyf` is not. If the export route proves
+  genuinely lossy for a real database, reopen this with that evidence
+  rather than on principle. `app_file_menu.cr` deliberately has no greyed-
+  out "Import myBase .nyf..." entry, and now permanently: a disabled row
+  promising this would be a claim burl does not intend to keep.

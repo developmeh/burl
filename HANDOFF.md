@@ -579,18 +579,27 @@ tracked" for the convention. This file keeps *how things came to be the
 way they are*; the tracker keeps *what is left*. When they disagree about
 what's next, the tracker wins.
 
-The seeded backlog, roughly in priority order — ticket numbers are stable,
-the order isn't:
+The backlog, roughly in priority order — ticket numbers are stable, the
+order isn't. Since burl is meant to be *used* now, the ordering is what
+blocks daily driving, not what is architecturally interesting:
 
+- **#14 an in-memory session cannot adopt a path.** Launched with no
+  argument, "Save a copy..." snapshots but never adopts, so everything
+  after the snapshot is silently lost on quit. A data-loss shape, and the
+  most urgent thing here.
+- **#8 the OS clipboard.** `TextEditor`'s copy/cut/paste are an
+  in-process `String`; nothing crosses the process boundary, so nothing
+  can be pasted in from a browser.
 - **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
   remaining item: it touches the editor, not just a new backend class.
-- **#2 format-switching UI**, **#3 rich-text polish**, **#4 a real
-  menu-bar row** — each small, each independently landable.
-- **#5 a theme system** — a real initiative, not a quick add.
+  **#10** (links-aware undo) falls out immediately after.
+- **#2 format-switching UI**, **#11 "Open recent"**, **#9 soft-wrap-aware
+  Home/End** — small friction anyone using this hits in the first week.
+- **#12 raygui → Nuklear for the settings form**, then the surfaces that
+  build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
+  **#5 a theme system**.
 - **#6 D8 export (PDF/HTML)**, sequenced after D7 so exported bodies can
-  carry resolved links. **#7 import myBase `.nyf`.**
-- **#8–#11** the smaller carried-over items: OS clipboard, soft-wrap-aware
-  Home/End, links-aware undo (blocked on D7), "Open recent".
+  carry resolved links.
 
 **D5 — attachments is done** (merged 2026-08-11, commits `40e1055`
 through `d5e18f1`): `Burl::Attachments` over all three storage shapes,
@@ -599,7 +608,18 @@ remove interaction in `ui/src/burl_ui/app_attachments.cr`. It is not a
 ticket because it never became one — it landed the session this tracker
 was created.
 
-One thing deliberately *not* ticketed, because a ticket would imply it is
+**Import of myBase `.nyf` is decided against, not deferred** (2026-08-11
+— ticket #7 closed as won't-fix, and
+`docs/design/0001-ui-overview.md` §7's open question resolved with the
+reasoning). A clean-room parser for a proprietary binary format is its
+own multi-week initiative, and the case for it assumed there is no other
+route across; myBase exports HTML and plain text, which is a tractable
+import against a documented format if one is ever wanted. Reopen only
+with evidence that the export route is genuinely lossy for a real
+database. `app_file_menu.cr` still has no greyed-out entry for it, now
+permanently.
+
+Also deliberately *not* ticketed, because a ticket would imply it is
 pending: **a full `raylib-widgets` → Nuklear migration remains explicitly
 out of scope.** `TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`
 all stay as they are; Nuklear backs the context menu and the file browser
