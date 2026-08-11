@@ -1,11 +1,10 @@
 # Handoff — 2026-08-10
 
 Written for context recovery after a `/clear`. Read this first. If this file
-disagrees with an ADR or the code, trust the ADR/code. `master` is at the
-Item 3b merge (`e3ebb3f`), pushed, working tree clean. One more item (a
-custom rich-text format) was in flight in its own worktree when this was
-written — check `git log --oneline -5` and this file's own git history for
-whether it landed since.
+disagrees with an ADR or the code, trust the ADR/code. All 8 items of the
+parallel-subagent batch (see "Where things stand") are merged, pushed, and
+`nix flake check` green — `master` is at the Item 8 merge, working tree
+clean.
 
 ## What burl is
 
@@ -122,6 +121,36 @@ separate, zero-dependency, per-line tokenizer (headings/emphasis/code/
 fenced blocks) colouring the *raw source* while editing -- deliberately
 independent of `cr-cmark-gfm`, and a different, complementary thing from
 the structural view above, not a duplicate of it.
+
+**A `"richtext"` note has its own styling model, held beside the body, not
+inside it.** `notes.rich_spans` (`backend/db/schema.sql`) is a nullable
+JSON column of `{from, to, bold, italic, color}` runs over `body`'s plain
+text — deliberately not inline markers, so `notes_fts` keeps indexing words
+and a plain-text export keeps working, with formatting silently dropped on
+export as an accepted v1 gap. `ui/src/burl_ui/rich_text.cr` is the pure,
+raylib-free core (`RichText.parse`/`serialize`/`shift`/`apply`/`normalize`/
+`slice`/`runs`/`diff`, ~70 specs) that owns every rule; `App` never touches
+a span offset directly. The one genuinely hard part — keeping spans in step
+with live edits — has no help from `TextEditor`, whose edit descriptor is
+private and multi-cursor-only, so `RichText.diff` recovers
+`(edit_start, removed_len, inserted_len)` by comparing the buffer
+before/after each edit (`App#sync_rich_spans!`, hung off the same
+before/after compare the autosaver already made, so "the text changed" and
+"the spans were re-mapped" can never drift apart — undo/redo included).
+Multi-cursor edits to a richtext note are a known, stated v1 gap: two
+disjoint edits collapse to one covering region and formatting inside it is
+lost, not corrupted. A small hand-rolled toolbar (B/I/two colour swatches,
+`ui/src/burl_ui/app_rich_text.cr`) appears only while editing a richtext
+note, dispatched through `@actions` like everything else; both the editing
+view and the read-only structural view colour spans, because with no
+markers in the text an unstyled editing view would make the toolbar look
+broken. Found only by clicking into the running app, not by any scenario:
+reserving the toolbar's row *only while drawn* moved the body pane 22px at
+the instant a click entered edit mode, and a held mouse button re-resolves
+the pointer every following frame — so the click landed right and the very
+next frame dragged the caret one line above it. Fixed by never moving the
+layout; the row is reserved for any richtext note in either mode, and only
+the strip's *contents* toggle with edit mode.
 
 **`raylib-widgets/` is a top-level shard**, pulled out of `ui/` because
 `TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`/
@@ -339,12 +368,18 @@ In rough priority order:
 3. **Format-switching UI.** `notes.format` (plain/markdown/todotxt/
    richtext) and `Notes#set_format` exist; nothing user-facing lets
    someone actually change a note's format yet. A natural context-menu or
-   settings-panel addition.
-4. **Rich-text polish**, if the custom richtext format from this session's
-   Item 8 landed (check `git log`/this file's own recent history) — the
-   toolbar there is deliberately minimal (bold/italic/a color swatch or
-   two); a real color picker and more span types are natural follow-ups,
-   not gaps in what shipped.
+   settings-panel addition — and, for richtext specifically, the only way
+   to reach one today is `demo_seed.cr`'s fixture or a direct
+   `Notes#create(format: "richtext")`/`set_format` call.
+4. **Rich-text polish.** The toolbar (`ui/src/burl_ui/app_rich_text.cr`) is
+   deliberately minimal (bold/italic/two colour swatches, no way to clear a
+   style once set, no body-selection highlight drawn so it's not obvious
+   what you're about to bold) and multi-cursor edits to a richtext note lose
+   formatting in the edited region rather than corrupting it — all stated
+   v1 gaps, not oversights. A real colour picker, a "clear formatting"
+   verb, drawing `TextEditor`'s selection ranges (pre-existing gap, not
+   richtext-specific), and closing the multi-cursor gap are the natural
+   follow-ups.
 5. **A full `raylib-widgets` → Nuklear migration** was explicitly scoped
    OUT of this session (`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/
    `PopupMenu` all stayed as they were; Nuklear only backs the two new
