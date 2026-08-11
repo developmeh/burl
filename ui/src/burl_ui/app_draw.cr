@@ -114,6 +114,13 @@ module Burl
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, @window_h, Raylib::LIGHTGRAY)
 
         draw_settings_menu if @mode == Mode::Settings
+        # Deliberately *not* gated on the mode the way its neighbour is
+        # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
+        # its own reason to run on the frame the menu closes on, and
+        # explains it there. Both overlays draw here, before the body
+        # pane, which costs nothing in z-order: both live inside the tree
+        # pane, and the body pane starts on the far side of the divider.
+        draw_context_menu
 
         @body_lines = 0
         # Drawn whenever a note is selected, in `Tree` mode as much as in

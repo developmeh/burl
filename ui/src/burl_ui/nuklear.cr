@@ -14,6 +14,15 @@
 # nuklear.h up front. Every signature below was read out of the actual
 # pinned headers, not guessed.
 #
+# The tree's right-click context menu (`burl_ui/app_context_menu.cr`)
+# was expected to need `nk_popup_*` or `nk_contextual_*` and needed
+# neither: it is a plain `nk_begin` window sized to its entries, because
+# `nk_contextual_begin` insists on detecting the right-click itself (a
+# second input path `BURL_UI_SCRIPT` could never drive) and
+# `nk_popup_begin` requires a host window whose background would paint
+# over the tree. See that file's own comment for the details. The only
+# addition it needed was `nk_clear`.
+#
 # ## Why one library, not two
 #
 # `raylib-nuklear.h`'s implementation block does `#define
@@ -131,6 +140,19 @@ lib Nuklear
   fun nk_end(ctx : Context*)
   fun nk_layout_row_dynamic(ctx : Context*, height : LibC::Float, cols : LibC::Int)
   fun nk_button_label(ctx : Context*, title : LibC::Char*) : Bool
+
+  # Ends a frame without rendering it: resets the command buffer, bumps
+  # `ctx->seq`, and garbage-collects windows that were not rebuilt.
+  # `DrawNuklear` calls this itself as its last statement, so a frame
+  # that *is* drawn must not also call it -- this is for the one case
+  # where a frame is built and then deliberately thrown away
+  # (`App#draw_context_menu`, when the menu closed after its window was
+  # already built). Without it, the next `nk_begin` on the same window
+  # trips nuklear's own `NK_ASSERT(win->seq != ctx->seq)`, whose message
+  # is literally "you forgot to actually draw the window" -- and the
+  # assert is live, since `ui/flake-module.nix`'s `nuklear-lib` compiles
+  # with no `-DNDEBUG`.
+  fun nk_clear(ctx : Context*)
 
   # --- input-consumption queries (see the contract note above) -------
   fun nk_window_is_any_hovered(ctx : Context*) : Bool
