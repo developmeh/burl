@@ -128,6 +128,78 @@
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
       '';
+      # --- Nuklear (immediate-mode GUI) -------------------------------
+      #
+      # nixpkgs has no `nuklear` attribute at all (`nix build
+      # nixpkgs#nuklear` fails with "does not provide attribute"), and no
+      # Crystal binding shard for it exists, so both the C side and the
+      # FFI side are vendored/hand-written here. See
+      # `ui/src/burl_ui/nuklear.cr` for the Crystal half.
+      #
+      # Two fetches rather than one even though `raylib-nuklear` ships its
+      # own copy of `nuklear.h` under `include/`: that copy is a *git
+      # submodule checkout* (`vendor/nuklear`, mirrored into `include/`),
+      # so tracking it implicitly would leave the Nuklear version invisible
+      # in this file. The pin below is exactly the commit raylib-nuklear's
+      # own submodule points at -- verified with `git submodule status`,
+      # and the two `nuklear.h` files are byte-identical (same sha256) --
+      # so this changes nothing about what gets compiled, it only makes the
+      # Nuklear version an explicit, separately bumpable pin.
+      nuklear-src = pkgs.fetchFromGitHub {
+        owner = "Immediate-Mode-UI";
+        repo = "Nuklear";
+        # master HEAD as of 2026-08-10, and raylib-nuklear's vendor/nuklear
+        # submodule commit. Nuklear has no tags/releases to pin to.
+        rev = "0dbc52f86404f9e1f26ce0df3015ed23ff54a726";
+        hash = "sha256-ksNPhc02s/hgnZOPUli2I2meRKWe5TLC25hZ2TRlNos=";
+      };
+      # raylib-nuklear v6.0.1 -- its stated dependency is "raylib 6.0+",
+      # which matches nixpkgs' raylib (6.0, the same one raylib-cr is
+      # pinned against above). master HEAD as of 2026-08-10.
+      raylib-nuklear-src = pkgs.fetchFromGitHub {
+        owner = "RobLoach";
+        repo = "raylib-nuklear";
+        rev = "cf63c69bde3db51851832b01b63d600803e14168";
+        hash = "sha256-Rp1FrAxtCtmRx6IpyTgGiMYfNOdOQjFHzZiL7G/TBWw=";
+      };
+      # Same shape and same reason as `raygui-lib` below: a single-header C
+      # library needs exactly one translation unit that defines its
+      # implementation macro, compiled into something linkable.
+      #
+      # Only ONE macro is needed, not two: `RAYLIB_NUKLEAR_IMPLEMENTATION`
+      # internally does `#define NK_IMPLEMENTATION` + `#include
+      # "nuklear.h"` itself (read out of raylib-nuklear.h, not assumed).
+      # Defining `NK_IMPLEMENTATION` here as well would compile nuklear's
+      # implementation twice in one TU.
+      #
+      # Both headers are staged into one directory before compiling
+      # because raylib-nuklear.h's `#include "nuklear.h"` is a *quoted*
+      # include: the compiler resolves it against raylib-nuklear.h's own
+      # directory first, ahead of every `-I`, so the vendored copy would
+      # win over `nuklear-src` no matter how the include path is ordered.
+      # Staging is what actually makes the `nuklear-src` pin above load-
+      # bearing.
+      nuklear-lib = pkgs.stdenv.mkDerivation {
+        pname = "nuklear-lib";
+        version = "6.0.1-static"; # raylib-nuklear's own version
+        dontUnpack = true;
+        buildInputs = [ pkgs.raylib ];
+        buildPhase = ''
+          mkdir -p include
+          cp ${nuklear-src}/nuklear.h include/
+          cp ${raylib-nuklear-src}/include/raylib-nuklear.h include/
+          echo '#define RAYLIB_NUKLEAR_IMPLEMENTATION' > raylib_nuklear_impl.c
+          echo '#include "raylib-nuklear.h"' >> raylib_nuklear_impl.c
+          $CC -c raylib_nuklear_impl.c -Iinclude -I${pkgs.raylib}/include -o raylib_nuklear_impl.o
+          $AR rcs libraylibnuklear.a raylib_nuklear_impl.o
+        '';
+        installPhase = ''
+          mkdir -p $out/lib $out/include
+          cp libraylibnuklear.a $out/lib/
+          cp include/nuklear.h include/raylib-nuklear.h $out/include/
+        '';
+      };
+
       # raygui is a single-header library -- nixpkgs' own `raygui` package
       # (confirmed by inspecting its derivation) ships only `raygui.h` and
       # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
@@ -166,8 +238,8 @@
           # harness can also be driven by hand here rather than only
           # through `nix run`. Same set the harness itself gets.
           ++ renderDeps;
-        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib";
-        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include";
+        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${nuklear-lib}/lib:${pkgs.sqlite.out}/lib";
+        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${nuklear-lib}/include:${pkgs.sqlite.dev}/include";
       } // lib.optionalAttrs isLinux {
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
@@ -185,7 +257,8 @@
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
         buildInputs = [ pkgs.raylib pkgs.sqlite ];
-        LIBRARY_PATH = "${raygui-lib}/lib";
+        LIBRARY_PATH = "${raygui-lib}/lib:${nuklear-lib}/lib";
+        C_INCLUDE_PATH = "${nuklear-lib}/include";
         buildPhase = ''
           ${vendorShards}
           crystal build src/ui.cr -o burl-ui --release
