@@ -617,3 +617,40 @@ attachment-removed	down,remove-attachment:0
 # left the list exactly as it was" is -- open is the one verb here that
 # must *not* change what the column says.
 attachment-opened	down,open-attachment:0
+
+# Double-click to rename (this session). Two `click:x:y` steps at the
+# same point ARE a double-click -- `App#double_click?` keys on the row's
+# identity and a 400ms monotonic window, and two scripted steps land
+# microseconds apart, so this exercises the real gesture rather than a
+# harness-only primitive. That is the whole reason it was built against
+# `Time.instant` instead of raylib's clock, which has not started when
+# `#run_script` replays these.
+#
+# The title arrives *selected*: the block behind "Getting started" is the
+# selection, not the row highlight (the row highlight is the strip to its
+# left). This is the frame that would have been impossible with the old
+# raygui box, which could only ever be photographed pre-filled.
+rename-double-click	click:100:35,click:100:35
+
+# ...and typing replaces it, which is what the selection was promising.
+# One `type:` step, straight through `#type_char` like every other typed
+# character in the app.
+rename-double-click-replaced	click:100:35,click:100:35,type:Renamed
+
+# A second click on the *expand marker* is a second toggle, not a rename
+# -- `#handle_tree_click` clears the double-click token on the marker
+# branch precisely so this cannot open a rename. The row ends collapsed
+# again and unrenamed, which is what the golden shows.
+double-click-marker-toggles	click:8:15,click:8:15
+
+# Ctrl+S on a session with nowhere to write (this session). This is the
+# frame that used to be nothing at all happening: `#save_now!` returned
+# early on `db_on_disk?` and the user was left looking at an unchanged
+# `unsaved -- never written` footer with no way forward. It now opens
+# the Save as browser, so the keyboard alone can get an in-memory
+# session onto disk.
+#
+# `new-empty-database` is how the harness reaches an in-memory database
+# at all -- every scenario is handed a real (if nonexistent) path, so
+# `empty-state` above already had to do this.
+save-as-browser-from-ctrl-s	new-empty-database,save

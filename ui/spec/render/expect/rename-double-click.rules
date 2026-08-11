@@ -1,0 +1,18 @@
+# Two clicks on the same row, microseconds apart, open a rename with the
+# title selected. The gesture is real -- `App#double_click?` keys on the
+# row id and a 400ms `Time.instant` window, and nothing about the harness
+# is special-cased for it. No `expand-all` here: (100, 35) is the second
+# root, the same row `click-selects-second-root` picks with one click,
+# which is the point -- the first of these two clicks does exactly what
+# that scenario does, and only the second changes anything.
+#
+# `row 1 title` is the assertion that this has NOT been committed: the
+# tree still holds the old name while the field holds an editable copy of
+# it. A rename that wrote through on entry would pass every other check
+# here.
+mode Rename
+rename_text Second root note
+rename_select_all true
+rows 2
+selected 1
+row 1 title Second root note

@@ -181,20 +181,7 @@ module Burl
             end
           end
           if @mode == Mode::Rename && i == selected
-            bounds = Raylib::Rectangle.new(x: TEXT_X, y: y - 2, width: @tree_pane_width - 20, height: ROW_HEIGHT)
-            # raygui sizes its own text from a global style property, not
-            # from the font it was handed (`GuiSetFont` in raygui 4.0
-            # leaves `TEXT_SIZE` alone -- read out of the header, not
-            # assumed), and that default is 10px. Left alone, the rename
-            # box would be the one piece of text in the app ignoring the
-            # font size the settings panel controls -- barely noticeable
-            # with the old built-in bitmap font, which was 10px anyway,
-            # and glaring next to real 18px text. Set per draw rather
-            # than once at load because the user can change the size
-            # between any two frames.
-            Raygui.set_style(Raygui::Control::Default.value,
-              Raygui::DefaultProperty::TextSize.value, @settings.font_size)
-            Raygui.text_box(bounds, @rename_buffer.to_unsafe.as(Pointer(LibC::Char)), RENAME_BUFFER_SIZE, true)
+            draw_rename_field(y)
           else
             draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
           end
@@ -306,6 +293,50 @@ module Burl
       # used to be, which is why the settings panel (and now the File
       # dropdown) need no occlusion handling the way the file browser
       # does.
+      # The in-place rename editor over the selected row: a border, the
+      # title, a selection block behind it while the whole thing is still
+      # selected, and a caret.
+      #
+      # **No longer a `Raygui.text_box`.** It was one until double-click
+      # rename needed the title to arrive selected, and raygui's box has
+      # no way to express that -- it owns its own keyboard handling, does
+      # its editing inside its own draw call, and exposes neither a
+      # selection nor a caret position to set. `app_find.cr`'s
+      # `#draw_find_field` had already made exactly this argument and
+      # hand-rolled its own field for it; the comment there says "none of
+      # that applies to the rename row, which is why raygui is still
+      # right there," and that stopped being true the moment this row
+      # needed a selection. So it is drawn the way find's field is,
+      # sharing its constants rather than inventing a parallel set.
+      #
+      # Two things fall out that are worth more than the selection
+      # itself. Typing here now goes through `#type_char` like every
+      # other typed character in the app, so `"type:"` reaches this field
+      # and a render scenario can photograph a rename *in progress* --
+      # the old box could only ever be photographed pre-filled, which
+      # `#draw_find_field` calls out by name. And it is one raygui call
+      # site fewer (ticket #12).
+      private def draw_rename_field(y : Int32) : Nil
+        w = @tree_pane_width - TEXT_X - 10
+        Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
+        Raylib.draw_rectangle_lines(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+
+        text_x = TEXT_X + 4
+        text_w = measure_text(@rename_text, @settings.font_size)
+        # The selection is drawn *behind* the text and only as wide as
+        # the text: a full-width band would read as "this row is
+        # highlighted" (which every selected row already is) rather than
+        # "these characters are selected", and the difference between
+        # those two is the entire message this field has to get across
+        # before the user's next keystroke throws the title away.
+        if @rename_select_all && !@rename_text.empty?
+          Raylib.draw_rectangle(text_x, y - 1, text_w, ROW_HEIGHT - 2, HIGHLIGHT)
+        end
+        draw_text(@rename_text, text_x, y, @settings.font_size, Raylib::BLACK)
+        Raylib.draw_rectangle(text_x + text_w + 2, y,
+          FIND_CARET_W, @settings.font_size, FIND_CARET)
+      end
+
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)

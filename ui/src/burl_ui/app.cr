@@ -117,7 +117,27 @@ module Burl
       # would be a silent break of every one of them, not just a number.
       INITIAL_TREE_PANE_WIDTH = 380
       DIVIDER_GAP             =  20 # px between the divider and the body pane's left edge
-      RENAME_BUFFER_SIZE      = 256
+
+      # A title long enough that nothing real hits it, short enough that a
+      # held-down key cannot grow a row without bound. Replaces the old
+      # `RENAME_BUFFER_SIZE = 256`, which was a *C buffer* length that
+      # `Raygui.text_box` wrote into; the field is ours now (see
+      # `#draw_rename_field`) and holds a Crystal `String`, so this is a
+      # policy about titles rather than a fact about memory.
+      RENAME_MAX_CHARS = 255
+
+      # How close together two clicks on the same thing have to be to
+      # count as a double-click. 400ms is what desktop toolkits use (GTK
+      # and Qt both default to 400, Windows to 500) rather than anything
+      # measured here.
+      #
+      # There is deliberately no pixel-slop companion to this the way
+      # `DRAG_THRESHOLD_PX` might suggest: `#double_click?` keys on the
+      # *identity of the thing clicked* (a row id, a browser index), not
+      # on coordinates, so a second click 3px away is already the same
+      # click as far as this is concerned, and one that lands on the next
+      # row already is not -- which is the question, asked directly.
+      DOUBLE_CLICK_SECONDS = 0.4.seconds
 
       # Layout constants that don't depend on window size at all --
       # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
@@ -177,6 +197,15 @@ module Burl
 
       BACKGROUND = Raylib::RAYWHITE
       HIGHLIGHT  = Raylib::SKYBLUE
+      # The rename field's own fill: pure white against the page's
+      # off-white, the ordinary desktop convention for "this is a box you
+      # type into". Deliberately *not* `BACKGROUND` -- the field is drawn
+      # over the selected row's highlight, so painting it the page colour
+      # would leave the row being renamed looking less active than every
+      # other selected row in the app, and would break the render rule
+      # that asserts exactly that (`rules.cr`, "renaming row is visibly
+      # active"). Caught by that rule, not by looking.
+      RENAME_FIELD_BG = Raylib::WHITE
       # Drag-to-reparent visual (docs/design/mockups.html frame 3): the
       # insertion line and the drop-target parent's border. A distinct
       # colour from `HIGHLIGHT` on purpose -- a filled `SKYBLUE` band
@@ -198,7 +227,10 @@ module Burl
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
-      getter rename_buffer : Bytes
+      getter rename_text : String
+      getter rename_select_all : Bool
+      @last_click_token : String?
+      @last_click_at : Time::Instant
 
       # The database this App currently has open -- *the* one, not a copy
       # of whichever one it was handed at startup.
@@ -335,7 +367,21 @@ module Burl
 
       def initialize(@notes : Notes, @db : Database)
         @font = Raylib.get_font_default
-        @rename_buffer = Bytes.new(RENAME_BUFFER_SIZE, 0_u8)
+        # The rename field's whole state: the text being edited, and
+        # whether it is still entirely selected (see `#draw_rename_field`
+        # and `#rename_type_char`). A `String`, not the C `Bytes` buffer
+        # this used to be -- nothing writes into it from outside any more
+        # now that the field is drawn by hand rather than by raygui.
+        @rename_text = ""
+        @rename_select_all = false
+        # `#double_click?`'s two-field memory. A monotonic instant rather
+        # than a frame counter, so the window is a real 400ms regardless
+        # of frame rate. The initial reading is never compared against
+        # anything -- the first click of a session pairs with a nil
+        # token and loses on that alone -- it just has to be *a*
+        # `Time::Instant`, which has no zero value to reach for.
+        @last_click_token = nil
+        @last_click_at = Time.instant
 
         # --- placeholders, immediately replaced by `reset_to!` below ---
         #
@@ -677,10 +723,52 @@ module Burl
       # nowhere yet to write the file it belongs to.
       def save_now! : Nil
         flush_body! if @body_autosaver.dirty?
-        return unless db_on_disk?
+        # A session with nowhere to write is not a save that fails, it is
+        # a save that has not been told where to go yet -- so ask, rather
+        # than return silently as this did until now. That silence was
+        # the whole of "saving doesn't work": Ctrl+S on a session
+        # launched with no path did nothing, said nothing, and left a
+        # footer reading `unsaved -- never written` that the user had
+        # every reason to read as a bug.
+        #
+        # This is the standard desktop contract (Save on an untitled
+        # document opens Save As), and it is reachable from the keyboard
+        # alone, which matters: Ctrl+S is the gesture people use, and
+        # before this the only way out of an in-memory session was a menu
+        # entry that did not exist.
+        unless db_on_disk?
+          @actions["save-as"].call
+          return
+        end
         @db.save
         @tail_autosaver.saved
         @saving = false
+      end
+
+      # Write this session to `path` and then *continue in it* -- the
+      # verb an in-memory session needs to become a file-backed one.
+      #
+      # Built entirely out of two already-verified paths rather than a
+      # third write routine: `Database#save_copy_to` produces a complete
+      # `.burl` at the new path (VACUUM INTO plus the ADR-0011 lean
+      # tail), and `#open_database!` then adopts it exactly the way "Open
+      # database..." adopts any other file -- closing the old handle,
+      # rebuilding `Notes`/`Attachments`/the tree, resetting the mode.
+      # The alternative, teaching `Database` to re-point `@path` at a new
+      # file underneath a live connection, would be a genuinely new and
+      # much sharper thing to get right, for no behaviour this does not
+      # already have.
+      #
+      # `flush_body!` first for the reason `#confirm_browse_destination`
+      # states: by the time this runs the mode is `FileBrowser`, so a
+      # `@mode == Mode::EditBody` check would never fire and the copy
+      # would be missing whatever was typed just before the menu opened.
+      # (`#open_database!` flushes too, but that is one flush *after* the
+      # copy is written -- far too late to be in it.)
+      def save_as!(path : String) : Nil
+        flush_body! if @body_autosaver.dirty?
+        @db.save_copy_to(path)
+        open_database!(path)
       end
 
       # Everything that has to happen before the process exits, moved out
@@ -860,13 +948,17 @@ module Burl
           "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
           "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
 
+          # Entering a rename selects the whole title, so the first thing
+          # typed replaces it. That is what makes rename-then-retype one
+          # gesture instead of "rename, then clear it yourself" -- the
+          # overwhelmingly common case is a new name, not an edit to the
+          # old one, and the rare edit costs one End or Left to reach.
+          # `#rename_type_char` and `#update_rename` own what clears it.
           "rename" => ->{
             if row = @tree.selected_row
               @mode = Mode::Rename
-              @rename_buffer.fill(0_u8)
-              title_bytes = row.item.title.to_slice
-              copy_len = Math.min(title_bytes.size, RENAME_BUFFER_SIZE - 1)
-              title_bytes[0, copy_len].copy_to(@rename_buffer)
+              @rename_text = row.item.title
+              @rename_select_all = true
             end
             nil
           },
@@ -1102,6 +1194,15 @@ module Burl
             open_file_browser!(BrowsePurpose::NewDatabase)
             nil
           },
+          # "Save as...": give this session a file and keep working in
+          # it. Distinct from `"save-copy"` directly below, which
+          # snapshots and leaves the session where it was --
+          # `BrowsePurpose::SaveAs` says why both exist.
+          "save-as" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::SaveAs)
+            nil
+          },
           "save-copy" => ->{
             @file_menu.close
             open_file_browser!(BrowsePurpose::SaveCopy)
@@ -1332,9 +1433,55 @@ module Burl
         marker_column_width = (row.depth + 1) * 2 * 8 # "  " per depth + the marker glyph, ~8px/char
         if row.has_children && px < marker_column_width
           @tree.toggle_expand(row.item.id)
+          # A second click on the expand marker is a second *toggle*, not
+          # a rename -- so it must not leave a token behind that the next
+          # click on the row's text could pair with. Cleared rather than
+          # left alone: expand, collapse, then click the label should
+          # select, not rename.
+          @last_click_token = nil
         else
           @tree.select_index(row_index)
+          # Double-click to rename, with the title selected. Decided here
+          # rather than in `#handle_tree_mouse` so that it sits on the
+          # one path a click actually resolves to a row through -- the
+          # real mouse and `#run_script`'s `"click:x:y"` both arrive
+          # here, which is what lets a render scenario click twice and
+          # get a rename (see `#double_click?`).
+          @actions["rename"].call if double_click?("row:#{row.item.id}")
         end
+      end
+
+      # Does this click on `token` complete a double-click?
+      #
+      # One helper for both places that need the gesture -- the tree
+      # (double-click to rename) and the file browser (double-click to
+      # enter a directory) -- because "was this the second click on the
+      # same thing, soon enough" is one question, and two copies of it
+      # would be two things to keep in step.
+      #
+      # `token` is the identity of what was clicked, not a position:
+      # `"row:17"`, `"browse:3"`. That is what makes this correct without
+      # a pixel threshold (see `DOUBLE_CLICK_SECONDS`) and what keeps the
+      # two callers from colliding -- a click in the browser cannot arm a
+      # rename in the tree behind it.
+      #
+      # Clearing the token on a hit is what stops a triple click being
+      # two double-clicks: the third click starts a fresh pair rather
+      # than firing again against the second.
+      #
+      # `Time.instant` (Crystal's monotonic clock -- `Time.monotonic` is
+      # the deprecated spelling), not `Raylib.get_time`: this has to give the
+      # same answer under `#run_script`, which replays steps before the
+      # first frame exists and therefore before raylib's clock has
+      # meaningfully started. Two scripted clicks land microseconds
+      # apart, so `"click:x:y"` twice in a row *is* a double-click, which
+      # is exactly why the render scenarios need no special primitive.
+      private def double_click?(token : String) : Bool
+        now = Time.instant
+        hit = @last_click_token == token && (now - @last_click_at) <= DOUBLE_CLICK_SECONDS
+        @last_click_token = hit ? nil : token
+        @last_click_at = now
+        hit
       end
 
       # The id of whichever tree row sits under (`px`, `py`), or nil off
@@ -1795,17 +1942,73 @@ module Burl
         end
       end
 
+      # One typed character into the rename field. Public and routed
+      # through `#type_char` (app_body.cr) like every other typed
+      # character in this app, so `#run_script`'s `"type:"` reaches the
+      # rename row exactly the way it already reaches the body editor and
+      # the find query -- something the raygui text box this replaced
+      # could never offer (`app_find.cr#draw_find_field` documents why).
+      def rename_type_char(ch : Char) : Nil
+        # The select-all state is spent by the first character, and
+        # spending it means *replacing*, which is the entire point of
+        # selecting on entry.
+        if @rename_select_all
+          @rename_text = ""
+          @rename_select_all = false
+        end
+        return if @rename_text.size >= RENAME_MAX_CHARS
+        @rename_text += ch
+      end
+
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          # rename_buffer is a fixed-capacity, null-padded C string
-          # buffer that GuiTextBox edits in place -- String.new stops at
-          # the first NUL.
-          title = String.new(@rename_buffer.to_unsafe.as(Pointer(UInt8)))
+          # An all-whitespace title is as unusable as an empty one and
+          # arrives the same way (select-all, space, Enter), so both are
+          # refused by the same guard -- refused as in "keep the old
+          # title", not as in an error: there is nothing to tell the user
+          # that the row still showing its name does not already say.
+          title = @rename_text.strip
           @ctl.rename_selected(title) unless title.empty?
           @tail_autosaver.edited
           @mode = Mode::Tree
-        elsif Raylib::KeyboardKey::Escape.pressed?
+          return
+        end
+
+        if Raylib::KeyboardKey::Escape.pressed?
           @mode = Mode::Tree
+          return
+        end
+
+        if Raylib::KeyboardKey::Backspace.pressed?
+          # Backspace over a full selection clears it, the same as
+          # everywhere else with a selection: it deletes what is
+          # selected, which happens to be everything.
+          if @rename_select_all
+            @rename_text = ""
+            @rename_select_all = false
+          else
+            @rename_text = @rename_text[0...-1] unless @rename_text.empty?
+          end
+        end
+
+        # Any deliberate move of the caret drops the selection without
+        # destroying anything -- this is the escape hatch for "I wanted
+        # to edit the existing name, not replace it." Left/Home go to the
+        # start conceptually and Right/End to the end, but with no caret
+        # position to track (this field only ever appends) both simply
+        # mean "keep the text, stop having it selected."
+        if Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed? ||
+           Raylib::KeyboardKey::Home.pressed? || Raylib::KeyboardKey::End.pressed?
+          @rename_select_all = false
+        end
+
+        # Same `GetCharPressed` drain, and the same Ctrl guard for the
+        # same reason, as `#update_find` and `#update_edit_body`: a chord
+        # is not text.
+        unless @ctrl_down.call
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
         end
       end
 

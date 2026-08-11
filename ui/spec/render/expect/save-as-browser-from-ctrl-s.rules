@@ -1,0 +1,8 @@
+# The mode is the assertion: Save (Ctrl+S) on a database with no file
+# behind it lands in the file browser rather than in a silent no-op.
+# `footer_file` still says the session is in-memory, which is what makes
+# this the interesting frame -- nothing has been written yet, the user
+# has merely been asked where.
+mode FileBrowser
+footer_file no file - in-memory
+footer_save unsaved -- never written

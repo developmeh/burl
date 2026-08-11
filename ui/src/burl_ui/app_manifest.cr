@@ -222,6 +222,21 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
+            # The rename field's model-side state. Both fields matter and
+            # neither is visible to a golden with any confidence:
+            # `rename_text` is what will be committed on Enter (the row's
+            # own `title` is still the *old* name until then, which is
+            # exactly the distinction worth being able to assert), and
+            # `rename_select_all` is the difference between "the next
+            # keystroke edits this" and "the next keystroke throws it
+            # away" -- a difference a pixel diff can only see as a
+            # coloured rectangle it has no way to interpret.
+            #
+            # Empty and false outside `Mode::Rename`, rather than
+            # omitted: a rule that names them in the wrong mode should
+            # fail on the value, not on a missing key.
+            j.field "rename_text", @mode == Mode::Rename ? @rename_text : ""
+            j.field "rename_select_all", @mode == Mode::Rename && @rename_select_all
             j.field "selected", @tree.selected
             j.field "rows" do
               j.array do

@@ -1,0 +1,14 @@
+# Two clicks on the expand marker are two toggles, not a rename: the
+# first expands the first root, the second collapses it again, so the
+# projection is back where it started at two roots.
+#
+# `mode Tree` is the real assertion. `#handle_tree_click` clears the
+# double-click token on the marker branch precisely so a second click
+# there cannot pair into a rename, and so a later click on the row's
+# *text* starts a fresh pair rather than completing this one. Without
+# that clear this frame would be in `Rename` over row 0.
+mode Tree
+rename_text none
+rename_select_all false
+rows 2
+selected 0

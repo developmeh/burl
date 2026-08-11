@@ -169,6 +169,11 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The rename field's model side: what it holds, and whether all of it
+  # is still selected. Empty/false for a manifest that predates
+  # double-click rename, and for every frame not in `Mode::Rename`.
+  getter rename_text : String
+  getter rename_select_all : Bool
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -193,6 +198,8 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    @rename_text = j["rename_text"]?.try(&.as_s) || ""
+    @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -361,9 +368,14 @@ class Rules
       # where a label should be, and the tofu case where a missing font
       # rasterises every glyph as a filled box.
       #
-      # Skipped for a row being renamed: that row is a raygui GuiTextBox,
-      # which legitimately paints its own filled background, so the
-      # "looks like text" shape does not apply to it. Applied to a
+      # Skipped for a row being renamed: that row is a text field
+      # (`App#draw_rename_field`), which legitimately paints a filled
+      # background, and while the title is still fully selected a filled
+      # selection block behind the glyphs on top of that -- so the "looks
+      # like text" shape does not apply to it. Still skipped now that the
+      # field is drawn by hand rather than by raygui, for the same
+      # reason, which is about what a text input looks like rather than
+      # about who drew it. Applied to a
       # dragged row same as ordinary text -- `row_background` already
       # accounts for it not being filled, so real glyphs on a plain
       # background should measure the same either way.
@@ -406,12 +418,17 @@ class Rules
       x, y, w, h = row.band_bbox
       actual = f.most_common(x, y, w, h)
       if row.rendered_as == "text_box"
-        # A row being renamed has raygui's text box drawn over the
-        # selection band, painting it raygui's own focused colour. The
-        # band is still unmistakably "the active row", just not our
-        # highlight, so assert that it is *some* deliberate colour
-        # rather than the page background, and leave the exact shade to
-        # raygui's theme.
+        # A row being renamed has a text field drawn over the selection
+        # band, painting it the field's own fill (`RENAME_FIELD_BG`) or,
+        # for a long enough title, mostly the selection block. The band
+        # is still unmistakably "the active row", just not our highlight,
+        # so assert that it is *some* deliberate colour rather than the
+        # page background and leave which one to the title's length.
+        #
+        # This is the rule that caught `RENAME_FIELD_BG` needing to exist
+        # at all: the hand-rolled field's first version filled itself
+        # with `BACKGROUND`, which is a row that reads as *less* active
+        # than an ordinary selected one, and this check is what said so.
         check "renaming row #{row.index} is visibly active (band is #{actual}, not background)" do
           actual != m.background
         end
@@ -562,6 +579,22 @@ class Rules
         want = parts[1]
         check "expected mode #{want}, got #{@manifest.mode}" do
           @manifest.mode == want
+        end
+      when "rename_text"
+        # Rest of line unquoted, and "none" for the empty field, the same
+        # convention `row N title` and `body_text` use.
+        want_text = line.split(' ', 2)[1]? || ""
+        want_text = "" if want_text == "none"
+        check "expected rename field #{want_text.inspect}, got #{@manifest.rename_text.inspect}" do
+          @manifest.rename_text == want_text
+        end
+      when "rename_select_all"
+        # The assertion that a golden cannot make: a coloured rectangle
+        # behind the title is a fact about pixels, "the next keystroke
+        # replaces this" is a fact about the model.
+        want_flag = parts[1] == "true"
+        check "expected rename_select_all #{want_flag}, got #{@manifest.rename_select_all}" do
+          @manifest.rename_select_all == want_flag
         end
       when "body_text"
         # Rest of line, unquoted, so a body may contain spaces -- same

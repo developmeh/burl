@@ -67,14 +67,22 @@ module Burl
         # previous five purposes needed.
         AttachFile
 
-        # Which files this purpose's browser lists. Exhaustive, so a
-        # seventh purpose fails to compile here rather than silently
+        # "Save as...": write the session here *and keep working in it*,
+        # which is the whole difference from `SaveCopy` beside it. An
+        # in-memory session (launched with no path) had no way to become
+        # a file-backed one before this existed, so Ctrl+S silently did
+        # nothing and "Save a copy..." snapshotted a session that then
+        # went on diverging from the snapshot.
+        SaveAs
+
+        # Which files this purpose's browser lists. Exhaustive, so an
+        # eighth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
         def listing : FileBrowser::Listing
           case self
           in OpenDatabase then FileBrowser::Listing::Databases
           in AttachFile   then FileBrowser::Listing::AnyFile
-          in NewDatabase, SaveCopy, ExportSql, ExportMarkdown
+          in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown
             FileBrowser::Listing::Directories
           end
         end
@@ -124,7 +132,7 @@ module Burl
       # hardcoded "Open" so that the "Attach file" panel does not tell
       # the user to press a button that is not there.
       def self.file_browser_hint(verb : String) : String
-        "Enter or #{verb} to choose, Esc to cancel"
+        "Double-click, Enter or #{verb} to choose, Esc to cancel"
       end
 
       # True between "this frame's browser window was built" and "it was
@@ -173,6 +181,7 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
+          RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
           RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
@@ -247,6 +256,7 @@ module Burl
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
         in BrowsePurpose::NewDatabase    then "New database"
         in BrowsePurpose::SaveCopy       then "Save a copy"
+        in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
         in BrowsePurpose::AttachFile     then "Attach file"
@@ -261,6 +271,7 @@ module Burl
         in BrowsePurpose::OpenDatabase   then "Open"
         in BrowsePurpose::NewDatabase    then "Create"
         in BrowsePurpose::SaveCopy       then "Save copy"
+        in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
         in BrowsePurpose::AttachFile     then "Attach"
@@ -281,6 +292,12 @@ module Burl
         in BrowsePurpose::AttachFile     then nil
         in BrowsePurpose::NewDatabase    then {"untitled", FileBrowser::EXTENSION}
         in BrowsePurpose::SaveCopy       then {"#{base}-copy", FileBrowser::EXTENSION}
+        # No `-copy` suffix, unlike `SaveCopy` directly above: this is
+        # the session getting its real name, and for the case that
+        # motivates it (a never-saved session, whose `@db.path` is
+        # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
+        # exactly the right proposal, "untitled".
+        in BrowsePurpose::SaveAs         then {base, FileBrowser::EXTENSION}
         in BrowsePurpose::ExportSql      then {base, ".sql"}
         # A directory, not a file: "Export Markdown" writes one `.md`
         # per note (`Database#export_markdown`), so the thing being
@@ -323,7 +340,11 @@ module Burl
         hint = App.file_browser_hint(browse_confirm_label)
         return hint unless @browse_purpose.destination?
         return hint unless path = destination_path
-        "writes #{File.basename(path)} here; Enter opens a folder"
+        # "Double-click" first and "Enter" second, now that both work:
+        # the mouse is what someone looking at a list of folders reaches
+        # for, and a hint that names only the keyboard is why the
+        # keyboard was the only way in for as long as it was.
+        "writes #{File.basename(path)} here; double-click or Enter opens a folder"
       end
 
       # Confirms whatever the browser has selected: a directory just
@@ -364,6 +385,7 @@ module Burl
             # -- so this is the one that has to put the mode back itself.
             @mode = Mode::Tree
           in BrowsePurpose::NewDatabase, BrowsePurpose::SaveCopy,
+             BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown
             return
           end
@@ -400,6 +422,7 @@ module Burl
           in BrowsePurpose::OpenDatabase   then return
           in BrowsePurpose::NewDatabase    then new_database!(path)
           in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)
+          in BrowsePurpose::SaveAs         then save_as!(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
           # Guarded out by the `destination?` check above; spelled here
@@ -511,6 +534,7 @@ module Burl
 
         confirm_clicked = false
         cancel_clicked = false
+        activate_after_frame = false
         if Nuklear.nk_begin(ctx, browse_title, bounds, flags.value)
           # The scrollable list. `nk_group_end` only when `nk_group_begin`
           # returned true -- see the pairing note in `nuklear.cr`.
@@ -525,6 +549,20 @@ module Burl
               row_selected = i == browser.selected
               if Nuklear.nk_selectable_label(ctx, entry_label(entry), Nuklear::TEXT_LEFT.value, pointerof(row_selected))
                 browser.select_index(i)
+                # Double-click does what Enter does -- enter the
+                # directory, or act on the file. Keyboard-only
+                # activation was the gap: the list looks exactly like
+                # every file dialog the user has ever double-clicked in,
+                # and Enter is not discoverable from looking at one.
+                #
+                # *Deferred* rather than called here, and that is not
+                # tidiness: activating navigates, which replaces
+                # `browser.entries` while this loop is iterating it and
+                # while Nuklear is still building rows for the directory
+                # we just left. The whole panel would be describing a
+                # directory that is no longer open. Recorded now,
+                # performed after `nk_end` below.
+                activate_after_frame = true if double_click?("browse:#{i}")
               end
             end
             Nuklear.nk_group_end(ctx)
@@ -548,6 +586,13 @@ module Burl
           @actions["escape"].call
         elsif confirm_clicked
           @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
+        elsif activate_after_frame
+          # The deferred half of double-click (see the loop above).
+          # `"browse-open"`, not `#activate_browser_selection` directly,
+          # so this lands on the same action the Enter key and a scripted
+          # step already go through -- the one-router rule the rest of
+          # this file follows.
+          @actions["browse-open"].call
         end
       end
 

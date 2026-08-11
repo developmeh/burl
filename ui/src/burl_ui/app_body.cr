@@ -107,6 +107,7 @@ module Burl
         case @mode
         when Mode::EditBody then @body_editor.insert_char(ch)
         when Mode::Find     then find_type_char(ch)
+        when Mode::Rename   then rename_type_char(ch)
         end
       end
 

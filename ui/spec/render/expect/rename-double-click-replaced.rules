@@ -1,0 +1,18 @@
+# The point of arriving selected: seven characters of `type:` replace the
+# whole title rather than appending to it. `rename_text` being exactly
+# "Renamed" -- not "Second root noteRenamed" -- is the assertion, and it
+# is one no golden could make on its own, since both strings draw as
+# "some dark glyphs in a white box".
+#
+# `rename_select_all false` because the first character spends it: the
+# following six must extend what the first one left, not each clear the
+# field in turn. A `#rename_type_char` that cleared unconditionally would
+# leave "d" here and still look plausible in the image.
+#
+# The row's title is *still* the old one. Enter commits; typing does not.
+mode Rename
+rename_text Renamed
+rename_select_all false
+rows 2
+selected 1
+row 1 title Second root note
