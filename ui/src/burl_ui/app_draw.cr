@@ -237,12 +237,22 @@ module Burl
         # 2026-08-10 in docs/design/0001-ui-overview.md for why a
         # deliberately narrow version of this is worth doing at all.
         #
+        # `!= Mode::EditBody`, not `== Mode::Tree`: the body pane keeps
+        # showing behind every later-landing overlay too (the right-click
+        # menu, Settings, the File menu, the "Open database" browser) --
+        # none of those put a caret in the body, so "not actively
+        # editing" is the real condition, and `== Mode::Tree` alone missed
+        # every mode added after this was written. Caught by
+        # `context-menu-open`'s own golden: right-clicking a todo.txt
+        # note's row selected it, and the body pane fell back to raw
+        # source underneath the menu instead of showing the checkboxes.
+        #
         # An empty structural result (an empty body, or one that parses
         # to nothing drawable) falls through rather than drawing zero
         # lines: the render harness asserts every declared body region
         # reports at least one wrapped line, and the plain path already
         # renders an empty body correctly.
-        if @mode == Mode::Tree
+        if @mode != Mode::EditBody
           structured = case @tree.selected_row.try(&.item.format)
                        when "markdown" then markdown_lines(@body_editor.text)
                        when "todotxt"  then todotxt_lines(@body_editor.text)
