@@ -172,6 +172,11 @@
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
         LD_LIBRARY_PATH = glLibPath;
+        # Same ibus/XIM fix `packages.burl-ui`'s wrapper applies -- see
+        # the long comment there. A `crystal run` from this devShell is
+        # exactly as real-input-facing as the packaged binary, so it
+        # needs the same fix, not just the packaged path.
+        LC_ALL = "C";
       });
 
       packages.burl-ui = pkgs.stdenv.mkDerivation {
@@ -185,16 +190,44 @@
           ${vendorShards}
           crystal build src/ui.cr -o burl-ui --release
         '';
-        # `--prefix`, not `--set`: on NixOS the wrapper must not shadow a
-        # system driver the user actually has, so /run/opengl-driver/lib
-        # stays ahead of our mesa fallback, and anything the caller
-        # already had on LD_LIBRARY_PATH stays ahead of both.
+        # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the
+        # wrapper must not shadow a system driver the user actually has,
+        # so /run/opengl-driver/lib stays ahead of our mesa fallback, and
+        # anything the caller already had on LD_LIBRARY_PATH stays ahead
+        # of both.
+        #
+        # LC_ALL=C is `--set`, deliberately unconditional: found by
+        # actually driving the running app with real X11 input (xdotool),
+        # not by reading anything -- every keystroke was silently
+        # swallowed, with the window correctly focused and the X server
+        # correctly delivering the KeyPress event (confirmed with
+        # `xtrace`), whenever the desktop's XMODIFIERS points at a
+        # running `ibus` and the process locale is UTF-8-capable. GLFW's
+        # X11 backend (src/external/glfw/src/x11_init.c) promotes the
+        # process from the default "C" locale to whatever the
+        # environment specifies specifically so XIM can compose Unicode
+        # text -- and once that succeeds, every key event routes through
+        # `ibus`'s XIM server (confirmed in the xtrace log: a
+        # `_XIM_PROTOCOL` ClientMessage sent right after each KeyPress),
+        # which in this environment never forwards it back. `LC_ALL=C`
+        # keeps `XSupportsLocale()` false, so GLFW never opens an XIM
+        # connection at all and every key reaches `_glfwInputKey`
+        # directly instead. The narrower `LC_CTYPE=C` was tried first and
+        # does not work here -- Crystal's own runtime startup resolves
+        # the process locale before GLFW's check runs, undoing a
+        # category-scoped override; only forcing the full `LC_ALL` holds.
+        # burl doesn't currently have any feature that benefits from a
+        # non-C locale (Crystal's own string/Unicode handling doesn't
+        # consult the C locale at all), so this is a pure fix with no
+        # known downside, not a tradeoff -- if that changes, revisit
+        # rather than assume.
         installPhase = ''
           mkdir -p $out/bin
           cp burl-ui $out/bin/
         '' + lib.optionalString isLinux ''
           wrapProgram $out/bin/burl-ui \
-            --prefix LD_LIBRARY_PATH : "${glLibPath}"
+            --prefix LD_LIBRARY_PATH : "${glLibPath}" \
+            --set LC_ALL C
         '';
       };
 

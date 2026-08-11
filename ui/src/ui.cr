@@ -106,6 +106,20 @@ Raylib.set_target_fps(60)
 # conservative rather than a measured minimum.
 Raylib.set_window_min_size(500, 300)
 
+# raylib's default exit key is Escape (`SetExitKey` is never called
+# otherwise) -- silently fighting docs/design/0003-ui-patterns.md's
+# "Esc always returns to the tree with the previous selection intact,"
+# since every Escape press was *also* arming a real window close
+# underneath whatever `App#build_actions`' own `"escape"` entry did.
+# `BURL_UI_SCRIPT`'s `"escape"` step calls that action directly and
+# never touches raylib's key callback at all, so no render scenario --
+# and nothing short of a real keypress -- could ever have caught this.
+# Found by actually driving the running app with real X11 input
+# (`xdotool`), not by reading anything: pressing Escape from the body
+# editor correctly closed it back to Tree mode for one frame, then the
+# whole process exited before the next frame ever drew.
+Raylib.set_exit_key(Raylib::KeyboardKey::Null)
+
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
 # without an interactive user -- see Burl::UI::App#run_script.
