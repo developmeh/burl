@@ -28,6 +28,30 @@ PGlite's Postgres fork onto 19, its SQL/PGQ findings, and a native-
 `libpglite` investigation — kept around as an option, not wired into the
 shipping build.
 
+## Where work is tracked
+
+Open work — features, bugs, follow-ups — lives on the sr.ht todo tracker at
+[todo.sr.ht/~ninjapanzer/burl](https://todo.sr.ht/~ninjapanzer/burl), driven
+with the [`hut`](https://sr.ht/~emersion/hut/) CLI:
+
+    hut todo ticket list -t burl              # what's open
+    hut todo ticket show -t burl 3            # one ticket
+    hut todo ticket create -t burl            # stdin: subject line, then Markdown body
+    hut todo ticket update-status -t burl 3   # resolve / reopen
+
+The split between the three docs, so nothing gets recorded twice:
+
+| Where | What belongs there |
+|-------|--------------------|
+| the tracker | what is *left to do*, one ticket per landable unit |
+| [`HANDOFF.md`](HANDOFF.md) | what *happened* and why — the state of the build, verified facts, gotchas |
+| [`docs/adr/`](docs/adr/) | decisions with consequences future work has to live with |
+
+Work that is deliberately out of scope stays in `HANDOFF.md` rather than
+becoming a ticket — an open ticket claims something is pending. Close
+tickets as part of the commit that lands them, and reference the ticket
+number in the commit message.
+
 ## Why decisions were made the way they were
 
 [`docs/adr/`](docs/adr/) holds the architecture decision records — the

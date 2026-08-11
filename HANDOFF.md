@@ -571,81 +571,41 @@ anything a compiler can't check.
 
 ## Next
 
-In rough priority order:
+**Open work lives on the sr.ht tracker now, not in this file.** As of
+2026-08-11 the backlog this section used to carry is
+[todo.sr.ht/~ninjapanzer/burl](https://todo.sr.ht/~ninjapanzer/burl),
+driven with `hut todo ticket list -t burl`. See README's "Where work is
+tracked" for the convention. This file keeps *how things came to be the
+way they are*; the tracker keeps *what is left*. When they disagree about
+what's next, the tracker wins.
 
-1. **D5 — attachments.** Still the natural next backend+UI item per
-   docs/design/0001-ui-overview.md §6, and now has a concrete UI target
-   waiting for it: `app_context_pane.cr`'s ATTACHMENTS section is already
-   built and already draws a correct `(none)` for every note, on purpose
-   — `#draw_context_section` takes the titles it should show, so this
-   lands as a query, not a layout change. `backend/db/save_perf_bench.cr`
-   still pokes `sqlar`/`files`/`file_chunks`/`note_files` directly with
-   raw SQL because no Crystal API exists yet — that's the actual scope (a
-   `Burl::Attachments`-shaped class, then wire the section, then the
-   settings panel's embed-default/link-above-threshold rows, which were
-   deliberately left off `app_settings.cr` until this exists).
-2. **D7 — links.** Nothing writes a `ref` row into `links` yet (the
-   table's fully readable — `#backlinks`/`#tagged_with`/
-   `#symlink_children` all exist and `#backlinks` already backs the
-   CONTEXT column) — this is wikilink (`[[...]]`) extraction from a
-   note's body on save, which unlocks LINKS OUT (also already built,
-   also already correctly empty), clickable in-body links, Ctrl-Enter/
-   Alt-Left follow/back, and the settings panel's "show link targets"
-   row (also deliberately absent until this exists). Bigger than D5 —
-   touches the editor, not just a new backend class.
-3. **Format-switching UI.** `notes.format` (plain/markdown/todotxt/
-   richtext) and `Notes#set_format` exist; nothing user-facing lets
-   someone actually change a note's format yet. A natural context-menu or
-   settings-panel addition — and, for richtext specifically, the only way
-   to reach one today is `demo_seed.cr`'s fixture or a direct
-   `Notes#create(format: "richtext")`/`set_format` call.
-4. **Rich-text polish.** The toolbar (`ui/src/burl_ui/app_rich_text.cr`) is
-   deliberately minimal (bold/italic/two colour swatches, no way to clear a
-   style once set, no body-selection highlight drawn so it's not obvious
-   what you're about to bold) and multi-cursor edits to a richtext note lose
-   formatting in the edited region rather than corrupting it — all stated
-   v1 gaps, not oversights. A real colour picker, a "clear formatting"
-   verb, drawing `TextEditor`'s selection ranges (pre-existing gap, not
-   richtext-specific), and closing the multi-cursor gap are the natural
-   follow-ups.
-5. **A real menu-bar row.** F10 still opens the system menu with no
-   clickable label anywhere — the dropdown is already position-
-   independent (`PopupMenu#open_at`, and now anchored off the footer's
-   `☰` button rather than a fixed top-left point), so this is "add a
-   second caller for `"file-menu"` from a clickable label," not a
-   rewrite. Lower priority now that the footer's `☰` button gives the
-   mouse a real, discoverable way in — this closes the keyboard-only gap
-   more than a missing feature.
-6. **A theme system.** The settings panel's mockup has an Appearance/
-   Theme row; nothing backs it (`app_settings.cr` omits the row entirely
-   rather than shipping an inert dropdown, matching the same call D5/D7's
-   rows got). One hardcoded raygui style plus scattered `Raylib::Color`
-   constants today — a real initiative to thread a colour scheme through
-   every draw call site, not a quick add.
-7. **A full `raylib-widgets` → Nuklear migration** remains explicitly OUT
-   of scope (`TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`
-   all stay as they are; Nuklear backs the context menu and the file
-   browser only). Every Nuklear surface is still a modal overlay and
-   every `raylib-widgets` one is still the persistent tree/body/chrome,
-   so the boundary remains natural — revisit only if that stops being
-   true.
-8. **Import myBase `.nyf`.** A proprietary binary format parser and its
-   own initiative — deliberately not a menu entry at all (see
-   `app_file_menu.cr`'s own note: a greyed-out row promising it would be
-   a claim this build can't keep).
-9. Smaller open items: soft-wrap-aware Home/End in `TextEditor` (currently
-   logical-line only, documented as a simplification, not a bug); a real
-   OS clipboard (`TextEditor#copy`/`cut`/`paste` use an in-process buffer
-   today — wiring `SetClipboardText`/`GetClipboardText` is `ui.cr`'s job,
-   not `TextEditor`'s); links-aware undo (`EditController#delete_selected`'s
-   undo restores deleted notes but not `links` rows referencing them —
-   natural to close once D7 exists); "Open recent" (needs a small
-   persisted recent-paths list that doesn't exist yet — the menu entry
-   itself was left off `app_file_menu.cr`'s entry list for exactly this
-   reason).
+The seeded backlog, roughly in priority order — ticket numbers are stable,
+the order isn't:
 
-D8 (export beyond the SQL/Markdown this batch already shipped) follows
-after D5/D7.
+- **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
+  remaining item: it touches the editor, not just a new backend class.
+- **#2 format-switching UI**, **#3 rich-text polish**, **#4 a real
+  menu-bar row** — each small, each independently landable.
+- **#5 a theme system** — a real initiative, not a quick add.
+- **#6 D8 export (PDF/HTML)**, sequenced after D7 so exported bodies can
+  carry resolved links. **#7 import myBase `.nyf`.**
+- **#8–#11** the smaller carried-over items: OS clipboard, soft-wrap-aware
+  Home/End, links-aware undo (blocked on D7), "Open recent".
+
+**D5 — attachments is done** (merged 2026-08-11, commits `40e1055`
+through `d5e18f1`): `Burl::Attachments` over all three storage shapes,
+the settings threshold row, the CONTEXT column's real list, and add/open/
+remove interaction in `ui/src/burl_ui/app_attachments.cr`. It is not a
+ticket because it never became one — it landed the session this tracker
+was created.
+
+One thing deliberately *not* ticketed, because a ticket would imply it is
+pending: **a full `raylib-widgets` → Nuklear migration remains explicitly
+out of scope.** `TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`
+all stay as they are; Nuklear backs the context menu and the file browser
+only. Every Nuklear surface is still a modal overlay and every
+`raylib-widgets` one is still the persistent tree/body/chrome, so the
+boundary remains natural — revisit only if that stops being true.
 
 ## Verified facts to carry forward (don't re-derive)
 
