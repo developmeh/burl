@@ -109,25 +109,62 @@
         rev = "271a1314a6c64e6c3d98942a39bf1b3e8326b190"; # v0.23.0
         hash = "sha256-Tg3E99bFKI3dgBfWdz2x6rGgyweB9KE/bGGVnAJvrqk=";
       };
+      # Crystal bindings to GitHub's cmark-gfm (markdown parsing, see
+      # ui/src/burl_ui/markdown.cr). Pinned to v0.1.3's commit — the tag
+      # ui/shard.lock resolved to.
+      #
+      # This one needs a step the other four don't. Its shard.yml declares
+      # a `postinstall: cd ext && make`, and that Makefile *git-clones*
+      # cmark-gfm and cmake-builds it, which a nix build sandbox can no
+      # more do than it can run `shards install`. The binding's
+      # `@[Link(ldflags: "…/ext/libcmark-gfm-extensions.a …/ext/libcmark-gfm.a")]`
+      # then wants exactly those two archives to exist. So rather than
+      # rebuild the C library, `vendorShards` drops nixpkgs' already-built
+      # ones into the path the binding names — see below.
+      cmark-gfm-src = pkgs.fetchFromGitHub {
+        owner = "amauryt";
+        repo = "cr-cmark-gfm";
+        rev = "a1dddcf35252c82b2fe55239ab198ad8239e8a33"; # v0.1.3
+        hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
+      };
+      # The two static archives the binding links, taken from nixpkgs'
+      # prebuilt `cmark-gfm` — the simple `crystal-sqlite3` precedent
+      # (link a real library nixpkgs already ships), not the `raygui-lib`
+      # one below (compile a header-only library ourselves because nixpkgs
+      # ships no artifact at all). nixpkgs' cmark-gfm is 0.29.0.gfm.13
+      # against the shard's declared 0.29.0.gfm.8: same 0.29.0 CommonMark
+      # base, same C API, later GFM patch level. Verified by building and
+      # running against it, not assumed.
+      vendorCmarkArchives = ''
+        chmod -R u+w lib/cmark
+        mkdir -p lib/cmark/ext
+        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/
+        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
+      '';
       # backend/ and raylib-widgets/, as the shard.yml `path:` dependencies
       # expect — a plain directory copy, nothing to fetch. ADR-0012
       # flagged backend/'s as the one thing its packaging note didn't
       # resolve ahead of time; this is that resolution, now covering both
       # path deps the same way.
       #
-      # All five land in ui/'s own top-level lib/, flat, not nested under
+      # All six land in ui/'s own top-level lib/, flat, not nested under
       # lib/burl-backend/lib/ — verified by running `shards install` for
       # real and inspecting the result: shards always flattens transitive
       # dependencies into the root project's lib/, regardless of which
       # shard actually declared them.
+      #
+      # `lib/cmark`, not `lib/cmark-gfm`: shards installs a dependency
+      # under the *shard's own* name, and cr-cmark-gfm names itself
+      # `cmark`. `require "cmark"` resolves against that directory name.
       vendorShards = ''
-        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3
+        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
         cp -r ${raylib-cr-src}/. lib/raylib-cr/
         cp -r ${../backend}/. lib/burl-backend/
         cp -r ${../raylib-widgets}/. lib/raylib-widgets/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-      '';
+        cp -r ${cmark-gfm-src}/. lib/cmark/
+      '' + vendorCmarkArchives;
       # raygui is a single-header library -- nixpkgs' own `raygui` package
       # (confirmed by inspecting its derivation) ships only `raygui.h` and
       # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
@@ -161,13 +198,20 @@
     in
     {
       devShells.ui = pkgs.mkShell ({
-        packages = with pkgs; [ crystal shards raylib raygui sqlite pkg-config ]
+        packages = with pkgs; [ crystal shards raylib raygui sqlite cmark-gfm pkg-config ]
           # Headless verification tooling (ADR-0013), so the render
           # harness can also be driven by hand here rather than only
           # through `nix run`. Same set the harness itself gets.
           ++ renderDeps;
-        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib";
-        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include";
+        # cmark-gfm is on these two for a developer running `shards
+        # install` in this shell — its postinstall builds its own copy of
+        # the C library from source, and anything reaching for the system
+        # one instead (or for the headers, to check a binding against
+        # them) finds it here. The *build* below does not depend on these:
+        # cr-cmark-gfm's `@[Link]` names its two archives by absolute
+        # path, so nothing is resolved through -L or an include search.
+        LIBRARY_PATH = "${pkgs.raylib}/lib:${raygui-lib}/lib:${pkgs.sqlite.out}/lib:${pkgs.cmark-gfm}/lib";
+        C_INCLUDE_PATH = "${pkgs.raylib}/include:${pkgs.raygui}/include:${pkgs.sqlite.dev}/include:${pkgs.cmark-gfm}/include";
       } // lib.optionalAttrs isLinux {
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
@@ -179,8 +223,9 @@
         version = "0.1.0";
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
-        buildInputs = [ pkgs.raylib pkgs.sqlite ];
-        LIBRARY_PATH = "${raygui-lib}/lib";
+        buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ];
+        LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
+        C_INCLUDE_PATH = "${pkgs.cmark-gfm}/include";
         buildPhase = ''
           ${vendorShards}
           crystal build src/ui.cr -o burl-ui --release
@@ -266,17 +311,24 @@
         # same way pglite-embed-spec does. No raylib-cr vendoring needed:
         # nothing under spec/ requires it. burl-ui-render below covers the
         # half this cannot: the pixels.
+        #
+        # cmark *is* vendored here, unlike raylib-cr: markdown_spec.cr
+        # exercises the markdown wrapper, and that wrapper's whole point
+        # is being independently testable with no GPU and no display, so
+        # the C library it links has to be present for this check too.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
           src = ./.;
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite ];
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm ];
           buildPhase = ''
             export HOME=$TMPDIR
-            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3
+            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
             cp -r ${../backend}/. lib/burl-backend/
             cp -r ${../raylib-widgets}/. lib/raylib-widgets/
             cp -r ${crystal-db-src}/. lib/db/
             cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
+            cp -r ${cmark-gfm-src}/. lib/cmark/
+            ${vendorCmarkArchives}
             crystal spec --no-color
           '';
           installPhase = "touch $out";

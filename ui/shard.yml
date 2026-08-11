@@ -27,6 +27,19 @@ dependencies:
   # own shard.yml.
   raylib-widgets:
     path: ../raylib-widgets
+  # Markdown parsing for the note body (docs/design/0001-ui-overview.md
+  # SS4). Crystal bindings to GitHub's own cmark-gfm C library -- the same
+  # parser GitHub renders with -- rather than a hand-rolled or pure-Crystal
+  # markdown parser: CommonMark plus GFM's table/strikethrough/autolink/
+  # tasklist extensions is far too much grammar to reimplement, and
+  # nixpkgs ships a real prebuilt libcmark-gfm to link against.
+  # The dependency key must be `cmark`, not `cmark-gfm`: shards matches the
+  # key against the *shard's own* `name:`, and cr-cmark-gfm names itself
+  # `cmark` (its require path is `cmark` too). Using the repo name here
+  # fails resolution outright with "shard name (cmark) doesn't match
+  # dependency name (cmark-gfm)".
+  cmark:
+    github: amauryt/cr-cmark-gfm
 
 crystal: ">= 1.14.0"
 
