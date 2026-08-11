@@ -28,14 +28,22 @@ module Burl
     # else to go if `ui.cr` itself was ever going to shrink below one
     # file holding the whole app.
     #
-    # `app.cr`/`app_draw.cr`/`app_manifest.cr`/`app_context_menu.cr` all
-    # reopen this one class
-    # rather than each owning a fragment of unrelated state -- this file
-    # is construction, the keyboard/mouse-model action table, and per-
-    # frame input handling; `app_draw.cr` is drawing; `app_manifest.cr`
-    # is the ADR-0013 render-harness support; `app_context_menu.cr` is
-    # the tree's right-click menu, state and update and draw together
-    # since all three are about one overlay nothing else touches.
+    # Every `app_*.cr` file reopens this one class rather than each
+    # owning a fragment of unrelated state -- this file is construction
+    # (every ivar's declaration, since Crystal rejects indirect
+    # initialization), the keyboard/mouse-model action table, `#update`'s
+    # mode dispatch, and the tree's own input handling; `app_draw.cr` is
+    # `#draw`'s composition plus the tree rows; `app_body.cr` is the
+    # body editor's input and drawing; `app_structured_view.cr` is the
+    # read-only markdown/todo.txt layout; `app_settings.cr` is the
+    # settings panel; `app_footer.cr` is the footer bar;
+    # `app_manifest.cr` is the ADR-0013 render-harness support;
+    # `app_context_menu.cr` is the tree's right-click menu;
+    # `app_file_menu.cr` is the File menu and "Open database" browser;
+    # `app_rich_text.cr` is the rich-text toolbar and span plumbing --
+    # each holds one concern's state/update/draw together, since
+    # splitting a concern by *kind* across two growing files is what
+    # made every one of them expensive to read.
     # `ui.cr` itself is left as
     # a thin entrypoint: env vars, window setup, the frame loop's own
     # begin/end-drawing bracket, nothing else.
@@ -72,33 +80,6 @@ module Burl
 
       ROW_HEIGHT = 22
 
-      # The footer bar (docs/design/mockups.html rev 2, frame 1): one
-      # strip across the bottom of the window carrying the system menu,
-      # the file details, the mode chips and the save state.
-      #
-      # 20px is the mockup's own figure and is kept literally, unlike its
-      # 26px rows -- a bar of fixed chrome has no reason to track
-      # `ROW_HEIGHT` (which is the *document's* row grid and moves with
-      # the font size the settings panel controls), and 20px is what the
-      # zones below were laid out against.
-      #
-      # Every other region in the window is now `#content_h` tall rather
-      # than `@window_h` tall, which is the whole geometric weight of
-      # this item: the tree, the divider and the body pane all stop at
-      # the footer's top edge, and `@visible_rows` counts rows into the
-      # smaller space.
-      FOOTER_H = 20
-      # Chrome, so a fixed size rather than `@settings.font_size` -- the
-      # same call `MENU_FONT_SIZE` already makes for the popup menus, and
-      # for the same reason: a 20px bar cannot grow with the document's
-      # font. Smaller than `MENU_FONT_SIZE` because it has to fit inside
-      # 20px rather than 22 and sits next to nothing it needs to match.
-      FOOTER_FONT_SIZE = 14
-      # The `☰ menu` trigger's width. Wide enough for the label at
-      # `FOOTER_FONT_SIZE` with raygui's own padding either side.
-      FOOTER_MENU_W = 64
-      # Gap between footer zones, and from the window's edges.
-      FOOTER_PAD = 8
       # Frames the `writing N.N MB...` indicator is held up before the
       # (blocking) write actually runs. Two, not one, because of the
       # buffer swap: what `#draw` renders this frame is presented at the
@@ -123,61 +104,13 @@ module Burl
       TEXT_X   = 10
       TEXT_TOP = 10
 
-      # Settings panel (docs/design/0001-ui-overview.md's font-size gap,
-      # closed this session): a fixed spot inside the tree pane, small
-      # enough at `PopupMenu`'s own default 160px width and four 22px
-      # rows to stay inside the "tree" region the render-harness manifest
-      # already declares unconditionally, so no new region is needed for
-      # it. Its own chrome uses a fixed size rather than `@settings.font_size`
-      # -- the menu that changes the document's font shouldn't itself
-      # balloon along with it.
-      #
-      # Expanded this item into two blocks stacked at one origin and one
-      # width: a **form block** of real raygui controls (see
-      # `#draw_settings_panel`) above the `RaylibWidgets::PopupMenu` that
-      # still holds what remains of the old click-an-entry rows
-      # ("Close"). `#settings_control_bounds` says why a raygui control
-      # cannot be a `PopupMenu::Entry`.
-      #
-      # 40 + 300 = 340, comfortably left of the divider's 380 default:
-      # ink outside a declared region fails every render scenario at
-      # once, and the "tree" region ends at the divider.
-      SETTINGS_PANEL_X = 40
-      SETTINGS_PANEL_Y = 60
-      SETTINGS_PANEL_W = 300
-      # One form row's slot, and the control's own box inside it -- the
-      # control is shorter than its row so neighbouring controls don't
-      # touch, the same couple of pixels of air `ROW_HEIGHT` leaves the
-      # tree's rows.
-      SETTINGS_ROW_H     = 26
-      SETTINGS_CONTROL_H = 22
-      # Labels are drawn by `#draw_text` in the app's own font (exactly
-      # as `#draw_popup_menu` draws an entry's label), not handed to
-      # raygui as a control's `text` argument: raygui places a control's
-      # label from a *global* per-control alignment style, so lining four
-      # of them up against this panel's left column would mean mutating
-      # four style properties and putting them all back.
-      SETTINGS_LABEL_W   = 150
-      SETTINGS_CONTROL_W = 140
-      # raygui's own `DROPDOWNBOX, DROPDOWN_ITEMS_SPACING` default, read
-      # out of `GuiLoadStyleDefault` in raygui.h rather than guessed --
-      # `#settings_panel_bounds` needs it to know how far an *open*
-      # dropdown reaches below its own row, and raygui offers no way to
-      # ask a control how big it currently is.
-      SETTINGS_DROPDOWN_SPACING = 2
-      MENU_FONT_SIZE            = 16
-
-      # The form rows, in drawn order, as indices into the one row-height
-      # grid `#settings_control_bounds` lays out. Named rather than
-      # spelled `0`..`3` at each of the four places that need them
-      # (drawing, the click-away hit test, the panel's own bounds): those
-      # have to agree about where each control is, or the panel stops
-      # responding where it looks like it should.
-      SETTINGS_ROW_FONT_SIZE = 0
-      SETTINGS_ROW_AUTOSAVE  = 1
-      SETTINGS_ROW_SAVE_ON_CLOSE = 2
-      SETTINGS_ROW_WRAP_AT       = 3
-      SETTINGS_FORM_ROWS         = 4
+      # The app's fixed chrome text size -- the popup menus, the settings
+      # panel's labels, the context menu and the rich-text toolbar all
+      # use it, which is why it lives here rather than in
+      # `app_settings.cr` with the panel's own layout constants: chrome
+      # deliberately does not balloon with the document font the settings
+      # panel controls.
+      MENU_FONT_SIZE = 16
 
       # The system menu, anchored at the footer's bottom-left corner and
       # opening *upward* over the content (mockup rev 2, frame 2) --
@@ -604,133 +537,6 @@ module Burl
         @tree.replace_items(@notes.all)
       end
 
-      # --- the footer bar: geometry, then what it says ------------------
-      #
-      # Geometry first because everything else in the window is defined
-      # against it now. `#content_h` is what `@window_h` used to be for
-      # every pane and for `@visible_rows`; `#footer_y` is the one line
-      # they all stop at.
-      #
-      # Methods rather than ivars recomputed in `#update`, unlike the
-      # rest of the layout: both are pure functions of `@window_h`, so
-      # there is nothing to keep in step and no frame in which they can
-      # be stale -- including the frames before the first `#update` runs
-      # at all, which is where `#run_script` and `#build_actions` (the
-      # menu's upward anchor) read them from.
-
-      def content_h : Int32
-        Math.max(@window_h - FOOTER_H, 1)
-      end
-
-      def footer_y : Int32
-        content_h
-      end
-
-      # The `☰ menu` trigger's rectangle. One definition, read by
-      # `#draw_footer` (which draws the real `Raygui.button` there) and
-      # by `#update_file_menu` (which has to know not to treat a press on
-      # it as a click-away) -- the same "computed once, not twice" rule
-      # `file_browser_bounds` follows.
-      def footer_menu_bounds : Tuple(Int32, Int32, Int32, Int32)
-        {0, footer_y + 1, FOOTER_MENU_W, FOOTER_H - 1}
-      end
-
-      def in_footer_menu?(px : Int32, py : Int32) : Bool
-        x, y, w, h = footer_menu_bounds
-        px >= x && px < x + w && py >= y && py < y + h
-      end
-
-      # `BURL_UI_CLOCK` pins what the `saved HH:MM` indicator prints, the
-      # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
-      # `MANIFEST`/`SCRIPT` already use -- and this one is not optional
-      # decoration: a wall clock in a pixel-exact golden would make every
-      # committed image expire after a minute. Only the *display* is
-      # pinned; whether there is a save to report at all still comes from
-      # `Autosaver#last_saved_at`.
-      CLOCK_OVERRIDE = ENV["BURL_UI_CLOCK"]?
-
-      private def saved_at_text : String?
-        return nil unless at = @tail_autosaver.last_saved_at
-        CLOCK_OVERRIDE || at.to_s("%H:%M")
-      end
-
-      # How long until the next autosave of either tier -- whichever is
-      # nearer, counting only the tiers that actually have something
-      # pending. Both count, because both are "work that is not on disk
-      # yet" from the user's side of the screen: the short one flushes
-      # the editor buffer into SQLite, the long one rebuilds the lean
-      # tail (see `Autosaver`'s own comment for the split).
-      private def seconds_to_autosave : Float64
-        pending = [] of Float64
-        pending << @body_autosaver.seconds_until_due if @body_autosaver.dirty?
-        pending << @tail_autosaver.seconds_until_due if @tail_autosaver.dirty?
-        pending.min? || 0.0
-      end
-
-      private def footer_save_state : String
-        Footer.save_state(
-          writing: saving?,
-          dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,
-          # No file, no size: `#update` leaves this nil for a path that
-          # isn't there, which is the one signal the app has for "none of
-          # this is on disk".
-          on_disk: !@db_file_size.nil?,
-          size_bytes: @db_file_size,
-          seconds_to_save: seconds_to_autosave,
-          saved_at: saved_at_text)
-      end
-
-      # The file-details zone, which doubles as the transient status line
-      # while an operation is in progress (mockup rev 2, frame 5) rather
-      # than being a second widget that is empty almost always.
-      private def footer_file_details : String
-        drag_status_text || Footer.file_details(
-          @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count)
-      end
-
-      # `move "Another one" -> Getting started - esc cancels`, or nil
-      # when no drag is in progress.
-      #
-      # Reads the drag state `#handle_tree_mouse` already keeps
-      # (`@drag_item_id` becomes non-nil only past `DRAG_THRESHOLD_PX`,
-      # and `@drag_target` is recomputed every frame for the insertion
-      # line) -- this adds no state to the drag and does not touch it.
-      # Titles come from the same `visible_rows` snapshot the rows are
-      # drawn from, so the footer can only ever name a row that is on
-      # screen.
-      private def drag_status_text : String?
-        return nil unless id = @drag_item_id
-        rows = @tree.visible_rows
-        return nil unless dragged = rows.find { |r| r.item.id == id }
-        parent_id = @drag_target.try(&.parent_id)
-        parent = parent_id ? rows.find { |r| r.item.id == parent_id }.try(&.item.title) : nil
-        Footer.drag_status(dragged.item.title, parent)
-      end
-
-      # Which mode chip is lit.
-      #
-      # A drag wins over the mode because it is the only one of these
-      # that is a *gesture in progress* rather than a resting state --
-      # the tree keeps `Mode::Tree` throughout a drag, so without this
-      # the chip would say `nav` during the one operation the footer is
-      # simultaneously narrating.
-      #
-      # Every modal overlay (`Settings`/`FileMenu`/`ContextMenu`/
-      # `OpenDatabase`/`Rename`) falls to `nav` through the `else`, which
-      # is deliberate rather than unhandled: the `Mode` enum's own
-      # comment calls them modal overlays *over the tree*, not a third
-      # place the keyboard can be. The same `else` is what a later
-      # `Mode::Find` displaces -- it adds one `when` here and nothing
-      # else (`Footer::FIND` already exists, and `Footer.chips` already
-      # handles a third chip name).
-      private def mode_chip : String
-        return Footer::MOVE if @drag_item_id
-        case @mode
-        when Mode::EditBody then Footer::SRC
-        else                     Footer::NAV
-        end
-      end
-
       # --- text: one pair of primitives, not seven raw raylib calls ---
       #
       # Every piece of text in the app goes through these two, and both
@@ -1037,18 +843,6 @@ module Burl
         @body_scroll.scroll_to(0)
       end
 
-      # Is (`px`, `py`) over the body pane *and* is there a body there to
-      # click into? Both halves matter: with nothing selected there is no
-      # body pane at all, and a click in that empty space must not put
-      # the caret into an editor bound to no note.
-      private def in_body_pane?(px : Int32, py : Int32) : Bool
-        # `py < footer_y` for the same reason the other two halves are
-        # here: the footer runs the full width of the window, so without
-        # it a click on the save-state text would put the caret in the
-        # body's last line.
-        !@body_note_id.nil? && px >= @body_pane_x && py >= TEXT_TOP && py < footer_y
-      end
-
       # Where a left-click goes, for *every* caller: the real mouse (via
       # `#handle_tree_mouse` and `#update_tree`), the click-away path out
       # of `EditBody`, and `run_script`'s `"click:x:y"`. One router rather
@@ -1057,38 +851,6 @@ module Burl
       # states, applied to the one gesture that can't be a zero-argument
       # action.
       #
-      # Ctrl+click's half of multi-cursor: drop an additional caret
-      # wherever the pointer is, leaving every existing one where it is.
-      #
-      # A `def`, not a `private def`, for the same reason `handle_click`
-      # is: `#update_edit_body`'s real Ctrl+click and `#run_script`'s
-      # `"add-cursor:x:y"` both go through this one method, so a
-      # scripted multi-cursor scenario exercises the gesture a user
-      # actually makes rather than poking `TextEditor` directly.
-      def add_body_cursor(px : Int32, py : Int32) : Nil
-        return unless in_body_pane?(px, py)
-        return unless pos = body_position_at(px, py)
-        @body_editor.add_cursor_at(pos)
-      end
-
-      # One typed character arriving at the body editor -- the single
-      # place that happens, for the real per-frame `GetCharPressed`
-      # drain in `#update_edit_body` and for `#run_script`'s `"type:"`
-      # alike.
-      #
-      # It used to be two: the script step called
-      # `TextEditor#insert_char` itself, which was harmlessly identical
-      # right up until "insert at the cursor" stopped being one
-      # unambiguous thing. A scripted typing test that quietly only
-      # ever fed one hardcoded cursor would assert nothing at all about
-      # the multi-cursor path it looks like it is covering -- the exact
-      # "no back door" failure `build_actions`' own comment is about,
-      # arrived at from the other direction.
-      def type_char(ch : Char) : Nil
-        return unless @mode == Mode::EditBody
-        @body_editor.insert_char(ch)
-      end
-
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
@@ -1508,189 +1270,6 @@ module Burl
         end
       end
 
-      # --- settings: one committing path per value ---------------------
-      #
-      # Every write to a setting goes through one of these four, from
-      # both of the two surfaces that can make one: the named actions in
-      # `#build_actions` (keyboard, and every render scenario) and the
-      # raygui controls' per-frame read-back in `#draw_settings_panel`.
-      # That is the same "no back door" rule the action table itself is
-      # about, applied one level down -- a control that wrote
-      # `@settings.font_size` itself would be a second place that has to
-      # remember to clamp, to persist, and (for the interval) to tell the
-      # running autosaver.
-      #
-      # Persisted immediately, no debounce: a preferences file this small
-      # is not worth the machinery the body editor needs, and this is
-      # what the font row has always done.
-      private def set_font_size!(size : Int32) : Nil
-        return if size == @settings.font_size
-        @settings.set_font_size!(size)
-        @settings.save
-      end
-
-      private def set_autosave_interval!(seconds : Int32) : Nil
-        return if seconds == @settings.autosave_interval_seconds
-        @settings.set_autosave_interval!(seconds)
-        # The live timer, not just the file: a setting that only took
-        # effect on the next launch would be indistinguishable from one
-        # that did nothing, which is precisely what this row is replacing.
-        @tail_autosaver.max_interval_seconds = @settings.autosave_interval_seconds.to_f64
-        @settings.save
-      end
-
-      private def set_save_on_close!(value : Bool) : Nil
-        return if value == @settings.save_on_close
-        @settings.save_on_close = value
-        @settings.save
-      end
-
-      private def set_wrap_at_index!(index : Int32) : Nil
-        return if index == @settings.wrap_at_index
-        @settings.set_wrap_at_index!(index)
-        @settings.save
-        # Nothing to push anywhere: `#update` reads `wrap_columns` afresh
-        # every frame, so the body pane re-wraps on the next one.
-      end
-
-      # --- settings panel geometry -------------------------------------
-      #
-      # Where one form row's control sits. The single source of truth for
-      # it, read by the drawing (`#draw_settings_panel`), by the click
-      # router (`#update_settings`, which must *not* treat a press on a
-      # control as a click-away) and by `#settings_panel_bounds` -- three
-      # callers that have to agree or the panel stops responding where it
-      # looks like it should.
-      #
-      # This is also the answer to "why is a raygui control not a
-      # `PopupMenu::Entry`". An entry is a label and an action string, hit
-      # tested by the menu and dispatched by name after the fact; a raygui
-      # control is the opposite shape -- it hit-tests itself, during
-      # drawing, against a live pointer to the value, and (for the
-      # dropdown) against state it expects the caller to keep between
-      # frames. `PopupMenu` is a zero-dependency geometry widget in a
-      # shared shard that has never heard of raylib, and teaching it to
-      # host controls would be rewriting it for one consumer. So the two
-      # coexist instead: this grid for the controls, the menu for what is
-      # left of the click-an-entry rows, one origin and one width between
-      # them.
-      def settings_control_bounds(row : Int32) : Raylib::Rectangle
-        # The checkbox is square: raygui draws a check inside whatever
-        # box it is given, so a 140px-wide one would be a 140px-wide
-        # check rather than a wide checkbox.
-        width = row == SETTINGS_ROW_SAVE_ON_CLOSE ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
-        Raylib::Rectangle.new(
-          x: (SETTINGS_PANEL_X + SETTINGS_LABEL_W).to_f32,
-          y: (SETTINGS_PANEL_Y + row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2).to_f32,
-          width: width.to_f32,
-          height: SETTINGS_CONTROL_H.to_f32)
-      end
-
-      # The form block as a whole -- everything above the popup menu.
-      private def settings_form_h : Int32
-        SETTINGS_FORM_ROWS * SETTINGS_ROW_H
-      end
-
-      private def in_settings_form?(px : Int32, py : Int32) : Bool
-        px >= SETTINGS_PANEL_X && px < SETTINGS_PANEL_X + SETTINGS_PANEL_W &&
-          py >= SETTINGS_PANEL_Y && py < SETTINGS_PANEL_Y + settings_form_h
-      end
-
-      # Every pixel the panel can be responsible for this frame, form
-      # block and popup together -- plus, while the wrap dropdown is
-      # open, the list it spills below its own row.
-      #
-      # Used for the render manifest's occlusion bookkeeping
-      # (`App#modal_overlay_bounds`), which is why the spill has to be in
-      # here: a tree row covered by the open list really is covered, and
-      # a rule asserting its own ink would be asserting that a dropdown
-      # is see-through. The *drawn* panel box stays at its closed height
-      # (see `#draw_settings_panel`) -- an open list overhanging its
-      # panel is what a dropdown looks like.
-      def settings_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
-        h = settings_form_h + @settings_menu.menu_bounds.h
-        if @wrap_dropdown_open
-          row = settings_control_bounds(SETTINGS_ROW_WRAP_AT)
-          # raygui's own arithmetic, from `GuiDropdownBox`: the open box
-          # is (items + 1) rows tall, counting the closed control itself.
-          open_bottom = row.y.to_i +
-                        (Settings::WRAP_AT_OPTIONS.size + 1) * (SETTINGS_CONTROL_H + SETTINGS_DROPDOWN_SPACING)
-          h = {h, open_bottom - SETTINGS_PANEL_Y}.max
-        end
-        {SETTINGS_PANEL_X, SETTINGS_PANEL_Y, SETTINGS_PANEL_W, h}
-      end
-
-      # What is left of the panel's click-an-entry rows now that every
-      # value in it is a real control: the way out.
-      #
-      # `PopupMenu` stays rather than this becoming a hand-drawn button,
-      # because it is still what routes a click -- including the
-      # click-away that dismisses the panel -- through `@actions` by
-      # name, and swapping that for a fifth bespoke hit test would be
-      # inventing a second dispatch path for the one row that already
-      # had one.
-      private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
-        [
-          RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
-        ]
-      end
-
-      private def refresh_settings_menu : Nil
-        @settings_menu.open_at(SETTINGS_PANEL_X, SETTINGS_PANEL_Y + settings_form_h, settings_entries)
-      end
-
-      # Keyboard and mouse both dispatch through `@actions` here too, same
-      # "no back door" rule `build_actions`'s own comment states -- the
-      # entries' `action` strings (`"escape"`, ...) are literally the
-      # same table keys a keypress looks up, and a typo in a future
-      # entry's action string fails loudly here rather than silently
-      # doing nothing.
-      #
-      # The raygui rows above the menu reach the same table by a
-      # different road, and it is worth being precise about why: a
-      # control cannot dispatch an action *string* -- it produces a
-      # *value*, this frame, from a pointer it was handed. So they meet
-      # one level down instead, at the `set_*!` committing methods that
-      # every one of these actions also calls.
-      private def update_settings : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          # Unwinds one layer at a time, the same rule `#update_edit_body`
-          # follows for multiple carets: an open dropdown is a thing you
-          # can be inside, and dismissing the whole panel because you
-          # changed your mind about one row would cost more than the
-          # keypress asked for.
-          if @wrap_dropdown_open
-            @wrap_dropdown_open = false
-          else
-            @actions["escape"].call
-          end
-          return
-        end
-        @actions["font-increase"].call if Raylib::KeyboardKey::Equal.pressed?
-        @actions["font-decrease"].call if Raylib::KeyboardKey::Minus.pressed?
-
-        return unless Raylib::MouseButton::Left.pressed?
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        # A press over the form block belongs to the raygui control under
-        # it, which does its own hit-testing later this same frame in
-        # `#draw`. Without this the press would be resolved *here* first,
-        # find no `PopupMenu` entry under it, and be read as a click-away
-        # -- dismissing the panel before the control it was aimed at ever
-        # got the chance to see it, on the frame it was clicked.
-        #
-        # An open dropdown swallows the whole frame's press wherever it
-        # landed, for the same reason plus one: raygui closes the list on
-        # a press outside it, and that press must not also close the
-        # panel underneath.
-        return if @wrap_dropdown_open || in_settings_form?(mx, my)
-        idx = @settings_menu.index_at(mx, my)
-        action = idx ? @settings_menu.entries[idx].action : "escape" # click-away dismisses
-        unless act = @actions[action]?
-          raise "burl: settings entry #{action.inspect} has no matching action"
-        end
-        act.call
-      end
-
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
           # rename_buffer is a fixed-capacity, null-padded C string
@@ -1703,218 +1282,6 @@ module Burl
         elsif Raylib::KeyboardKey::Escape.pressed?
           @mode = Mode::Tree
         end
-      end
-
-      private def update_edit_body : Nil
-        if Raylib::KeyboardKey::Escape.pressed?
-          # Escape unwinds one layer at a time: with several carets it
-          # drops back to one and stays in the editor, and only a
-          # second press leaves. Collapsing *and* leaving on the same
-          # press would make an accidental Ctrl+D cost the caret
-          # position as well as the extra cursors.
-          if @body_editor.cursors.size > 1
-            @body_editor.collapse_to_primary
-            return
-          end
-          flush_body!
-          @mode = Mode::Tree
-          return
-        end
-
-        # Click-away: pressing anywhere outside the body pane gives the
-        # caret back to the tree and saves *now*, rather than leaving the
-        # note's text undurable until the 1.5s debounce happens to fire
-        # (that stays as the while-you-type backstop, not as the thing
-        # that makes leaving safe). The click is then routed exactly as
-        # if it had arrived in `Tree` mode -- a click that only dismissed
-        # the caret and swallowed itself would make selecting another row
-        # take two clicks, which is precisely the "hidden mode" feel this
-        # is removing. Restricted to the tree pane's own x range for the
-        # routing half, matching `#handle_tree_mouse`'s `in_tree_pane`:
-        # the divider and its gap belong to `Splitter`, and a press there
-        # is a divider drag, not a row selection.
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        # The rich-text toolbar, checked before anything else the mouse
-        # can mean in here. It sits inside the body pane's x range but
-        # above its text, so `in_body_pane?` says yes to it -- without
-        # this the press would fall through to the caret-positioning
-        # path below and put the cursor somewhere the user was not
-        # pointing. Dispatched through `@actions` by name, the same way
-        # the settings panel and the File menu route their entries.
-        if Raylib::MouseButton::Left.pressed? && (button = rich_toolbar_button_at(mx, my))
-          unless act = @actions[button.action]?
-            raise "burl: toolbar button #{button.action.inspect} has no matching action"
-          end
-          act.call
-          return
-        end
-        if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
-          flush_body!
-          @mode = Mode::Tree
-          handle_click(mx, my) if mx < @tree_pane_width
-          return
-        end
-
-        text_before = @body_editor.text
-        extending = @shift_down.call
-        @body_editor.move_left(extending) if Raylib::KeyboardKey::Left.pressed?
-        @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
-        @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
-        @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
-        @body_editor.move_home(extending) if Raylib::KeyboardKey::Home.pressed?
-        @body_editor.move_end(extending) if Raylib::KeyboardKey::End.pressed?
-        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed?
-        @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
-        @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
-
-        # Click (or click-and-drag) to position the cursor. A press sets
-        # the cursor; continuing to hold and move extends the selection
-        # to the new point the same way Shift-arrow does, since both are
-        # "move with extending: true" as far as `TextEditor` is concerned
-        # -- a drag has no selection logic of its own beyond that.
-        clicking = Raylib::MouseButton::Left.pressed?
-        dragging = Raylib::MouseButton::Left.down? && !clicking
-        if (clicking || dragging) && in_body_pane?(mx, my)
-          # Ctrl+click adds a caret instead of moving the one there --
-          # the gesture every multi-cursor editor uses, and the one
-          # `"add-cursor:x:y"` scripts through `#add_body_cursor`.
-          #
-          # The Ctrl branch has to swallow the *hold* as well as the
-          # press, not just the press: a real click keeps the button
-          # down for several frames, every one of which would otherwise
-          # fall through to the drag path below and `move_to` -- which
-          # collapses every cursor onto one, deleting the caret the
-          # press had just added, in the same gesture. Found by
-          # Ctrl+clicking the running app and seeing one caret where
-          # two were asked for; the scripted `"add-cursor:"` step
-          # cannot see it, because a script step is a single frame and
-          # this bug needs the second one.
-          if @ctrl_down.call
-            add_body_cursor(mx, my) if clicking
-          else
-            position_body_cursor(mx, my, extending: dragging)
-          end
-        end
-        # Mouse wheel scrolls the body pane directly -- independent of
-        # where the cursor is, the same "wheel moves the view, arrows
-        # move the cursor" split every text editor makes.
-        wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
-
-        if @ctrl_down.call
-          if Raylib::KeyboardKey::Z.pressed?
-            @shift_down.call ? @body_editor.redo : @body_editor.undo
-          elsif Raylib::KeyboardKey::Y.pressed?
-            @body_editor.redo
-          elsif Raylib::KeyboardKey::C.pressed?
-            @body_editor.copy
-          elsif Raylib::KeyboardKey::X.pressed?
-            @body_editor.cut
-          elsif Raylib::KeyboardKey::V.pressed?
-            @body_editor.paste
-          elsif Raylib::KeyboardKey::D.pressed?
-            # Sublime's Ctrl+D: select the word under the caret, then
-            # add a caret at each further occurrence, one per press.
-            @body_editor.select_next_occurrence
-          end
-        else
-          # raylib queues typed characters separately from key-press
-          # events specifically so a caller can drain more than one per
-          # frame; GetCharPressed returns 0 once the queue is empty.
-          while (ch = Raylib.get_char_pressed) != 0
-            type_char(ch.chr)
-          end
-        end
-
-        # A single before/after text compare per frame -- cheap at
-        # single-note-body scale (the same "not worth optimising
-        # further" call this codebase already makes elsewhere) -- is
-        # simpler and just as correct as threading an `edited` call
-        # through every one of the dozen call sites above, including
-        # undo/redo, which change the text without going through any
-        # single "this is an edit" chokepoint.
-        text_after = @body_editor.text
-        if text_after != text_before
-          # The same before/after compare, used a second time: the
-          # rich-text spans are offsets into this buffer, so every edit
-          # that moved a character has to move them too, and this is the
-          # one place in the app that knows an edit happened at all.
-          # Hanging the span update off the identical comparison the
-          # autosaver already needed is what keeps "the text changed"
-          # and "the spans were re-mapped" from being two conditions
-          # that can drift apart -- including for undo/redo, which
-          # change the text without passing through any single "this is
-          # an edit" call above.
-          sync_rich_spans!(text_before, text_after)
-          @body_autosaver.edited
-        end
-      end
-
-      # Puts the body editor's cursor under the pixel (`mx`, `my`), or
-      # leaves it alone if that pixel is past the last wrapped line.
-      #
-      # Extracted from `#update_edit_body` because entering the editor by
-      # clicking into it (`#handle_click`, from `Tree` mode) has to place
-      # the cursor with the *same* arithmetic a click already inside the
-      # editor uses -- two copies of this would be two chances for the
-      # caret to disagree with the glyphs, which is exactly the bug this
-      # session's predecessor spent its time on.
-      #
-      # The pixel -> character column step uses `#measure_text`
-      # against the actual visual line's text (`visual_column_for_pixel`
-      # below), not a flat px-per-char division -- the UI font
-      # is proportional (an 'i' and a 'w' are not the same width), so a
-      # flat divisor drifts out of alignment with the real glyphs by more
-      # than a full character within a short line. Found by actually
-      # clicking/typing and looking at the cursor, not by reading the
-      # math: a screenshot after scripting `"type:hello world"` showed
-      # the cursor rendered two characters into the *next* word, not at
-      # the end of what was just typed.
-      private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
-        return unless pos = body_position_at(mx, my)
-        @body_editor.move_to(pos, extending: extending)
-      end
-
-      # The pixel -> logical position half of the above, split out so
-      # `#add_body_cursor` (Ctrl+click) computes exactly the same
-      # position an ordinary click does. Two copies of this arithmetic
-      # is the shape of the cursor-misalignment bug this codebase
-      # already had to find by hand once, and a second caret landing a
-      # character off from where a first one would is the same bug
-      # wearing a hat.
-      private def body_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
-        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
-        # `body_text_top`, not `TEXT_TOP`: a richtext note's body starts
-        # one row lower, to leave the toolbar its strip
-        # (`#rich_toolbar_reserved?`), and `app_draw.cr` draws from this
-        # same method -- one origin for where a line is drawn and where
-        # a click is resolved, the same rule the horizontal
-        # `measure_text` half already follows.
-        visual_row = @body_scroll.offset + (my - body_text_top) // ROW_HEIGHT
-        # Crystal's negative array indexing counts from the end, so a
-        # click above the first body line would otherwise resolve to the
-        # *last* wrapped line rather than to nothing.
-        return nil if visual_row < 0
-        return nil unless wl = wrapped[visual_row]?
-        visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
-        @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
-      end
-
-      # The character column in `text` whose glyph boundary is closest
-      # to `target_px` pixels from the line's start, measured with
-      # `#measure_text` against the real font/size rather than a
-      # flat per-character divisor -- see the comment where this is
-      # called for why that matters. A linear scan, not a binary search:
-      # body lines are editor-buffer lines, not megabyte strings (the
-      # same single-user-desktop scale `TreeView`/`Scrollbar` already
-      # assume elsewhere), so this is microseconds, not a hot path worth
-      # more machinery.
-      private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
-        return 0 if target_px <= 0
-        0.upto(text.size) do |i|
-          return i if measure_text(text[0, i], @settings.font_size) >= target_px
-        end
-        text.size
       end
 
       private def update_tree : Nil
