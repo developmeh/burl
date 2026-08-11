@@ -146,7 +146,10 @@ module Burl
         return unless id = tree_item_at(px, py)
         @tree.select_item(id)
         @context_menu_x = px.clamp(0, {@tree_pane_width - CONTEXT_MENU_WIDTH, 0}.max)
-        @context_menu_y = py.clamp(0, {@window_h - context_menu_height, 0}.max)
+        # `content_h`, not `@window_h`: clamped so the menu stops at the
+        # footer's top edge rather than over it, the same shrink every
+        # other surface took when the footer landed.
+        @context_menu_y = py.clamp(0, {content_h - context_menu_height, 0}.max)
         @mode = Mode::ContextMenu
       end
 

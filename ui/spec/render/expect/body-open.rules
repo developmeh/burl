@@ -6,3 +6,8 @@ selected 0
 mode EditBody
 row 0 title Welcome
 body_text Start here.
+
+# The caret is in the body, so the src chip is the lit one -- the mode
+# chips' whole job, and the only place `Mode::EditBody` is visible to a
+# user who is not looking for a caret.
+footer_chip src

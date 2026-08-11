@@ -1,0 +1,178 @@
+module Burl
+  module UI
+    # What the footer bar *says* -- its three text zones and its mode
+    # chips, as a function of the database, the autosavers, and whatever
+    # operation is in progress. Drawing them is `app_draw.cr`'s job
+    # (`App#draw_footer`); deciding them is here.
+    #
+    # Its own raylib-free module, like `rich_text.cr`/`todotxt.cr`/
+    # `settings.cr` before it, and for the same concrete reason:
+    # `checks.burl-ui-spec` runs `crystal spec` with no raylib-cr
+    # vendored, no GPU and no display, so everything below is covered by
+    # ordinary specs rather than only by a photograph of a window. Two of
+    # the four save states this has to get right (see `.save_state`) are
+    # not reachable through the running app at all today, and a spec is
+    # the only place they can be asserted.
+    #
+    # ## ASCII only, deliberately
+    #
+    # docs/design/mockups.html (rev 2) writes these strings with real
+    # typography: `research.burl · 4.2 MB · 412 notes`, `writing 4.2 MB…`,
+    # `unsaved — never written`, `move "Backup strategy" → burl`. None of
+    # those characters can be drawn here: `Fonts.load` calls `LoadFontEx`
+    # with a null codepoint list, which rasterises raylib's default
+    # 95-glyph ASCII set and nothing else, so `·`, `…`, `—` and `→` would
+    # each come out as the atlas's fallback tofu box. The substitution
+    # below (` - `, `...`, ` -- `, `->`) is exactly the one the markdown
+    # and todo.txt renderers already make for bullets and checkboxes
+    # (`"- "`, `"[x] "`), and for the same reason. Widening the atlas is a
+    # font change with every golden in the repo downstream of it, not a
+    # footer change.
+    module Footer
+      # `·` in the mockup. Separates the fields of one zone.
+      SEPARATOR = " - "
+      # `—` in the mockup. Separates a state from its qualifier, and is
+      # deliberately a *different* mark from `SEPARATOR` so
+      # `unsaved -- never written` cannot be misread as a third field.
+      DASH = " -- "
+      # `…` in the mockup.
+      ELLIPSIS = "..."
+      # `→` in the mockup.
+      ARROW = "->"
+      # What the file zone says for a database with no file behind it.
+      # Not reachable through the app today (see `.save_state`), but it
+      # is what the empty-state screen will show, and the string it shows
+      # is decided here rather than there.
+      NO_FILE = "no file - in-memory"
+      # A drop at the top level, which has no parent note to name.
+      ROOT = "root"
+
+      # Mode chips. `NAV` is the tree, `SRC` the body editor; `MOVE`
+      # replaces `NAV` while a tree drag is in progress. `FIND` is
+      # declared but unused: find-as-you-type is a separate item, and
+      # `.chips` already handles it, so that item adds a `Mode` case and
+      # nothing here.
+      NAV  = "nav"
+      SRC  = "src"
+      MOVE = "move"
+      FIND = "find"
+
+      KB = 1024_i64
+      MB = 1024_i64 * 1024
+      GB = 1024_i64 * 1024 * 1024
+
+      # `research.burl · 4.2 MB · 412 notes`, or `no file · in-memory`
+      # for a database that isn't on disk.
+      #
+      # `name` is a basename, not a path, and that is the mockup's own
+      # choice rather than a truncation: the directory is both the
+      # widest and the least interesting thing about a `.burl`'s
+      # location, and the window has one database open at a time.
+      def self.file_details(name : String?, size_bytes : Int64?, notes : Int64) : String
+        return NO_FILE unless name && size_bytes
+        "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
+      end
+
+      # `move "Backup strategy" -> burl · esc cancels`.
+      #
+      # The file zone doubles as the transient status line during an
+      # operation (mockup frame 5's own reasoning: one place for ambient
+      # text, rather than a second widget that is empty almost always),
+      # so this is a *replacement* for `.file_details`, not an addition
+      # beside it.
+      def self.drag_status(title : String, parent_title : String?) : String
+        %(move "#{title}" #{ARROW} #{parent_title || ROOT}#{SEPARATOR}esc cancels)
+      end
+
+      # The four states of mockup rev 2's "Footer states" strip, in the
+      # order they have to be tested rather than the order they are drawn
+      # in:
+      #
+      #   `writing 4.2 MB...`       a `Database#save` is in flight
+      #   `unsaved -- never written` nothing of this database is on disk
+      #   `unsaved - autosave in 5s` edits pending, counting down
+      #   `saved 14:32`              everything is on disk
+      #
+      # **The two middle states are not reachable through the app as it
+      # stands**, and that is a fact about `Burl::Database`, not an
+      # omission here: `.create` writes the file (and its lean tail)
+      # before it returns and `.open` refuses a path that does not exist,
+      # so every `App` holds a database whose file is already there.
+      # `ui.cr` has no third way to construct one. They are built and
+      # specced anyway because they are what the empty-state screen (its
+      # own item) will show the moment a path-less database exists, and
+      # because `on_disk` is genuinely false for the one case that *can*
+      # happen today -- the file being deleted out from under a running
+      # app.
+      #
+      # `saved_at` arrives pre-formatted rather than as a `Time` so this
+      # module stays a pure string function with no clock in it; `App`
+      # owns where the time comes from.
+      def self.save_state(writing : Bool, dirty : Bool, on_disk : Bool,
+                          size_bytes : Int64?, seconds_to_save : Float64,
+                          saved_at : String?) : String
+        return "writing #{human_size(size_bytes || 0_i64)}#{ELLIPSIS}" if writing
+        return "unsaved#{DASH}never written" unless on_disk
+        return "unsaved#{SEPARATOR}autosave in #{countdown(seconds_to_save)}" if dirty
+        saved_at ? "saved #{saved_at}" : "saved"
+      end
+
+      # The chip row: the tree-side state and the body-side one, both
+      # always shown, exactly one lit -- the mockup draws both in every
+      # frame and highlights the active one, which is what makes the pair
+      # readable as "these are the two places the keyboard can be"
+      # rather than as a label that changes.
+      #
+      # `active` is whichever chip is lit; when that is `SRC` the
+      # tree-side chip falls back to `NAV`, since "the caret is in the
+      # body" says nothing about what the tree would be doing.
+      def self.chips(active : String) : Array({String, Bool})
+        tree_side = active == SRC ? NAV : active
+        [{tree_side, active != SRC}, {SRC, active == SRC}]
+      end
+
+      # `4.2 MB`, `812 B`. One decimal from KB up, because the mockup's
+      # own example is `4.2 MB` and because a whole-number MB figure
+      # would sit unchanged through a hundred saves of a small database.
+      def self.human_size(bytes : Int64) : String
+        case
+        when bytes < KB then "#{bytes} B"
+        when bytes < MB then "%.1f KB" % (bytes / KB.to_f)
+        when bytes < GB then "%.1f MB" % (bytes / MB.to_f)
+        else                 "%.1f GB" % (bytes / GB.to_f)
+        end
+      end
+
+      # Rounded *up*, so a countdown never shows "0s" for a whole second
+      # while the save it is counting down to has not happened yet, and
+      # never claims a shorter wait than the one actually remaining.
+      def self.countdown(seconds : Float64) : String
+        "#{Math.max(seconds, 0.0).ceil.to_i}s"
+      end
+
+      def self.note_count(notes : Int64) : String
+        notes == 1 ? "1 note" : "#{notes} notes"
+      end
+
+      # `text` shortened until it measures no wider than `max_width`,
+      # with `..` marking that it was cut.
+      #
+      # Takes a measuring block rather than a character budget because
+      # the UI font is proportional -- the same reason `App#measure_text`
+      # exists at all, and the same bug (a flat px-per-character guess)
+      # this codebase already had to find by hand once. The block is the
+      # caller's `#measure_text`, so what is measured here is what will
+      # be drawn there.
+      def self.truncate(text : String, max_width : Int32, & : String -> Int32) : String
+        return text if yield(text) <= max_width
+        n = text.size - 1
+        while n > 0
+          candidate = "#{text[0, n]}.."
+          return candidate if yield(candidate) <= max_width
+          n -= 1
+        end
+        ""
+      end
+    end
+  end
+end

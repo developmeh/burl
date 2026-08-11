@@ -122,6 +122,21 @@ describe Burl::Notes do
     end
   end
 
+  it "counts every note, including ones nested arbitrarily deep" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.count.should eq(0)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child")
+      notes.create(child.id, "Grandchild")
+      notes.count.should eq(3)
+      # A cascading delete has to be reflected too -- the footer's
+      # "N notes" would otherwise keep counting a deleted subtree.
+      notes.delete(child.id)
+      notes.count.should eq(1)
+    end
+  end
+
   it "deletes a note and cascades to its subtree" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

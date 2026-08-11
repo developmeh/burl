@@ -61,4 +61,66 @@ describe Burl::UI::Autosaver do
     end
     a.tick(1.0).should be_true # seconds_since_save now at 10.0, hits the ceiling
   end
+
+  # --- what the footer's save indicator reads (this item) -------------
+
+  it "has no last-saved time until something is actually saved" do
+    a = Burl::UI::Autosaver.new
+    a.last_saved_at.should be_nil
+    a.edited
+    a.last_saved_at.should be_nil
+    a.saved
+    a.last_saved_at.should_not be_nil
+  end
+
+  it "moves the last-saved time forward on every acknowledgement" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 1.0, max_interval_seconds: 10.0)
+    a.saved
+    first = a.last_saved_at.not_nil!
+    a.edited
+    a.saved
+    a.last_saved_at.not_nil!.should be >= first
+  end
+
+  it "reports no wait at all when nothing is pending" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 5.0, max_interval_seconds: 60.0)
+    a.seconds_until_due.should eq(0.0)
+  end
+
+  it "counts down the idle window from the last edit" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 5.0, max_interval_seconds: 60.0)
+    a.edited
+    a.seconds_until_due.should eq(5.0)
+    a.tick(2.0)
+    a.seconds_until_due.should eq(3.0)
+    a.edited # a fresh edit pushes the deadline back out
+    a.seconds_until_due.should eq(5.0)
+  end
+
+  it "counts down the ceiling instead once it is the nearer deadline" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 3.0, max_interval_seconds: 5.0)
+    a.edited
+    a.tick(2.0)
+    a.edited # idle clock back to 3.0 left; ceiling clock has 3.0 left too
+    a.tick(1.0)
+    # idle: 3.0 - 1.0 = 2.0 left. ceiling: 5.0 - 3.0 = 2.0 left. Tie.
+    a.seconds_until_due.should eq(2.0)
+    a.edited
+    # idle back to 3.0 left, ceiling now only 2.0 -- the ceiling wins.
+    a.seconds_until_due.should eq(2.0)
+  end
+
+  it "never counts below zero once a due save has gone unacknowledged" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 1.0, max_interval_seconds: 10.0)
+    a.edited
+    a.tick(5.0).should be_true
+    a.seconds_until_due.should eq(0.0)
+  end
+
+  it "does not advance its own clocks when asked how long is left" do
+    a = Burl::UI::Autosaver.new(idle_seconds: 2.0, max_interval_seconds: 10.0)
+    a.edited
+    5.times { a.seconds_until_due.should eq(2.0) }
+    a.tick(1.9).should be_false # still not due -- asking cost nothing
+  end
 end

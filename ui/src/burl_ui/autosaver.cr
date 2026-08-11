@@ -29,10 +29,25 @@ module Burl
     # job, the same division of responsibility as `TreeView`'s
     # virtualisation and `TextEditor`'s `wrap_width`.
     class Autosaver
+      # When `#saved` was last acknowledged, or `nil` if it never has
+      # been. The one piece of *wall-clock* state in a class that is
+      # otherwise deliberately clock-free (see the class comment: every
+      # interval here is driven by explicit `dt` ticks so it can be
+      # tested with synthetic time).
+      #
+      # It is here rather than in the caller because "when did the last
+      # save happen" and "how long ago was it" are the same fact, and
+      # `#saved` is the single place either can change -- a second copy
+      # kept next to every `saved` call site is the shape of bug this
+      # codebase keeps finding by hand (the one call site nobody
+      # remembered). Read by the footer's `saved HH:MM` indicator.
+      getter last_saved_at : Time?
+
       def initialize(@idle_seconds : Float64 = 3.0, @max_interval_seconds : Float64 = 30.0)
         @dirty = false
         @seconds_since_edit = 0.0
         @seconds_since_save = 0.0
+        @last_saved_at = nil
       end
 
       def edited : Nil
@@ -55,10 +70,31 @@ module Burl
         @seconds_since_edit >= @idle_seconds || @seconds_since_save >= @max_interval_seconds
       end
 
+      # How long until `#tick` would report a save due, assuming no
+      # further edits -- the number the footer counts down.
+      #
+      # Reads exactly the two comparisons `#tick` makes and advances
+      # nothing, so asking has no effect on when the save happens; a
+      # caller that used `tick(0.0)` to peek would be relying on that
+      # zero staying zero. Zero when nothing is pending, which is the
+      # honest answer to "when is the next save" for a clean autosaver
+      # (there isn't one) and keeps the return type a plain `Float64`
+      # rather than a nil the display would have to case on anyway.
+      def seconds_until_due : Float64
+        return 0.0 unless @dirty
+        # `Math.min`/`Math.max`, not Crystal's tuple `{a, b}.min` idiom
+        # used everywhere else here: a line *starting* with `{{` is a
+        # macro interpolation to the parser, not a nested tuple.
+        idle_left = @idle_seconds - @seconds_since_edit
+        interval_left = @max_interval_seconds - @seconds_since_save
+        Math.max(Math.min(idle_left, interval_left), 0.0)
+      end
+
       def saved : Nil
         @dirty = false
         @seconds_since_edit = 0.0
         @seconds_since_save = 0.0
+        @last_saved_at = Time.local
       end
     end
   end
