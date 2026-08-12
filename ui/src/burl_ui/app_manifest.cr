@@ -166,6 +166,16 @@ module Burl
             j.field "backlinks" do
               j.array { @drawn_backlinks.each { |t| j.string t } }
             end
+            # The same, for LINKS OUT (D7, ticket #1) -- and it carries
+            # a distinction no golden could: a dangling link is drawn in
+            # the section colour with a `(new)` suffix, so a scenario
+            # asserting `["Storage engine", "Stroage engine (new)"]`
+            # proves the frame reached "one resolved, one typo" rather
+            # than "two rows of about the right width in slightly
+            # different greys".
+            j.field "links_out" do
+              j.array { @drawn_links_out.each { |t| j.string t } }
+            end
             # The same, for the ATTACHMENTS section (D5), and worth its
             # own field for a reason backlinks did not have: an
             # attachment row carries a *size* it derived from the

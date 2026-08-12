@@ -425,16 +425,29 @@ footer-writing	expand-all,down,create-sibling,wait:5	2
 # expectation files, which is where the Tree-mode half of this is
 # covered).
 #
-# "Getting started" is the note the demo seed links to twice (see
-# demo_seed.cr -- nothing in burl writes a `ref` link yet, so the
-# fixture is inserted as schema rows); "Examples", one row below it, is
+# "Getting started" is the note the demo seed links to twice (two
+# `[[Getting started]]`s in other notes' bodies -- since D7 the fixture
+# is real text, not inserted rows); "Examples", one row below it, is
 # linked from nowhere, so the same column has to render three empty
 # sections instead. ATTACHMENTS is `(none)` in both -- neither note has
-# one -- and LINKS OUT is `(none)` everywhere until D7 writes a `ref`
-# row, drawn anyway so that neither has to invent a layout when it
-# lands.
+# one.
 context-backlinks	expand-all,down,edit-body
 context-no-backlinks	expand-all,down,down,edit-body
+
+# LINKS OUT, the other end of the same two links (D7, ticket #1).
+# "A nested note" is one of the two notes whose body carries a
+# `[[Getting started]]`, so this is the frame where the section under
+# ATTACHMENTS finally lists something -- and where the link is drawn
+# blue in the body beside it.
+#
+# The dangling half is what the second scenario is for: a link typed at
+# a title no note carries is listed too, dimmed and suffixed `(new)`,
+# because a typo'd link is otherwise invisible everywhere in the app.
+# `escape` is what makes it appear -- it flushes the body, which is the
+# moment both the `links` rows and the dangling list are recomputed
+# (see `App#refresh_dangling_links!` for why that is not per frame).
+context-links-out	expand-all,down,down,down,edit-body
+context-dangling-link	edit-body,type:points at [[No such note]],escape
 
 # ATTACHMENTS, now a real `Burl::Attachments#list` (D5 item 3) -- the
 # same pair of states one section down. "Second root note" is the note
@@ -654,3 +667,37 @@ double-click-marker-toggles	click:8:15,click:8:15
 # at all -- every scenario is handed a real (if nonexistent) path, so
 # `empty-state` above already had to do this.
 save-as-browser-from-ctrl-s	new-empty-database,save
+
+# Following a link, and coming back (D7, ticket #1).
+#
+# The link is *typed* rather than reached by moving the caret into one
+# of the demo seed's, and that is the deliberate part: a script step is
+# not a keystroke, so there is no scripted way to walk the caret onto an
+# existing link -- but a typed link leaves the caret immediately after
+# its closing `]]`, which `WikiLinks::Ref#contains?` accepts on purpose
+# (the same latitude a caret at the end of a word gets). So this frame
+# exercises the whole chain a real Ctrl+Enter does: extract from the
+# live editor buffer, map the caret to a character offset, resolve the
+# title, reveal and select the target.
+#
+# `Welcome` starts selected; following lands on `Getting started`, a
+# note buried one level down that `#navigate_to!` has to *reveal* rather
+# than merely select.
+link-followed	edit-body,type:see [[Getting started]],follow-link
+
+# ...and Alt+Left comes back to where the jump started, with `Welcome`
+# selected again and its typed body intact -- the flush that
+# `#navigate_to!` performs on the way out is what keeps the sentence.
+link-followed-back	edit-body,type:see [[Getting started]],follow-link,nav-back
+
+# The CONTEXT column's LINKS OUT row as a *click*, which is the mouse
+# half of the same verb (`#handle_context_click` -> `#navigate_to!`).
+# Selecting `A nested note` first, since it is one of the two notes that
+# has a link to click.
+#
+# (700, 180) is the first LINKS OUT row for a note with no backlinks and
+# no attachments, computed from the column's own geometry rather than
+# eyeballed: backlinks top 28 + an empty section 50 = attachments top
+# 78, + an empty section and its `+ add file` row 72 = LINKS OUT top
+# 150, + 22 for the section label = the first row at y 172..194.
+link-followed-by-click	expand-all,down,down,down,click:700:180

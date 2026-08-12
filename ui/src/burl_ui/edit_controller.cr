@@ -201,9 +201,16 @@ module Burl
       # `ON DELETE CASCADE`, its whole subtree. Undo replays the capture
       # in parent-before-child order (`subtree`'s own `ORDER BY depth`),
       # which `restore` needs since it reinserts by explicit id and the
-      # schema's FK requires the parent row to exist first. Does not
-      # restore `links` into/out of any deleted note -- see the gap noted
-      # on `Notes#delete`.
+      # schema's FK requires the parent row to exist first.
+      #
+      # The `links` rows come back with it now (ticket #10, closed with
+      # D7), and nothing here had to change for that: `Notes#restore`
+      # re-derives the restored note's own links from its body and
+      # re-resolves everyone else's links to its title, because since D7
+      # that table is derived from body text rather than stored
+      # independently. Undo restores the *text*, and the edges follow --
+      # which is exactly why capturing them at delete time would have
+      # been the wrong fix.
       def delete_selected : Nil
         row = @tree.selected_row
         return unless row

@@ -1,0 +1,18 @@
+# The same jump, made with the mouse (D7, ticket #1): a click on the
+# CONTEXT column's LINKS OUT row. `click:x:y` goes through
+# `App#handle_click` -> `#handle_context_click`, the identical router a
+# real press uses, so this is the same hit test and the same
+# `#navigate_to!` -- not a scripted shortcut past either.
+#
+# Starts on "A nested note" (row 3) and lands on "Getting started"
+# (row 1), which is what makes this frame distinguishable from one where
+# the click did nothing at all.
+rows 6
+selected 1
+row 1 title Getting started
+# The note just navigated to is linked from both demo notes that carry
+# a `[[Getting started]]`, which is the same pair `context-backlinks`
+# asserts -- here as evidence the click landed on the right row rather
+# than on some other note's list.
+backlinks A nested note, Second root note
+links_out none

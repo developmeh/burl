@@ -155,6 +155,70 @@ next frame dragged the caret one line above it. Fixed by never moving the
 layout; the row is reserved for any richtext note in either mode, and only
 the strip's *contents* toggle with edit mode.
 
+**D7 landed: `[[wikilinks]]` are real** (tickets #1 and #10, closed
+2026-08-11). `links` rows of kind `ref` are **derived from body text**,
+not stored independently — that one sentence is the design, and every
+consequence below follows from it. `Burl::WikiLinks`
+(`backend/src/burl/wiki_links.cr`) is the pure scanner: `[[Target]]` and
+`[[Target|label]]`, whitespace trimmed, empty targets ignored, and — the
+rule that matters — **a link never spans a newline**, because an
+unclosed `[[` is a normal thing to have while typing and a scanner that
+ran to the next `]]` anywhere below would swallow paragraphs into one
+"target" and light them up. It returns character (not byte) offsets, and
+it is the *only* implementation of the rule: `Notes#sync_links!` writes
+rows from it, the editor's highlighter colours from it (merged into
+`SyntaxHighlighter`'s tokens in `app_body.cr#with_link_tokens`, not
+reimplemented inside the widget shard, which cannot depend on
+`burl-backend`), the structural view splits text spans with it, and
+Ctrl+Enter follows what it finds. Per-line highlighting is safe
+*because* of the no-newline rule — the two agree by construction.
+
+Two directions have to stay true and they fire on different events:
+`#sync_links!` (from `set_body`/`create`/`restore`) re-extracts a note's
+own links; `#resync_referrers!` (from `create`/`rename`/`restore`) is a
+`LIKE '%[[title%'` scan that re-resolves everyone who was writing
+`[[Ideas]]` before a note called Ideas existed — which is the order
+people actually write in, mention it then make it. Resolution is
+case-insensitive with ties broken by lowest id (the oldest note wins,
+deterministic so a save can't silently repoint a link); self-links are
+dropped rather than raising against schema.sql's
+`CHECK (src_id <> dst_id)`; reconciliation is a *diff*, so an unchanged
+body writes nothing and `links.created_at` survives every autosave.
+**#10 (links-aware undo) fell out for free and is closed with this**: a
+restored note re-derives its own links from its restored body and
+everyone else's links to its title, so nothing has to be captured at
+delete time — and the incoming half, which lives in *other* notes'
+bodies, is the half a captured-rows fix would have missed.
+
+In the UI: LINKS OUT is real (resolved links, then **dangling ones,
+dimmed with a `(new)` suffix** — a typo'd `[[Stroage engine]]` is
+otherwise invisible everywhere in the app); both link sections are
+clickable and navigate; Ctrl+Enter follows the link at the caret;
+Alt+Left unwinds a bounded history (no forward — see `#navigate_back!`).
+The resolved list is a per-frame indexed query while the dangling list
+is recomputed only on selection change and body flush, because the
+latter has to *scan the body text* and doing that at 60fps would
+allocate per line per frame; `#links_out_rows` filters the second
+against the first every frame so a target that resolved in between can
+never be drawn twice. Colouring is deliberately **lexical** — every
+`[[...]]` is blue whether or not it resolves, and the column is what
+says which are real; a per-frame database lookup per link to colour text
+would be the wrong trade.
+
+The demo seed's two hand-inserted `links` rows are gone: it writes real
+`[[Getting started]]` text now and calls `sync_links!`, because a
+hand-written row became *wrong* rather than merely artificial — the
+first flush of that note would have deleted it. That moved 76 goldens
+(two demo bodies gained a line, so every footer's file size moved 0.1
+KB); all re-recorded, all reviewed. Known cosmetic gap, deliberate: the
+**todo.txt structural view doesn't colour wikilinks**, because it
+colours whole space-separated tokens and a two-word `[[...]]` isn't one.
+**Clicking the blue text in the body doesn't follow it yet** — that is
+ticket #17, left out because it is a hit test in two renderers and the
+gesture collides with caret placement in the editor. Ctrl+Enter, the
+CONTEXT column, and both were verified live with xdotool on a private
+Xvfb, keyboard *and* real mouse press.
+
 **A `.burl` gives space back now** (ticket #15, closed 2026-08-11,
 ADR-0014). Found by using the app, not by reading it: an attachment added
 and then removed left its bytes in the file forever. `#save` truncates to
@@ -645,18 +709,16 @@ The backlog, roughly in priority order — ticket numbers are stable, the
 order isn't. Since burl is meant to be *used* now, the ordering is what
 blocks daily driving, not what is architecturally interesting:
 
-- **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
-  remaining item: it touches the editor, not just a new backend class.
-  **#10** (links-aware undo) falls out immediately after.
 - **#2 format-switching UI**, **#11 "Open recent"**, **#9 soft-wrap-aware
   Home/End**, **#16 paste into the rename/find fields** (#8 wired the
-  clipboard into `TextEditor` only) — small friction anyone using this
-  hits in the first week.
+  clipboard into `TextEditor` only), **#17 click a `[[link]]` in the body
+  to follow it** (#1 wired every other way to follow one) — small
+  friction anyone using this hits in the first week.
 - **#12 raygui → Nuklear for the settings form**, then the surfaces that
   build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
   **#5 a theme system**.
-- **#6 D8 export (PDF/HTML)**, sequenced after D7 so exported bodies can
-  carry resolved links.
+- **#6 D8 export (PDF/HTML)**. Was sequenced after D7 so exported bodies
+  could carry resolved links; D7 has landed, so this is unblocked.
 
 **D5 — attachments is done** (merged 2026-08-11, commits `40e1055`
 through `d5e18f1`): `Burl::Attachments` over all three storage shapes,

@@ -1,0 +1,19 @@
+# LINKS OUT with something real in it (D7, ticket #1): "A nested note"
+# is one of the two demo notes whose body carries a `[[Getting
+# started]]`, so the section under ATTACHMENTS lists the note that link
+# resolves to.
+#
+# This is the frame that proves the derivation end to end -- the seed
+# writes *text*, `Notes#sync_links!` turns it into a `links` row, and
+# `Notes#links_out` reads it back out on the other side. Before D7 this
+# section drew `(none)` for every note in the database.
+rows 6
+selected 3
+mode EditBody
+row 3 title A nested note
+links_out Getting started
+# The two sections above it, both empty for this note -- asserted so a
+# column that had drawn one list into the wrong section could not pass
+# by having the right words somewhere in it.
+backlinks none
+attachments none

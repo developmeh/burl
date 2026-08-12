@@ -11,7 +11,7 @@ selected 5
 mode Tree
 row 5 title Second root note
 row 5 depth 0
-body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk\n(B) Review the render goldens +burl
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
 
 # This is also the note demo_seed.cr hangs the attachment fixture on, so
 # its CONTEXT column is non-empty in every frame that selects it --

@@ -46,6 +46,7 @@ module Burl
         :heading  => Raylib::DARKBLUE,
         :emphasis => Raylib::DARKPURPLE,
         :code     => Raylib::MAROON,
+        :link     => Raylib::BLUE,
         :plain    => Raylib::DARKGRAY,
       }
 
@@ -171,13 +172,27 @@ module Burl
 
         text_before = @body_editor.text
         extending = @shift_down.call
-        @body_editor.move_left(extending) if Raylib::KeyboardKey::Left.pressed?
+        # Alt+Left is "go back through followed links" everywhere, not
+        # only in the tree (D7, ticket #1) -- following a link from the
+        # editor and then wanting back is the *common* case, and a
+        # binding that only worked in the mode you were not in would be
+        # the worse half of implementing it. Alt is checked here rather
+        # than in the arrow line below so the two cannot both fire.
+        if @alt_down.call && Raylib::KeyboardKey::Left.pressed?
+          @actions["nav-back"].call
+        elsif Raylib::KeyboardKey::Left.pressed?
+          @body_editor.move_left(extending)
+        end
         @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
         @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
         @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
         @body_editor.move_home(extending) if Raylib::KeyboardKey::Home.pressed?
         @body_editor.move_end(extending) if Raylib::KeyboardKey::End.pressed?
-        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed?
+        # `!@ctrl_down.call`, because Ctrl+Enter is D7's follow-the-link
+        # binding down in the Ctrl chain below: without this guard it
+        # would split the line *and* jump, leaving a stray newline in a
+        # note the user has just navigated away from.
+        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@ctrl_down.call
         @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
         @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
 
@@ -226,6 +241,15 @@ module Burl
             @body_editor.cut
           elsif Raylib::KeyboardKey::V.pressed?
             @body_editor.paste
+          elsif Raylib::KeyboardKey::Enter.pressed?
+            # D7's follow-the-link (ticket #1). Bound in the editor and
+            # not in tree mode, deliberately: this follows the link the
+            # *caret* is inside, and a mode with no caret would have to
+            # invent one (the first link in the note? the last?) to
+            # answer the same keystroke. From the tree, the CONTEXT
+            # column's LINKS OUT rows are the mouse-shaped way to the
+            # same place.
+            @actions["follow-link"].call
           elsif Raylib::KeyboardKey::D.pressed?
             # Sublime's Ctrl+D: select the word under the caret, then
             # add a caret at each further occurrence, one per press.
@@ -487,10 +511,48 @@ module Burl
       private def body_line_tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         in_code_block = false
         (0...@body_editor.line_count).map do |row|
-          result = RaylibWidgets::SyntaxHighlighter.tokenize(@body_editor.line(row), in_code_block)
+          line = @body_editor.line(row)
+          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block)
           in_code_block = result.in_code_block
-          result.tokens
+          with_link_tokens(line, result.tokens)
         end
+      end
+
+      # D7's `[[...]]`, merged into the markdown tokens as a `:link`
+      # kind (ticket #1).
+      #
+      # Merged rather than tokenized by `SyntaxHighlighter` itself, and
+      # that placement is the whole point: `Burl::WikiLinks` is the one
+      # scanner that decides where a link starts and ends, and it is
+      # already what writes the `links` rows and what Ctrl+Enter
+      # follows. A second implementation of the same rule inside the
+      # widget shard -- which cannot depend on `burl-backend` -- is
+      # exactly the drift this avoids: a highlighter that disagreed
+      # would colour text that never became a link, or leave a real one
+      # black.
+      #
+      # Per line is safe precisely because `WikiLinks` refuses to let a
+      # link span a newline; the two agree by construction rather than
+      # by coincidence.
+      #
+      # A link overlapping an existing token is dropped rather than
+      # splitting it. That keeps `token_runs`' contract (non-overlapping,
+      # ascending) trivially true, and gives the right answer for every
+      # case that actually produces an overlap -- and they are all
+      # whole-line or whole-span tokens: a fenced line and a line inside
+      # a fence are one `:code` token each, a heading is one `:heading`,
+      # and a code span is one `:code`. In all four the brackets are
+      # part of something whose colour says more than the link's would.
+      private def with_link_tokens(line : String,
+                                   tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array(RaylibWidgets::SyntaxHighlighter::Token)
+        return tokens unless line.includes?(Burl::WikiLinks::OPEN)
+        merged = tokens.dup
+        Burl::WikiLinks.extract(line).each do |ref|
+          overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
+          next if overlaps
+          merged << RaylibWidgets::SyntaxHighlighter::Token.new(ref.start, ref.end_index, :link)
+        end
+        merged.sort_by!(&.start_col)
       end
 
       # `{from, to, kind}` runs covering one wrapped segment completely,

@@ -1,0 +1,17 @@
+# ...and Alt+Left came back (D7, ticket #1). Same script as
+# `link-followed` plus one step, so the pair asserts the round trip
+# rather than either half of it.
+#
+# `selected 0` is "Welcome" again -- but the tree is still opened out
+# (`rows 4`, the two rows `#navigate_to!`'s reveal added), because
+# coming back does not un-reveal what going there revealed. That is
+# the honest behaviour and worth pinning: a "back"
+# that also collapsed the tree would be undoing something the user can
+# see rather than returning to where they were.
+rows 4
+selected 0
+row 0 title Welcome
+# The typed link, flushed on the way out and still here on the way
+# back.
+body_text see [[Getting started]]Start here.
+links_out Getting started

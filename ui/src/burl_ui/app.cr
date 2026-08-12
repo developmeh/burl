@@ -111,6 +111,11 @@ module Burl
       # post-save frame before it has ever been on screen.
       SAVE_ANNOUNCE_FRAMES = 2
 
+      # How many link-follows `#navigate_back!` can unwind. Bounded
+      # because the stack grows on every jump and nothing ever clears
+      # it; 64 is well past any real sitting's worth of hopping.
+      NAV_HISTORY_MAX = 64
+
       # Where the tree/body split starts -- `Splitter` (raylib-widgets)
       # owns this at runtime, but the render harness's committed goldens
       # were all recorded with the divider here, so moving this default
@@ -299,6 +304,15 @@ module Burl
       # like the footer's three text zones.
       getter backlinks : Array(Note)
       getter drawn_backlinks : Array(String)
+
+      # D7's mirror of the pair above: the resolved outgoing links, the
+      # link text that resolves to nothing, and what the column actually
+      # drew for both (`app_manifest.cr` reports it, the same "ground
+      # truth of what was drawn" contract every other recorded list
+      # keeps).
+      getter links_out : Array(Note)
+      getter dangling_links : Array(String)
+      getter drawn_links_out : Array(String)
 
       # The selected note's attachments, and the rows the CONTEXT column
       # actually drew for them -- the same pair as the two above, on the
@@ -542,6 +556,20 @@ module Burl
         @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
         @backlinks = [] of Note
         @drawn_backlinks = [] of String
+        # D7's other half of the same pair. `@links_out` is the resolved
+        # edges (`Notes#links_out`); `@dangling_links` is the link
+        # *text* that names no note -- unknowable from the `links` table,
+        # since an unresolved link has no row to be. Both are refreshed
+        # per frame beside `@backlinks`.
+        @links_out = [] of Note
+        @dangling_links = [] of String
+        @drawn_links_out = [] of String
+        # What `#navigate_back!` unwinds: note ids, pushed by every
+        # link follow. Not a general undo of the selection -- arrowing
+        # around the tree pushes nothing, because "back" after a *jump*
+        # is the only case where the user cannot see where they came
+        # from.
+        @nav_history = [] of Int64
         @attachment_store = Attachments.new(@db.db)
         @attachments = [] of Attachment
         @drawn_attachments = [] of DrawnAttachment
@@ -622,6 +650,16 @@ module Burl
         # and the body editor above follow.
         @backlinks.clear
         @drawn_backlinks.clear
+        @links_out.clear
+        @dangling_links.clear
+        @drawn_links_out.clear
+        # ...and the link-follow history, which is a list of note ids
+        # from the file being closed. Not clearing it would make Alt+Left
+        # in the newly-opened database jump to whatever note happens to
+        # carry that id there -- the same class of bug as the stale
+        # attachment index below, and the reason both are cleared here
+        # rather than left to be overwritten.
+        @nav_history.clear
         @attachments.clear
         @drawn_attachments.clear
         # ...and the pending remove that named a row of the old file's
@@ -902,6 +940,13 @@ module Burl
         # `@expanded` and clamps rather than resets the selection, and a
         # body edit changes no ordering, so nothing moves under the user.
         @tree.replace_items(@notes.all)
+        # The flush is what turned the typed text into `links` rows
+        # (`Notes#set_body` -> `#sync_links!`), so it is also when the
+        # links that resolved to *nothing* can have changed. Recomputed
+        # here rather than per frame, and after the write rather than
+        # before it, so the dimmed rows and the real ones describe the
+        # same moment.
+        refresh_dangling_links!
       end
 
       # --- text: one pair of primitives, not seven raw raylib calls ---
@@ -1028,6 +1073,14 @@ module Burl
           # click-away dismissal -- nothing settings-specific needs
           # saving here since `font-increase`/`font-decrease` already
           # persist immediately, unlike the body editor's debounced flush.
+          # D7 (ticket #1). Both in the table rather than called from
+          # their key handlers for the reason the table exists: a render
+          # scenario naming `"follow-link"` drives the same code a
+          # Ctrl+Enter does, and neither is a path the other cannot
+          # take.
+          "follow-link" => ->{ follow_link_at_caret! },
+          "nav-back"    => ->{ navigate_back! },
+
           "escape" => ->{
             flush_body! if @mode == Mode::EditBody
             if @mode == Mode::Settings
@@ -1386,6 +1439,91 @@ module Burl
         @body_format = row.try(&.item.format)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         @body_scroll.scroll_to(0)
+        # One of the two moments D7's dangling-link list is recomputed
+        # (the other is `#flush_body!`) -- see `#refresh_dangling_links!`
+        # for why it is not per frame like everything else in that
+        # column.
+        refresh_dangling_links!
+      end
+
+      # --- D7: following a link ------------------------------------------
+
+      # Select `id`, remembering where we were.
+      #
+      # `#reveal` rather than `#select_item` for the reason
+      # `app_find.cr` gives: a link target arrives as a bare id from a
+      # query that never looked at the outline, and `select_item` is
+      # documented to ignore a row buried inside a collapsed parent --
+      # which most of a real tree is. The `sync_body_to_selection!` on
+      # the end is what makes the jump land within this call rather than
+      # on the next frame, which matters for `run_script` (it dispatches
+      # a whole scenario before the first frame is drawn) and costs a
+      # real keypress nothing.
+      #
+      # That sync is also what saves the note being left: it flushes the
+      # body and drops out of `EditBody` when the selected id changes,
+      # so following a link mid-sentence keeps the sentence.
+      def navigate_to!(id : Int64) : Nil
+        return if id == @body_note_id
+        if from = @body_note_id
+          @nav_history << from
+          # Bounded so a long session of link-hopping cannot grow this
+          # without limit. 64 is far past what "go back" is ever used
+          # for in one sitting and small enough to be free.
+          @nav_history.shift if @nav_history.size > NAV_HISTORY_MAX
+        end
+        @tree.reveal(id)
+        sync_body_to_selection!
+      end
+
+      # Alt+Left: back to where the last link was followed from.
+      #
+      # Pops rather than walking a cursor along a list, so there is no
+      # "forward" -- deliberately, for now: forward is only meaningful
+      # with a cursor that back does not truncate, and a second
+      # direction is worth adding when something asks for it rather than
+      # on the theory that a browser has one.
+      def navigate_back! : Nil
+        return unless id = @nav_history.pop?
+        # Not through `#navigate_to!`, which would push the note we are
+        # leaving onto the very stack we are unwinding -- back, then
+        # back again, would bounce between two notes forever.
+        @tree.reveal(id)
+        sync_body_to_selection!
+      end
+
+      # Ctrl+Enter: follow the `[[...]]` the caret is inside.
+      #
+      # Reads the *editor buffer*, not the note's saved body, because
+      # the caret is an offset into the buffer -- and because a link
+      # typed thirty seconds ago and not yet autosaved is still a link
+      # the user can see on screen and expects to work.
+      #
+      # A dangling target is a no-op, and silently so: the CONTEXT
+      # column is already saying that link points nowhere (dimmed, with
+      # `(new)`), and a keystroke that opened an error box for a typo
+      # would be a worse way to learn the same fact.
+      def follow_link_at_caret! : Nil
+        return unless @body_note_id
+        ref = Burl::WikiLinks.at(@body_editor.text, body_caret_offset)
+        return unless ref
+        return unless id = @notes.resolve_title(ref.target)
+        navigate_to!(id)
+      end
+
+      # The primary caret as a character offset into the whole body --
+      # `TextEditor` counts in `{row, col}`, `WikiLinks` in offsets from
+      # the start of the text, and this is the one place they meet.
+      #
+      # `+ 1` per line for the newline that `#text`'s `join` puts back
+      # between them: the editor's model has no `\n` inside any line, so
+      # the separators exist only in the joined string the extractor
+      # scans.
+      private def body_caret_offset : Int32
+        pos = @body_editor.cursor
+        offset = 0
+        (0...pos.row).each { |row| offset += @body_editor.line(row).size + 1 }
+        offset + pos.col
       end
 
       # Where a left-click goes, for *every* caller: the real mouse (via
@@ -1675,6 +1813,7 @@ module Burl
           # empty -- every attachment step would silently do nothing,
           # which is the quietest possible way for a harness to pass.
           refresh_backlinks
+          refresh_links_out
           refresh_attachments
           if step.starts_with?("click:")
             x_s, y_s = step[6..].split(':')
@@ -1930,7 +2069,8 @@ module Burl
         # exactly the same nothing.
         refresh_backlinks
         # Same position, same reason, same `@body_note_id`: the CONTEXT
-        # column's other real list.
+        # column's two other lists.
+        refresh_links_out
         refresh_attachments
 
         case @mode
@@ -2064,14 +2204,16 @@ module Burl
         # also fell through to `"up"` would reorder the row *and* walk
         # off it in the same frame.
         #
-        # Alt+Left/Alt+Right stay plain collapse/expand: the mockup
-        # reserves Alt+Left for "go back" through followed links, which
-        # is D7 work that does not exist yet, and binding half of a
-        # navigation pair now would be worse than binding neither.
+        # Alt+Left is the mockup's "go back through followed links", and
+        # it is real since D7 (ticket #1) -- it was left as plain
+        # collapse until then rather than binding half of a navigation
+        # pair. Alt+Right stays expand: there is no forward, on purpose
+        # (see `#navigate_back!`), and binding one would be the same
+        # half-a-pair mistake in the other direction.
         alt = @alt_down.call
         @actions[alt ? "reorder-up" : "up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions[alt ? "reorder-down" : "down"].call if Raylib::KeyboardKey::Down.pressed?
-        @actions["left"].call if Raylib::KeyboardKey::Left.pressed?
+        @actions[alt ? "nav-back" : "left"].call if Raylib::KeyboardKey::Left.pressed?
         @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
 
         # Click into the shown body to start editing it -- the discovery

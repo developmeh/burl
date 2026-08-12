@@ -19,5 +19,5 @@ row 1 title A nested note
 # expanded -- `find-query`'s identical script without the click leaves
 # this at 4 ("Another one"), which is the difference the click made.
 selected 3
-body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
 footer_chip find

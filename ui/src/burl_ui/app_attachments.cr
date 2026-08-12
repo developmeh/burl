@@ -407,6 +407,30 @@ module Burl
         end
         if index = attachment_row_at(px, py)
           open_attachment(index)
+          return
+        end
+        # D7: the two link sections navigate. Checked after the
+        # attachment arms above and before nothing at all -- the three
+        # row grids are disjoint bands of the same column, so the order
+        # between them is arbitrary; what is not arbitrary is that a
+        # click landing on none of them still does nothing, which is
+        # what the bare `return` on each arm keeps true.
+        if index = backlink_row_at(px, py)
+          if note = @backlinks[index]?
+            navigate_to!(note.id)
+          end
+          return
+        end
+        if index = links_out_row_at(px, py)
+          # Only the resolved rows are notes to go to. A dangling row is
+          # dimmed text naming something that does not exist yet, and it
+          # is deliberately inert rather than being wired to "create it"
+          # -- that is a real feature (with a parent to choose and a
+          # title to confirm) and not a side effect a single click on a
+          # list should have.
+          if note = @links_out[index]?
+            navigate_to!(note.id)
+          end
         end
       end
 

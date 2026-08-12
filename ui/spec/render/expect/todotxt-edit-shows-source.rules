@@ -12,5 +12,5 @@ rows 6
 selected 5
 mode EditBody
 row 5 title Second root note
-body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk\n(B) Review the render goldens +burl
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
 attachments outline.md (1.2 KB), talk.pdf (link)

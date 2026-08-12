@@ -174,7 +174,16 @@ the application mentions a database again.
 - **Icon set.** The mockups use emoji as placeholders. myBase used 16×16
   bitmaps; burl needs a real icon strategy, and in raylib that means a texture
   atlas, not a font.
-- **How does the editor show a link target?** `[[Storage engine]]` is drawn as
-  styled text, but a plain-text editor showing styled runs already requires the
-  beginnings of a text layout pass — the thin end of the rich-text wedge
-  [0001](0001-ui-overview.md) argues for deferring.
+- ~~**How does the editor show a link target?**~~ **Answered 2026-08-11**
+  (D7, ticket #1). `[[Storage engine]]` is drawn in blue, brackets and all,
+  in both the editable source and the read-only structural view. The
+  layout-pass objection this question raised had already been paid for by
+  then: markdown syntax highlighting and rich-text spans both landed in the
+  meantime, so the body pane draws one `draw_text` per coloured run either
+  way, and a link is one more run kind rather than a new capability.
+  The brackets stay visible on purpose — the view is drawn from the same
+  source the editor edits, and hiding characters the caret still has to move
+  through is the bug that decision avoids. Colouring is *lexical*: the editor
+  paints every `[[...]]` blue without asking the database whether it resolves,
+  and the CONTEXT column's LINKS OUT section is what distinguishes a real link
+  from a typo (dimmed, suffixed `(new)`).

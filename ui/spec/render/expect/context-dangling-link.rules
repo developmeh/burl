@@ -1,0 +1,17 @@
+# A link that names no note (D7, ticket #1). Typed into "Welcome", then
+# `escape` to flush -- the flush is what recomputes both the `links`
+# rows and the dangling list, so this also asserts that the two are
+# recomputed together rather than at different moments.
+#
+# `(new)` is the whole assertion. A dangling link resolves to nothing,
+# has no `links` row, and is therefore invisible to every query in the
+# app: without this row a typo'd `[[Stroage engine]]` would look exactly
+# like a link that works, right up until someone wondered why the
+# backlink never appeared on the other side.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+body_text points at [[No such note]]Start here.
+links_out No such note (new)
+backlinks none

@@ -19,6 +19,8 @@ MARKDOWN_DEMO_BODY = <<-MD
   # A nested note
 
   Depth 2, with a **bold** claim, an *italic* aside, and some `inline` code.
+  It also points at [[Getting started]], which is what gives D7 a link to
+  draw, to list and to follow.
 
   - first item
   - second item
@@ -37,7 +39,7 @@ MARKDOWN_DEMO_BODY = <<-MD
 TODOTXT_DEMO_BODY = <<-TXT
   (A) Call Mom @phone +family
   x 2026-08-01 Buy milk @errands
-  Write the +burl design addendum @desk
+  Write the +burl design addendum @desk, see [[Getting started]]
   (B) Review the render goldens +burl
   TXT
 
@@ -155,26 +157,42 @@ def seed_demo(db : Burl::Database)
   sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (6, NULL, 2.0, 'Second root note', :body, 'todotxt')",
     TODOTXT_DEMO_BODY
 
-  # Two `ref` links into `Getting started` (id 2), which is what gives the
-  # CONTEXT column's BACKLINKS section something real to list -- and what
-  # makes `Welcome`/`Examples`/the rest, which nothing links to, the
-  # equally necessary fixture for the empty case.
+  # The two `ref` links into `Getting started` (id 2) come out of the
+  # bodies above now, not out of literal INSERTs (D7, ticket #1). That
+  # reversal is the point: this fixture used to hand-write rows because
+  # nothing in burl could produce them, and a hand-written row is now
+  # *wrong* rather than merely artificial -- `Notes#sync_links!` derives
+  # this table from body text, so a row with no `[[...]]` behind it
+  # would be deleted the first time its note was flushed, and a session
+  # that edited `A nested note` would silently lose a backlink the
+  # fixture claimed.
   #
-  # Written as literal rows rather than through any user-facing flow for
-  # the same reason `RICHTEXT_DEMO_SPANS` above is: there *is* no
-  # user-facing flow. Nothing in burl writes a `ref` link today -- the
-  # `links` table is read-only in practice (`Notes#backlinks`,
-  # `#tagged_with`, `#symlink_children` all read it, nothing inserts),
-  # and extracting `[[wikilinks]]` out of a body into it is its own
-  # planned item. So the fixture is the schema's own shape, inserted
-  # directly, exactly as a body-scanning link pass would eventually leave
-  # it.
+  # Synced through the real API for every seeded note, not just the two
+  # that link, so the fixture is exactly what the app would have written
+  # -- including the notes that correctly produce nothing.
   #
-  # No new *notes*: every `expect/*.rules` file asserts a row count and
-  # most assert row indices (see this file's own header), and these rows
-  # deliberately keep that untouched -- a link is not an outline row.
-  sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (4, 2, 'ref')"
-  sql.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (6, 2, 'ref')"
+  # Still no new *notes*: every `expect/*.rules` file asserts a row count
+  # and most assert row indices (see this file's own header), and the
+  # backlink pair is deliberately the same two notes it always was, so
+  # every backlinks expectation stands unchanged.
+  notes = Burl::Notes.new(sql)
+  notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+
+  # What that gives the CONTEXT column: BACKLINKS something real to list
+  # on `Getting started` (two of them, from `A nested note` and
+  # `Second root note`), LINKS OUT something real on those two, and
+  # `Welcome`/`Examples`/the rest -- which link to nothing and are
+  # linked from nothing -- as the equally necessary fixture for both
+  # empty cases.
+  #
+  # One known cosmetic gap the todo.txt half of that fixture shows:
+  # `Second root note`'s link is drawn uncoloured in the *structural*
+  # todo.txt view, because that renderer colours whole space-separated
+  # tokens (priority, +project, @context) and a two-word `[[...]]` is
+  # not one. It is a real link everywhere it matters -- listed, drawn
+  # blue in the editor, followable with Ctrl+Enter -- and colouring it
+  # there means teaching that renderer about spans that cross its
+  # tokens, which is its own change.
 
   # Two attachments on `Second root note` (id 6), one of each visible
   # shape -- see this file's own note above. Everything else in the tree

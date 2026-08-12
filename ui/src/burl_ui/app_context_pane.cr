@@ -38,8 +38,11 @@ module Burl
     # ## Two sections of text, and one that grew a whole feature
     #
     # BACKLINKS and LINKS OUT are what this file was written for: a
-    # label and a list of strings, drawn by `#draw_context_section`,
-    # hit-tested by nothing.
+    # label and a list of strings, drawn by `#draw_context_section`.
+    # Both are hit-tested now (D7, ticket #1) -- a row is a note and
+    # clicking it goes there -- but they are still lists of strings as
+    # far as the drawing is concerned, which is what has kept one
+    # method serving four sections.
     #
     # ATTACHMENTS stopped being that in D5's last item and moved out to
     # `app_attachments.cr`, which now owns its query, its labels, its
@@ -51,12 +54,14 @@ module Burl
     # which the mockup only partly specifies) is in that file's own
     # header rather than restated here.
     #
-    # LINKS OUT is still empty, and still deliberately drawn: nothing
-    # anywhere writes a `ref` row into `links`, so a note's outgoing
-    # links are unknowable today (the wikilink write path is D7). When
-    # it lands it fills a list that already has a section header, a row
-    # grid, a count and an empty state, the same way ATTACHMENTS' did
-    # while it was still one of these two.
+    # LINKS OUT was empty-but-drawn for two sessions, waiting for
+    # something to write a `ref` row into `links`. D7 (ticket #1) is
+    # that something, and it filled a section that already had a header,
+    # a row grid, a count and an empty state -- exactly the way
+    # ATTACHMENTS' did while it was still one of these two. It carries
+    # one thing neither of the others does: rows for links that resolve
+    # to *nothing*, dimmed and suffixed `(new)`, because a note's typo'd
+    # `[[Stroage engine]]` is invisible everywhere else in the app.
     #
     # ## ASCII only, same constraint the footer already established
     #
@@ -218,6 +223,43 @@ module Burl
                      end
       end
 
+      # The selected note's *resolved* outgoing links, as of this frame
+      # -- the same per-frame indexed lookup `#refresh_backlinks` makes,
+      # for the same reason, on the other end of the same table.
+      #
+      # Per frame rather than on edit, unlike its dangling counterpart
+      # below, and the asymmetry is real: this list changes when a
+      # *different* note is created or renamed (`Notes#resync_referrers!`
+      # resolves `[[Ideas]]` here the moment a note called Ideas exists
+      # anywhere), which nothing about the selected note's own editing
+      # would ever notice.
+      def refresh_links_out : Nil
+        @links_out = if id = @body_note_id
+                       @notes.links_out(id)
+                     else
+                       [] of Note
+                     end
+      end
+
+      # The links whose text names no note. Recomputed on the two events
+      # that can change it -- the selection moving, and a body flush --
+      # rather than per frame, because unlike the query above this one
+      # has to *scan the body text*, and doing that sixty times a second
+      # would allocate a character array per line per frame for an
+      # answer that changes when the user pauses typing.
+      #
+      # That gives a dangling link the same latency the resolved kind
+      # already has: `[[Nope]]` shows up in the column when the 1.5s
+      # body autosave lands, which is exactly when `Notes#sync_links!`
+      # would have made it a row if it resolved. Two lists, one clock.
+      def refresh_dangling_links! : Nil
+        @dangling_links.clear
+        return unless @body_note_id
+        Burl::WikiLinks.targets(@body_editor.text).each do |target|
+          @dangling_links << target unless @notes.resolve_title(target)
+        end
+      end
+
       # --- drawing ------------------------------------------------------
 
       # The CONTEXT column: a rule, a header, and three sections.
@@ -236,6 +278,7 @@ module Burl
       # harness fails any frame with ink outside a declared region.
       private def draw_context_pane : Nil
         @drawn_backlinks.clear
+        @drawn_links_out.clear
         @drawn_attachments.clear
         x = @context_pane_x
         # The column's own edge, drawn like the tree/body divider and
@@ -266,16 +309,41 @@ module Burl
         # affordance now, so it draws itself (`app_attachments.cr`)
         # rather than being handed to the primitive below.
         draw_attachments_section(x)
-        # D7 (see this file's own note). Empty because there is nothing
-        # to ask, not because nothing was asked.
-        #
-        # The parentheses around the `[] of String` are not decoration:
-        # an unparenthesised `of` in an argument list makes the type
-        # parser swallow the *following* argument as part of the type
-        # and then demand a `->` (checked by hitting exactly that error,
-        # not anticipated).
+        # D7, real since ticket #1. Resolved links first, then the ones
+        # whose text names nothing -- drawn, not hidden, and dimmed to
+        # say so (see `#links_out_rows`).
         draw_context_section(x, context_links_out_top, "LINKS OUT",
-          ([] of String), CONTEXT_LINK_OUT_MARKER)
+          links_out_rows, CONTEXT_LINK_OUT_MARKER,
+          record: @drawn_links_out, dimmed_from: @links_out.size)
+      end
+
+      # The LINKS OUT rows, in the order they are drawn and hit-tested:
+      # every resolved link, then every dangling one.
+      #
+      # A dangling link is shown rather than dropped, because dropping
+      # it makes a typo indistinguishable from a working link -- the
+      # note says `[[Stroage engine]]`, the column would say nothing at
+      # all, and the only symptom would be a backlink that never
+      # appeared somewhere else. The `(new)` suffix is the mockup's own
+      # vocabulary for a target that does not exist yet, and it is what
+      # makes the dimmed row a statement rather than a rendering
+      # accident.
+      #
+      # One array rather than two sections, because they are one
+      # question -- "what does this note point at" -- and the count in
+      # the section heading should answer it once.
+      # The dangling half is filtered against the resolved half here,
+      # every frame, rather than trusted as computed: the two lists are
+      # refreshed on different clocks (per frame vs. per body flush), so
+      # a `[[Ideas]]` that was dangling when the body was last flushed
+      # and resolves now -- because a note called Ideas was created in
+      # the meantime, in this app, by this user -- would otherwise be
+      # drawn twice, once as a link and once as a ghost of itself.
+      def links_out_rows : Array(String)
+        dangling = @dangling_links.reject do |target|
+          @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
+        end
+        @links_out.map(&.title) + dangling.map { |target| "#{target} (new)" }
       end
 
       # The column header and the rule under it (the mockup's `.hdr`,
@@ -310,9 +378,16 @@ module Burl
       # would need a second parameter (or a `case` on the label) naming
       # which recorder it meant the moment a second section wanted one,
       # and D7 gives LINKS OUT exactly that.
+      # `dimmed_from` is the index at which rows stop being real notes:
+      # LINKS OUT draws its dangling links after its resolved ones and
+      # greys them, and passing an index rather than a second array (or
+      # a colour per row) keeps this method's contract "a list of
+      # strings" -- the property that has let it serve four sections
+      # without becoming a switch on which one it is drawing.
       private def draw_context_section(x : Int32, y : Int32, label : String,
                                        titles : Array(String), marker : String,
-                                       record : Array(String)? = nil) : Nil
+                                       record : Array(String)? = nil,
+                                       dimmed_from : Int32? = nil) : Nil
         # Out of column: a section whose label would land on the footer
         # is not drawn at all, rather than drawn half over it. Paired
         # with the same test inside the row loop below -- between them
@@ -332,7 +407,7 @@ module Burl
           return
         end
 
-        titles.each do |title|
+        titles.each_with_index do |title, index|
           # No scrollbar in this column yet: a note with more backlinks
           # than the window is tall simply stops at the footer's top
           # edge rather than drawing over it (which the render harness's
@@ -341,10 +416,57 @@ module Burl
           # already the widget for this if a real database makes it
           # worth wiring.
           break if y + ROW_HEIGHT > content_h
-          drawn = draw_context_row(x, y, "#{marker}#{title}", CONTEXT_TEXT)
+          dimmed = dimmed_from && index >= dimmed_from
+          drawn = draw_context_row(x, y, "#{marker}#{title}",
+            dimmed ? CONTEXT_SECTION : CONTEXT_TEXT)
           record << drawn if record
           y += ROW_HEIGHT
         end
+      end
+
+      # --- hit tests ----------------------------------------------------
+      #
+      # Both link sections became navigable with D7 (ticket #1) --
+      # BACKLINKS had been drawn-but-inert since the column landed, and
+      # making one clickable while leaving the other a label would be a
+      # distinction nothing on screen explains.
+      #
+      # Computed from the same pure geometry the drawing uses
+      # (`#context_backlinks_top`, `#context_links_out_top`,
+      # `ROW_HEIGHT`) rather than from recorded rectangles, which is the
+      # call `app_attachments.cr` made differently and for a reason that
+      # does not apply here: an attachment row has a trailing affordance
+      # and an armed state, so *what* it drew matters to the hit test. A
+      # link row is a whole row of text, and the row grid is a function
+      # of two list sizes both of these methods can read directly.
+
+      # Which BACKLINKS row is under the pointer, or nil.
+      def backlink_row_at(px : Int32, py : Int32) : Int32?
+        context_list_row_at(context_backlinks_top, @backlinks.size, px, py)
+      end
+
+      # Which LINKS OUT row is under the pointer, or nil. Indexes
+      # `#links_out_rows`, so an index at or past `@links_out.size` is a
+      # dangling link.
+      def links_out_row_at(px : Int32, py : Int32) : Int32?
+        context_list_row_at(context_links_out_top, links_out_rows.size, px, py)
+      end
+
+      private def context_list_row_at(top : Int32, count : Int32,
+                                      px : Int32, py : Int32) : Int32?
+        return nil if count.zero?
+        return nil if px < @context_pane_x
+        # Past the section label, which is a row of the grid and not a
+        # row of the list.
+        first = top + ROW_HEIGHT
+        index = (py - first) // ROW_HEIGHT
+        return nil if index < 0 || index >= count
+        # Rows the draw loop stopped short of are not there to click:
+        # the same `content_h` bound it breaks on, asked from the other
+        # side so the hit test cannot resolve a row that was never
+        # painted.
+        return nil if first + (index + 1) * ROW_HEIGHT > content_h
+        index
       end
 
       # One row of the column, truncated to fit. Returns what was

@@ -237,7 +237,7 @@ module Burl
         node.children.each do |child|
           case
           when child.type.text?
-            spans << StyledSpan.new(child.literal, color, size)
+            append_text_with_links(spans, child.literal, color, size)
           when child.type.code?
             spans << StyledSpan.new(child.literal, MD_CODE, size)
           when Markdown.strong?(child)
@@ -258,6 +258,38 @@ module Burl
             append_inline(spans, child, color, size)
           end
         end
+      end
+
+      # One run of literal text, with any `[[...]]` in it split out and
+      # coloured as a link (D7, ticket #1).
+      #
+      # cmark has never heard of a wikilink, so `[[Storage engine]]`
+      # reaches this method as ordinary text inside whatever paragraph
+      # or heading it was written in -- which is exactly why the split
+      # happens here, on the literal, rather than anywhere earlier: the
+      # structural rendering is cmark's, and this is one more inline
+      # style laid over its output, not a change to how it parses.
+      #
+      # `MD_LINK`, the same colour a real markdown link gets, because it
+      # is the same thing to the reader: text that names somewhere else.
+      # The brackets stay visible (the editing view keeps them too, and
+      # the view is drawn from the same source the editor edits), so
+      # nothing here has to hide characters the caret would still have
+      # to move through.
+      private def append_text_with_links(spans : Array(StyledSpan), text : String,
+                                         color : Raylib::Color, size : Int32) : Nil
+        refs = Burl::WikiLinks.extract(text)
+        if refs.empty?
+          spans << StyledSpan.new(text, color, size)
+          return
+        end
+        at = 0
+        refs.each do |ref|
+          spans << StyledSpan.new(text[at...ref.start], color, size) if ref.start > at
+          spans << StyledSpan.new(text[ref.start...ref.end_index], MD_LINK, size)
+          at = ref.end_index
+        end
+        spans << StyledSpan.new(text[at..], color, size) if at < text.size
       end
 
       # A todo.txt body: one line per task, `Todotxt.parse` having

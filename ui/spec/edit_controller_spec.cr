@@ -475,6 +475,29 @@ describe Burl::UI::EditController do
     end
   end
 
+  it "brings a deleted note's links back on undo" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      hub = notes.create(nil, "Hub", body: "points at [[Spoke]]")
+      spoke = notes.create(nil, "Spoke", body: "points back at [[Hub]]")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(spoke.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.delete_selected
+      notes.backlinks(hub.id).should be_empty
+
+      # Ticket #10. Nothing in `#delete_selected` captures a link: the
+      # rows are derived from the bodies it does capture, so restoring
+      # the text is what restores the edges -- in both directions, which
+      # is the half a captured-rows approach would have missed (the
+      # links *into* the deleted note live in someone else's body).
+      ctl.undo
+      notes.backlinks(hub.id).map(&.title).should eq(["Spoke"])
+      notes.links_out(hub.id).map(&.title).should eq(["Spoke"])
+    end
+  end
+
   it "clears redo history once a new edit is made after an undo" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

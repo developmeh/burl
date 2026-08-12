@@ -162,6 +162,11 @@ class Manifest
   # Empty for a manifest that predates D5, which is what those frames
   # meant (that section drew `(none)` for every note back then).
   getter attachments : Array(String)
+  # Its LINKS OUT rows, as drawn -- resolved titles first, then any
+  # dangling link text with its `(new)` suffix. Empty for a manifest
+  # that predates D7, which is what those frames meant (that section
+  # drew `(none)` for every note until ticket #1).
+  getter links_out : Array(String)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -194,6 +199,7 @@ class Manifest
     @footer_chip = footer.try(&.["chip"].as_s) || ""
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -555,6 +561,7 @@ class Rules
   #   footer_chip nav
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
+  #   links_out Getting started, Stroage engine (new)
   #   find_query one
   #   find_scope .re
   #   find_results 2
@@ -676,6 +683,24 @@ class Rules
         got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
+        end
+      when "links_out"
+        # The CONTEXT column's LINKS OUT rows (D7, ticket #1), as drawn,
+        # comma-separated and in drawn order: resolved links first,
+        # ordered by title the way `Notes#links_out` returns them, then
+        # dangling ones with the `(new)` suffix they are drawn with.
+        # `links_out none` for a note that points nowhere.
+        #
+        # The suffix is deliberately *not* stripped, unlike the `-> `
+        # marker below it: `(new)` is not decoration, it is the whole
+        # difference between a link and a typo, and an expectation that
+        # could not tell those apart would pass on either.
+        want_links = line.split(' ', 2)[1]? || ""
+        want_links = "" if want_links == "none"
+        expected_links = want_links.split(',').map(&.strip).reject(&.empty?)
+        got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
+        check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
+          got_links == expected_links
         end
       when "attachments"
         # The CONTEXT column's ATTACHMENTS rows, as drawn,

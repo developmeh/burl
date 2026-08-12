@@ -1,4 +1,5 @@
 require "./note"
+require "./wiki_links"
 
 module Burl
   # The traversal/search interface ADR-0006 calls for
@@ -77,11 +78,18 @@ module Burl
                icon : String? = nil, sort_key : Float64? = nil,
                format : String = "markdown") : Note
       key = sort_key || next_sort_key(parent_id)
-      @db.query_one(<<-SQL, parent_id, key, title, body, icon, format) { |rs| Note.from_result_set(rs) }
+      note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format) { |rs| Note.from_result_set(rs) }
         INSERT INTO notes (parent_id, sort_key, title, body, icon, format)
         VALUES (:parent_id, :sort_key, :title, :body, :icon, :format)
         #{RETURNING_NOTE}
         SQL
+      # Both directions of D7, and both are real here: a note can be
+      # created with a body already full of links (undo/redo, an import,
+      # a template), and its *title* can be what a dozen other notes
+      # have been writing `[[...]]` at all along.
+      sync_links!(note.id, body)
+      resync_referrers!(title)
+      note
     end
 
     # Explicit-id variant of `create`, used only to undo a `delete` by
@@ -102,19 +110,41 @@ module Burl
     # leaving it out would silently strip a richtext note's formatting on
     # undo while giving its text back intact -- the worst of both.
     def restore(note : Note, format : String = note.format) : Note
-      @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans) { |rs| Note.from_result_set(rs) }
+      restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans) { |rs| Note.from_result_set(rs) }
         INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans)
         VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans)
         #{RETURNING_NOTE}
         SQL
+      # Undoing a delete has to give back the *edges* too, and both
+      # directions of them were cascaded away with the row: the links
+      # this note made (rebuilt from its own body) and the links other
+      # notes made to it (rebuilt from theirs). Rebuilding rather than
+      # remembering is what makes this correct without `delete` having
+      # had to capture anything -- ticket #10.
+      sync_links!(restored.id, restored.body)
+      resync_referrers!(restored.title)
+      restored
     end
 
+    # Renaming re-resolves links in both directions, because a title is
+    # what a `[[...]]` names: everything that pointed here by the old
+    # title stops resolving, and everything that has been writing the
+    # new title into its body starts.
+    #
+    # Notably *not* a rewrite of anyone's body text. A rename that
+    # silently edited other notes' prose would be a much bigger promise
+    # than this one makes -- the links follow the text, the text does
+    # not follow the rename.
     def rename(id : Int64, title : String) : Nil
+      previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
       @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+      resync_referrers!(previous) if previous && previous != title
+      resync_referrers!(title)
     end
 
     def set_body(id : Int64, body : String) : Nil
       @db.exec "UPDATE notes SET body = :body WHERE id = :id", body, id
+      sync_links!(id, body)
     end
 
     # Switches how `body` is interpreted. No Crystal-side validation of
@@ -175,10 +205,10 @@ module Burl
     # note itself before calling this, and replay `restore` in reverse
     # (deepest-first is not required; `restore` sets explicit ids and
     # `parent_id` before any triggers care about ordering) to undo it.
-    # Links into/out of the deleted notes are not restorable this way --
-    # a known gap, same shape as the sort_key precision runway noted in
-    # docs/design/0002-schema.md, acceptable until link-aware undo
-    # (D6-adjacent) is built.
+    # Links into and out of the deleted notes come back on `restore`
+    # (ticket #10, closed with D7): they are derived from body text, so
+    # restoring the rows restores the text, and `#restore` re-derives
+    # both directions from it. Nothing needs capturing here.
     def delete(id : Int64) : Nil
       @db.exec "DELETE FROM notes WHERE id = :id", id
     end
@@ -294,6 +324,146 @@ module Burl
         WHERE l.dst_id = :id AND l.kind = 'ref'
         ORDER BY n.title
         SQL
+    end
+
+    # Notes `id` links *to* -- the mirror of `#backlinks`, and the query
+    # behind the CONTEXT column's LINKS OUT section.
+    #
+    # Only resolved links appear here, because only resolved links are
+    # rows: `links.dst_id` is a foreign key, so `[[No such note]]` has
+    # nothing to point at and is not in this table at all. A caller that
+    # wants to show dangling links too (the UI does) has to read them
+    # from the body text with `WikiLinks`, which is the one place that
+    # knows about link *text* as opposed to link *edges*.
+    def links_out(id : Int64) : Array(Note)
+      rows(<<-SQL, id)
+        SELECT n.*
+        FROM links l
+        JOIN notes n ON n.id = l.dst_id
+        WHERE l.src_id = :id AND l.kind = 'ref'
+        ORDER BY n.title
+        SQL
+    end
+
+    # --- D7: wikilinks (ticket #1) --------------------------------------
+    #
+    # `links` rows of kind `ref` are *derived* from note bodies: the
+    # body text is the source of truth and this table is the index over
+    # it, rebuilt from the text every time either side of the
+    # relationship changes. Nothing here is a second place a user can
+    # edit a link.
+    #
+    # Two directions have to stay true, and they are triggered by
+    # different events:
+    #
+    #   - a note's body changed -> re-extract *its* links
+    #     (`#sync_links!`, from `#set_body`/`#create`/`#restore`)
+    #   - a title appeared or changed -> re-extract everyone who might
+    #     have been writing `[[that title]]` and getting nothing
+    #     (`#resync_referrers!`, from `#create`/`#rename`/`#restore`)
+    #
+    # Without the second, `[[Ideas]]` typed before a note called *Ideas*
+    # exists would stay dangling forever even after the note was
+    # created, which is the exact order people actually write in --
+    # mention it, then make it.
+    #
+    # Deletion needs neither: `links.dst_id`/`src_id` are both
+    # `ON DELETE CASCADE`, so removing a note removes every edge
+    # touching it. The referring *text* stays as it was, which is right
+    # -- it becomes a dangling link, the same thing it was before the
+    # target existed.
+
+    # Reconciles `id`'s outgoing `ref` links against what its body says.
+    #
+    # Diffed in Crystal (read the current set, compare, write only the
+    # difference) rather than "delete all, insert all": `links` carries a
+    # `created_at` this would otherwise reset on every autosave, and an
+    # unchanged body -- the overwhelmingly common case, since this runs
+    # on every body flush -- does no writes at all and takes no
+    # transaction.
+    #
+    # Self-links are dropped rather than rejected: `[[This note]]` in the
+    # note called *This note* is a perfectly ordinary thing to type, and
+    # schema.sql's `CHECK (src_id <> dst_id)` would turn it into an
+    # exception out of an autosave.
+    def sync_links!(id : Int64, body : String) : Nil
+      wanted = Set(Int64).new
+      WikiLinks.targets(body).each do |target|
+        dst = resolve_title(target)
+        wanted << dst if dst && dst != id
+      end
+
+      current = Set(Int64).new
+      @db.query("SELECT dst_id FROM links WHERE src_id = :id AND kind = 'ref'", id) do |rs|
+        rs.each { current << rs.read(Int64) }
+      end
+      return if current == wanted
+
+      # One transaction, and every statement through `tx.connection` --
+      # `@db` would check out a *second* pooled connection, which would
+      # not join this transaction and, for a `Database.in_memory` (pool
+      # pinned to one connection), would not succeed at all. Same
+      # constraint `Attachments#add_chunked` documents.
+      @db.transaction do |tx|
+        conn = tx.connection
+        (current - wanted).each do |dst|
+          conn.exec "DELETE FROM links WHERE src_id = :src AND dst_id = :dst AND kind = 'ref'", id, dst
+        end
+        (wanted - current).each do |dst|
+          conn.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (:src, :dst, 'ref')", id, dst
+        end
+      end
+    end
+
+    # Re-extracts the links of every note whose body mentions `[[title`,
+    # so a title that just came into existence (or just changed) starts
+    # resolving links that were dangling.
+    #
+    # A `LIKE` scan over `body` with no index behind it, deliberately:
+    # the alternative is a table of unresolved link *text* kept in sync
+    # alongside the resolved edges, i.e. a second derived structure with
+    # its own staleness bugs, to speed up an operation that happens when
+    # a human creates or renames a note. At single-user desktop scale
+    # this is a scan of a few hundred short rows.
+    #
+    # Matches on `[[` plus the title rather than the title alone so that
+    # renaming a note called `a` does not re-sync every note containing
+    # the letter a.
+    def resync_referrers!(title : String) : Nil
+      return if title.strip.empty?
+      pattern = "%#{WikiLinks::OPEN}#{escape_like(title)}%"
+      candidates = [] of {Int64, String}
+      # `\\`, not `\` -- Crystal heredocs process escapes, see
+      # `#search_like` for the full story on that one.
+      @db.query(<<-SQL, pattern) do |rs|
+        SELECT id, body FROM notes WHERE body LIKE :pattern ESCAPE '\\'
+        SQL
+        rs.each { candidates << {rs.read(Int64), rs.read(String)} }
+      end
+      candidates.each { |(id, body)| sync_links!(id, body) }
+    end
+
+    # The note a `[[target]]` names, or nil when nothing carries that
+    # title.
+    #
+    # Case-insensitive, and ties broken by lowest id -- i.e. the oldest
+    # note wins. Titles are not unique and nothing here wants them to be
+    # (two notes called *Notes* under different parents is normal), so
+    # resolution needs *a* rule; "the one that has been called this the
+    # longest" is the least surprising one, and being deterministic is
+    # what keeps a save from silently repointing a link because a query
+    # came back in a different order.
+    def resolve_title(title : String) : Int64?
+      @db.query_one?(<<-SQL, title, as: Int64)
+        SELECT id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
+        SQL
+    end
+
+    # `%`, `_` and the escape character itself, escaped for a `LIKE`
+    # pattern -- a note titled `50%` is a legal title and a wildcard in
+    # SQL.
+    private def escape_like(text : String) : String
+      text.gsub('\\', "\\\\").gsub("%", "\\%").gsub("_", "\\_")
     end
 
     # Notes tagged with the tag-note `id` (myBase: click a label, list its

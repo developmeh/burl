@@ -1,0 +1,21 @@
+# Ctrl+Enter followed a link (D7, ticket #1). The link was typed into
+# "Welcome" (row 0, selected as the app opens); following it selects
+# "Getting started".
+#
+# `rows 4` is itself an assertion about *how* the jump lands.
+# `#navigate_to!` uses `TreeView#reveal`, which expands every ancestor
+# of the target and nothing else -- so "Welcome" opens (revealing
+# "Getting started" and "Examples") and "Examples" stays collapsed,
+# leaving four visible rows rather than the six an `expand-all` gives.
+# A `select_item` here would have been a documented no-op on a row
+# inside a collapsed parent: two rows, selection unmoved, and nothing
+# to show for the keystroke.
+rows 4
+selected 1
+row 1 title Getting started
+# The note we came *from* is now among this one's backlinks, alongside
+# the two the demo seed ships. That is the flush doing its job: the jump
+# flushes the body on the way out (`#sync_body_to_selection!`), which is
+# what turned the just-typed text into a `links` row -- without it the
+# list here would be the seeded pair alone.
+backlinks A nested note, Second root note, Welcome
