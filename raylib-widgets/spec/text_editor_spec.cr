@@ -261,6 +261,11 @@ describe RaylibWidgets::TextEditor do
   end
 
   describe "clipboard" do
+    # Every editor shares one `Clipboard`, so a spec that leaves text
+    # in it would leak into the next one.
+    before_each { RaylibWidgets::Clipboard.reset! }
+    after_each { RaylibWidgets::Clipboard.reset! }
+
     it "copies the selection without deleting it" do
       ed = RaylibWidgets::TextEditor.new("hello world")
       6.times { ed.move_right }
@@ -281,6 +286,45 @@ describe RaylibWidgets::TextEditor do
       ed.move_home
       ed.paste
       ed.text.should eq("worldhello ")
+    end
+
+    it "copies and pastes between two editors" do
+      # The gesture burl's own per-note editors need: the instance the
+      # copy happened in is gone by the time the paste happens.
+      src = RaylibWidgets::TextEditor.new("hello world")
+      6.times { src.move_right }
+      5.times { src.move_right(extending: true) }
+      src.copy
+
+      dst = RaylibWidgets::TextEditor.new("say ")
+      dst.move_end
+      dst.paste
+      dst.text.should eq("say world")
+    end
+
+    it "pastes text carried in from outside, line endings and all" do
+      RaylibWidgets::Clipboard.provide(-> { "one\r\ntwo".as(String?) }, ->(_t : String) {})
+      ed = RaylibWidgets::TextEditor.new
+      ed.paste
+      ed.line_count.should eq(2)
+      ed.text.should eq("one\ntwo")
+    end
+
+    it "leaves the clipboard alone when nothing is selected" do
+      RaylibWidgets::Clipboard.write("from another window")
+      ed = RaylibWidgets::TextEditor.new("hello")
+      ed.copy
+      ed.cut
+      ed.text.should eq("hello")
+      RaylibWidgets::Clipboard.read.should eq("from another window")
+    end
+
+    it "pastes at every cursor" do
+      RaylibWidgets::Clipboard.write("X")
+      ed = RaylibWidgets::TextEditor.new("ab\ncd")
+      ed.add_cursor_below(80)
+      ed.paste
+      ed.text.should eq("Xab\nXcd")
     end
   end
 

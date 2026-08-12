@@ -5,6 +5,7 @@ require "./burl_ui/version"
 require "./burl_ui/nuklear"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
+require "./burl_ui/clipboard"
 require "./burl_ui/app"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_body"
@@ -194,6 +195,14 @@ end
 # font, rather than failing, if no path was baked in at build time or
 # the file is gone -- see `Burl::UI::Fonts`.
 app.font = Burl::UI::Fonts.load
+
+# Ctrl-C/X/V reach the real system clipboard from here on. Like the
+# font above this needs a live window (raylib forwards both calls to
+# GLFW, which owns this process's X11 selection), and like the font it
+# is installed exactly once, in the one file that is allowed to know
+# raylib exists at this level -- `RaylibWidgets::TextEditor` does the
+# editing and never learns where the text came from.
+Burl::UI::Clipboard.install!
 
 Raylib.set_target_fps(60)
 # A floor the layout math in `app.cr` doesn't have to defend itself

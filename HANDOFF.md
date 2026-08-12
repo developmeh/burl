@@ -155,6 +155,36 @@ next frame dragged the caret one line above it. Fixed by never moving the
 layout; the row is reserved for any richtext note in either mode, and only
 the strip's *contents* toggle with edit mode.
 
+**Copy/cut/paste cross the process boundary now** (ticket #8, closed
+2026-08-11). `RaylibWidgets::Clipboard` (`raylib-widgets/src/raylib-
+widgets/clipboard.cr`) is a module-level singleton with a pluggable
+provider; `Burl::UI::Clipboard#install!` (`ui/src/burl_ui/clipboard.cr`)
+hands it raylib's `GetClipboardText`/`SetClipboardText` from `ui.cr`,
+right after the font, for the same reason the font is there — both need
+a live window, since raylib forwards these to GLFW, which owns this
+process's X11 selection. The shard keeps its zero dependencies:
+`TextEditor` still only ever sees `String`s, and with no provider (every
+spec in the shard) the old in-process buffer is the fallback. Three
+decisions worth not re-litigating: it is *not* a field on `TextEditor`,
+because burl throws that instance away and builds a new one on every
+tree-selection change, and a per-instance clipboard would lose the copy
+in exactly the "copy here, paste there" gesture the feature exists for;
+the provider's read returns `String?`, where `nil` (raylib's NULL — a
+selection owner offering no text target) falls back to this process's
+last copy while `""` is a legitimately empty clipboard that pastes
+nothing; and `#copy`/`#cut` with an empty selection are now no-ops
+rather than a write of `""`, because with a real clipboard that write is
+destructive across applications. Line endings are normalized on the way
+in (`\r\n`/`\r` → `\n`) — `TextEditor`'s model has no `\r` in it, and a
+stray one would sit invisibly inside a line shifting every column
+measurement after it. Verified live and cross-process, not just by spec:
+a private Xvfb, `xclip` as the other process, `xdotool` for the real
+chords — text pasted in from `xclip` landed in the note body in SQLite,
+a selection copied out came back through `xclip -o`, Ctrl-C on an empty
+selection left the clipboard intact, and a CRLF clipboard arrived as
+`\n` bytes in the database. The scripts are in this session's scratchpad
+shape and easy to rebuild; the recipe is under "Verified facts" below.
+
 **`raylib-widgets/` is a top-level shard**, pulled out of `ui/` because
 `TreeView`/`TextEditor`/`Splitter`/`Scrollbar`/`PopupMenu`/
 `SyntaxHighlighter` all turned out to have zero burl-specific code in them
@@ -271,7 +301,7 @@ early on rather than assumed:
   browser serves five `BrowsePurpose`s, not just "open."
 - `app_rich_text.cr` — the rich-text toolbar and span <-> editor
   plumbing.
-- `settings.cr`, `fonts.cr`, `autosaver.cr`, `edit_controller.cr`,
+- `settings.cr`, `fonts.cr`, `clipboard.cr`, `autosaver.cr`, `edit_controller.cr`,
   `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `footer.cr`, `find.cr`,
   `rich_text.cr`, `nuklear.cr` — each a self-contained concern `app.cr`
   composes rather than owns directly.
@@ -282,8 +312,8 @@ equivalent, not the shell's own, see "The mockup batch" above for why).
 
 `raylib-widgets/` (a top-level shard, pulled out of `ui/` because none of
 this turned out to be burl-specific) holds `TreeView`, `TextEditor`,
-`Splitter`, `Scrollbar`, `PopupMenu`, and — new this session —
-`SyntaxHighlighter`. All pure Crystal, **zero dependencies including on
+`Splitter`, `Scrollbar`, `PopupMenu`, `SyntaxHighlighter`, and
+`Clipboard`. All pure Crystal, **zero dependencies including on
 raylib-cr itself**, testable with bare `crystal spec`, no nix, no GPU, no
 display. `PopupMenu` now has two live consumers (Settings, the File menu).
 
@@ -587,9 +617,6 @@ blocks daily driving, not what is architecturally interesting:
   argument, "Save a copy..." snapshots but never adopts, so everything
   after the snapshot is silently lost on quit. A data-loss shape, and the
   most urgent thing here.
-- **#8 the OS clipboard.** `TextEditor`'s copy/cut/paste are an
-  in-process `String`; nothing crosses the process boundary, so nothing
-  can be pasted in from a browser.
 - **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
   remaining item: it touches the editor, not just a new backend class.
   **#10** (links-aware undo) falls out immediately after.
@@ -768,6 +795,27 @@ boundary remains natural — revisit only if that stops being true.
   notes_fts(notes_fts) VALUES('rebuild')` after the data, skipping shadow
   tables entirely — FTS5's own supported reindex path for an
   external-content index whose content table was just repopulated.
+- **raylib-cr's `Raylib.get_clipboard_text` is declared as `Char*`, and
+  Crystal's `Char` is a 4-byte codepoint, not C's byte.** Reading the
+  returned UTF-8 C string needs `ptr.as(UInt8*)` before `String.new`;
+  passing it straight would walk four bytes per character. The
+  neighbouring `set_clipboard_text` binding gets this right
+  (`LibC::Char*`, which is byte-sized, and Crystal converts a `String`
+  to it automatically). Check the declared type before trusting any
+  other `Char*`-returning binding in that shard — `get_monitor_name` has
+  the same shape.
+- **Cross-process clipboard testing works with a private Xvfb and
+  `xclip`, and needs no shared display**: `Xvfb :99 -screen 0
+  1280x1024x24 +extension GLX +iglx` with `LIBGL_DRIVERS_PATH` pointed
+  at nixpkgs mesa's `lib/dri` (same recipe as `softwareGlPreamble`),
+  then `printf ... | xclip -selection clipboard` before launching, and
+  `xclip -o -selection clipboard` after. `xclip` stays running as the
+  selection owner, so it is a genuinely separate process — an in-process
+  buffer cannot pass the test. Under Xvfb there is no window manager, so
+  use `xdotool windowfocus --sync <wid>` (XSetInputFocus) rather than
+  `windowactivate`, which needs a WM to honour it. This is strictly
+  better than driving `:0` for anything clipboard-related: it neither
+  fights the user's desktop nor overwrites their real clipboard.
 - **`Fonts.load` rasterises only ~95 glyphs (raylib's default ASCII set)**
   — `LoadFontEx` is called with a null codepoint list. Any UI text using a
   Unicode symbol (a real bullet •, a real checkbox ☐/☑, etc.) falls back to

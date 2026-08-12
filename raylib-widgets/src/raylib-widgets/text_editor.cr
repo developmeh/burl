@@ -1,3 +1,5 @@
+require "./clipboard"
+
 module RaylibWidgets
   # A multi-line text editor: cursor movement, selection, word wrap,
   # undo, and clipboard, none of which raygui provides (its text box is
@@ -91,7 +93,6 @@ module RaylibWidgets
       @undo = [] of Snapshot
       @redo = [] of Snapshot
       @last_action = nil.as(Symbol?)
-      @clipboard = ""
     end
 
     def text : String
@@ -701,23 +702,32 @@ module RaylibWidgets
 
     # ------------------------------------------------- clipboard/undo
 
-    # An in-process buffer, not the real OS clipboard -- raylib does
-    # expose `SetClipboardText`/`GetClipboardText`, but wiring those is
-    # `ui.cr`'s job (like everything else raylib-specific, unverifiable
-    # without a GPU in this sandbox); this class stays testable and
-    # only needs *a* buffer to prove cut/copy/paste's editing logic
-    # works.
+    # `Clipboard` is the process-wide seam -- the real OS clipboard
+    # when the host application has provided one (burl does, in
+    # `ui/src/burl_ui/clipboard.cr`), an in-process buffer otherwise,
+    # which is what keeps the logic below testable with no display.
+    # Deliberately not a field on this class: see `clipboard.cr`.
+    #
+    # Copying nothing is a no-op rather than a write of `""`. With a
+    # real clipboard the difference is destructive and cross-
+    # application: Ctrl-C with no selection would silently discard
+    # whatever the user had copied from another window, which is never
+    # what the keystroke meant.
     def copy : Nil
-      @clipboard = selected_text
+      text = selected_text
+      return if text.empty?
+      Clipboard.write(text)
     end
 
     def cut : Nil
-      @clipboard = selected_text
+      text = selected_text
+      return if text.empty?
+      Clipboard.write(text)
       delete_selection
     end
 
     def paste : Nil
-      insert_text(@clipboard)
+      insert_text(Clipboard.read)
     end
 
     def can_undo? : Bool
