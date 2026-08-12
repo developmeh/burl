@@ -617,11 +617,18 @@ blocks daily driving, not what is architecturally interesting:
   argument, "Save a copy..." snapshots but never adopts, so everything
   after the snapshot is silently lost on quit. A data-loss shape, and the
   most urgent thing here.
+- **#15 a removed attachment never shrinks the `.burl`.** `#save`
+  truncates to `page_count * page_size`, and freed pages are still
+  counted, so add-then-remove leaves the bytes in the file forever. Wants
+  a timed/idle recompact; the ticket lays out the full-`VACUUM` vs
+  `auto_vacuum=INCREMENTAL` fork.
 - **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
   remaining item: it touches the editor, not just a new backend class.
   **#10** (links-aware undo) falls out immediately after.
 - **#2 format-switching UI**, **#11 "Open recent"**, **#9 soft-wrap-aware
-  Home/End** — small friction anyone using this hits in the first week.
+  Home/End**, **#16 paste into the rename/find fields** (#8 wired the
+  clipboard into `TextEditor` only) — small friction anyone using this
+  hits in the first week.
 - **#12 raygui → Nuklear for the settings form**, then the surfaces that
   build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
   **#5 a theme system**.
