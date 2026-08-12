@@ -613,10 +613,6 @@ The backlog, roughly in priority order — ticket numbers are stable, the
 order isn't. Since burl is meant to be *used* now, the ordering is what
 blocks daily driving, not what is architecturally interesting:
 
-- **#14 an in-memory session cannot adopt a path.** Launched with no
-  argument, "Save a copy..." snapshots but never adopts, so everything
-  after the snapshot is silently lost on quit. A data-loss shape, and the
-  most urgent thing here.
 - **#15 a removed attachment never shrinks the `.burl`.** `#save`
   truncates to `page_count * page_size`, and freed pages are still
   counted, so add-then-remove leaves the bytes in the file forever. Wants
