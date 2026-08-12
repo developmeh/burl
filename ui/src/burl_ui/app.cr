@@ -803,7 +803,21 @@ module Burl
         # mode at `FileMenu`, so the mode-gated flush this used to do
         # would silently drop the last edit on the way out.
         flush_body! if @body_autosaver.dirty?
-        @db.save if @settings.save_on_close && dirty_needs_save?
+        # Two reasons to write on the way out, and compaction is the one
+        # that does not need the database to be dirty: "removed a big
+        # attachment, pressed Ctrl+S, quit" leaves a clean autosaver and
+        # a file still carrying the removed bytes, and the exit is
+        # exactly where a whole-database rewrite costs the user nothing
+        # -- nothing more is going to be drawn. Both stay inside
+        # `save_on_close`, because a session that setting told not to
+        # write must not write, however good the reason.
+        if @settings.save_on_close && db_on_disk?
+          if @db.needs_compaction?
+            @db.compact!
+          elsif dirty_needs_save?
+            @db.save
+          end
+        end
         @db.close
         if ctx = @nk
           Nuklear.unload_nuklear(ctx)
@@ -813,6 +827,30 @@ module Burl
 
       def dirty_needs_save? : Bool
         @tail_autosaver.dirty? && db_on_disk?
+      end
+
+      # The autosave write, with ticket #15's reclaim folded into it: an
+      # ordinary `Database#save` unless the file is measurably carrying
+      # dead weight, in which case the same save preceded by a `VACUUM`
+      # (`Database#compact!`).
+      #
+      # Deliberately here and not in `#save_now!`. Compaction is a
+      # whole-database rewrite -- milliseconds on a normal `.burl`,
+      # a visible fraction of a second on one that just lost a large
+      # attachment -- and this is the one write path that is *announced*
+      # a frame before it happens, so the footer is already reading
+      # `writing N.N MB...` while it runs. Ctrl+S has no such
+      # announcement and is documented as immediate, so it stays a plain
+      # save; nothing is lost by that, because `#needs_compaction?` asks
+      # about the state of the file rather than about what just
+      # happened, so the reclaim simply lands on the next autosave --
+      # this session's or a later one's.
+      #
+      # No guard of its own: both call sites have already established
+      # `db_on_disk?`, and `#needs_compaction?` answers `false` for a
+      # database with nothing at `path` anyway rather than trusting them.
+      private def save_or_compact! : Nil
+        @db.needs_compaction? ? @db.compact! : @db.save
       end
 
       # Is there a file at `@db.path` for `Database#save` to rewrite?
@@ -1932,7 +1970,7 @@ module Burl
         # forever.
         if saving?
           if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
-            @db.save
+            save_or_compact!
             @tail_autosaver.saved
             @saving = false
           end

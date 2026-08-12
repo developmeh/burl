@@ -160,6 +160,84 @@ module Burl
       File.open(@path, "a") { |f| f.write(ZipWriter.build(tail_entries)) }
     end
 
+    # Below this much reclaimable space, compaction is not worth a
+    # whole-database rewrite: a session's worth of note edits frees a
+    # few pages and reclaiming them would cost more than it saves. The
+    # case this feature exists for -- a removed attachment -- is orders
+    # of magnitude above it.
+    COMPACT_MIN_BYTES = 1_048_576_i64
+
+    # ...and it also has to be a meaningful *share* of the file, so a
+    # 400 MB database carrying 2 MB of freelist is left alone. Both
+    # conditions, not either: the byte floor stops pointless work on
+    # small files, the ratio stops expensive work on large ones.
+    COMPACT_MIN_RATIO = 0.25
+
+    # Pages SQLite has freed but kept -- a removed attachment's blob,
+    # mostly -- expressed as the bytes they occupy in the file.
+    #
+    # This is the measurement `#save` cannot make use of: `#save`
+    # truncates to `page_count * page_size`, and `page_count` *counts*
+    # freelist pages, so the truncate reclaims exactly none of this. A
+    # 40 MB attachment added and removed leaves a 40 MB file with 40 MB
+    # of nothing in it, forever, until something vacuums.
+    def reclaimable_bytes : Int64
+      free_pages = @db.scalar("PRAGMA freelist_count").as(Int64)
+      free_pages * @db.scalar("PRAGMA page_size").as(Int64)
+    end
+
+    # Both PRAGMAs above are header reads, not scans, so this is cheap
+    # enough to ask on every autosave tick rather than on a schedule of
+    # its own.
+    def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
+                          min_ratio : Float64 = COMPACT_MIN_RATIO) : Bool
+      # Nothing on disk is nothing to compact -- an `.in_memory`
+      # session, or a file deleted out from under a running app. Same
+      # guard `#save` makes, and asked first so the PRAGMAs below are
+      # not run for a database that could not be rewritten anyway.
+      return false unless File.exists?(@path)
+      free = reclaimable_bytes
+      return false if free < min_bytes
+      total = @db.scalar("PRAGMA page_count").as(Int64) *
+              @db.scalar("PRAGMA page_size").as(Int64)
+      return false if total.zero?
+      free.to_f / total.to_f >= min_ratio
+    end
+
+    # Hand the freelist back to the filesystem: a full `VACUUM`, then
+    # the ordinary `#save` sequence (ADR-0014).
+    #
+    # `VACUUM` rather than `PRAGMA auto_vacuum = INCREMENTAL` plus
+    # chunked `incremental_vacuum` calls, which would be the cheaper
+    # steady-state answer and is genuinely attractive for a 60fps app.
+    # It is not an alternative here, it is a *later* step: `auto_vacuum`
+    # can only be set before a database's first table is created, so
+    # every `.burl` in existence -- every one this repo has ever written
+    # -- can adopt it only by being fully vacuumed first. Building the
+    # full vacuum is therefore the prerequisite either way, and it is
+    # the only one of the two that helps a file that already exists.
+    #
+    # `#save` afterwards is not optional and not a convenience:
+    # `VACUUM` rewrites the database, which changes the page count,
+    # which invalidates the lean tail (ADR-0011's iron rule -- any write
+    # that grows or reshapes the database clobbers it). In WAL mode the
+    # vacuumed pages land in the WAL and the file itself does not shrink
+    # until something checkpoints; `#save`'s `wal_checkpoint(TRUNCATE)`
+    # plus truncate-to-page-count is precisely that something, and the
+    # append puts a fresh, valid tail back on the end. A bare `VACUUM`
+    # here would leave a `.burl` that is not a polyglot.
+    #
+    # Cost is a whole-database rewrite through a temporary file (in
+    # `SQLITE_TMPDIR`/`TMPDIR`, needing room for a second copy), so this
+    # is a "when the file is measurably bloated" operation, never a
+    # per-write one -- see `#needs_compaction?` and
+    # `backend/db/compact_perf_bench.cr` for what it actually costs.
+    def compact! : Nil
+      raise NotFoundError.new(@path) unless File.exists?(@path)
+      @db.exec "VACUUM"
+      save
+    end
+
     # Writes the whole database out to a second path, leaving this one
     # open, connected and unchanged -- the "Save a copy..." menu entry.
     #

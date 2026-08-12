@@ -10,6 +10,16 @@ require "./spec_helper"
 # applied, notes can be created and read back through the ordinary
 # `Notes` API) and it is *not on disk* (nothing at `path`, and `#save`
 # says so rather than failing on an errno halfway through).
+# Attachment bytes that actually occupy the space they claim to.
+# `Attachments#add_sqlar` deflates whatever it is given and keeps the
+# smaller of the two, so any patterned filler -- a run of zeroes, a
+# counter, anything periodic -- lands in the file at a fraction of its
+# nominal size and measures nothing. Seeded, so a size assertion here
+# cannot fail once in a hundred runs.
+def incompressible_bytes(size : Int32) : Bytes
+  Random.new(1337).random_bytes(size)
+end
+
 describe Burl::Database do
   describe ".in_memory" do
     it "applies the schema and takes real notes, with nothing on disk" do
@@ -84,6 +94,142 @@ describe Burl::Database do
       ensure
         db.close
         File.delete(path) if File.exists?(path)
+      end
+    end
+  end
+
+  # Ticket #15: an attachment added and removed used to leave its bytes
+  # in the file forever, because `#save` truncates to
+  # `page_count * page_size` and freed pages are still counted. The
+  # assertions below are deliberately about the *file on disk*, since
+  # "the row is gone" was already true the whole time this was broken.
+  describe "#compact!" do
+    it "gives back the space a removed attachment left behind" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Holds a big file")
+
+        db.save
+        before = File.size(db.path)
+
+        blob = incompressible_bytes(8 * 1024 * 1024)
+        added = attachments.add(note.id, "big.bin", blob)
+        db.save
+        File.size(db.path).should be > before + 4 * 1024 * 1024
+
+        attachments.remove(added)
+        db.save
+        # The bug, asserted directly: the delete alone gives nothing
+        # back, however many times the file is saved.
+        File.size(db.path).should be > before + 4 * 1024 * 1024
+        db.reclaimable_bytes.should be > 4 * 1024 * 1024
+
+        db.compact!
+        File.size(db.path).should be_close(before, 256 * 1024)
+        db.reclaimable_bytes.should be < 256 * 1024
+      end
+    end
+
+    it "leaves the database open, correct and still a polyglot" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        root = notes.create(nil, "Root", body: "still here")
+        notes.create(root.id, "Child")
+
+        db.compact!
+
+        # Same connection, still usable -- `VACUUM` is not `close`.
+        notes.all.map(&.title).sort.should eq(["Child", "Root"])
+        notes.find(root.id).not_nil!.body.should eq("still here")
+        notes.create(nil, "Written after the vacuum").id.should be > 0
+
+        # And the tail is back on the end: `VACUUM` alone would have
+        # left a bare SQLite file where a `.burl` polyglot was.
+        bytes = File.read(db.path).to_slice
+        String.new(bytes[-22, 22][0, 4]).should eq("PK\x05\x06")
+      end
+    end
+
+    it "keeps full-text search working after the rewrite" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Findable", body: "vacuumed haystack needle")
+
+        db.compact!
+
+        # `notes_fts` is an external-content FTS5 index with shadow
+        # tables of its own; a rewrite that lost or desynced them would
+        # be silent until someone searched.
+        notes.search("needle").map(&.title).should eq(["Findable"])
+      end
+    end
+
+    it "refuses a database with no file to rewrite" do
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        expect_raises(Burl::Database::NotFoundError, path) { db.compact! }
+      ensure
+        db.close
+      end
+    end
+  end
+
+  describe "#needs_compaction?" do
+    it "says no for an ordinary database and no for an in-memory one" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Small")
+        db.save
+        db.needs_compaction?.should be_false
+      end
+
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        # Never asks SQLite anything: there is no file to rewrite.
+        db.needs_compaction?.should be_false
+      ensure
+        db.close
+      end
+    end
+
+    it "says yes once a removed attachment has left a real hole" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Holds a big file")
+
+        blob = incompressible_bytes(8 * 1024 * 1024)
+        added = attachments.add(note.id, "big.bin", blob)
+        db.save
+        db.needs_compaction?.should be_false
+
+        attachments.remove(added)
+        db.save
+        db.needs_compaction?.should be_true
+
+        db.compact!
+        db.needs_compaction?.should be_false
+      end
+    end
+
+    it "holds both conditions, not either" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Holds a big file")
+        blob = incompressible_bytes(8 * 1024 * 1024)
+        attachments.remove(attachments.add(note.id, "big.bin", blob))
+        db.save
+
+        # Plenty of free bytes and a big share of the file -- the
+        # default answer is yes...
+        db.needs_compaction?.should be_true
+        # ...but a byte floor above what is free says no, and so does a
+        # ratio the free space cannot reach, independently.
+        db.needs_compaction?(min_bytes: 64_i64 * 1024 * 1024).should be_false
+        db.needs_compaction?(min_ratio: 0.99).should be_false
       end
     end
   end

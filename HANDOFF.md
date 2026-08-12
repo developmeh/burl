@@ -155,6 +155,38 @@ next frame dragged the caret one line above it. Fixed by never moving the
 layout; the row is reserved for any richtext note in either mode, and only
 the strip's *contents* toggle with edit mode.
 
+**A `.burl` gives space back now** (ticket #15, closed 2026-08-11,
+ADR-0014). Found by using the app, not by reading it: an attachment added
+and then removed left its bytes in the file forever. `#save` truncates to
+`page_count * page_size` and `page_count` *counts freelist pages*, so the
+truncate reclaimed exactly none of what a removal freed — a 40 MB
+attachment added and removed left a 40 MB `.burl`, however many times it
+saved. `Database#compact!` is a full `VACUUM` followed by the ordinary
+`#save`, gated on `#needs_compaction?` (both a 1 MiB floor and a 25%
+share of the file, from `freelist_count * page_size` — two header
+PRAGMAs, no scan). The `#save` afterwards is load-bearing, not tidiness:
+`VACUUM` reshapes the database, which invalidates the lean tail, and in
+WAL mode the file does not shrink at all until something checkpoints. A
+bare `VACUUM` leaves a `.burl` that is no longer a polyglot. `VACUUM`
+rather than `auto_vacuum = INCREMENTAL` because those are not
+alternatives: `auto_vacuum` can only be set before a database's first
+table exists, so every `.burl` already on disk can adopt it only by being
+fully vacuumed first — the full vacuum is the prerequisite, and the only
+one of the two that helps an existing file. In the UI it rides the
+*announced* autosave write (`App#save_or_compact!`, already showing
+`writing N.N MB...` a frame early) and `#shutdown!` when `save_on_close`
+allows a write; Ctrl+S stays a plain save, documented as immediate, and
+loses nothing by it because the trigger measures the file's state rather
+than reacting to the removal — a missed chance compacts on the next
+autosave, this session or a later one. Measured, not assumed
+(`backend/db/compact_perf_bench.cr`): 40 MB given back in 37.8 ms, versus
+3.7 ms for the plain save that gave back nothing — and 28.9 ms for a
+compaction with nothing to reclaim, which is what `#needs_compaction?`
+refuses to pay on every autosave. Verified end to end through the real
+binary on Xvfb (`attach:`/`remove-attachment:0` scripted, 20 MB → 103 KB,
+back to the byte-exact baseline) on both triggers: a long run where the
+autosave compacts mid-session, and a 30-frame run where shutdown does it.
+
 **Copy/cut/paste cross the process boundary now** (ticket #8, closed
 2026-08-11). `RaylibWidgets::Clipboard` (`raylib-widgets/src/raylib-
 widgets/clipboard.cr`) is a module-level singleton with a pluggable
@@ -613,11 +645,6 @@ The backlog, roughly in priority order — ticket numbers are stable, the
 order isn't. Since burl is meant to be *used* now, the ordering is what
 blocks daily driving, not what is architecturally interesting:
 
-- **#15 a removed attachment never shrinks the `.burl`.** `#save`
-  truncates to `page_count * page_size`, and freed pages are still
-  counted, so add-then-remove leaves the bytes in the file forever. Wants
-  a timed/idle recompact; the ticket lays out the full-`VACUUM` vs
-  `auto_vacuum=INCREMENTAL` fork.
 - **#1 D7 — links.** Wikilink (`[[...]]`) extraction on save. The biggest
   remaining item: it touches the editor, not just a new backend class.
   **#10** (links-aware undo) falls out immediately after.
