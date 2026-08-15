@@ -1,8 +1,16 @@
 -- burl schema: notes, links, attachments. SQLite (ADR-0011).
 --
 -- Design rationale: docs/design/0002-schema.md. Traversal query examples:
--- backend/db/queries.sql. Applied directly for now -- no migration tool
--- wired up yet.
+-- backend/db/queries.sql.
+--
+-- This file is the *current* schema, applied whole to a brand-new
+-- database. An existing `.burl` is brought here by `Burl::Migrate`
+-- (backend/src/burl/migrate.cr), which is keyed on `PRAGMA user_version`
+-- -- set at the bottom of this file -- and runs from `Database.open`.
+-- The two must agree: `backend/spec/migrate_spec.cr` migrates a fixture
+-- built from the previous schema and asserts its `sqlite_schema` matches
+-- a database freshly created from this file, so drift between them fails
+-- a spec rather than a user's file.
 --
 -- Every statement here was run against stock `sqlite3` (nixpkgs#sqlite),
 -- not just read -- see docs/design/0002-schema.md's verification note.
@@ -16,12 +24,32 @@ CREATE TABLE notes (
     id            INTEGER PRIMARY KEY,
     parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
     -- Ordering among siblings (rows sharing the same parent_id, including
-    -- NULL). Insert between neighbours with (before + after) / 2. REAL, not
-    -- Postgres's arbitrary-precision numeric -- SQLite has no such type --
-    -- so the "repeated midpoint inserts eventually need a renumber pass"
-    -- caveat in docs/design/0002-schema.md applies sooner here than it
-    -- would have under Postgres. Same known fix, not implemented yet.
-    sort_key      REAL NOT NULL,
+    -- NULL): a **fractional index** string, ordered by plain
+    -- `ORDER BY sort_key` under SQLite's default BINARY collation
+    -- (ADR-0016 part 4, ticket #44). `Burl::SortKey` owns the encoding and
+    -- is the only thing that may produce one -- never hand-write a value
+    -- into this column.
+    --
+    -- It replaced a REAL whose "insert at (before + after) / 2" convention
+    -- had two failures. The one docs/design/0002-schema.md already flagged:
+    -- repeated midpoint inserts exhaust the mantissa and need a renumber
+    -- pass, sooner under REAL than it would have been under Postgres's
+    -- arbitrary-precision numeric. The one sync adds: two offline devices
+    -- computing a midpoint for the same slot get the same number, or two
+    -- with no rule saying which comes first, so sibling order never
+    -- converges. A fractional key is dense (there is always a string
+    -- strictly between two others, so no renumber pass exists to need) and
+    -- every key carries a **device suffix**, so two devices inserting into
+    -- one slot produce different keys with a deterministic order between
+    -- them.
+    --
+    -- The one invariant this column has, and the reason `Burl::SortKey` is
+    -- the only writer: **a key never ends in the lowest digit `0`**. It is
+    -- what keeps the space dense -- nothing sorts strictly between `V` and
+    -- `V0` -- and every generated key ends in a device suffix drawn from an
+    -- alphabet that excludes `0`, which is what makes it true by
+    -- construction rather than by discipline.
+    sort_key      TEXT NOT NULL,
     title         TEXT NOT NULL,
     -- Markdown source (docs/design/0001-ui-overview.md SS4: plain
     -- text/Markdown to start, not RTF).
@@ -64,7 +92,24 @@ CREATE TABLE notes (
     -- non-richtext note. Appended last for exactly the reason `format`
     -- above is: `Note.from_result_set` and `Notes::RETURNING_NOTE` read
     -- this table positionally.
-    rich_spans    TEXT
+    rich_spans    TEXT,
+    -- The identity that travels with the note (ADR-0016 part 1, ticket
+    -- #48): 32 lowercase hex characters, no dashes -- a UUIDv7 rendered
+    -- as `UUID#hexstring`. One representation everywhere, because this
+    -- value ends up in three places that must agree byte for byte: this
+    -- column, the `[[Text::id]]` half of a bound wikilink in durable user
+    -- prose (#43), and the input to the content hash (#45).
+    --
+    -- `id` above stays what it always was -- a rowid, assigned per
+    -- database, so two devices offline both create a note and both get 42.
+    -- This is a *column* rather than an id-remapping scheme precisely so
+    -- that stays true: `sqlar.name` is `notes/<id>/<filename>` under a
+    -- CHECK constraint, and remapping would rewrite that primary key on
+    -- every note with an attachment.
+    --
+    -- Appended last for the third time, for the third time for the same
+    -- reason: this table is read positionally.
+    stable_id     TEXT NOT NULL UNIQUE
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -256,3 +301,18 @@ CREATE TABLE shortcuts (
 ) STRICT;
 
 CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
+
+-- ------------------------------------------------------------- version
+--
+-- The schema version this file *is*, stamped into the database header so
+-- `Burl::Migrate` can tell a file that needs work from one that does not.
+-- A database created from this file is already current and is never
+-- migrated; a `.burl` written before the version existed reads 0 (the
+-- SQLite default) and gets brought forward on the next `Database.open`.
+--
+-- Bump this and add a step to `Burl::Migrate` in the same commit. The
+-- version lives in the header rather than in a table on purpose: it
+-- survives every `VACUUM`, costs no row, and is readable from stock
+-- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
+-- ADR-0011 applies to everything else in this file.
+PRAGMA user_version = 1;

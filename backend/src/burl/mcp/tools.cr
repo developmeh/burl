@@ -269,9 +269,11 @@ module Burl
         # own reparenting uses rather than invented here: `after_id` puts
         # the note between that sibling and whatever follows it, and its
         # absence appends as the last child. Handing the model a raw
-        # float would expose docs/design/0002-schema.md's ordering
-        # convention as an API, which is exactly the sort of internal a
-        # tool surface should not make callers reason about.
+        # fractional key would expose `Burl::SortKey`'s encoding as an
+        # API, which is exactly the sort of internal a tool surface should
+        # not make callers reason about — and, since every key carries the
+        # writing device's suffix, one the model could not construct
+        # correctly anyway.
         sort_key =
           if after_id = arg_i64?(args, "after_id")
             after = fetch(after_id)
@@ -372,6 +374,13 @@ module Burl
         json.object do
           json.field "id", note.id
           json.field "parent_id", note.parent_id
+          # The portable half of the note's identity, beside the local
+          # rowid `id` (ADR-0016 part 1). It is carried here for one
+          # concrete reason: `burl_note_delete`'s payload is the only undo
+          # on this side, and a restore that invented a *new* stable id
+          # would hand back a note that every `[[Text::id]]` link and
+          # every content hash considered a different note.
+          json.field "stable_id", note.stable_id
           json.field "title", note.title
           json.field "format", note.format
           json.field "sort_key", note.sort_key
@@ -393,7 +402,15 @@ module Burl
         Note.new(
           id: arg_i64(row, "id"),
           parent_id: arg_i64?(row, "parent_id"),
-          sort_key: row["sort_key"]?.try(&.as_f?) || 1.0,
+          # Both fall back rather than raising, because this is an undo
+          # and a payload missing a field should still give the text back.
+          # The fallbacks are the honest ones available: a fresh key from
+          # this device's own generator, and a fresh identity. A note
+          # restored with a new `stable_id` has genuinely lost its
+          # relationships — which is why `#write_note` emits the real one
+          # and this line is a floor, not a design.
+          sort_key: arg_s?(row, "sort_key") || @notes.sort_key_between(nil, nil),
+          stable_id: arg_s?(row, "stable_id") || Notes.new_stable_id,
           title: arg_s(row, "title"),
           body: arg_s?(row, "body") || "",
           icon: arg_s?(row, "icon"),

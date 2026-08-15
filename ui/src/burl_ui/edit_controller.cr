@@ -154,11 +154,11 @@ module Burl
       # enum, to match `TreeView#move_selection`'s own -1/+1 vocabulary
       # for the neighbouring row.
       #
-      # Only the selected note actually moves. Its new `sort_key` is the
-      # midpoint of the gap on the far side of the neighbour it is
-      # passing, which lands it exactly where a swap would put it while
-      # leaving every other sibling's key untouched -- one `UPDATE`, one
-      # undo entry, and no chance of the two halves of a two-note swap
+      # Only the selected note actually moves. Its new `sort_key` is a
+      # fresh fractional key in the gap on the far side of the neighbour
+      # it is passing, which lands it exactly where a swap would put it
+      # while leaving every other sibling's key untouched -- one `UPDATE`,
+      # one undo entry, and no chance of the two halves of a two-note swap
       # disagreeing if the second one failed. `sort_key_between`'s nil
       # bounds cover both ends of the sibling list, so passing the first
       # or last neighbour needs no case of its own here.
@@ -203,7 +203,7 @@ module Burl
       # drag target genuinely can be one, and the caller is what has
       # enough UI context to show that as a rejected-drop rather than a
       # crash.
-      def move_selected_to(new_parent_id : Int64?, sort_key : Float64) : Nil
+      def move_selected_to(new_parent_id : Int64?, sort_key : String) : Nil
         row = @tree.selected_row
         return unless row
         id = row.item.id
@@ -260,13 +260,13 @@ module Burl
       # actually means.
       UNBOUNDED_DEPTH = 1_000_000
 
-      private def perform_create(parent_id : Int64?, sort_key : Float64, title : String) : Note
+      private def perform_create(parent_id : Int64?, sort_key : String, title : String) : Note
         note = @notes.create(parent_id, title, sort_key: sort_key)
         push_edit(Edit.new(->{ @notes.restore(note); nil }, ->{ @notes.delete(note.id) }))
         note
       end
 
-      private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : Float64) : Nil
+      private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : String) : Nil
         old_parent_id = note.parent_id
         old_sort_key = note.sort_key
         id = note.id

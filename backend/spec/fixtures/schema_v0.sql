@@ -1,0 +1,264 @@
+-- The `notes` schema as it stood before `Burl::Migrate`'s 0 -> 1 step,
+-- kept verbatim so `migrate_spec.cr` can build a real pre-migration
+-- `.burl` rather than describing one. Frozen: this is what shipped, and
+-- editing it would make the migration spec test the migration against
+-- itself. Snapshotted from `backend/db/schema.sql` at commit dcddfcd.
+
+-- burl schema: notes, links, attachments. SQLite (ADR-0011).
+--
+-- Design rationale: docs/design/0002-schema.md. Traversal query examples:
+-- backend/db/queries.sql. Applied directly for now -- no migration tool
+-- wired up yet.
+--
+-- Every statement here was run against stock `sqlite3` (nixpkgs#sqlite),
+-- not just read -- see docs/design/0002-schema.md's verification note.
+--
+-- Per-connection pragmas the application must set (not persisted in the
+-- file, so every opener needs to set them -- ADR-0011):
+--   PRAGMA foreign_keys = ON;   -- off by default in SQLite
+--   PRAGMA journal_mode = WAL;  -- continuous durability, not just at save
+
+CREATE TABLE notes (
+    id            INTEGER PRIMARY KEY,
+    parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+    -- Ordering among siblings (rows sharing the same parent_id, including
+    -- NULL). Insert between neighbours with (before + after) / 2. REAL, not
+    -- Postgres's arbitrary-precision numeric -- SQLite has no such type --
+    -- so the "repeated midpoint inserts eventually need a renumber pass"
+    -- caveat in docs/design/0002-schema.md applies sooner here than it
+    -- would have under Postgres. Same known fix, not implemented yet.
+    sort_key      REAL NOT NULL,
+    title         TEXT NOT NULL,
+    -- Markdown source (docs/design/0001-ui-overview.md SS4: plain
+    -- text/Markdown to start, not RTF).
+    body          TEXT NOT NULL DEFAULT '',
+    icon          TEXT,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- How `body` should be interpreted when rendering/editing it. Appended
+    -- at the end of the table rather than next to `body`, where it would
+    -- read more naturally, on purpose: `Note.from_result_set` and
+    -- `Notes::RETURNING_NOTE` both read this table *positionally*, in this
+    -- exact column order, so a column added at the end costs one line in
+    -- each of them and a column added in the middle would renumber every
+    -- read. There is no migration system yet (docs/design/0002-schema.md:
+    -- schema.sql is applied directly, pre-1.0), so editing this file in
+    -- place is the sanctioned way to change the schema, not an ALTER.
+    --
+    -- 'richtext' is burl's own minimal rich body (bold/italic/colour runs
+    -- over the plain `body` text, held in `rich_spans` below), not RTF the
+    -- file format, which docs/design/0001-ui-overview.md SS4 rules out.
+    format        TEXT NOT NULL DEFAULT 'markdown'
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
+    -- Styling runs for a 'richtext' note: a JSON array of
+    -- {from, to, bold, italic, color} objects whose `from`/`to` are
+    -- half-open *character* offsets into `body`. See
+    -- ui/src/burl_ui/rich_text.cr, which owns the shape and is the only
+    -- thing that writes it.
+    --
+    -- Beside `body`, not inside it, and that is the whole design decision
+    -- of the rich-text feature. `notes_fts` is an external-content FTS5
+    -- index over `title`/`body` (below): inline markers would put markup
+    -- into the search index, and any plain-text export would carry it too.
+    -- Keeping `body` plain means search and export both keep working
+    -- untouched, with formatting silently dropped on export -- an accepted
+    -- v1 gap. The price is that every edit to `body` has to re-map these
+    -- offsets (`RichText.shift`), which is why that function is specced to
+    -- death.
+    --
+    -- NULL for every note that has never been styled, which is every
+    -- non-richtext note. Appended last for exactly the reason `format`
+    -- above is: `Note.from_result_set` and `Notes::RETURNING_NOTE` read
+    -- this table positionally.
+    rich_spans    TEXT
+) STRICT;
+
+CREATE INDEX notes_parent_id_idx ON notes (parent_id);
+
+-- recursive_triggers defaults OFF, and this trigger only re-enters itself
+-- (not another trigger's table), so the UPDATE OF column list is what
+-- actually stops an infinite loop: touching only updated_at doesn't match
+-- it, so the second UPDATE this trigger issues doesn't re-fire itself.
+CREATE TRIGGER notes_set_updated_at
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
+    FOR EACH ROW
+    BEGIN
+        UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE id = NEW.id;
+    END;
+
+-- ------------------------------------------------------------------- FTS5
+
+-- External-content FTS5 index over notes: no duplicate copy of title/body,
+-- notes stays the source of truth. Replaces tsvector/GIN. Weighting
+-- title > body (Postgres's setweight A/B) happens at query time via
+-- bm25(notes_fts, title_weight, body_weight) -- see queries.sql -- rather
+-- than being baked into the index.
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+    title, body,
+    content = 'notes', content_rowid = 'id'
+);
+
+-- External-content FTS5 tables don't see changes to the source table on
+-- their own -- these three triggers are the documented sync pattern
+-- (sqlite.org/fts5.html SS7), including the delete-then-reinsert shape
+-- UPDATE needs (a plain UPDATE would desync the index's internal state).
+CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+
+CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, body)
+    VALUES ('delete', old.id, old.title, old.body);
+END;
+
+CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, body)
+    VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+
+-- ---------------------------------------------------------------- links
+
+-- The one relational mechanism: explicit links, tags, and symbolic links
+-- all collapse into this table, distinguished only by kind. See
+-- docs/design/0002-schema.md for what src_id/dst_id mean per kind.
+CREATE TABLE links (
+    src_id     INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    dst_id     INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('ref', 'tag', 'symlink')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (src_id, dst_id, kind),
+    CHECK (src_id <> dst_id)
+) STRICT;
+
+-- Backlinks and tag membership both query from the dst_id side; the
+-- primary key alone (leading on src_id) doesn't serve that.
+CREATE INDEX links_dst_id_kind_idx ON links (dst_id, kind);
+
+-- ----------------------------------------------------------- attachments
+--
+-- Two tiers by size (ADR-0011), both blobs inside the database -- no
+-- attachment ever lives outside the .burl file:
+--
+--   sqlar        -- <= threshold (e.g. 64 MiB): one whole-file blob,
+--                    sqlar-compatible, recoverable with zero burl code via
+--                    `sqlite3 file.burl -A x` (the stock shell's archive
+--                    extractor).
+--   files/file_chunks/note_files
+--               -- > threshold: chunked, content-hash deduped, no
+--                  ~1-2 GiB single-blob ceiling. Recovery needs the
+--                  Python snippet in the lean tail's README (no
+--                  blob-concat/inflate in stock SQL) -- see ADR-0011.
+--   shortcuts   -- a bare external path, no blob at all (myBase's
+--                  Alt-drag shortcuts). Unaffected by the pivot.
+
+-- ---- tier 1: small embedded attachments, true sqlar layout
+--
+-- The stock sqlite3 shell's `.archive`/`-A` extractor (verified empirically
+-- against this exact table) requires a real TABLE literally named `sqlar`
+-- with a `name TEXT PRIMARY KEY` column -- a same-shaped VIEW is rejected
+-- ("database does not contain an 'sqlar' table"). Extra columns beyond the
+-- canonical (name, mode, mtime, sz, data) are ignored by the shell and
+-- freely usable by burl, which is what makes storing this as burl's actual
+-- attachments table -- not a view over a differently-shaped one -- work:
+-- `note_id`/`filename` are burl's own columns; `name` is the derived path
+-- the CLI extracts to, `notes/<id>/<filename>`, stored (not computed at
+-- query time) so it can be the primary key. Folding note_id into the path
+-- is necessary because sqlar's namespace is flat and two different notes
+-- may share a filename.
+CREATE TABLE sqlar (
+    name       TEXT PRIMARY KEY,
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    filename   TEXT NOT NULL,
+    mime_type  TEXT,
+    -- Unix mode/mtime, sqlar's own columns. 33188 = 0100644 (regular file,
+    -- rw-r--r--).
+    mode       INTEGER NOT NULL DEFAULT 33188,
+    -- strftime('%s', ...), not the newer unixepoch(): the latter needs
+    -- SQLite 3.38+ (2022), and Python's *bundled* sqlite3 -- one of the
+    -- "any language" recovery-ladder tools this format exists for -- was
+    -- found running 3.37.2 while proving this schema out. strftime('%s')
+    -- has worked since SQLite's early history.
+    mtime      INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+    -- Original size in bytes. `data` holds zlib-compressed bytes, unless
+    -- compression didn't help, in which case sz = length(data) and data is
+    -- stored as-is -- the same convention the sqlar CLI extension uses, so
+    -- sqlar_uncompress() (built into the stock sqlite3 shell) reads it
+    -- without knowing burl exists.
+    sz         INTEGER NOT NULL,
+    data       BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK (sz <= 67108864),
+    CHECK (name = 'notes/' || note_id || '/' || filename)
+) STRICT;
+
+CREATE INDEX sqlar_note_id_idx ON sqlar (note_id);
+
+-- ---- tier 2: large attachments, chunked + content-hash deduped
+
+CREATE TABLE files (
+    id          INTEGER PRIMARY KEY,
+    content_hash TEXT NOT NULL UNIQUE,
+    name_hint   TEXT NOT NULL,
+    mime        TEXT,
+    size_raw    INTEGER NOT NULL,
+    size_stored INTEGER NOT NULL,
+    codec       TEXT NOT NULL DEFAULT 'deflate' CHECK (codec IN ('deflate', 'stored')),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE TABLE file_chunks (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    seq     INTEGER NOT NULL,
+    data    BLOB NOT NULL,
+    PRIMARY KEY (file_id, seq)
+) STRICT;
+
+-- Many-to-many: a file (by content hash) may be attached under more than
+-- one note without duplicating its chunks. `role` leaves room for future
+-- distinctions (e.g. 'embedded' vs a later 'preview') without a schema
+-- change; only 'embedded' is used today.
+CREATE TABLE note_files (
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL DEFAULT 'embedded',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_id, file_id, role)
+) STRICT;
+
+CREATE INDEX note_files_file_id_idx ON note_files (file_id);
+
+-- Port of the Postgres `lo_manage`-equivalent trigger in the previous
+-- (Postgres) version of this file: ties a `files` row's lifecycle to
+-- whether any `note_files` row still references it, since files are
+-- shared by content hash and don't die with any single note. Fires
+-- whether the note_files row was removed directly or via notes' own
+-- ON DELETE CASCADE -- SQLite fires ordinary AFTER triggers on FK-action
+-- deletes the same as explicit ones (unlike the recursive_triggers guard,
+-- which only ever concerns a trigger re-entering the table it fired on).
+CREATE TRIGGER note_files_gc_delete AFTER DELETE ON note_files BEGIN
+    DELETE FROM files
+    WHERE id = OLD.file_id
+      AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+END;
+
+CREATE TRIGGER note_files_gc_update AFTER UPDATE OF file_id ON note_files
+    WHEN OLD.file_id IS NOT NEW.file_id
+BEGIN
+    DELETE FROM files
+    WHERE id = OLD.file_id
+      AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+END;
+
+-- ---- shortcuts: a bare filesystem path, no blob (myBase Alt-drag)
+
+CREATE TABLE shortcuts (
+    id            INTEGER PRIMARY KEY,
+    note_id       INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    filename      TEXT NOT NULL,
+    external_path TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);

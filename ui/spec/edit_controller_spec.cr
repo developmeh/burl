@@ -42,7 +42,7 @@ describe Burl::UI::EditController do
       ctl.rename_selected("Nothing")
       ctl.indent_selected
       ctl.outdent_selected
-      ctl.move_selected_to(nil, 1.0)
+      ctl.move_selected_to(nil, "V111111")
       ctl.delete_selected
       ctl.undo
       ctl.redo
@@ -105,8 +105,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
+      a = notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)
@@ -142,7 +142,7 @@ describe Burl::UI::EditController do
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
       child = notes.create(root.id, "Child")
-      trailing_root = notes.create(nil, "Trailing root", sort_key: root.sort_key + 10.0)
+      trailing_root = notes.create(nil, "Trailing root")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(child.id)
@@ -179,9 +179,9 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
-      notes.create(root.id, "C", sort_key: 3.0)
+      notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
+      notes.create(root.id, "C")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)
@@ -199,9 +199,9 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
-      notes.create(root.id, "C", sort_key: 3.0)
+      notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
+      notes.create(root.id, "C")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)
@@ -217,8 +217,8 @@ describe Burl::UI::EditController do
   it "reorders root notes too, where the sibling list has no parent" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      notes.create(nil, "First", sort_key: 1.0)
-      second = notes.create(nil, "Second", sort_key: 2.0)
+      notes.create(nil, "First")
+      second = notes.create(nil, "Second")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.select_item(second.id)
       ctl = Burl::UI::EditController.new(notes, tree)
@@ -238,8 +238,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
-      notes.create(root.id, "B", sort_key: 2.0)
+      a = notes.create(root.id, "A")
+      notes.create(root.id, "B")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(a.id)
@@ -256,8 +256,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
+      notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)
@@ -282,9 +282,9 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
+      a = notes.create(root.id, "A")
       notes.create(a.id, "A's child")
-      b = notes.create(root.id, "B", sort_key: 2.0)
+      b = notes.create(root.id, "B")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.expand(a.id)
@@ -303,9 +303,9 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
-      notes.create(root.id, "C", sort_key: 3.0)
+      notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
+      notes.create(root.id, "C")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)
@@ -326,9 +326,9 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
-      trailing_root = notes.create(nil, "Trailing root", sort_key: root.sort_key + 10.0)
+      a = notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
+      trailing_root = notes.create(nil, "Trailing root")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(a.id)
@@ -355,7 +355,7 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      other_root = notes.create(nil, "Other root", sort_key: 2.0)
+      other_root = notes.create(nil, "Other root")
       a = notes.create(root.id, "A")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
@@ -457,8 +457,8 @@ describe Burl::UI::EditController do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
+      a = notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
       tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
       tree.expand(root.id)
       tree.select_item(b.id)

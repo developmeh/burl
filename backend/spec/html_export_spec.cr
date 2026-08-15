@@ -15,10 +15,14 @@ require "./spec_helper"
 # cases that are purely about rendering.
 private def note(id : Int64, title : String, body : String = "",
                  parent_id : Int64? = nil, format : String = "markdown",
-                 sort_key : Float64 = 1.0) : Burl::Note
+                 sort_key : String = "V111111") : Burl::Note
   Burl::Note.new(id: id, parent_id: parent_id, sort_key: sort_key, title: title,
     body: body, icon: nil, created_at: "2026-08-11T00:00:00Z",
-    updated_at: "2026-08-11T00:00:00Z", format: format)
+    updated_at: "2026-08-11T00:00:00Z", format: format,
+    # Derived from the rowid rather than random: these notes never reach
+    # a database, and a fixture whose identities changed per run would
+    # make a failure here impossible to read twice.
+    stable_id: id.to_s.rjust(32, '0'))
 end
 
 private def export(notes : Array(Burl::Note), &)

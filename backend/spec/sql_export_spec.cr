@@ -42,7 +42,15 @@ describe Burl::SqlExport do
   it "preserves ids, sort keys, timestamps and format" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      original = notes.create(nil, "Precision", sort_key: 1.0 / 3.0, format: "richtext")
+      # A long, deeply-nested fractional key rather than a short one:
+      # `sort_key` is what carries the whole sibling order, so the thing
+      # worth proving about the export is that it round-trips the awkward
+      # values, not the tidy ones. This used to be `1.0 / 3.0` for the
+      # same reason, back when the column was a REAL and "awkward" meant
+      # "needs every digit of the mantissa".
+      awkward = "V000001"
+      12.times { awkward = Burl::SortKey.key_between(nil, awkward, "device-a") }
+      original = notes.create(nil, "Precision", sort_key: awkward, format: "richtext")
       notes.set_rich_spans(original.id, %([{"from":0,"to":4,"bold":true}]))
       original = notes.find(original.id).not_nil!
 

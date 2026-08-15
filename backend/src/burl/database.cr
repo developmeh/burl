@@ -8,6 +8,7 @@ require "./html_export"
 # a recursive CTE that ADR-0006 put in exactly one place, and a second
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
+require "./migrate"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -66,9 +67,23 @@ module Burl
     # (which SQLite never sees) is simply invisible to it — opening a
     # polyglot file is an ordinary SQLite open, nothing polyglot-specific
     # to do here.
+    # Every `.burl` that is opened is also brought up to the current
+    # schema (`Burl::Migrate`, keyed on `PRAGMA user_version`). A file
+    # already at the current version costs one header read and nothing
+    # else; a 0.x file is rewritten in place, once.
+    #
+    # The `#save` afterwards is not tidiness and it is why this returns
+    # the way it does. A migration is a write, ADR-0011's iron rule is
+    # that any write which grows the database clobbers the ZIP lean tail,
+    # and a file left with a stale tail is a `.burl` that is no longer a
+    # polyglot — `unzip` on it would hand back yesterday's notes. Saving
+    # here is the same three steps `#save` always does, taken at the one
+    # moment we know the tail is wrong.
     def self.open(path : String) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
-      new(path, connect(path))
+      database = new(path, connect(path))
+      database.save if Migrate.run(database.db)
+      database
     end
 
     # Creates a brand-new `.burl`: a fresh SQLite database with
