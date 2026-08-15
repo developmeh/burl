@@ -1,5 +1,6 @@
 require "raylib-cr"
 require "./app"
+require "./context_memo"
 require "./footer"
 
 module Burl
@@ -105,6 +106,139 @@ module Burl
       # pair keeps naming the same link no matter what moves around it.
       alias DanglingLink = {String?, String}
 
+      # --- ticket #56: what the two link queries were computed from -----
+      #
+      # The CONTEXT column's two `links` queries used to run on every
+      # frame by design, and the reasoning for that is still on
+      # `#refresh_backlinks` below because it is still right about the
+      # thing it was arguing against: a cache invalidated by hand from
+      # every site that can write a note or a link is the "one call site
+      # nobody remembered" bug this repo keeps finding. What changed is
+      # that the cost got measured, and that there is a third option
+      # neither "query every frame" nor "invalidate by hand": a key read
+      # out of live state, which nothing has to remember to update.
+      #
+      # ## The number, and the variable ticket #56 does not name
+      #
+      # `Notes#links_out` is `SELECT n.*`, so what a frame pays is not
+      # the indexed lookup -- it is materialising every linked note's
+      # **whole row, body included**. The cost therefore scales with the
+      # bytes of the notes pointed *at*, which is why "131 outbound
+      # links" on its own does not predict it. Measured in the real
+      # binary on a private Xvfb, timing the call itself over 1200 real
+      # frames, both with 131 resolved links out of a 60 KB note:
+      #
+      #   linked notes ~1 KB each   0.74 ms/frame -> 0.0012 ms  (~4.5% of a core)
+      #   linked notes ~20 KB each  3.48 ms/frame -> 0.0044 ms  (~21% of a core)
+      #
+      # The second is the ticket's own ~20 points, and 3.48 ms is a fifth
+      # of a 60fps frame budget spent re-reading rows that had not
+      # changed. End to end (`/proc/<pid>/stat`, 12 s, three interleaved
+      # runs each) the 20 KB case goes 83.8% of a core -> 41.6% median in
+      # the structural view; the 1 KB case is inside this machine's
+      # run-to-run noise, which is worth knowing before anyone tries to
+      # reproduce it on a small database.
+      #
+      # Three fields, and each one is here because dropping it makes the
+      # column wrong rather than slow:
+      #
+      #   - `note_id` -- the selection moved, so it is a different
+      #     question.
+      #   - `data_version` -- **somebody else wrote to this file.**
+      #     `PRAGMA data_version` moves when another *connection*
+      #     commits and stays put for our own writes (see
+      #     `Database#data_version`), which is exactly the `burl-mcp`
+      #     case ADR-0015 exists for: an assistant adding a link while
+      #     burl has the same `.burl` open. `App#detect_external_change!`
+      #     already reads it once a frame and stores it here, *before*
+      #     this column is refreshed, so naming it in the key costs
+      #     nothing and closes the one hole a cache would otherwise have
+      #     had. It is also the only field that catches an external write
+      #     which changes `links` without changing any row this app is
+      #     showing -- where `#reload_from_disk!` returns false and never
+      #     touches the tree.
+      #   - `tree_rows` -- **we wrote to this file.** Every local path
+      #     that can change a title, a body or a link ends in
+      #     `TreeView#replace_items` (`EditController#refresh`,
+      #     `App#flush_body!`, `#reload_from_disk!`, the context menu and
+      #     the link picker), because the tree is a snapshot of `notes`
+      #     and a path that skipped it would leave the *tree itself*
+      #     drawing stale rows. `#replace_items` rebuilds the projected
+      #     row array, so its identity moving is that already-existing,
+      #     already-load-bearing invariant read rather than a second one
+      #     invented for this cache. Expanding or collapsing a row also
+      #     rebuilds it and costs one wasted query, which is the right
+      #     way round to be wrong.
+      #
+      # What is deliberately *not* here: a `total_changes()` scalar,
+      # which would catch a local write with no tree behind it at all.
+      # It is per-*connection*, and crystal-db pools connections -- a
+      # counter read on one connection while another did the writing goes
+      # backwards, and a key that goes backwards can compare equal to a
+      # stale one, which is the only kind of wrong this whole design is
+      # trying to avoid. `data_version` has the same pooling caveat and
+      # survives it because a spurious *change* only costs a query
+      # (`Database#data_version`'s own comment says so, and
+      # `#reload_from_disk!` is built on exactly that asymmetry).
+      struct ContextLinksKey
+        getter note_id : Int64?
+        getter data_version : Int64
+        getter tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note))
+
+        def initialize(@note_id : Int64?, @data_version : Int64,
+                       @tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note)))
+        end
+
+        def ==(other : ContextLinksKey) : Bool
+          @note_id == other.note_id &&
+            @data_version == other.data_version &&
+            @tree_rows == other.tree_rows
+        end
+      end
+
+      # What `#links_out_rows` was computed from: the two lists it
+      # merges, by identity.
+      #
+      # Not the database key above, even though `@links_out` is derived
+      # from it: `@dangling_links` runs on the *other* clock (selection
+      # change and body flush, see `#refresh_dangling_links!`), so a key
+      # that named only the database would miss a flush that turned a
+      # dangling link into a resolved one. Naming both arrays keeps this
+      # memo honest about the actual inputs rather than about where they
+      # came from -- and both are *assigned* rather than refilled at
+      # every site that produces them, which is what makes an identity
+      # test meaningful. `Fingerprint` carries each array's size for the
+      # one place that is not true (`App#reset_to!` clears `@links_out`
+      # in place).
+      struct LinksOutRowsKey
+        getter links_out : Fingerprint(Note)
+        getter dangling : Fingerprint(DanglingLink)
+
+        def initialize(@links_out : Fingerprint(Note), @dangling : Fingerprint(DanglingLink))
+        end
+
+        def ==(other : LinksOutRowsKey) : Bool
+          @links_out == other.links_out && @dangling == other.dangling
+        end
+      end
+
+      # Declared here rather than in `app.cr`'s `initialize`, where the
+      # file header says this column's other ivars live: a
+      # declaration-with-default is accepted from any file reopening the
+      # class (`@armed_attachment` in `app_attachments.cr` is the
+      # standing precedent, and states the same reasoning), these need
+      # no constructor argument, and keeping them beside the keys above
+      # is what stops a key and its memo drifting apart in two files.
+      #
+      # Nothing resets them across a database swap, and that is not an
+      # oversight: `#reset_to!` builds a new `TreeView` and re-baselines
+      # `@db_data_version`, so every key taken against the new database
+      # differs from every key taken against the old one. A memo holding
+      # the previous file's answer cannot serve it.
+      @backlinks_memo = ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_memo = ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_rows_memo = ContextMemo(Array(String), LinksOutRowsKey).new
+
       CONTEXT_PANE_W = 170
 
       # Chrome, so a fixed size rather than `@settings.font_size` -- the
@@ -209,17 +343,36 @@ module Burl
         context_attachments_top + context_attachments_height
       end
 
+      # Everything the two link queries depend on, read out of live
+      # state on the frame that asks. See `ContextLinksKey` for why each
+      # field is in it.
+      #
+      # `@tree.visible_rows` rather than `@tree.items`: the first is the
+      # array `TreeView` memoises and hands back by reference (ticket
+      # #35), so asking for it is free and its identity means something;
+      # the second builds a fresh array on every call, which would both
+      # cost a per-frame allocation and make every key trivially unequal.
+      private def context_links_key : ContextLinksKey
+        ContextLinksKey.new(@body_note_id, @db_data_version,
+          Fingerprint.of(@tree.visible_rows))
+      end
+
       # The backlinks of whatever note is selected, as of this frame.
       #
-      # Queried once per frame in `#update` rather than cached and
-      # invalidated, which is the call `#update` already makes for the
-      # footer's `@db_file_size`/`@note_count` and for the same reason:
-      # a cache would have to be invalidated from every place that can
-      # create, delete or move a note *and* from every place that could
-      # ever write a link, which is precisely the "the one call site
-      # nobody remembered" shape of bug this codebase keeps finding by
-      # hand. The query is one indexed lookup on `links_dst_id_kind_idx`
-      # against a single-user desktop database.
+      # Called once per frame from `#update`, beside the footer's
+      # `@db_file_size`/`@note_count`, and answered from a memo whose key
+      # is `#context_links_key` -- so the *question* is still asked every
+      # frame and the SQLite round trip happens only when something it
+      # depends on moved (ticket #56).
+      #
+      # This used to be an unconditional query, and the argument for that
+      # is worth keeping because it is still the argument against the
+      # obvious alternative: a cache invalidated from every place that
+      # can create, delete or move a note *and* from every place that
+      # could ever write a link is precisely the "one call site nobody
+      # remembered" shape of bug this codebase keeps finding by hand.
+      # The key does not ask anyone to remember anything; it reads the
+      # two facts that were already being maintained for other reasons.
       #
       # It is deliberately *not* loaded in `#sync_body_to_selection!`
       # beside the body editor, even though both follow the selection.
@@ -230,29 +383,45 @@ module Burl
       # the sync would make the sync a second thing (a data loader) on
       # top of the one thing its own comment says it is.
       def refresh_backlinks : Nil
-        @backlinks = if id = @body_note_id
-                       @notes.backlinks(id)
-                     else
-                       [] of Note
-                     end
+        key = context_links_key
+        @backlinks = @backlinks_memo.get(key) do
+          if id = @body_note_id
+            @notes.backlinks(id)
+          else
+            [] of Note
+          end
+        end
       end
 
-      # The selected note's *resolved* outgoing links, as of this frame
-      # -- the same per-frame indexed lookup `#refresh_backlinks` makes,
-      # for the same reason, on the other end of the same table.
+      # The selected note's *resolved* outgoing links -- the same indexed
+      # lookup `#refresh_backlinks` makes, under the same key, on the
+      # other end of the same table.
       #
-      # Per frame rather than on edit, unlike its dangling counterpart
-      # below, and the asymmetry is real: this list changes when a
-      # *different* note is created or renamed (`Notes#resync_referrers!`
-      # resolves `[[Ideas]]` here the moment a note called Ideas exists
-      # anywhere), which nothing about the selected note's own editing
-      # would ever notice.
+      # Asked every frame rather than on edit, unlike its dangling
+      # counterpart below, and the asymmetry is real: this list changes
+      # when a *different* note is created or renamed
+      # (`Notes#resync_referrers!` resolves `[[Ideas]]` here the moment a
+      # note called Ideas exists anywhere), which nothing about the
+      # selected note's own editing would ever notice. The key is what
+      # makes "every frame" cost one comparison instead of one query --
+      # and it is this method the ticket #56 measurement was about,
+      # because `Notes#links_out` is `SELECT n.*` and a note with 131
+      # outbound links materialised 131 whole `Note` structs, bodies and
+      # all, sixty times a second (`ContextLinksKey` has the numbers).
+      #
+      # Nothing here assumes one row per `(src, dst)`: the memo caches
+      # whatever the query returns, so the `DISTINCT` these two queries
+      # need once `links` becomes block-granular changes the value and
+      # not the shape.
       def refresh_links_out : Nil
-        @links_out = if id = @body_note_id
-                       @notes.links_out(id)
-                     else
-                       [] of Note
-                     end
+        key = context_links_key
+        @links_out = @links_out_memo.get(key) do
+          if id = @body_note_id
+            @notes.links_out(id)
+          else
+            [] of Note
+          end
+        end
       end
 
       # The links whose text names no note. Recomputed on the two events
@@ -444,14 +613,27 @@ module Burl
       # text would hide a real dangling link whose stale words happen to
       # match a working link's title -- which is exactly the pair
       # `[[Ideas]]` beside `[[Ideas::<dead id>]]`.
+      # Memoised on the two lists it merges (ticket #56, `LinksOutRowsKey`
+      # above). The filter is O(dangling x resolved) case-insensitive
+      # comparisons and the merge allocates two arrays, and this is asked
+      # more than once a frame -- `#draw_context_pane` draws from it and
+      # `#links_out_row_at` hit-tests against it (1.8 calls per frame,
+      # counted). It is the smaller half by a long way: measured beside
+      # the query on the same 1200 frames, 0.035 ms/frame against the
+      # query's 0.74. Memoised anyway, because it is the same key
+      # discipline and because the filter is O(dangling x resolved) --
+      # the half that grows fastest as a note gains links.
       def links_out_rows : Array(String)
-        dangling = @dangling_links.reject do |(id, target)|
-          id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
+        key = LinksOutRowsKey.new(Fingerprint.of(@links_out), Fingerprint.of(@dangling_links))
+        @links_out_rows_memo.get(key) do
+          dangling = @dangling_links.reject do |(id, target)|
+            id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
+          end
+          # The text half, which is all a dangling link has: its id names
+          # nothing here by definition, and `Ref#display` has never
+          # included it.
+          @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" }
         end
-        # The text half, which is all a dangling link has: its id names
-        # nothing here by definition, and `Ref#display` has never
-        # included it.
-        @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" }
       end
 
       # The column header and the rule under it (the mockup's `.hdr`,
