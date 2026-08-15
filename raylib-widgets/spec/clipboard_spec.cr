@@ -30,19 +30,19 @@ describe RaylibWidgets::Clipboard do
     # and raylib reports that as a null pointer. Degrading to this
     # process's own last copy keeps cut/paste *within* burl working
     # instead of pasting nothing.
-    RaylibWidgets::Clipboard.provide(-> { nil.as(String?) }, ->(_t : String) {})
+    RaylibWidgets::Clipboard.provide(-> { nil.as(String?) }, ->(_t : String) { })
     RaylibWidgets::Clipboard.write("mine")
     RaylibWidgets::Clipboard.read.should eq("mine")
   end
 
   it "distinguishes an empty system clipboard from an absent one" do
-    RaylibWidgets::Clipboard.provide(-> { "".as(String?) }, ->(_t : String) {})
+    RaylibWidgets::Clipboard.provide(-> { "".as(String?) }, ->(_t : String) { })
     RaylibWidgets::Clipboard.write("mine")
     RaylibWidgets::Clipboard.read.should eq("")
   end
 
   it "normalizes CRLF and lone CR line endings on the way in" do
-    RaylibWidgets::Clipboard.provide(-> { "a\r\nb\rc".as(String?) }, ->(_t : String) {})
+    RaylibWidgets::Clipboard.provide(-> { "a\r\nb\rc".as(String?) }, ->(_t : String) { })
     RaylibWidgets::Clipboard.read.should eq("a\nb\nc")
   end
 
@@ -54,7 +54,7 @@ describe RaylibWidgets::Clipboard do
   end
 
   it "goes back to an empty in-process buffer on reset" do
-    RaylibWidgets::Clipboard.provide(-> { "system".as(String?) }, ->(_t : String) {})
+    RaylibWidgets::Clipboard.provide(-> { "system".as(String?) }, ->(_t : String) { })
     RaylibWidgets::Clipboard.reset!
     RaylibWidgets::Clipboard.provided?.should be_false
     RaylibWidgets::Clipboard.read.should eq("")

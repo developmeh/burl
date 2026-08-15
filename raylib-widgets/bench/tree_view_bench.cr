@@ -58,12 +58,12 @@ end
 # `app_footer.cr` actually perform them.
 def frame(tree : RaylibWidgets::TreeView(BenchNote), i : Int32) : Int32
   acc = 0
-  rows = tree.visible_rows            # app_draw.cr:144  -- the row loop
-  acc &+= rows.size                   # app_draw.cr:158  -- scrollbar extent
-  acc &+= tree.visible_rows.size      # app.cr:1970      -- drop-gap clamp
-  tree.selected_row.try { |r| acc &+= r.depth }   # selection-dependent panes
+  rows = tree.visible_rows                                             # app_draw.cr:144  -- the row loop
+  acc &+= rows.size                                                    # app_draw.cr:158  -- scrollbar extent
+  acc &+= tree.visible_rows.size                                       # app.cr:1970      -- drop-gap clamp
+  tree.selected_row.try { |r| acc &+= r.depth }                        # selection-dependent panes
   acc &+= tree.visible_rows[i % {rows.size, 1}.max]?.try(&.depth) || 0 # app.cr:1958 hit-test
-  acc &+= tree.visible_rows.size      # app_footer.cr:180 -- breadcrumb
+  acc &+= tree.visible_rows.size                                       # app_footer.cr:180 -- breadcrumb
   acc
 end
 

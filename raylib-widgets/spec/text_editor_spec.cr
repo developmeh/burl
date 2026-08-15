@@ -434,7 +434,7 @@ describe RaylibWidgets::TextEditor do
     end
 
     it "pastes text carried in from outside, line endings and all" do
-      RaylibWidgets::Clipboard.provide(-> { "one\r\ntwo".as(String?) }, ->(_t : String) {})
+      RaylibWidgets::Clipboard.provide(-> { "one\r\ntwo".as(String?) }, ->(_t : String) { })
       ed = RaylibWidgets::TextEditor.new
       ed.paste
       ed.line_count.should eq(2)

@@ -262,7 +262,7 @@ describe RaylibWidgets::TreeView do
   describe "#drop_target" do
     it "returns nil if the dragged item isn't currently visible" do
       tree = RaylibWidgets::TreeView.new(fixture_tree) # nothing expanded
-      tree.drop_target(4_i64, 0, 0).should be_nil # Grandchild, hidden
+      tree.drop_target(4_i64, 0, 0).should be_nil      # Grandchild, hidden
     end
 
     it "targets root with no siblings above when dropped at the very top" do
@@ -302,7 +302,7 @@ describe RaylibWidgets::TreeView do
       # Grandchild(2)'s own subtree end / Child B(3) -- i.e. raw_index 3,
       # depth 1 -- landing as Root's child between Child A and Child B.
       target = tree.drop_target(6_i64, 3, 1).not_nil!
-      target.parent_id.should eq(1_i64) # Root
+      target.parent_id.should eq(1_i64)                # Root
       target.prev_sibling.not_nil!.id.should eq(2_i64) # Child A
       target.next_sibling.not_nil!.id.should eq(3_i64) # Child B
       target.depth.should eq(1)
@@ -328,9 +328,9 @@ describe RaylibWidgets::TreeView do
 
     it "treats any raw_index inside the dragged subtree as the gap right before it" do
       tree = expanded_tree
-      before = tree.drop_target(2_i64, 1, 1).not_nil!  # gap right before Child A
-      inside = tree.drop_target(2_i64, 2, 1).not_nil!  # the Grandchild row, inside Child A's subtree
-      after = tree.drop_target(2_i64, 3, 1).not_nil!   # gap right after Child A's subtree
+      before = tree.drop_target(2_i64, 1, 1).not_nil! # gap right before Child A
+      inside = tree.drop_target(2_i64, 2, 1).not_nil! # the Grandchild row, inside Child A's subtree
+      after = tree.drop_target(2_i64, 3, 1).not_nil!  # gap right after Child A's subtree
       inside.should eq(before)
       after.should eq(before)
     end
@@ -338,7 +338,7 @@ describe RaylibWidgets::TreeView do
     it "reports line_row_index against the un-filtered row list, size for the end" do
       tree = expanded_tree
       target = tree.drop_target(4_i64, 6, 0).not_nil! # drag Grandchild to the very end
-      target.line_row_index.should eq(6) # visible_rows.size
+      target.line_row_index.should eq(6)              # visible_rows.size
     end
   end
 end
