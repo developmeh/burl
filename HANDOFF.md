@@ -1,11 +1,200 @@
-# Handoff — 2026-08-15
+# Handoff — 2026-08-15 (later the same day)
+
+## Most of ADR-0016 is built now — read this before the section below it
+
+The section immediately after this one says "the sync design is decided;
+none of it is built". **That is no longer true and the paragraph is kept
+only because its reasoning is still the reasoning.** Nine agents landed
+parts 1, 2, 4, 5 and 8 in two waves, each in its own worktree, merged one
+at a time with a full `nix flake check` after every merge.
+
+Parts 3 and 6 — blocks-as-truth (#40) and the merge resolver — are
+**deliberately still unbuilt**, and part 7's transport is unbuilt by
+design. `#46` (per-block editing) is the item that decides whether part 3
+happens at all, and nobody has attempted it.
+
+### What is true of the schema now, since the old section describes the old one
+
+`PRAGMA user_version` is **4**, and `backend/src/burl/migrate.cr` is the
+forward-only migration keyed on it, run from `Database.open`. The steps,
+in the order they must run:
+
+1. **v1** — `sort_key` REAL becomes a `Burl::SortKey` fractional index and
+   every note gains `stable_id` (#44, #48). One table rebuild, because a
+   column type change inside a `STRICT` table cannot be an `ALTER`.
+2. **v2** — every resolvable `[[Title]]` gains its target's id (#43).
+3. **v3** — the content-addressed object store and Merkle tree (#45).
+4. **v4** — an index on `title COLLATE NOCASE` (#41).
+
+**The v2-before-v3 order is load-bearing.** v2 rewrites body text and v3
+hashes body text; building the tree first records hashes for bodies about
+to change, which is wrong on every note of a file that has never synced,
+and wrong silently — nothing compares a hash until a second device exists.
+
+Three things worth not rediscovering:
+
+- **`foreign_keys = OFF` during v1 has teeth.** `notes` is the target of
+  four `ON DELETE CASCADE` keys, so the rebuild's `DROP TABLE` would take
+  every link and attachment with it. Flipping that one word to `ON` fails
+  five of `migrate_spec.cr`'s examples — measured, not assumed.
+- **Each step is guarded by a structural check** (`stable_id_column?`,
+  `table?`, `index?`) as well as by the version, because a database
+  restored from `SqlExport` has the current schema and **no**
+  `user_version` — the export dumps `sqlite_schema`, which carries no
+  header pragma (#55 is the fix for that).
+- Verified against a copy of a **real** `~/Documents/untitled.burl`, not
+  only fixtures: version 0 → 4, all notes and links intact, three links
+  bound, every `updated_at` byte-identical, polyglot tail rebuilt.
+
+### The bug that only existed where two agents met
+
+Worth reading even if you never touch sync, because it is the third time
+this repo has produced one and the first time it was not a merge artifact.
+
+#43 binds an id into every note already writing `[[that title]]` — it
+rewrites **other** notes' bodies, through a raw `UPDATE` in
+`#bind_link_ids!`. #45 hashes a note from that note's own mutation method.
+Each is correct alone, each was specced alone, each passed `nix flake
+check` alone. Together, every referring note kept a Merkle hash describing
+a body it no longer had.
+
+That is exactly the failure ADR-0016 part 5 chose hashes **in order to
+avoid** — "a counter fails silently when one write path forgets to bump
+it" — arriving anyway, through a write path that did not exist when either
+half was written. `backend/spec/merge_intersection_spec.cr` is the guard,
+and it fails both ways without the one `@merkle.touch!` in
+`#bind_link_ids!`. #45's own guard spec could not have caught it: it was
+written before #43 existed, so its fixtures have no wikilinks and the
+check passed vacuously.
+
+**The lesson for the next batch: a spec that asserts an invariant over
+"every mutation" only covers the mutations that existed when it was
+written.**
+
+### Things that were tried and turned out to be wrong
+
+Both were corrections to *this* document's or an ADR's stated plan, so
+they are recorded rather than quietly fixed:
+
+- **"Make `#save` atomic to an outside observer"** (ADR-0016 part 7) is
+  not achievable and would not have helped. A ZIP is found by scanning
+  backward from the end, so every save must rewrite the last bytes and no
+  ordering leaves every intermediate state readable; write-and-rename
+  swaps the inode under a live SQLite handle whose `-wal`/`-shm` are named
+  from the path. And an observer copying tens of megabytes issues
+  thousands of reads, so a file that changes *between* them tears even
+  when every individual write was atomic. What a whole-file reader needs
+  is a file that stops changing — a fresh inode. That is
+  `Database#publish_copy_to`, and [ADR-0017](docs/adr/0017-atomic-publication-not-an-atomic-save.md)
+  argues it. **A sync transport is pointed at a published path, never at
+  the live `.burl`.**
+- **"Stop letting a `Cmark::Node` outlive the walk"** does not fix #37.
+  `markdown_lines` already did that and `html_export.cr` still does.
+  Bounding *where* a wrapper is used says nothing about *when* it is
+  collected: at the end of a walk the document and its children become
+  unreachable in the same instant, which is precisely the unordered-
+  finalizer case. `Markdown.parse` now returns a plain Crystal tree and
+  frees the C tree inside one method under an `ensure`, so **no
+  `Cmark::Node` is constructed and no finalizer is registered.** The bug
+  is not rarer, it is untypeable — and parse-plus-walk got *faster*
+  (2.350 ms → 0.962 ms at 60 KB), because a Boehm finalizer per AST node
+  was never cheap.
+
+### Numbers, all from committed benchmarks
+
+Nothing here is an estimate; each has a `nix run` or a bench file behind
+it.
+
+| | before | after |
+|---|---|---|
+| idle CPU, 60 KB note, structural view | 121.8% of a core | 58.2% |
+| text measurement, share of a 60fps frame | 19.4% | 1.2% |
+| `TreeView#visible_rows`, 5000 rows | 1356 µs/frame | 0.01 µs |
+| `resolve_title`, 5000 notes | 168 µs | 2 µs |
+| markdown parse + walk, 60 KB | 2.350 ms | 0.962 ms |
+
+`#35`'s cost showed up in profiles not as traversal time but as **garbage
+collections triggered from inside the draw path**. And `#36`'s index needs
+its collation **on the index** — an index on plain `title` is invisible to
+a `= ... COLLATE NOCASE` lookup and the planner keeps scanning
+(`EXPLAIN QUERY PLAN`, checked).
+
+### Verified live, not inferred
+
+The rule from earlier sessions still holds and earned its keep again:
+`BURL_UI_SCRIPT` dispatches into `App#build_actions` and never touches
+raylib's real keyboard/mouse pipeline, so scripted scenarios are
+structurally blind to anything that only exists there.
+
+Verified with real xdotool on a private Xvfb: key repeat at three hold
+durations; the `[[` picker opening at the caret, its list navigated by a
+held Down, and Enter creating a note and inserting a correctly bound link;
+a bound link followed by mouse and by Ctrl+Enter after its target had been
+renamed; atomic-token motion, whole-link Backspace and a byte-exact undo.
+
+**Five xdotool traps, every one of which looks exactly like "the app
+ignores input".** Four are new; they cost several agents real time:
+
+- `xdotool windowfocus`/`windowactivate` on a WM-less Xvfb **silently
+  stops every keystroke reaching raylib**. Leave focus alone: X input
+  focus is PointerRoot, so keys go to the window under the **pointer** —
+  and the window is centred, not at 0,0.
+- `xdotool keydown K` and `xdotool keyup K` as **separate invocations** do
+  nothing for a keysym outside the minimal keymap: xdotool binds a scratch
+  keycode and unbinds it when the process exits. Use one invocation:
+  `xdotool keydown K sleep 0.4 keyup K`.
+- `xdotool key X` and `xdotool click 1` are **missed entirely** — raylib
+  samples key and mouse state once per frame, and an instantaneous
+  down-then-up falls inside one poll interval. Hold ~400 ms, or use
+  `mousedown`/`sleep`/`mouseup`. This is not a burl bug and no human hand
+  produces it.
+- Typed *characters* arrive through raylib's queue, so `xdotool type`
+  works where `xdotool key` does not.
+- `xset r off` first, or X's own autorepeat is what you are measuring
+  rather than burl's.
+
+One more, from the orchestrating context rather than an agent: the caret
+starts at offset 0, where **Backspace has nothing behind it**. A harness
+that holds Backspace without an `End` first reports zero deletions and
+looks exactly like a broken feature.
+
+### Assumed, not verified — check before relying on
+
+- **`merkle_roots`' pinning API has no consumer.** Its shape is a
+  judgement about what a fork point needs; #39/#40 are the first things
+  that would validate it.
+- **`icon` and attachments are outside the hash** (#60), so neither will
+  ever sync. That was an omission in the field list handed to #45, not the
+  implementation's.
+- **`RichSpans` in `backend/` duplicates `RichText.shift`'s boundary
+  rule**, because injection fires from the UI, from `burl-mcp` and from
+  the migration, while `RichText` lives in `ui/`. Only a spec holds the
+  two in step. If either changes, `backend/spec/rich_spans_spec.cr` is the
+  thing that must change with it.
+- **`demo_seed.cr` inserts with raw SQL**, so a demo-seeded database is
+  Merkle-inconsistent until something touches it. `#ensure_hash` self-heals
+  on first contact, so nothing breaks.
+- **A fresh `.burl` is now 146.1 KB** (was ~104.8), from four object-store
+  tables and two indexes. Worth knowing for "one portable file you can
+  mail to somebody".
+
+### What is still open, in the order it probably matters
+
+`#40`/`#46` (blocks-as-truth and per-block editing) is the wave-3
+question. `#56` — the CONTEXT pane's per-frame SQLite query — is now the
+largest remaining frame cost, ~20 points of a core on a link-heavy note,
+bigger than either cost #33/#34 removed. `#51` is a published-copy UI,
+`#54` a pre-existing two-process WAL race that `VACUUM INTO` output makes
+reachable, and `#59` two upstream bugs in `cr-cmark-gfm` worth reporting.
+
+---
 
 ## The sync design is decided; none of it is built
 
-**This session produced a decision and a tracker, not code.** Do not go
-looking for an implementation of any of it — there is none, deliberately.
-`v0.3.0` is tagged at the MCP work below plus
-[ADR-0016](docs/adr/0016-sync-stable-ids-and-content-blocks.md).
+**This section is superseded by the one above** — it was written before
+the implementation waves and is kept because the reasoning it records is
+what the code was built from. `v0.3.0` is tagged at the MCP work below
+plus [ADR-0016](docs/adr/0016-sync-stable-ids-and-content-blocks.md).
 
 Read the ADR before touching tickets #38–#49; this section is only the
 orientation around it.
