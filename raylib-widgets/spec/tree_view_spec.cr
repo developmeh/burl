@@ -178,6 +178,87 @@ describe RaylibWidgets::TreeView do
     tree.selected_row.not_nil!.item.id.should eq(1_i64)
   end
 
+  # `#visible_rows` is memoised, so the specs above prove it produces the
+  # right rows and these prove it stops producing stale ones. The failure
+  # mode a cache introduces is silent and total -- a tree that never
+  # updates again looks like a frozen UI, not like a wrong answer -- so
+  # every mutating entry point gets its own assertion here rather than
+  # trusting that `#invalidate_rows!` is called from the right places.
+  #
+  # `be` is identity (`same?`), not equality: "the same array object came
+  # back" is the only way to distinguish a served memo from a rebuild
+  # that happened to produce equal rows.
+  describe "#visible_rows memoisation" do
+    it "hands back the identical array when nothing has changed" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      rows = tree.visible_rows
+      tree.visible_rows.should be(rows)
+      tree.visible_rows.should be(rows)
+    end
+
+    it "memoises an empty tree too, rather than treating it as a cold cache" do
+      tree = RaylibWidgets::TreeView.new([] of TestItem)
+      rows = tree.visible_rows
+      rows.should be_empty
+      tree.visible_rows.should be(rows)
+    end
+
+    it "rebuilds after expand, collapse and toggle_expand" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      before = tree.visible_rows
+      tree.expand(1_i64)
+      tree.visible_rows.should_not be(before)
+      tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 3_i64, 5_i64])
+
+      expanded = tree.visible_rows
+      tree.collapse(1_i64)
+      tree.visible_rows.should_not be(expanded)
+      tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64])
+
+      collapsed = tree.visible_rows
+      tree.toggle_expand(1_i64)
+      tree.visible_rows.should_not be(collapsed)
+      tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 3_i64, 5_i64])
+    end
+
+    it "rebuilds after reveal, which expands through expand" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      before = tree.visible_rows
+      tree.reveal(4_i64)
+      tree.visible_rows.should_not be(before)
+      tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 4_i64, 3_i64, 5_i64])
+    end
+
+    it "rebuilds after replace_items, and shows the new items" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      before = tree.visible_rows
+      renamed = fixture_tree.map { |i| i.id == 1_i64 ? item(1_i64, nil, 1.0, "Renamed") : i }
+      tree.replace_items(renamed)
+      tree.visible_rows.should_not be(before)
+      tree.visible_rows.first.item.label.should eq("Renamed")
+    end
+
+    it "does not rebuild for a redundant expand or collapse" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      tree.expand(1_i64)
+      rows = tree.visible_rows
+      tree.expand(1_i64)
+      tree.visible_rows.should be(rows)
+      # A row that was never expanded: collapsing it changes nothing.
+      tree.collapse(3_i64)
+      tree.visible_rows.should be(rows)
+    end
+
+    it "does not rebuild when only the selection moves" do
+      tree = RaylibWidgets::TreeView.new(fixture_tree)
+      rows = tree.visible_rows
+      tree.move_selection(1)
+      tree.select_index(0)
+      tree.select_item(5_i64)
+      tree.visible_rows.should be(rows)
+    end
+  end
+
   describe "#drop_target" do
     it "returns nil if the dragged item isn't currently visible" do
       tree = RaylibWidgets::TreeView.new(fixture_tree) # nothing expanded

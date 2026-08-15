@@ -362,12 +362,12 @@ module Burl
         # than in the arrow line below so the two cannot both fire.
         if @alt_down.call && Raylib::KeyboardKey::Left.pressed?
           @actions["nav-back"].call
-        elsif Raylib::KeyboardKey::Left.pressed?
+        elsif key_repeated?(Raylib::KeyboardKey::Left)
           @body_editor.move_left(extending)
         end
-        @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
-        @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
-        @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
+        @body_editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
+        @body_editor.move_up(@body_wrap_columns, extending) if key_repeated?(Raylib::KeyboardKey::Up)
+        @body_editor.move_down(@body_wrap_columns, extending) if key_repeated?(Raylib::KeyboardKey::Down)
         # Home/End are wrap-aware (ticket #9) and so take the same
         # `@body_wrap_columns` the vertical pair above does: in a
         # wrapped body the visual row is the row the user sees the
@@ -380,8 +380,14 @@ module Burl
         # would split the line *and* jump, leaving a stray newline in a
         # note the user has just navigated away from.
         @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@ctrl_down.call
-        @body_editor.delete_backward if Raylib::KeyboardKey::Backspace.pressed?
-        @body_editor.delete_forward if Raylib::KeyboardKey::Delete.pressed?
+        # The four motions above and these two deletions all repeat while
+        # held (`App#key_repeated?`, ticket #32) -- "I have to press
+        # backspace repeatedly instead of holding it" is the report that
+        # opened it. Enter deliberately does not: a held Enter inserting
+        # twenty-five blank lines a second is nobody's gesture, and
+        # unlike a motion it is destructive to the note.
+        @body_editor.delete_backward if key_repeated?(Raylib::KeyboardKey::Backspace)
+        @body_editor.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
 
         # Click (or click-and-drag) to position the cursor. A press sets
         # the cursor; continuing to hold and move extends the selection

@@ -382,6 +382,16 @@ module Burl
 
       def initialize(@notes : Notes, @db : Database)
         @font = Raylib.get_font_default
+        # Every `#measure_text` in the app goes through this. It keys on
+        # the font as well as (text, size), so assigning `#font=` later --
+        # which `ui.cr` does, once the GL context exists -- needs no
+        # cooperation from here.
+        @measure_cache = Fonts::MeasureCache.new
+        # Key repeat's whole state (ticket #32). Nothing repeats until a
+        # key is actually pressed, so the initial instant is never read.
+        @repeat_key = nil
+        @repeat_next_at = 0.0
+        @repeat_fires = false
         # The rename field's whole state: the text being edited, and
         # whether it is still entirely selected (see `#draw_rename_field`
         # and `#rename_type_char`). A `String`, not the C `Bytes` buffer
@@ -1188,8 +1198,16 @@ module Burl
       # `#visual_column_for_pixel` compares it against a click position,
       # where consistently biasing half a pixel toward zero is a free
       # way to make the caret land one character early on some columns.
+      #
+      # The rounding, the spacing and the font now live inside
+      # `Fonts::MeasureCache#measure` rather than here, because the memo
+      # has to cache the *final* integer: caching the float and rounding
+      # afterwards would be a second place for the drawn caret and the
+      # measured width to drift apart, which is the one thing this pair
+      # of wrappers exists to prevent. See that class for why measuring
+      # the same strings every frame was 15-23% of the frame.
       private def measure_text(text : String, size : Int32) : Int32
-        Raylib.measure_text_ex(@font, text, size.to_f32, Fonts::TEXT_SPACING).x.round.to_i
+        @measure_cache.measure(@font, text, size)
       end
 
       # Named UI actions.
@@ -2308,6 +2326,9 @@ module Burl
       def update : Nil
         @frame += 1
 
+        # Before any dispatch, so every `#key_repeated?` in this frame
+        # gets the same answer regardless of which mode reads it first.
+        tick_key_repeat!
         @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         # Recomputed every frame, first, so both this frame's input
         # handling and `#draw` use the same numbers -- see
@@ -2616,6 +2637,80 @@ module Burl
         @rename_text += text[0, room]
       end
 
+      # --- key repeat (ticket #32) ------------------------------------
+      #
+      # `IsKeyPressed` is true for exactly one frame per physical press,
+      # so every binding written against it needs the key tapped again to
+      # fire again. That is right for a command (Ctrl+S, F10) and wrong
+      # for a *motion* -- holding Down to walk the tree, or Backspace to
+      # delete a word, are gestures where the hold is the input.
+      #
+      # Rolled here rather than taken from raylib's own
+      # `IsKeyPressedRepeat`, which does exist in raylib 6.0 and is a
+      # near-miss for two reasons. It reports GLFW's `GLFW_REPEAT`
+      # events, whose delay and rate come from the *X server's* autorepeat
+      # settings -- so the feel of holding Down in burl would be whatever
+      # `xset r rate` happens to say on the machine, differ between two
+      # people's desktops, and be untunable from here. And the same
+      # settings drive `GetCharPressed`, which is where typed characters
+      # already come from, so adopting them would not even make the two
+      # halves consistent unless the whole app went that way. Two
+      # constants a reader can find and change are worth more than the
+      # platform's opinion.
+      #
+      # X11's own defaults are a 660 ms delay at 25 Hz; these are
+      # deliberately quicker on both counts, because every consumer of
+      # this is a text or list motion rather than a game control, and
+      # 660 ms of nothing happening reads as a dropped keypress.
+      KEY_REPEAT_DELAY_SECONDS    = 0.35
+      KEY_REPEAT_INTERVAL_SECONDS = 0.04
+
+      # Exactly one key repeats at a time -- the most recently pressed
+      # one -- which is what every terminal, text field and window
+      # manager does and what somebody rolling a finger from Down onto
+      # Right expects.
+      @repeat_key : Int32?
+      @repeat_next_at : Float64
+      @repeat_fires : Bool
+
+      # Once per frame, from `#update`, before anything dispatches.
+      #
+      # Splitting "has the interval elapsed" (here, once) from "did this
+      # key fire" (`#key_repeated?`, as often as asked) is what makes the
+      # query idempotent. A helper that advanced its own clock would be
+      # *consumed* by the first caller, and two branches testing the same
+      # key -- which `app_body.cr`'s Alt+Left/Left pair already does --
+      # would silently disagree about whether it fired.
+      private def tick_key_repeat! : Nil
+        @repeat_fires = false
+        return unless key = @repeat_key
+        # Released, or the window lost focus while it was held: stop, and
+        # require a real press to start again.
+        unless Raylib.key_down?(key)
+          @repeat_key = nil
+          return
+        end
+        now = Raylib.get_time
+        return if now < @repeat_next_at
+        @repeat_fires = true
+        # `now +`, not `@repeat_next_at +`: a frame that ran long should
+        # produce one repeat, not a burst catching up on the ones it
+        # missed. A held key is a rate request, not a debt.
+        @repeat_next_at = now + KEY_REPEAT_INTERVAL_SECONDS
+      end
+
+      # "This key should act this frame" -- the drop-in replacement for
+      # `KeyboardKey#pressed?` at any binding where holding the key
+      # should keep it happening. Commands deliberately keep `.pressed?`.
+      private def key_repeated?(key : Raylib::KeyboardKey) : Bool
+        if key.pressed?
+          @repeat_key = key.to_i
+          @repeat_next_at = Raylib.get_time + KEY_REPEAT_DELAY_SECONDS
+          return true
+        end
+        @repeat_fires && @repeat_key == key.to_i
+      end
+
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
           # An all-whitespace title is as unusable as an empty one and
@@ -2635,7 +2730,11 @@ module Burl
           return
         end
 
-        if Raylib::KeyboardKey::Backspace.pressed?
+        # Repeats (ticket #32): holding Backspace to clear a title is the
+        # same gesture the ticket reports for the body editor, and a
+        # rename field that needed one tap per character would be the
+        # most conspicuous place left without it.
+        if key_repeated?(Raylib::KeyboardKey::Backspace)
           # Backspace over a full selection clears it, the same as
           # everywhere else with a selection: it deletes what is
           # selected, which happens to be everything.
@@ -2698,11 +2797,29 @@ module Burl
         # pair. Alt+Right stays expand: there is no forward, on purpose
         # (see `#navigate_back!`), and binding one would be the same
         # half-a-pair mistake in the other direction.
+        #
+        # All four repeat (`#key_repeated?`, ticket #32): walking a long
+        # outline by tapping Down once per row is the complaint that
+        # opened that ticket. Alt+Up/Alt+Down repeat too, and that is a
+        # deliberate call rather than an oversight -- holding them drags
+        # a note up through its siblings, which is the same "the hold is
+        # the gesture" argument, and each step is a single undoable
+        # reorder either way.
         alt = @alt_down.call
-        @actions[alt ? "reorder-up" : "up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions[alt ? "reorder-down" : "down"].call if Raylib::KeyboardKey::Down.pressed?
-        @actions[alt ? "nav-back" : "left"].call if Raylib::KeyboardKey::Left.pressed?
-        @actions["right"].call if Raylib::KeyboardKey::Right.pressed?
+        @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+        @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
+        if alt
+          # The one arrow that does *not* repeat. Alt+Left is "go back
+          # through followed links", a history command rather than a
+          # motion, and there is no forward to undo it with
+          # (`#navigate_back!`) -- so a hold at 25 a second would unwind
+          # the whole bounded history past every note the person was
+          # trying to stop at, irrecoverably.
+          @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
+        else
+          @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
+        end
+        @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
 
         # Click into the shown body to start editing it -- the discovery
         # path that replaces "you had to know about Ctrl+E". Handled on
