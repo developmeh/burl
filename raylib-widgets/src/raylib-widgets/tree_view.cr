@@ -47,6 +47,21 @@ module RaylibWidgets
       @selected = @selected.clamp(0, {count - 1, 0}.max)
     end
 
+    # Every item currently projected, collapsed rows included, in no
+    # particular order.
+    #
+    # `#visible_rows` is the view; this is the whole set behind it, for a
+    # caller that needs to compare what it is showing against a fresh
+    # read of the source of truth and decide whether anything actually
+    # moved. Order is unspecified because `@children` is a hash of
+    # sibling lists and flattening it in tree order would imply this is a
+    # traversal, which `#visible_rows` already is.
+    def items : Array(T)
+      all = [] of T
+      @children.each_value { |list| all.concat(list) }
+      all
+    end
+
     # Moves the selection to `item_id`'s row, if it is currently visible
     # (i.e. every ancestor is expanded) -- a no-op otherwise, so callers
     # that want a freshly-created or -moved item selected must `expand`

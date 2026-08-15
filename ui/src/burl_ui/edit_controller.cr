@@ -28,6 +28,30 @@ module Burl
         @redo = [] of Edit
       end
 
+      # Drops both stacks, for when the database has changed underneath
+      # them (`App#reload_from_disk!`, ticket #30).
+      #
+      # Not caution — every `Edit` closure captures state from before the
+      # other writer's change, and two of them capture whole `Note`
+      # structs: `#delete_selected` holds the rows it deleted and
+      # `#perform_create` holds the row it made, and both replay through
+      # `Notes#restore`, which reinserts **by explicit id**. So an undo
+      # taken after somebody else edited one of those notes does not fail
+      # loudly; it silently writes the captured body back over theirs.
+      # `#perform_move`'s captured `sort_key`, and `#rename_selected`'s
+      # captured title, are the same bug with smaller blast radii.
+      #
+      # Losing the history is a real cost, and it is still the cheap side
+      # of this trade: an undo stack that quietly reverts someone else's
+      # work is worse than no undo stack. Before this existed the only
+      # way to drop the history was building a whole new controller,
+      # which `App#reset_to!` does because it is throwing away the tree
+      # as well.
+      def clear_history! : Nil
+        @undo.clear
+        @redo.clear
+      end
+
       def can_undo? : Bool
         !@undo.empty?
       end

@@ -582,6 +582,12 @@ module Burl
         # recomputed them would be free to disagree with the pixels.
         @db_file_size = nil.as(Int64?)
         @note_count = 0_i64
+        # ADR-0015/ticket #30: the last `PRAGMA data_version` seen, and
+        # the frame an external change was last adopted on (for the
+        # footer's transient notice). Baselined by `#reset_to!`, since a
+        # different database has an unrelated counter.
+        @db_data_version = 0_i64
+        @external_change_frame = -EXTERNAL_CHANGE_FRAMES
         @saving = false
         @save_announced_frame = 0
         @footer_file_text = ""
@@ -682,6 +688,14 @@ module Burl
         # false, and a scripted `open-database,save` ran both before the
         # first `#update` ever set the size.
         refresh_db_file_size
+        # Baselined against the database being adopted, not carried over:
+        # `data_version` counters from two different files have nothing
+        # to do with each other, so keeping the old number would make the
+        # very first frame after a swap look like somebody else had
+        # written -- reloading a tree that was just built and clearing an
+        # undo stack that was just created.
+        @db_data_version = db.data_version
+        @external_change_frame = -EXTERNAL_CHANGE_FRAMES
         record_recent_database!
       end
 
@@ -1024,6 +1038,125 @@ module Burl
         # here rather than per frame, and after the write rather than
         # before it, so the dimmed rows and the real ones describe the
         # same moment.
+        refresh_dangling_links!
+      end
+
+      # --- ADR-0015: somebody else is writing to this .burl -------------
+      #
+      # How long the footer says so for, in frames. Long enough to be
+      # read at a glance, short enough that a working session with an
+      # assistant is not a permanently-lit status line.
+      EXTERNAL_CHANGE_FRAMES = 150
+
+      # Once a frame: has another connection committed since we last
+      # looked, and if so, does this app's view of the database still
+      # match it?
+      #
+      # Two questions rather than one, because they have different costs.
+      # `Database#data_version` is two header reads and answers "has
+      # *anything* changed" — cheap enough to sit beside the `stat` and
+      # the `COUNT(*)` already here. `#reload_from_disk!` reads every row
+      # and answers "has anything changed *that we are showing*", which
+      # is only worth asking once the first says maybe.
+      private def detect_external_change! : Nil
+        version = @db.data_version
+        return if version == @db_data_version
+        @db_data_version = version
+        return unless reload_from_disk!
+
+        # Only once the reload found a real difference. An undo stack
+        # whose closures predate somebody else's edit does not fail
+        # loudly when replayed -- it silently writes captured rows back
+        # over their work (see `EditController#clear_history!`) -- and
+        # announcing a change that did not reach the screen would be
+        # noise.
+        @ctl.clear_history!
+        @external_change_frame = @frame
+      end
+
+      # Adopt whatever is in the database now, keeping the user where
+      # they are. Returns whether anything actually differed.
+      #
+      # Neither existing method does this, and the gap between them is
+      # the point. `#reset_to!` re-reads everything but deliberately
+      # destroys the user's place -- new `TreeView` (so the tree
+      # collapses and the selection drops to row 0), new
+      # `EditController`, cleared mode, find and history -- because it
+      # means "this is a different file". `EditController#refresh` keeps
+      # the place but is one private line that only touches the tree.
+      # This is the third thing: same file, same place, new contents.
+      private def reload_from_disk! : Bool
+        fresh = @notes.all
+        # `Note` is a struct, so this is a value comparison of every
+        # column of every row. Sorted because neither side promises an
+        # order (`Notes#all` is an unordered `SELECT`, `TreeView#items`
+        # flattens a hash of sibling lists).
+        #
+        # This guard is what makes the whole mechanism safe to be wrong
+        # about: any spurious trigger -- a `data_version` read that
+        # landed on a different pooled connection, our own write seen
+        # from the wrong side -- costs one comparison and stops here,
+        # rather than clearing an undo stack the user still wants.
+        return false if fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+
+        # The human's in-progress typing outranks the other writer, and
+        # goes in first so the reload below reads a database that already
+        # contains it. Guarded on the autosaver rather than the mode, the
+        # same predicate every other destructive path here uses: a flush
+        # that is not needed still rewrites `body`, re-derives its links
+        # and touches `updated_at`.
+        flush_body! if @body_autosaver.dirty?
+
+        # By id, not by index: `replace_items` clamps `@selected` by
+        # *index*, so a note inserted above the selection would silently
+        # leave a different row highlighted -- the same bug the
+        # drag-to-reparent work found by looking at a golden and noticing
+        # the wrong row was blue.
+        selected_id = @tree.selected_row.try(&.item.id)
+        # Re-read rather than reusing `fresh`: the flush above may have
+        # written to it, and `flush_body!` re-snapshots the tree from its
+        # own query.
+        @tree.replace_items(@notes.all)
+        @tree.reveal(selected_id) if selected_id
+
+        # The body pane is reloaded only when the caret is not in it.
+        #
+        # In `EditBody` the buffer is the newer of the two by definition
+        # and was just flushed, so the database has the user's text;
+        # rebuilding the `TextEditor` under them would throw away their
+        # caret and scroll position mid-keystroke. Everywhere else the
+        # pane is a read-only view -- and "a read-only view cannot have
+        # diverged from the database", the invariant
+        # `#sync_body_to_selection!` documents, is exactly what stops
+        # being true when a second writer exists. This is where it gets
+        # put back.
+        reload_body_from_tree! unless @mode == Mode::EditBody
+
+        # Find results carry titles and ids copied out of the database
+        # when the query was last run, so an open find panel would go on
+        # offering rows that have been renamed or deleted.
+        refresh_find_results! if @mode == Mode::Find
+        true
+      end
+
+      # Reload the body pane's four ivars from the tree's current
+      # snapshot of the selected row.
+      #
+      # Extracted from `#sync_body_to_selection!`, which cannot be reused
+      # wholesale here: it returns early when the selected id has not
+      # changed, and that is precisely this case -- same note, different
+      # contents. Its other two jobs (flushing the outgoing note, resetting
+      # the scroll) belong to a selection *move* and would be wrong here,
+      # where the reading position should survive.
+      private def reload_body_from_tree! : Nil
+        row = @tree.selected_row
+        @body_note_id = row.try(&.item.id)
+        @body_editor = RaylibWidgets::TextEditor.new(row.try(&.item.body) || "")
+        # Text and the offsets describing it, always out of the same row
+        # of the same snapshot -- `#flush_body!` writes them together for
+        # the same reason.
+        @body_format = row.try(&.item.format)
+        @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
       end
 
@@ -1570,27 +1703,19 @@ module Burl
           flush_body!
           @mode = Mode::Tree
         end
-        @body_note_id = id
-        # Re-read the row *after* the flush, not before: `flush_body!`
-        # re-snapshots the tree's items, so a row captured earlier would
-        # be a copy from the superseded array.
-        row = @tree.selected_row
-        @body_editor = RaylibWidgets::TextEditor.new(row.try(&.item.body) || "")
-        # Loaded here, beside the body, for exactly the reason the body
-        # is: this is the one place either can come from, so a note's
-        # text and the offsets describing it are always read out of the
-        # same row of the same snapshot. `RichText.parse` is tolerant by
-        # contract, so a NULL column (every note that has never been
-        # styled) and a corrupt one both arrive as "no styling" rather
-        # than needing a case here.
-        @body_format = row.try(&.item.format)
-        @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
+        # Read *after* the flush, not before: `flush_body!` re-snapshots
+        # the tree's items, so a row captured earlier would be a copy
+        # from the superseded array. `#reload_body_from_tree!` is where
+        # the four body ivars are loaded (it is also ADR-0015's reload
+        # path, which needs them without any of this method's other
+        # jobs); `RichText.parse` being tolerant by contract is why a
+        # NULL `rich_spans` needs no case here.
+        reload_body_from_tree!
+        # Belongs to a selection *move* specifically, which is why it is
+        # here and not in the shared loader: arriving at a different note
+        # starts at its top, but a note whose text changed underneath the
+        # reader should not yank them back to the top of it.
         @body_scroll.scroll_to(0)
-        # One of the two moments D7's dangling-link list is recomputed
-        # (the other is `#flush_body!`) -- see `#refresh_dangling_links!`
-        # for why it is not per frame like everything else in that
-        # column.
-        refresh_dangling_links!
       end
 
       # --- D7: following a link ------------------------------------------
@@ -2295,7 +2420,19 @@ module Burl
         # what keeps `db_on_disk?` honest between frames.
         refresh_db_file_size
         @note_count = @notes.count
-
+        # ADR-0015: and has anyone *else* written to this `.burl` since
+        # the last frame? Beside the two above rather than on a timer of
+        # its own, for the same reason and with the same justification --
+        # `PRAGMA data_version` is two header reads, and asking every
+        # frame is what makes "the assistant added a note" land within
+        # one frame instead of whenever the user next happens to click
+        # something.
+        #
+        # Before `#sync_body_to_selection!`, not after: the reload can
+        # replace the tree's items and re-reveal the selection, and the
+        # sync below reads `@tree.selected_row`. This order means one
+        # frame sees one consistent tree.
+        detect_external_change!
 
         # Once per frame, before any input is dispatched: whatever the
         # tree has selected is what the body pane shows, and the note

@@ -144,8 +144,25 @@ module Burl
       # while an operation is in progress (mockup rev 2, frame 5) rather
       # than being a second widget that is empty almost always.
       private def footer_file_details : String
-        drag_status_text || Footer.file_details(
+        drag_status_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count)
+      end
+
+      # `changed by another program - reloaded`, for a short while after
+      # ADR-0015's reload actually adopted something.
+      #
+      # After the drag status in that chain rather than before it: a drag
+      # is a gesture the user is making right now and the footer is
+      # narrating it live, whereas this is an after-the-fact notice with
+      # a couple of seconds to run. Both want the same zone; the one the
+      # user's hand is in wins.
+      #
+      # Frames rather than wall-clock, so it behaves identically under
+      # `BURL_UI_SCREENSHOT_FRAMES` and needs no clock override the way
+      # `saved HH:MM` did.
+      private def external_change_text : String?
+        return nil if @frame - @external_change_frame >= EXTERNAL_CHANGE_FRAMES
+        Footer::EXTERNAL_CHANGE
       end
 
       # `move "Another one" -> Getting started - esc cancels`, or nil

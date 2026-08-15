@@ -95,6 +95,33 @@
         installPhase = "touch $out";
       };
 
+      # The MCP server (ticket #28, ADR-0015). Its own derivation rather
+      # than a second binary out of `packages.burl-backend`, because the
+      # two have nothing to do with each other operationally: this one is
+      # what a person points an MCP client's `.mcp.json` at, and wants a
+      # store path that does not move when an unrelated CLI stub changes.
+      #
+      # Same `vendorShards` as below, so both binaries and the spec suite
+      # see one dependency tree rather than three separately-maintained
+      # ones. No wrapper and no `makeWrapper`: unlike `packages.burl-ui`
+      # this links no GL, opens no window, and reads no font -- the whole
+      # of its environment is a `.burl` path in argv and two pipes.
+      packages.burl-mcp = pkgs.stdenv.mkDerivation {
+        pname = "burl-mcp";
+        version = burlVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        buildPhase = ''
+          ${vendorShards}
+          crystal build src/mcp.cr -o burl-mcp --release
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp burl-mcp $out/bin/
+        '';
+      };
+
       packages.burl-backend = pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
         version = burlVersion;

@@ -92,3 +92,34 @@ on the real display — that pass is what has found the showstoppers.
     crystal spec                  # raylib-widgets/ only, outside nix
     nix build .#burl-ui           # links against raylib/raygui/nuklear
     nix flake check               # all three spec suites + 77 golden renders
+
+## The MCP server
+
+`burl-mcp` (ADR-0015) gives an assistant real tools against a `.burl` —
+and it is meant to be used *while burl has the same file open*, which is
+the whole point and also the hard part. `nix build .#burl-mcp`, then
+point an MCP client at `<store-path>/bin/burl-mcp /path/to/notes.burl`.
+The database is chosen in the client's config; there is deliberately no
+tool that opens another file.
+
+Two rules for anyone editing it:
+
+- **stdout belongs to the protocol.** One compact JSON object per line,
+  and nothing else may ever be written there — a single stray `puts`
+  silently corrupts the session. Logging goes to stderr, which the spec
+  blesses and clients do not read as failure. The *newline* half of that
+  rule already shipped a bug once: a response containing a raw newline
+  makes the client hang with no error on either side (see HANDOFF).
+  Check with `printf ... | result/bin/burl-mcp db.burl | wc -l` — one
+  line per request, always.
+- **Never drop `wal_autocheckpoint=0` or the `flock` from
+  `Database`.** They are what stop two writers' saves from truncating
+  each other's committed pages, and with one writer removing them
+  changes nothing observable. `backend/spec/concurrency_spec.cr` is the
+  guard.
+
+Driving it by hand is the fastest way to check a change, and needs no
+client:
+
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+      '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | result/bin/burl-mcp notes.burl

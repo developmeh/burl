@@ -16,6 +16,7 @@
 | [0012](0012-single-process-data-library.md) | Backend/UI process boundary: one process, data layer as a library | Accepted |
 | [0013](0013-gl-vendor-path-and-headless-render-verification.md) | GL vendor path on non-NixOS, and headless render verification | **Accepted** |
 | [0014](0014-reclaiming-space-with-a-measured-vacuum.md) | Reclaiming freed space with a measured full VACUUM | **Accepted** |
+| [0015](0015-mcp-server-and-two-writer-burl.md) | An MCP server, and a `.burl` two processes may write | **Accepted** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

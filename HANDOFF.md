@@ -1,3 +1,119 @@
+# Handoff — 2026-08-15
+
+## An assistant can edit the notes now, while you are looking at them
+
+Landed 2026-08-15 (tickets #28, #29, #30; ADR-0015). `burl-mcp` is a
+Model Context Protocol server over the data library, so an assistant gets
+real tools against a `.burl` — search, read, tree, backlinks, create,
+append, rename, move, delete/restore, format — **at the same time as burl
+has the file open**. Verified live, two processes on one file on a private
+Xvfb, not inferred: a note created through a tool appeared as a drawn row
+in the running app's manifest, and text typed into the body pane at that
+same moment survived intact in SQLite.
+
+Three things are worth knowing before touching any of it.
+
+**The protocol half is small and the concurrency half is not.** MCP over
+stdio is newline-delimited JSON-RPC — one compact object per line, *not*
+LSP's `Content-Length` framing — with six methods that matter. The one
+that is not obvious: **a client sends `server/discover` first** and only
+falls back to the legacy `initialize` handshake when that fails to
+validate, so the server must answer the probe `-32601`. Miss it and the
+symptom is a server that simply never connects. Two error channels, and
+conflating them is the classic bug: a *protocol* failure is a JSON-RPC
+`error` the model never sees, a *tool* failure is a **successful** result
+with `"isError": true`, which is the only channel whose text reaches the
+model and therefore the only one it can recover from. Nothing but
+messages may ever reach stdout; one stray `puts` corrupts the session.
+
+**`wal_autocheckpoint=0` in `Database.connect` is load-bearing and
+completely invisible.** ADR-0011's save is checkpoint → read `page_count`
+→ truncate to `page_count * page_size` → append the tail, and the truncate
+is a raw file operation on bytes SQLite has no lock on. SQLite's automatic
+checkpointer fires on its own in *any* connection, so a second process
+checkpointing between our `page_count` read and our truncate pushes pages
+past the size we just measured and the truncate cuts committed data off
+the end of the database. Turning it off makes `#save` the only thing in
+either process that checkpoints, which is what the new `flock` around
+`#save`/`#compact!` can then serialise. **With one writer, putting it back
+changes nothing observable** — which is exactly how a future edit drops it
+as dead weight and re-arms a database-eating race that only fires when two
+writers meet. `backend/spec/concurrency_spec.cr` asserts the pragma value
+directly for that reason; check it first if a `.burl` is ever found
+truncated.
+
+**`PRAGMA data_version` is how the UI notices, and its asymmetry is the
+whole mechanism**: it moves when *another connection* commits and stays
+put for the connection's own writes. So `App#detect_external_change!` can
+tell "the assistant wrote" from "I wrote" without tracking its own writes
+at all — the alternative needs every mutation site to remember to
+re-baseline, which is the "one call site nobody remembered" bug this
+repo keeps finding by hand. Measured rather than assumed: over 2000
+simulated frames on the pooled handle it reported exactly one distinct
+value, including across 20 of its own writes, which is why it reads
+straight off `@db` instead of a pinned connection. If that ever stops
+being true the symptom is a UI reloading every frame.
+
+`App#reload_from_disk!` is a third thing next to two that already
+existed and neither of which fits: `#reset_to!` re-reads everything but
+deliberately destroys the user's place (it means "this is a different
+file"), and `EditController#refresh` keeps the place but is one private
+line that only touches the tree. The new one is same file, same place,
+new contents — selection restored **by id**, because `replace_items`
+clamps by index. Two rules on the body pane, both stated in ADR-0015: the
+human's unflushed typing outranks the other writer (guarded on
+`@body_autosaver.dirty?`, the same predicate the five existing
+destructive paths use), and **the editor is never rebuilt while the caret
+is in it**, because that would throw away the caret and scroll position
+mid-keystroke. The invariant `#sync_body_to_selection!` documents — "in
+Tree mode the pane is a read-only view that cannot have diverged from the
+database" — is precisely what stops being true once a second writer
+exists, and this is where it gets put back.
+
+**The undo stack is cleared whenever a reload adopts something**, via the
+new `EditController#clear_history!`. Not caution: the `Edit` closures
+capture whole `Note` structs and replay through `Notes#restore`, which
+reinserts *by explicit id*, so an undo taken after somebody else edited
+those rows does not fail loudly — it silently writes the captured body
+back over their work.
+
+**The framing rule bit immediately, and the specs did not catch it.**
+`tools/list` writes each tool's input schema through `JSON::Builder#raw`,
+the schemas are indented heredocs because that is the only way they are
+readable, and every newline inside one landed in the middle of the
+response: **51 lines of output where there should have been 2.** The
+symptom is as bad as it gets — `initialize` succeeds (it has no raw JSON
+in it, so the server connects and its instructions load), then the client
+reads a fragment of `tools/list`, cannot parse it, and waits forever for
+the rest of a message that never comes. `claude mcp list` says
+`Connected · tools fetch failed — MCP error -32001: Request timed out`,
+and neither side logs anything. Fixed by round-tripping every schema
+through the parser in `Tools::Definition#initialize`, which makes the rule
+structural — a schema cannot be added in the wrong shape — and turns a
+typo into a crash at startup rather than a corrupt stream.
+
+The spec lesson is the more useful half. There *was* a framing spec, and
+it checked a tool result carrying a body with real newlines in it, on the
+reasoning that a body is the thing most likely to contain one. It missed
+the only place in the codebase that writes raw JSON. **The rule belongs to
+the transport, so it belongs to every message** — the spec now loops over
+`initialize`/`tools/list`/`ping`/`server/discover`/a tool result/a tool
+error and asserts each is one line and parses whole.
+
+Two smaller things found on the way, both spec assumptions rather than
+bugs: `Notes#ancestors` **includes the note itself** (breadcrumbs, root
+first), and `wal_checkpoint(TRUNCATE)` empties the `-wal` but SQLite keeps
+the file until the last connection closes — "zero bytes", not "absent",
+is the real claim about a self-contained `.burl`. Also worth knowing
+before writing a polyglot assertion: **Crystal's `Compress::Zip::File`
+cannot read a `.burl` directly.** A ZIP's central-directory offsets are
+relative to the start of the archive, and in a polyglot that is
+`page_count * page_size`, not byte zero; `unzip` detects the prepended
+data and rebases (that is its "attempting to process anyway" line),
+Crystal's reader does not and seeks into the SQLite image. Slice the tail
+off first. That is a property of readers, not of the file, and predates
+all of this.
+
 # Handoff — 2026-08-11
 
 Written for context recovery after a `/clear`. Read this first. If this file

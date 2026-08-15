@@ -21,6 +21,12 @@ dependencies:
 targets:
   burl-backend:
     main: src/backend.cr
+  # The MCP server (ticket #28, ADR-0015) — the second of ADR-0012's
+  # "headless access without the UI" convenience binaries, and still not
+  # a service: its transport is the stdin/stdout of a process its client
+  # launches.
+  burl-mcp:
+    main: src/mcp.cr
 
 crystal: ">= 1.14.0"
 

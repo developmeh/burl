@@ -1,0 +1,304 @@
+require "json"
+
+module Burl
+  # A Model Context Protocol server over the burl data library, so an
+  # assistant can work on the same `.burl` its owner has open (ticket #28,
+  # ADR-0015).
+  #
+  # ADR-0012 described this binary before there was a reason for it:
+  # `backend/` keeps a `targets:` entry for "anything that wants headless
+  # access without the UI ... and never listens on a socket". MCP over
+  # stdin/stdout is exactly that shape — the client *launches* the server
+  # as a child process and talks to it down a pipe, so there is no port,
+  # no socket, and no second lifecycle to manage. The ADR's rule survives
+  # intact; only its "no multi-client story" premise had to be amended,
+  # and that is ADR-0015's subject.
+  #
+  # Hand-written rather than taken from a shard because the three Crystal
+  # MCP shards that exist are all dead or partial (the most-starred has 11
+  # stars, 8 commits, nothing since 2025-07 and no release; one is
+  # serialization types with no transport; one was created and abandoned
+  # the same day). The alternative — a Node or Python server reimplementing
+  # or shelling out to the data library — is a runtime dependency across a
+  # process boundary, the one dependency shape this project has never
+  # taken (it is why PDF export is a non-goal, ticket #19). What is left is
+  # small: newline-delimited JSON-RPC 2.0 over two pipes, six methods, and
+  # stdlib `JSON`. This module takes **no shards at all**, which also means
+  # it never meets the `cmark` postinstall problem the rest of `backend/`
+  # has.
+  module MCP
+    # The JSON-RPC/handshake half. Knows nothing about notes: it is handed
+    # a `Tools` and asks it for definitions and results, which is what
+    # makes both halves testable without ever spawning a process or
+    # touching a real pipe (`backend/spec/mcp_spec.cr`).
+    class Protocol
+      # The protocol revision this server speaks.
+      #
+      # Deliberately the *legacy* era. MCP's current revision (2026-07-28)
+      # is a breaking redesign — no handshake at all, per-request version
+      # metadata, a mandatory `server/discover` — and buys a tools-only
+      # server nothing. Clients in the field are dual-era and negotiate
+      # down. Revisit when a client burl cares about drops legacy support;
+      # until then this is the widely-documented, stable shape.
+      VERSION = "2025-06-18"
+
+      # Revisions we will echo back if a client asks for one of them. The
+      # lifecycle spec says a server MUST echo a version it supports and
+      # otherwise answer with its own latest, leaving the client to
+      # disconnect if it cannot cope.
+      SUPPORTED_VERSIONS = {"2025-06-18", "2025-03-26", "2024-11-05"}
+
+      # JSON-RPC's own codes. Only these five are used: MCP's extra codes
+      # (`-32002` resource-not-found, `-32022` unsupported-version) belong
+      # to capabilities this server does not declare.
+      PARSE_ERROR      = -32700
+      INVALID_REQUEST  = -32600
+      METHOD_NOT_FOUND = -32601
+      INVALID_PARAMS   = -32602
+      INTERNAL_ERROR   = -32603
+
+      def initialize(@tools : Tools, @server_name : String = "burl",
+                     @server_version : String = "0.1.0")
+      end
+
+      # One line in, one line out — or `nil`, meaning "say nothing", which
+      # is a real and load-bearing answer rather than an error case.
+      #
+      # Two things produce it. A **notification** (a message with no `id`)
+      # must never be answered; `notifications/initialized` is one, arrives
+      # on every session, and replying to it is a protocol violation
+      # because there is no id to reply *to*. And a notification naming a
+      # method we do not have is still a notification — silence, not a
+      # `-32601` addressed to nobody.
+      def handle_line(line : String) : String?
+        line = line.strip
+        return nil if line.empty?
+
+        request =
+          begin
+            JSON.parse(line)
+          rescue JSON::ParseException
+            # No id to quote back: the message we could not parse is
+            # exactly the message whose id we cannot read. JSON-RPC says
+            # to answer with a null id, which is the one case where a
+            # response carries one.
+            return error_response(JSON::Any.new(nil), PARSE_ERROR, "Invalid JSON")
+          end
+
+        begin
+          handle(request)
+        rescue e : Exception
+          # A session must survive a bug. Everything a *tool* can raise is
+          # already caught and turned into an `isError` result below, so
+          # reaching here means the failure was in this class — and
+          # dropping the connection over it would take the whole
+          # conversation's other work with it. Answer the one request and
+          # keep reading.
+          STDERR.puts "burl-mcp: #{e.class}: #{e.message}"
+          error_response(request.as_h?.try(&.["id"]?) || JSON::Any.new(nil),
+            INTERNAL_ERROR, "#{e.class}: #{e.message}")
+        end
+      end
+
+      # :ditto:
+      def handle(request : JSON::Any) : String?
+        object = request.as_h?
+        unless object
+          # A bare array is the old JSON-RPC batch form, removed from MCP
+          # in 2025-06-18; anything else is not a message at all.
+          return error_response(JSON::Any.new(nil), INVALID_REQUEST,
+            "Expected a single JSON-RPC object")
+        end
+
+        id = object["id"]?
+        method = object["method"]?.try(&.as_s?)
+
+        unless method
+          return nil unless id
+          return error_response(id, INVALID_REQUEST, "Missing method")
+        end
+
+        # Notifications first, and *all* of them: the rule is about the
+        # absence of an id, not about which method was named.
+        return nil unless id
+
+        case method
+        when "initialize"
+          initialize_response(id, object["params"]?)
+        when "tools/list"
+          tools_list_response(id)
+        when "tools/call"
+          tools_call_response(id, object["params"]?)
+        when "ping"
+          # An empty result object, per the spec's own example. Cheap, and
+          # a client that pings a server which answers `-32601` may decide
+          # the connection is dead.
+          result_response(id) { |json| json.object { } }
+        else
+          # `server/discover` lands here, and that is the point.
+          #
+          # A dual-era client probes with `server/discover` *before*
+          # `initialize` and falls back to the legacy handshake only when
+          # the probe fails to validate. So this branch is not a
+          # nicety — it is what makes the connection happen at all, and a
+          # server that hung here (or answered something well-formed)
+          # would look like a server that simply never connects.
+          #
+          # `-32601` specifically: a client swallows MethodNotFound
+          # silently when probing for an undeclared capability, and
+          # surfaces every *other* code to the user as an error.
+          error_response(id, METHOD_NOT_FOUND, "Unknown method: #{method}")
+        end
+      end
+
+      private def initialize_response(id : JSON::Any, params : JSON::Any?) : String
+        requested = params.try(&.as_h?).try(&.["protocolVersion"]?).try(&.as_s?)
+        version = SUPPORTED_VERSIONS.includes?(requested) ? requested.not_nil! : VERSION
+
+        result_response(id) do |json|
+          json.object do
+            json.field "protocolVersion", version
+            # Exactly what is implemented and not one key more.
+            #
+            # A client gates `resources/list` and `prompts/list` on the
+            # declared capability and never sends them at all when they
+            # are absent — so declaring nothing extra is what keeps those
+            # methods off the wire, rather than relying on the `-32601`
+            # above. The inverse is worse than useless: declaring a
+            # capability with no implementation behind it produces a
+            # specific "advertises X but does not implement it"
+            # diagnostic. `listChanged` is omitted from `tools` for the
+            # same reason — it is a promise to emit
+            # `notifications/tools/list_changed`, and the tool table here
+            # is fixed at compile time.
+            json.field "capabilities" do
+              json.object { json.field("tools") { json.object { } } }
+            end
+            json.field "serverInfo" do
+              json.object do
+                json.field "name", @server_name
+                json.field "version", @server_version
+              end
+            end
+            json.field "instructions", INSTRUCTIONS
+          end
+        end
+      end
+
+      # Shown to the model once, at connect time. Worth spending: the two
+      # things an assistant cannot infer from the tool schemas are that
+      # somebody may be *looking at* these notes right now, and that
+      # deleting one takes its whole subtree with it.
+      INSTRUCTIONS = <<-TEXT
+        These tools read and write a burl note database (a `.burl` file): a
+        tree of notes where every note is both a folder and a document.
+        Bodies are markdown by default, and `[[Wiki links]]` between notes
+        are derived from body text — write one and the link appears.
+
+        The person who owns this database may have burl open on it at the
+        same time; their app picks up your writes within a frame. Prefer
+        small, targeted edits over rewriting a whole body, and read a note
+        before replacing its text.
+
+        Deleting a note deletes its entire subtree. `burl_note_delete`
+        returns every deleted row so `burl_note_restore` can put them
+        back — that returned payload is the only undo on this side.
+        TEXT
+
+      private def tools_list_response(id : JSON::Any) : String
+        result_response(id) do |json|
+          json.object do
+            json.field "tools" do
+              json.array do
+                @tools.definitions.each do |definition|
+                  json.object do
+                    json.field "name", definition.name
+                    json.field "title", definition.title
+                    json.field "description", definition.description
+                    # Written straight through rather than parsed and
+                    # re-emitted: the schemas are literals in `tools.cr`,
+                    # so a round trip through `JSON::Any` would cost
+                    # allocation per request to produce the same bytes.
+                    json.field "inputSchema" { json.raw definition.input_schema }
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      private def tools_call_response(id : JSON::Any, params : JSON::Any?) : String
+        object = params.try(&.as_h?)
+        name = object.try(&.["name"]?).try(&.as_s?)
+        return error_response(id, INVALID_PARAMS, "Missing tool name") unless name
+
+        arguments = object.try(&.["arguments"]?) || JSON::Any.new({} of String => JSON::Any)
+
+        # The two error channels, and the whole reason they are separate.
+        #
+        # `UnknownTool` is a *protocol* failure — the client sent a name
+        # that was never in `tools/list`, which is a bug in the client,
+        # not something the model can act on. It goes back as a JSON-RPC
+        # error, which the model never sees.
+        #
+        # Everything else is a *tool* failure: no note with that id, a
+        # move that would make a cycle, a format the schema rejects. Those
+        # come back as a **successful** result carrying `isError: true`,
+        # because that is the only channel whose text reaches the model —
+        # and every one of them is something it can read and recover from
+        # by calling again differently. Returning a JSON-RPC error here
+        # would hide the failure from the one party able to fix it.
+        begin
+          text = @tools.call(name, arguments)
+          tool_result(id, text, is_error: false)
+        rescue e : Tools::UnknownTool
+          error_response(id, INVALID_PARAMS, e.message || "Unknown tool")
+        rescue e : Exception
+          tool_result(id, e.message || e.class.name, is_error: true)
+        end
+      end
+
+      private def tool_result(id : JSON::Any, text : String, is_error : Bool) : String
+        result_response(id) do |json|
+          json.object do
+            json.field "content" do
+              json.array do
+                json.object do
+                  json.field "type", "text"
+                  json.field "text", text
+                end
+              end
+            end
+            json.field "isError", is_error
+          end
+        end
+      end
+
+      private def result_response(id : JSON::Any, & : JSON::Builder ->) : String
+        JSON.build do |json|
+          json.object do
+            json.field "jsonrpc", "2.0"
+            json.field("id") { id.to_json(json) }
+            json.field("result") { yield json }
+          end
+        end
+      end
+
+      private def error_response(id : JSON::Any, code : Int32, message : String) : String
+        JSON.build do |json|
+          json.object do
+            json.field "jsonrpc", "2.0"
+            json.field("id") { id.to_json(json) }
+            json.field "error" do
+              json.object do
+                json.field "code", code
+                json.field "message", message
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

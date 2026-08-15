@@ -138,6 +138,31 @@ module Burl
       @db.close
     end
 
+    # A counter that moves when **another connection** commits, and stays
+    # put for this one's own writes (ADR-0015, ticket #30).
+    #
+    # That asymmetry is the whole value: it lets a running burl tell "the
+    # assistant wrote something" from "I wrote something" without tracking
+    # its own writes at all — which is the version of this that would rot,
+    # since it would need every mutation site in the UI to remember to
+    # re-baseline, and this codebase has repeatedly found that the one
+    # call site nobody remembered is where the bug lives.
+    #
+    # Two header reads, no scan, so it is cheap enough to ask once a
+    # frame, which is what `App#detect_external_change!` does.
+    #
+    # The value is only meaningful compared against *itself* on one
+    # connection; SQLite makes no promise about what it means across two.
+    # In practice the pool never opens a second connection under burl's
+    # query patterns (queries are sequential and never nested — measured
+    # over 2000 simulated frames, one distinct value throughout), which is
+    # why this reads straight off `@db` rather than pinning a connection
+    # of its own. If that ever stops being true the symptom is a UI that
+    # reloads every frame, and `#in_memory`'s pinning is the fix.
+    def data_version : Int64
+      @db.scalar("PRAGMA data_version").as(Int64)
+    end
+
     # The ADR-0011 iron rule: checkpoint WAL, truncate the file to the
     # database's true (page-count-derived) size, append a fresh ZIP tail.
     # The tail is a derived artifact and this is the only place it's
@@ -155,14 +180,65 @@ module Burl
     # file.
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
+      with_exclusive_file { |file| rebuild_lean_tail(file) }
+    end
+
+    # The cross-process mutex ADR-0015 puts around every sequence that
+    # rewrites `@path` out from under SQLite.
+    #
+    # `flock` rather than anything SQLite offers, because the dangerous
+    # steps are the ones SQLite cannot see: `File#truncate` and the
+    # append are raw file operations on bytes SQLite has no lock on and
+    # no opinion about. It is advisory and, on Linux, an entirely
+    # separate mechanism from the `fcntl` record locks SQLite itself
+    # uses — so taking it cannot deadlock against or interfere with
+    # SQLite's own locking, which is the property that makes locking the
+    # `.burl` itself safe.
+    #
+    # And the `.burl` itself rather than a sidecar `<path>.lock`: a lock
+    # file next to the database would be a second file to leave behind,
+    # to clean up, and to explain, against ADR-0010's whole premise that
+    # a `.burl` is one portable file you can mail to somebody.
+    #
+    # Blocking, deliberately. The peer holds this for a few milliseconds
+    # (`backend/db/save_perf_bench.cr`), and the alternative — skip the
+    # save when it is contended — is a silent lie: the caller believes
+    # the file was written.
+    private def with_exclusive_file(&)
+      File.open(@path, "r+") do |file|
+        file.flock_exclusive { yield file }
+      end
+    end
+
+    # ADR-0011's three steps, on an already-locked handle.
+    #
+    # Extracted from `#save` so `#compact!` can hold *one* lock across
+    # `VACUUM` and this, rather than vacuuming outside the lock and then
+    # taking it. That is not tidiness: `VACUUM` rewrites the whole
+    # database file, so a vacuum landing between another process's
+    # `page_count` read and its truncate is the same corruption
+    # `wal_autocheckpoint=0` exists to prevent, arriving by a different
+    # road. `flock` is not reentrant, so the pair must never both take
+    # it — hence one taker, one worker.
+    private def rebuild_lean_tail(file : File) : Nil
       @db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size
 
-      File.open(@path, "r+") { |f| f.truncate(true_size) }
+      # Built before the truncate, not after. Either order is correct,
+      # but this one keeps the window in which the file on disk is a bare
+      # SQLite database rather than a polyglot down to a single write —
+      # and `tail_entries` reads every note body, which is by far the
+      # slowest part of this method.
+      tail = ZipWriter.build(tail_entries)
 
-      File.open(@path, "a") { |f| f.write(ZipWriter.build(tail_entries)) }
+      file.truncate(true_size)
+      # `truncate` does not move the file position, and the handle is
+      # open in `r+` rather than append mode, so without this the tail
+      # would land at offset zero — on top of the database header.
+      file.seek(true_size)
+      file.write(tail)
     end
 
     # Below this much reclaimable space, compaction is not worth a
@@ -237,10 +313,16 @@ module Burl
     # is a "when the file is measurably bloated" operation, never a
     # per-write one -- see `#needs_compaction?` and
     # `backend/db/compact_perf_bench.cr` for what it actually costs.
+    # `VACUUM` and the save it forces are one locked unit, not a vacuum
+    # followed by a call to `#save` — see `#with_exclusive_file` for why
+    # a vacuum outside the lock is as dangerous as an unserialised
+    # checkpoint.
     def compact! : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
-      @db.exec "VACUUM"
-      save
+      with_exclusive_file do |file|
+        @db.exec "VACUUM"
+        rebuild_lean_tail(file)
+      end
     end
 
     # Writes the whole database out to a second path, leaving this one
@@ -449,8 +531,41 @@ module Burl
       # every physical connection it opens (SQLite has both off by default
       # per-connection) — exactly the "every opener must set these"
       # requirement ADR-0011 spells out.
+      #
+      # `wal_autocheckpoint=0` joins them as ADR-0015's half of that rule,
+      # and it is the load-bearing line of this whole file for a `.burl`
+      # two processes have open at once. `#save` is: checkpoint, read
+      # `page_count`, truncate the file to `page_count * page_size`,
+      # append the tail. Every one of those steps assumes nothing else
+      # moves the main file's true size in between — and SQLite's
+      # automatic checkpointer, which fires on its own in *any*
+      # connection once the WAL passes a page threshold, does exactly
+      # that. A second process auto-checkpointing inside that window
+      # pushes pages past the size we just measured and the truncate cuts
+      # committed data off the end.
+      #
+      # Turning it off makes `#save` the only thing in either process
+      # that ever checkpoints, which is what `#with_exclusive_file` can
+      # then serialise. Nothing checkpoints implicitly any more; the WAL
+      # simply grows until the next save, and both writers save often
+      # enough (burl on its 5s tail debounce, `burl-mcp` after every
+      # mutating tool call) to keep it small. **Do not drop this
+      # parameter**: on one writer it changes nothing observable, so a
+      # removal looks harmless right up until the day two writers meet.
       encoded = URI.encode_path(File.expand_path(path))
-      DB.open("sqlite3://#{encoded}?journal_mode=WAL&foreign_keys=1")
+      DB.open("sqlite3://#{encoded}?journal_mode=WAL&foreign_keys=1" \
+              "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
     end
+
+    # How long to wait for the other writer before giving up (ADR-0015).
+    #
+    # Zero — SQLite's default — means the first collision between burl and
+    # `burl-mcp` returns `SQLITE_BUSY` immediately, which is not a race
+    # either side can retry its way out of; it is a feature the user
+    # watches fail. Five seconds is far longer than any write here takes
+    # (`#save` measures at 3.6 ms on a realistic database) and still short
+    # enough to surface a genuinely stuck peer rather than hanging the
+    # frame loop forever.
+    BUSY_TIMEOUT_MS = 5_000
   end
 end

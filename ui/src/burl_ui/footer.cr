@@ -47,6 +47,22 @@ module Burl
       # A drop at the top level, which has no parent note to name.
       ROOT = "root"
 
+      # What the file zone says just after another process wrote to this
+      # `.burl` and the app adopted the change (ADR-0015, ticket #30).
+      #
+      # In the file zone rather than as a fourth mode chip, because the
+      # chips answer "where is the keyboard" -- a pair with exactly one
+      # lit -- and this is not a mode the user is in. The file zone is
+      # already the transient status line for things happening *to* the
+      # database (see `.drag_status`), which is precisely what this is.
+      #
+      # Says "reloaded", not "changed", because the reload has already
+      # happened by the time this is drawn: a message that only reported
+      # a change would leave the user wondering whether they were looking
+      # at it. ASCII only, like every other string here -- the font atlas
+      # rasterises about 95 glyphs and anything else draws as tofu.
+      EXTERNAL_CHANGE = "changed by another program - reloaded"
+
       # Mode chips. `NAV` is the tree, `SRC` the body editor; `MOVE`
       # replaces `NAV` while a tree drag is in progress. `FIND` is
       # declared but unused: find-as-you-type is a separate item, and
