@@ -64,6 +64,37 @@
         packages = with pkgs; [ crystal shards sqlite cmark-gfm ];
       };
 
+      # The backend's specs, run hermetically — added when D8 (ticket #6)
+      # gave `backend/` its first vendored dependency that a plain
+      # `crystal spec` in a checkout cannot resolve on its own.
+      #
+      # There was no check here before that, and it had not mattered:
+      # `crystal spec` in `backend/` worked outside nix (CLAUDE.md says
+      # so), so the specs did run, just never automatically. The cmark
+      # dependency ends that — the shard's `postinstall` git-clones and
+      # cmake-builds cmark-gfm, `cmake` is not on this host, and
+      # `crystal spec` in the checkout now fails at `require "cmark"`.
+      # Without this derivation the backend's specs would have had no
+      # home at all: unrunnable locally without hand-vendoring, and
+      # invisible to `nix flake check`, which is exactly how a suite
+      # quietly stops being run.
+      #
+      # Same `vendorShards` the package build uses, so the specs and the
+      # binary see identical dependency trees rather than two
+      # separately-maintained lists.
+      checks.burl-backend-spec = pkgs.stdenv.mkDerivation {
+        name = "burl-backend-spec";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          ${vendorShards}
+          crystal spec --no-color
+        '';
+        installPhase = "touch $out";
+      };
+
       packages.burl-backend = pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
         version = burlVersion;

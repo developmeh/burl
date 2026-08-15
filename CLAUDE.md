@@ -32,9 +32,16 @@ left; `docs/adr/` records decisions future work has to live with.
 
 ## Verifying changes
 
-Specs run outside nix in well under a second — `crystal spec` in any of
-`backend/`, `ui/`, `raylib-widgets/`. Only raylib/raygui linking needs the
-nix devShell.
+`crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
+which has no dependencies at all. **`backend/` and `ui/` no longer do**:
+both depend on the `cmark` shard, whose `postinstall` git-clones and
+cmake-builds cmark-gfm — `cmake` is not on this host and a nix sandbox
+could not do it anyway — so a checkout's `lib/cmark/ext/*.a` is missing
+and `require "cmark"` fails. Run those two under nix instead
+(`nix flake check` covers all three suites), or hand-vendor once with
+`shards install --skip-postinstall` plus copying `libcmark-gfm.a` and
+`libcmark-gfm-extensions.a` out of `nixpkgs#cmark-gfm` into
+`lib/cmark/ext/`.
 
 Anything input-facing needs more than specs. `BURL_UI_SCRIPT` dispatches
 straight into `App#build_actions`, never touching raylib's real keyboard/
@@ -42,6 +49,6 @@ mouse pipeline, so scripted scenarios are structurally blind to bugs that
 only exist there. Use `nix shell nixpkgs#xdotool` against the real binary
 on the real display — that pass is what has found the showstoppers.
 
-    crystal spec                  # in backend/, ui/, or raylib-widgets/
+    crystal spec                  # raylib-widgets/ only, outside nix
     nix build .#burl-ui           # links against raylib/raygui/nuklear
-    nix flake check               # includes the 60+ headless golden renders
+    nix flake check               # all three spec suites + 77 golden renders

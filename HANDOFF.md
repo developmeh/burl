@@ -748,11 +748,21 @@ boundary remains natural — revisit only if that stops being true.
 
 ## Verified facts to carry forward (don't re-derive)
 
-- `crystal spec` and full `shards install` work **outside nix** on this
-  host — `pkg-config sqlite3` and a system Crystal/shards toolchain are
-  present, so specs in any of `backend/`, `ui/`, `raylib-widgets/` iterate
-  in well under a second without `nix build`. Only `raylib`/`raygui`
-  linking needs the nix devShell or a system install.
+- `crystal spec` outside nix is **`raylib-widgets/` only** as of D8
+  (2026-08-14). That shard has no dependencies, so it still iterates in
+  milliseconds. `backend/` and `ui/` both depend on the `cmark` shard now
+  (the HTML exporter and the structural view), and its `postinstall`
+  git-clones and cmake-builds cmark-gfm — `cmake` is not on this host, a
+  nix sandbox could not run it either, and the binding's
+  `@[Link(ldflags: ".../ext/libcmark-gfm*.a")]` wants archives that are
+  therefore never built. A checkout's `crystal spec` fails at
+  `require "cmark"`. Run them under nix (`nix flake check` covers all
+  three suites now — `checks.burl-backend-spec` was added with D8 for
+  exactly this reason), or hand-vendor once:
+  `shards install --skip-postinstall`, then copy `libcmark-gfm.a` and
+  `libcmark-gfm-extensions.a` from `nixpkgs#cmark-gfm` into
+  `lib/cmark/ext/`. `ui/` has needed that second recipe for a while and
+  nothing said so.
 - A Crystal shard's `require "shard-name/sub/path"` needs its `src/`
   subdirectory to **literally match the shard name, hyphen included**, not
   the underscored form Crystal identifiers use — `raylib-cr` itself
