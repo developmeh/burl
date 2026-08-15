@@ -302,6 +302,109 @@ CREATE TABLE shortcuts (
 
 CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
 
+-- ------------------------------------------- content-addressed objects
+--
+-- The Merkle store (ADR-0016 part 5 and its 2026-08-15 addendum, ticket
+-- #45). `Burl::Merkle` (backend/src/burl/merkle.cr) owns every one of
+-- these tables and is the only thing allowed to write them.
+--
+-- Change tracking is content hashes rather than bookkeeping: a note is
+-- serialised to a byte string that includes its children's hashes, and
+-- that string is stored under the SHA-256 of itself. One mechanism then
+-- supplies change detection, the fork point, the three-way merge base,
+-- history, and tombstones -- with a common ancestor, "present in base,
+-- absent in mine" is a delete. That is git's model, and it is what
+-- ADR-0016's first-draft per-device counters, per-peer watermarks and
+-- tombstone table were replaced by.
+--
+-- This generalises `files` above, which has been content-hash addressed,
+-- chunked and deduped since ADR-0011 -- including its GC-by-reference
+-- triggers, which are the working precedent for the collector here.
+
+-- Immutable, append-only, deduped by construction: `hash` is the SHA-256
+-- of `body`, so two devices that write the same note write one row.
+--
+-- `body` is TEXT rather than BLOB deliberately. Everything in it came out
+-- of TEXT columns, the framing around it is ASCII, and ADR-0011's
+-- recovery ladder is worth more than the type purity -- `SELECT body FROM
+-- objects` in stock sqlite3 shows a readable note, where a BLOB would
+-- show hex.
+CREATE TABLE objects (
+    hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'root')),
+    -- The **byte** length of `body`, stored: the same denormalisation
+    -- `files.size_raw` above already makes, for a sharper reason.
+    --
+    -- Bytes, not `LENGTH(body)`, which SQLite defines as *characters* for
+    -- a TEXT value. The two differ for any note containing a non-ASCII
+    -- character, and the question this column answers is how much space
+    -- the store occupies in the file.
+    --
+    -- `Database#needs_compaction?` runs on every autosave tick and has to
+    -- know how much of this table is garbage. Summing `LENGTH(body)`
+    -- means reading every body: measured at 87 ms over a 26k-object store
+    -- (~20 MB), which is five dropped frames. Summing this column through
+    -- the index below never touches a body and answers the same question
+    -- in 3.9 ms. Both numbers are from `backend/db/merkle_perf_bench.cr`.
+    size INTEGER NOT NULL,
+    body TEXT NOT NULL
+) STRICT;
+
+-- Exists solely so `SUM(size)` is an index-only scan. Without it the sum
+-- walks the table and reads every body, which is the 87 ms above.
+CREATE INDEX objects_size_idx ON objects (size);
+
+-- Parent hash -> child hashes, in the order the parent hashed them.
+--
+-- Redundant with `objects.body`, which already names its children, and
+-- that redundancy is the point: **garbage collection must never have to
+-- parse an object**. A collector that understood `burl-note-v1` in order
+-- to free a `burl-note-v1` object would stop working the day the
+-- serialisation gained a version 2, with the old objects still in the
+-- file. Reachability is one recursive CTE over this table instead.
+--
+-- No foreign key on `child_hash`, unlike `parent_hash`. The collector
+-- deletes the whole unreachable set in one statement, and an FK on the
+-- child would make the *order* rows happen to be visited inside that
+-- statement load-bearing.
+CREATE TABLE object_edges (
+    parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+    seq         INTEGER NOT NULL,
+    child_hash  TEXT NOT NULL,
+    PRIMARY KEY (parent_hash, seq)
+) STRICT;
+
+-- The live tree's current hash for each note: the working state, not
+-- history. Dies with its note, the same way every other per-note row
+-- here does.
+--
+-- A separate table rather than a column on `notes` for two reasons that
+-- both matter: `notes` is read positionally by `Note.from_result_set`
+-- and `Notes::RETURNING_NOTE` (see the comments up there), and a hash is
+-- *derived* state that has no business travelling inside the struct the
+-- UI passes around.
+CREATE TABLE note_hashes (
+    note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    hash    TEXT NOT NULL REFERENCES objects(hash)
+) STRICT;
+
+-- The GC root set, and the only thing that keeps an object alive.
+--
+-- `'live'` is the current tree; `Burl::Merkle` maintains it on every
+-- write. Every other name is a pin somebody put there on purpose -- a
+-- peer's fork point, a snapshot -- and history exists exactly as long as
+-- a row here reaches it. An object nothing names is garbage by
+-- definition, which is what stops the store growing without bound.
+--
+-- The foreign key is a safety net with teeth: it makes deleting an
+-- object a named root still points at fail loudly instead of leaving a
+-- root hash with nothing under it.
+CREATE TABLE merkle_roots (
+    name       TEXT PRIMARY KEY,
+    hash       TEXT NOT NULL REFERENCES objects(hash),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -315,4 +418,4 @@ CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

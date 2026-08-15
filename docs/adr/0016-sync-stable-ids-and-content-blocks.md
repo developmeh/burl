@@ -203,6 +203,13 @@ Costs: hashing on save is O(depth) up the path from the changed note; the
 object store accumulates and needs GC, which must be reconciled with
 [0014](0014-reclaiming-space-with-a-measured-vacuum.md)'s `#compact!`.
 
+> **Built, 2026-08-15 (ticket #45).** The serialisation, the tables, where
+> GC lives and what all of it measured are in the
+> [addendum](#addendum-2026-08-15-the-serialisation-the-store-and-where-gc-lives)
+> below. It is not optional reading: the exact bytes a note hashes to are
+> a wire format in everything but name, and the next person to touch them
+> must not have to guess.
+
 #### Two mechanisms this replaced
 
 - **Per-device counters and per-peer watermarks.** Superseded by root
@@ -320,6 +327,202 @@ and a plausible answer to #33/#34 — still with nothing syncing.
 Parts 5–7 are where the remaining cost lives, and they can wait
 indefinitely without stranding any of it.
 
+## Addendum, 2026-08-15: the serialisation, the store, and where GC lives
+
+Part 5 shipped ([#45](https://todo.sr.ht/~ninjapanzer/burl/45),
+`backend/src/burl/merkle.cr`). This records the answers it had to pick,
+because two of them are effectively a wire format and one of them is a
+decision about *where* work happens that is invisible in the code.
+
+Blocks (part 3) do not exist yet, so a note hashes its own fields rather
+than its blocks' hashes. When blocks land, the note object gains a block
+list and the version tag below moves; nothing else about this changes.
+
+### The bytes a note hashes to
+
+Netstrings — `<byte length>:<bytes>,` — in a fixed field order, behind a
+format tag:
+
+    12:burl-note-v1,
+    <stable_id>
+    <parent's stable_id, optional>
+    <sort_key> <title> <format> <body>
+    <rich_spans, optional>
+    <child count> <child hash>...
+
+where every angled field is a netstring, an optional field is `-` for NULL
+or `+` followed by a netstring, and children are hashes in `sort_key`
+order. The forest root is the same shape under `12:burl-tree-v1,` with
+only a count and its children — burl's notes are a forest, so the root is
+synthetic rather than any one note. The hash is SHA-256 of those bytes,
+rendered as 64 lowercase hex characters, and the store holds the bytes
+under that hash, so `hash == sha256(body)` is checkable and is checked.
+
+**Included**: `stable_id`, the parent's `stable_id`, `sort_key`, `title`,
+`format`, `body`, `rich_spans`, and the children's hashes.
+
+**Excluded, deliberately**: every rowid — a rowid is assigned per
+database, so hashing one would make identical notes hash differently on
+every machine and report everything as changed, always — and `created_at`
+and `updated_at`, because a wall-clock timestamp in the hash makes two
+devices diverge over nothing.
+
+**Also excluded, and this one is a gap rather than a decision**: `icon`,
+and attachments (`sqlar`, `note_files`). They are outside the field list
+this was specified against, and the consequence is that changing a note's
+icon or its attachments does not move any hash and will not, on its own,
+travel. Naming it here rather than leaving it to be discovered.
+
+#### Why it is injective
+
+Two different notes must not be able to produce the same byte string, and
+the classic way to fail that is field-boundary confusion: with plain
+concatenation, `title = "ab", body = "c"` and `title = "a", body = "bc"`
+are the same bytes. Every variable-length field here is preceded by its
+exact byte length in ASCII decimal, so a reader consumes digits to `:`,
+takes exactly that many bytes, and expects `,` — there is no lookahead and
+no ambiguity, and the field *count* is fixed by the tag. A field
+containing `:` or `,` or a run of digits is therefore just content; the
+specs feed it framing-shaped text on purpose.
+
+Three smaller cases the encoding has to get right, each of which would
+otherwise be a silent collision: a NULL `rich_spans` and an empty one are
+`-` and `+0:,` rather than both being "nothing"; a root note and a child
+differ by `-` versus `+`; and a note object can never read as a tree
+object, because both begin with their own tag. The reader is strict in
+both directions — leading zeros in a length, a missing terminator, or
+trailing bytes all raise — which makes the encoding a bijection onto its
+image rather than merely injective, so a corrupt store says so instead of
+handing back a plausible wrong note.
+
+The tag carries a version for the obvious reason: a future serialisation
+must produce different hashes for the same content rather than silently
+reinterpreting old bytes.
+
+### The tables
+
+`objects(hash, kind, size, body)` is the store: immutable, append-only,
+deduped by construction. `note_hashes(note_id, hash)` is the live tree's
+working state and dies with its note. `merkle_roots(name, hash)` is the
+GC root set — `'live'` is the current tree, every other name is a pin
+somebody put there, and a peer's fork point is exactly one row.
+
+`object_edges(parent_hash, seq, child_hash)` is redundant with the
+serialisation, which already names an object's children, and the
+redundancy is the point: **garbage collection must never have to parse an
+object.** A collector that understood `burl-note-v1` in order to free a
+`burl-note-v1` object would stop working the day version 2 arrived with
+version 1 objects still in the file. Reachability is one recursive CTE
+over that table instead.
+
+`size` is the byte length of `body`, stored, and it exists for one
+measured reason given below.
+
+### Where the invariant lives, and how it is held
+
+Every mutation in `Burl::Notes` ends in `Merkle#touch!`, which rehashes
+the changed note and each of its ancestors and republishes the root.
+`#move` touches *both* the old and the new parent, reading the old one
+before the `UPDATE`; `#delete` touches the deleted note's parent, because
+the note itself is gone and its `note_hashes` row went with it.
+
+That is still an invariant spread over eight call sites, which is exactly
+the shape [0015](0015-mcp-server-and-two-writer-burl.md) was bitten by. So
+it gets the same treatment and then some: `Merkle#compute` rehashes the
+entire tree from the rows with no reference to the recorded state, and
+`#consistent?` compares the two. A `touch!` deleted from any mutation
+fails a spec — not because the spec enumerates the mutations (it does, but
+that would rot), but because the recorded tree stops describing the rows.
+
+The self-healing is deliberately one-sided. A note with **no** hash gets
+one on first contact, because `ui/src/burl_ui/demo_seed.cr` inserts rows
+with raw SQL and an importer reasonably might too. A note with a **stale**
+hash is a bug and stays visible.
+
+### GC composes with `#compact!` rather than sitting beside it
+
+Collection runs inside `Database#compact!`, immediately before the
+`VACUUM`, under the same `flock`. Three things put it exactly there.
+Deleting object rows returns no bytes — it moves pages onto the freelist,
+which is the precise state [0014](0014-reclaiming-space-with-a-measured-vacuum.md)
+exists to fix, and only the `VACUUM` turns them back into file size. This
+is already the "measurably bloated" moment. And `VACUUM` cannot run inside
+a transaction while the collector is a single autocommit `DELETE`, so
+neither has to know about the other's locking.
+
+The trap that forced the second half of this, and it is silent: if
+`#needs_compaction?` had kept measuring only the freelist, object churn —
+which is live rows, not freelist — would never have moved it, the
+collector would never have run, and the store would have grown without
+bound while the gate reported the file fine. So the gate counts
+unreachable object bytes toward the same two thresholds.
+
+That made an autosave-tick question expensive, which is where `size`
+comes from. Asking it the way it reads — `SUM(LENGTH(body))` over an
+anti-join — is **87 ms** on a 26k-object store, five dropped frames.
+Asking it as *everything minus what is reachable*, over the `size` column
+and its index, is **3.9 ms**: the only set walked row by row is the
+reachable one, which is the live tree plus whatever history was pinned.
+
+### Measured, not assumed
+
+`backend/db/merkle_perf_bench.cr`, 500 notes plus a 32-deep spine.
+
+Hashing on save is measured as a *delta* — the same `set_body` with and
+without the hash — because an end-to-end number hides the pre-existing
+cost of the `UPDATE` and its two triggers:
+
+| depth | without | with | hashing costs |
+|-------|---------|------|---------------|
+| 1  | 1.44 ms | 2.87 ms | +1.44 ms |
+| 4  | 1.65 ms | 3.34 ms | +1.69 ms |
+| 8  | 1.41 ms | 3.68 ms | +2.27 ms |
+| 16 | 1.69 ms | 3.90 ms | +2.21 ms |
+| 32 | 1.39 ms | 5.47 ms | +4.07 ms |
+
+Sub-linear in depth, and that is not luck. The first version committed
+once per level, and a 32-deep `set_body` took **123 ms** against 19 ms at
+depth 1 — a per-fsync cost wearing an algorithmic disguise. `#touch!` runs
+the whole ascent in one transaction, which is also what stops a crash
+leaving upper nodes describing a subtree they no longer contain.
+
+The compaction gate: 8.6 ms on a file with 11k objects and 7.7 MB of
+garbage, against 0.01 ms for the two PRAGMAs alone. Once per autosave
+tick, which is tens of seconds; it would not be affordable per frame.
+
+Collection itself is the expensive half, and the vacuum is the cheap one:
+10,848 unreachable objects (~15 MB) took **1150 ms** to collect and 49 ms
+to vacuum and save, taking the file from 17.2 MB to 1.6 MB. Roughly 100 µs
+per object freed — proportional to the garbage rather than to the
+database, which is why the gate measures the garbage. It is a real stall
+on a rare, already-announced write, and if it ever bites, rebuilding the
+`objects` table is the faster shape than deleting most of its rows.
+
+A full rehash of every note from the rows is 3.9 ms for 532 notes, which
+is what a migration pays once and what `#consistent?` pays whenever it is
+asked.
+
+### The diff, and why the read count is what gets asserted
+
+`Merkle::Diff.between` compares two roots and descends only where the
+hashes differ; any subtree whose hash appears on both sides is skipped
+whole, never read and never parsed. Notes are matched by `stable_id`, so a
+note that changed parent is one `Modified` carrying `"parent"` rather than
+a delete and an unrelated create — which needs a pass that pairs orphans
+globally rather than level by level, since a moved note is unmatched at
+different depths on the two sides.
+
+An implementation that walked everything would return exactly the same
+answer, so the spec asserts the number of objects **read**: 72 notes on
+each side, one changed leaf, fewer than 40 reads. `Merkle#objects_read`
+exists for that and nothing else.
+
+`Diff.between_roots` takes two roots in any two stores, *including the
+same store twice*. That is what makes the fork point free: pin the root
+where two peers last agreed, and "what have I done since" is a diff
+against a base that is already in the file, with no separate base store to
+keep, invalidate, or get out of step.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s
@@ -339,7 +542,9 @@ requires a server, a service, or a subscription.
 - **The resolver UI**, doubly so because tree conflicts need their own
   variant that a text merge cannot serve.
 - **Object-store GC**, which has to be reconciled with 0014's `#compact!`
-  rather than bolted beside it.
+  rather than bolted beside it. *Done — it runs inside `#compact!`, and
+  the addendum above records the silent trap that forced the compaction
+  gate to change with it.*
 
 What it does **not** cost much, which the first draft of this ADR
 overstated: hiding the id (eight call sites, per-line tokenising already in

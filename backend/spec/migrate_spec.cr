@@ -140,6 +140,28 @@ describe Burl::Migrate do
     end
   end
 
+  it "gives a 0.x database a complete Merkle tree, not an empty store" do
+    # A file that arrived on version 2 with no tree would work perfectly
+    # until its first sync, where every note would look new. `#consistent?`
+    # rehashes the whole thing from the rows and compares, so "the
+    # migration built the tree" and "the tree describes these notes" are
+    # one assertion rather than a count somebody has to keep updating.
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        notes.merkle.stored_root_hash.should_not be_nil
+        notes.merkle.consistent?.should be_true
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_hashes").should eq(5)
+        # Nothing is garbage yet: the migration writes exactly the tree it
+        # then names, and one pass over it collects nothing.
+        notes.merkle.garbage_count.should eq(0)
+      ensure
+        db.close
+      end
+    end
+  end
+
   it "leaves the full-text index answering queries" do
     with_v0_db do |path|
       db = Burl::Database.open(path)
@@ -205,11 +227,17 @@ describe Burl::Migrate do
         with_scratch_path do |fresh_path|
           fresh = Burl::Database.create(fresh_path)
           begin
-            # This is the drift guard. `Burl::Migrate` writes the version-1
-            # `notes` DDL out literally, because a migration has to keep
-            # producing version 1 even after schema.sql moves on — and a
+            # This is the drift guard. `Burl::Migrate` writes each step's
+            # DDL out literally, because a migration has to keep producing
+            # *its own* version even after schema.sql moves on — and a
             # literal copy is exactly the kind of thing that rots. If the
             # two ever disagree, this fails instead of a user's file.
+            #
+            # Against `CURRENT_VERSION` rather than a number, because the
+            # claim is "these two agree", not "they are both 1". Pinning
+            # the literal here would fail on every bump for no reason and
+            # teach whoever bumps it to edit the assertion, which is the
+            # habit that would eventually hide a real drift.
             schema_of(migrated.db).should eq(schema_of(fresh.db))
             scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
             scalar_i(fresh.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)

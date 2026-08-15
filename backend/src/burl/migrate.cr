@@ -3,6 +3,7 @@ require "./sort_key"
 require "./device_id"
 require "./wiki_links"
 require "./rich_spans"
+require "./merkle"
 require "./notes"
 
 module Burl
@@ -35,7 +36,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 2
+    CURRENT_VERSION = 3
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -73,8 +74,18 @@ module Burl
             end
             # After v1, not instead of it: v2 writes `stable_id`s into
             # body text, so it needs the column v1 adds. A 0.x file gets
-            # both in one pass, in that order.
+            # every step in one pass, in this order.
             migrated = true if version < 2 && to_v2(conn)
+            # v3 last, and the order is load-bearing rather than
+            # incidental: v2 rewrites body text and v3 hashes body text.
+            # Building the tree first would record hashes for bodies that
+            # are about to change, leaving every note's hash wrong on a
+            # file that has never synced -- and wrong *silently*, since
+            # nothing compares a hash until a second device exists.
+            if version < 3 && !table?(conn, "objects")
+              to_v3(conn)
+              migrated = true
+            end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
             # Step 10 of SQLite's procedure, and it earns its place here
             # rather than being ceremony: foreign keys were off for the
@@ -108,6 +119,16 @@ module Burl
     # somebody had just recovered.
     private def self.stable_id_column?(conn : DB::Connection) : Bool
       conn.scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'stable_id'")
+        .as(Int64) > 0
+    end
+
+    # Same guard as `stable_id_column?` above, for a step that adds whole
+    # tables rather than a column: a database recovered from
+    # `Burl::SqlExport` carries the current schema with no `user_version`
+    # behind it, and `CREATE TABLE objects` against a file that already
+    # has one would fail on somebody's freshly recovered notes.
+    private def self.table?(conn : DB::Connection, name : String) : Bool
+      conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = :name", name)
         .as(Int64) > 0
     end
 
@@ -308,6 +329,66 @@ module Burl
         conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
       end
       true
+    end
+
+    # 2 -> 3: the content-addressed object store and the Merkle tree over
+    # the note tree (ticket #45).
+    #
+    # Numbered 3 rather than 2 because #43's link binding landed in the
+    # same batch and took 2. The order is load-bearing and `#run` says
+    # why: binding rewrites body text, and this hashes body text.
+    #
+    # Four new tables and nothing else — `notes` is untouched, so this is
+    # not the 12-step procedure `to_v1` is and needs none of its hazards.
+    # The DDL is written out literally rather than sliced out of
+    # `Database::SCHEMA_SQL` for the reason step 4 above gives: a
+    # migration is a historical artifact and has to keep producing
+    # *this* version after schema.sql has moved on. `migrate_spec.cr`
+    # compares a migrated database's `sqlite_schema` against a freshly
+    # created one's, so the two agreeing is checked rather than trusted.
+    #
+    # The tree is then built from the rows that are already there, which
+    # is what makes an existing `.burl` a first-class peer immediately
+    # rather than one whose first sync looks like a wholesale rewrite.
+    # Every hash is derived from content, so this produces the same
+    # answer on every device that migrates the same notes — no part of it
+    # depends on when it ran or which machine ran it.
+    private def self.to_v3(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE objects (
+            hash TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('note', 'root')),
+            size INTEGER NOT NULL,
+            body TEXT NOT NULL
+        ) STRICT
+        SQL
+      conn.exec "CREATE INDEX objects_size_idx ON objects (size)"
+      conn.exec <<-SQL
+        CREATE TABLE object_edges (
+            parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+            seq         INTEGER NOT NULL,
+            child_hash  TEXT NOT NULL,
+            PRIMARY KEY (parent_hash, seq)
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE note_hashes (
+            note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+            hash    TEXT NOT NULL REFERENCES objects(hash)
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE merkle_roots (
+            name       TEXT PRIMARY KEY,
+            hash       TEXT NOT NULL REFERENCES objects(hash),
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+
+      # On `conn`, not on a `DB::Database`: this is inside the migration's
+      # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
+      # connection outside that transaction.
+      Merkle.new(conn).rebuild!
     end
 
     # One row of the pre-migration `notes` table.

@@ -4,6 +4,7 @@ require "./wiki_links"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
+require "./merkle"
 
 module Burl
   # The traversal/search interface ADR-0006 calls for
@@ -24,6 +25,19 @@ module Burl
       end
     end
 
+    # The Merkle tree over this database (ADR-0016 part 5, ticket #45).
+    #
+    # Every mutation below ends in a `@merkle.touch!`, and that is the
+    # entire change-tracking invariant — there are no dirty flags and no
+    # counters to forget to bump, because a hash is derived from content.
+    # It is still an invariant spread over eight call sites, which is
+    # exactly the shape ADR-0015 was bitten by, so `Merkle#consistent?`
+    # recomputes the whole tree from the rows and
+    # `backend/spec/merkle_spec.cr` asserts it after every one of them: a
+    # `touch!` deleted from any method below fails a spec rather than
+    # going unnoticed until two devices meet.
+    getter merkle : Merkle
+
     # `device_id` is a constructor parameter rather than a lookup inside
     # the two key helpers so a spec can hold two `Notes` over one database
     # and have them behave as two machines — which is the only way to
@@ -31,6 +45,7 @@ module Burl
     # in the app passes it; `Burl::DeviceId.current` is the answer
     # everywhere real.
     def initialize(@db : DB::Database, @device_id : String = DeviceId.current)
+      @merkle = Merkle.new(@db)
     end
 
     # `sort_key` for a new last child of `parent_id` (root when nil): a
@@ -115,6 +130,7 @@ module Burl
       # have been writing `[[...]]` at all along.
       sync_links!(note.id, body)
       resync_referrers!(title)
+      @merkle.touch!(note.id)
       note
     end
 
@@ -156,6 +172,11 @@ module Burl
       # had to capture anything -- ticket #10.
       sync_links!(restored.id, restored.body)
       resync_referrers!(restored.title)
+      # A restored note comes back with its original `stable_id`, so it
+      # hashes to exactly what it hashed to before the delete -- an undo
+      # puts the tree back byte for byte rather than producing a new
+      # identity that every other peer would see as a fresh note.
+      @merkle.touch!(restored.id)
       restored
     end
 
@@ -189,11 +210,13 @@ module Burl
       @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
       resync_referrers!(previous) if previous && previous != title
       resync_referrers!(title)
+      @merkle.touch!(id)
     end
 
     def set_body(id : Int64, body : String) : Nil
       @db.exec "UPDATE notes SET body = :body WHERE id = :id", body, id
       sync_links!(id, body)
+      @merkle.touch!(id)
     end
 
     # Switches how `body` is interpreted. No Crystal-side validation of
@@ -202,6 +225,7 @@ module Burl
     # forget to update. An invalid value raises out of SQLite.
     def set_format(id : Int64, format : String) : Nil
       @db.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+      @merkle.touch!(id)
     end
 
     # Replaces a `"richtext"` note's styling runs. Mirrors `set_body`
@@ -219,6 +243,7 @@ module Burl
     # write for the notes that don't.
     def set_rich_spans(id : Int64, json : String) : Nil
       @db.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
+      @merkle.touch!(id)
     end
 
     def find(id : Int64) : Note?
@@ -242,8 +267,16 @@ module Burl
       if new_parent_id && would_cycle?(id, new_parent_id)
         raise CycleError.new(id, new_parent_id)
       end
+      # Read before the write: a move changes *two* paths, and the old
+      # one stops being reachable from the note the instant `parent_id`
+      # changes. Touching only the new path would leave every former
+      # ancestor claiming a subtree it no longer has -- and it would be
+      # invisible, since the note's own hash and the root's both moved.
+      previous_parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
       @db.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
         new_parent_id, sort_key, id
+      @merkle.touch!(id)
+      @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
     end
 
     # Deletes `id` and, via `ON DELETE CASCADE`, its entire subtree and
@@ -259,7 +292,15 @@ module Burl
     # restoring the rows restores the text, and `#restore` re-derives
     # both directions from it. Nothing needs capturing here.
     def delete(id : Int64) : Nil
+      # The parent has to be read while the note still exists, and it is
+      # the parent -- not the note -- that gets touched: the note and its
+      # whole subtree are about to stop existing, and their `note_hashes`
+      # rows go with them by `ON DELETE CASCADE`. The *objects* stay,
+      # which is what makes "present in the fork-point tree, absent in
+      # mine" mean deleted without a tombstone anywhere.
+      parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
       @db.exec "DELETE FROM notes WHERE id = :id", id
+      @merkle.touch!(parent_id)
     end
 
     # Every note, in no particular tree order -- callers that need tree
@@ -613,6 +654,19 @@ module Burl
           bound, RichSpans.shift(spans, insertions), id
         conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
       end
+      # This note's *body* just changed, so its hash has to follow --
+      # and the `touch!` belongs here rather than in the two callers
+      # because this is the only place the write happens.
+      #
+      # Worth stating plainly, because it is the one write path in the
+      # codebase that mutates a note other than the one being edited:
+      # every other `touch!` sits in a mutation method next to the row it
+      # changes, and binding rewrites *referring* notes. #43 and #45 were
+      # built in parallel and each was correct alone; the gap existed
+      # only where they met, and it was silent, since nothing compares a
+      # hash until a second device does. `merge_intersection_spec.cr` is
+      # the guard.
+      @merkle.touch!(id)
       bound
     end
 

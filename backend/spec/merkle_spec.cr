@@ -1,0 +1,477 @@
+require "./spec_helper"
+
+# The content-addressed object store and the Merkle tree (ADR-0016 part 5
+# and its 2026-08-15 addendum, ticket #45).
+#
+# Three groups of claim here, and they fail in very different ways:
+#
+#   - the **serialisation** is injective and excludes what it must
+#     exclude. Get this wrong and two devices diverge over nothing, or
+#     two different notes collide.
+#   - the **write path** always hashes. This is the ADR-0015-class
+#     invariant: with one device, dropping a `touch!` changes nothing
+#     observable, and the damage only appears the first time two
+#     databases are compared. `#consistent?` is what makes it visible,
+#     and "every mutation" below is what makes it a spec.
+#   - the **diff** descends only where hashes differ. An implementation
+#     that walked everything would return the same answer, so the read
+#     count is asserted, not the result alone.
+
+# A note struct for `Notes#restore`, which is the only way to insert a row
+# with a chosen rowid *and* a chosen stable id -- which is exactly what
+# "the hash does not depend on a rowid" needs in order to be checkable.
+private def planted(id : Int64, parent_id : Int64?, stable_id : String,
+                    sort_key : String, title : String, body : String = "",
+                    format : String = "markdown", rich_spans : String? = nil) : Burl::Note
+  Burl::Note.new(
+    id: id, parent_id: parent_id, sort_key: sort_key, title: title,
+    body: body, icon: nil, created_at: "", updated_at: "",
+    stable_id: stable_id, format: format, rich_spans: rich_spans)
+end
+
+private def sample_row(title : String = "Title", body : String = "Body",
+                       stable_id : String = "a" * 32, sort_key : String = "V1a4kQ",
+                       format : String = "markdown",
+                       rich_spans : String? = nil) : Burl::Merkle::Row
+  Burl::Merkle::Row.new(
+    id: 1_i64, parent_id: nil, stable_id: stable_id, sort_key: sort_key,
+    title: title, format: format, body: body, rich_spans: rich_spans)
+end
+
+describe Burl::Merkle do
+  describe "the serialisation" do
+    it "cannot be confused about where one field ends and the next begins" do
+      # The classic collision an unframed `a || b` concatenation allows:
+      # ("ab", "c") and ("a", "bc") are different notes with the same
+      # bytes. Length-prefixing is what makes them different objects.
+      left = Burl::Merkle.serialize_note(sample_row(title: "ab", body: "c"), nil, [] of String)
+      right = Burl::Merkle.serialize_note(sample_row(title: "a", body: "bc"), nil, [] of String)
+      left.should_not eq(right)
+      Burl::Merkle.digest(left).should_not eq(Burl::Merkle.digest(right))
+    end
+
+    it "cannot be confused by a field that contains the framing characters" do
+      # A note body is arbitrary user prose and may hold `:` and `,` and
+      # digits in any arrangement, including one that looks exactly like
+      # this encoding's own framing.
+      hostile = "7:gotcha,+12:not a field,"
+      left = Burl::Merkle.serialize_note(sample_row(title: hostile, body: ""), nil, [] of String)
+      right = Burl::Merkle.serialize_note(sample_row(title: "", body: hostile), nil, [] of String)
+      left.should_not eq(right)
+    end
+
+    it "tells NULL rich_spans from empty rich_spans" do
+      absent = Burl::Merkle.serialize_note(sample_row(rich_spans: nil), nil, [] of String)
+      empty = Burl::Merkle.serialize_note(sample_row(rich_spans: ""), nil, [] of String)
+      absent.should_not eq(empty)
+    end
+
+    it "distinguishes a root note from a note under a parent of the same name" do
+      unparented = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
+      parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, [] of String)
+      unparented.should_not eq(parented)
+    end
+
+    it "never lets a note object and a tree object collide" do
+      # Both encodings begin with their own tag, so no arrangement of
+      # fields can make one read as the other.
+      note = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
+      root = Burl::Merkle.serialize_root([] of String)
+      note.should_not eq(root)
+      note.should start_with("12:burl-note-v1,")
+      root.should start_with("12:burl-tree-v1,")
+    end
+
+    it "round-trips every field, children included" do
+      children = ["c" * 64, "d" * 64]
+      row = sample_row(title: "Ünïcode ✓", body: "line\nline\t,:", rich_spans: "[]")
+      text = Burl::Merkle.serialize_note(row, "b" * 32, children)
+      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(text), text)
+
+      parsed.stable_id.should eq(row.stable_id)
+      parsed.parent_stable_id.should eq("b" * 32)
+      parsed.sort_key.should eq(row.sort_key)
+      parsed.title.should eq(row.title)
+      parsed.format.should eq(row.format)
+      parsed.body.should eq(row.body)
+      parsed.rich_spans.should eq("[]")
+      parsed.children.should eq(children)
+    end
+
+    it "refuses bytes that are not exactly what it would have written" do
+      text = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
+      # Truncated, extended, and with a length that has a leading zero:
+      # each is a different way for a corrupt store to hand back a
+      # plausible wrong note, and each raises instead.
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3]) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk") }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v1,") }
+    end
+  end
+
+  describe "what the hash covers" do
+    it "is the same on two databases whose rowids differ entirely" do
+      # The whole reason ticket #48 came first. Two devices create the
+      # same notes offline and get different rowids; if a rowid were in
+      # the hash, identical content would hash differently on every
+      # machine and the mechanism would report everything as changed,
+      # always.
+      roots = [] of String
+      [{1_i64, 2_i64}, {70_i64, 90_i64}].each do |(parent_rowid, child_rowid)|
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.restore(planted(parent_rowid, nil, "a" * 32, "V1a4kQ", "Parent", "top"))
+          notes.restore(planted(child_rowid, parent_rowid, "b" * 32, "V1a4kQ", "Child", "under"))
+          roots << notes.merkle.root_hash
+        end
+      end
+      roots[0].should eq(roots[1])
+    end
+
+    it "does not move when only the timestamps do" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Timely", body: "unchanged")
+        before = notes.merkle.root_hash
+
+        # `notes_set_updated_at` only fires on the columns it lists, so
+        # this is the honest way to move a timestamp without moving
+        # anything the hash is allowed to see.
+        db.db.exec "UPDATE notes SET created_at = '1999-01-01T00:00:00.000Z', " \
+                   "updated_at = '1999-01-01T00:00:00.000Z' WHERE id = :id", note.id
+        notes.merkle.recompute!(note.id)
+        notes.merkle.update_root!
+
+        notes.merkle.root_hash.should eq(before)
+      end
+    end
+
+    it "covers children in sort_key order, so a reorder moves the parent" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent")
+        first = notes.create(parent.id, "First")
+        second = notes.create(parent.id, "Second")
+        before = notes.merkle.hash_of(parent.id).not_nil!
+
+        # Swap the two children's places without touching either one's
+        # text. The parent must notice.
+        notes.move(second.id, parent.id, notes.sort_key_between(nil, first.sort_key))
+
+        notes.merkle.hash_of(parent.id).not_nil!.should_not eq(before)
+      end
+    end
+
+    it "propagates a leaf edit all the way to the root" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        a = notes.create(nil, "A")
+        b = notes.create(a.id, "B")
+        c = notes.create(b.id, "C")
+
+        root_before = notes.merkle.root_hash
+        a_before = notes.merkle.hash_of(a.id).not_nil!
+        b_before = notes.merkle.hash_of(b.id).not_nil!
+
+        notes.set_body(c.id, "one word changed")
+
+        notes.merkle.hash_of(b.id).not_nil!.should_not eq(b_before)
+        notes.merkle.hash_of(a.id).not_nil!.should_not eq(a_before)
+        notes.merkle.root_hash.should_not eq(root_before)
+      end
+    end
+
+    it "leaves an unrelated branch's hash exactly where it was" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        left = notes.create(nil, "Left")
+        notes.create(left.id, "Left child", body: "untouched")
+        right = notes.create(nil, "Right")
+
+        left_before = notes.merkle.hash_of(left.id).not_nil!
+        notes.set_body(right.id, "only this changed")
+        notes.merkle.hash_of(left.id).not_nil!.should eq(left_before)
+      end
+    end
+  end
+
+  describe "the object store" do
+    it "stores every object under the hash of its own bytes" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        root = notes.create(nil, "Root", body: "a")
+        notes.create(root.id, "Child", body: "b")
+        notes.set_body(root.id, "a again")
+
+        rows = [] of {String, String}
+        db.db.query("SELECT hash, body FROM objects") do |rs|
+          rs.each { rows << {rs.read(String), rs.read(String)} }
+        end
+        rows.size.should be > 0
+        rows.each { |(hash, body)| Burl::Merkle.digest(body).should eq(hash) }
+      end
+    end
+
+    it "writes one row for two identical subtrees" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        # Same title, same body, same sort key, same (absent) children --
+        # but different stable ids, so these are *not* identical objects.
+        a = notes.create(nil, "Twin", body: "same text")
+        b = notes.create(nil, "Twin", body: "same text")
+        notes.merkle.hash_of(a.id).should_not eq(notes.merkle.hash_of(b.id))
+
+        # Two notes that agree on everything the hash sees, planted with
+        # the same stable id in two databases, are one object.
+        elsewhere = [] of String
+        2.times do
+          with_test_db do |other|
+            other_notes = Burl::Notes.new(other.db)
+            other_notes.restore(planted(9_i64, nil, "f" * 32, "V1a4kQ", "Twin", "same text"))
+            elsewhere << other_notes.merkle.hash_of(9_i64).not_nil!
+          end
+        end
+        elsewhere[0].should eq(elsewhere[1])
+      end
+    end
+  end
+
+  # ------------------------------------------------------------------
+  # The guard. This is the file's reason to exist.
+  # ------------------------------------------------------------------
+  describe "the write path always hashes" do
+    # Deleting a single `@merkle.touch!` from any method in
+    # `Burl::Notes` changes nothing a user, a spec, or a second look at
+    # the code would notice -- with one device the recorded hashes are
+    # never compared against anything. The damage lands on the first
+    # sync, as a note that silently refuses to travel.
+    #
+    # `Merkle#consistent?` is the answer: it rebuilds the whole tree from
+    # the rows and compares, so a mutation that skipped its hash shows up
+    # as a mismatch immediately. Every mutating method `Notes` offers is
+    # exercised below; adding a ninth without hashing it fails here as
+    # soon as this list grows to cover it.
+    it "keeps the recorded tree equal to a from-scratch rehash, through every mutation" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        seen_roots = Set(String).new
+
+        check = ->(what : String) do
+          unless notes.merkle.consistent?
+            fail "#{what} left the tree inconsistent: notes #{notes.merkle.stale_notes} disagree"
+          end
+          seen_roots << notes.merkle.root_hash
+        end
+
+        check.call("a brand-new database")
+
+        root = notes.create(nil, "Root")
+        check.call("create")
+
+        child = notes.create(root.id, "Child", body: "hello [[Root]]")
+        check.call("create under a parent")
+
+        notes.rename(child.id, "Renamed")
+        check.call("rename")
+
+        notes.set_body(child.id, "a different body")
+        check.call("set_body")
+
+        notes.set_format(child.id, "richtext")
+        check.call("set_format")
+
+        notes.set_rich_spans(child.id, %([{"from":0,"to":1,"bold":true}]))
+        check.call("set_rich_spans")
+
+        sibling = notes.create(nil, "Sibling")
+        notes.move(child.id, sibling.id, notes.next_sort_key(sibling.id))
+        check.call("move")
+
+        notes.move(child.id, nil, notes.next_sort_key(nil))
+        check.call("move to root")
+        before_delete = notes.merkle.root_hash
+
+        captured = notes.find(child.id).not_nil!
+        notes.delete(child.id)
+        check.call("delete")
+
+        notes.restore(captured)
+        check.call("restore")
+
+        # Not a coincidence and worth asserting on its own: an undone
+        # delete restores the note's own `stable_id`, so the tree comes
+        # back to the *same hash* it had. Every peer therefore sees
+        # nothing at all happened, which is the correct answer.
+        notes.merkle.root_hash.should eq(before_delete)
+
+        notes.delete(root.id)
+        check.call("delete a root note")
+
+        # Twelve checks, eleven distinct roots -- the restore above is
+        # the only repeat, and every other step moved the tree. A method
+        # that mutated without hashing would collapse two more.
+        seen_roots.size.should eq(11)
+      end
+    end
+
+    it "notices a row written behind Notes' back" do
+      # The other half of the same claim: `#consistent?` has to actually
+      # be able to fail, or the spec above proves nothing.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Honest")
+        notes.merkle.consistent?.should be_true
+
+        db.db.exec "UPDATE notes SET body = 'written around the API' WHERE id = :id", note.id
+        notes.merkle.consistent?.should be_false
+        notes.merkle.stale_notes.should eq([note.id])
+
+        notes.merkle.rebuild!
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "adopts a subtree an outside writer inserted, on first contact" do
+      # `ui/src/burl_ui/demo_seed.cr` inserts rows with raw SQL, and an
+      # importer reasonably might too. A *missing* hash is recoverable
+      # and gets recovered; a *stale* one is a bug and stays visible.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        root = notes.create(nil, "Root")
+        db.db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, stable_id) " \
+                   "VALUES (99, :parent, 'z1a4kQ', 'Smuggled', 'no API involved', :stable_id)",
+          root.id, "e" * 32
+        notes.merkle.consistent?.should be_false
+
+        notes.set_body(root.id, "touching the parent")
+        notes.merkle.consistent?.should be_true
+        notes.merkle.hash_of(99_i64).should_not be_nil
+      end
+    end
+  end
+
+  describe "garbage collection" do
+    it "reclaims superseded objects and keeps the live tree intact" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        root = notes.create(nil, "Root")
+        leaf = notes.create(root.id, "Leaf")
+        30.times { |i| notes.set_body(leaf.id, "revision #{i}") }
+
+        notes.merkle.object_count.should be > 30
+        notes.merkle.garbage_count.should be > 30
+        notes.merkle.garbage_bytes.should be > 0
+
+        collected = notes.merkle.gc!
+        collected.should be > 30
+        notes.merkle.garbage_count.should eq(0)
+        notes.merkle.garbage_bytes.should eq(0)
+
+        # Everything the live tree needs is still there, and the tree
+        # still checks out.
+        notes.merkle.consistent?.should be_true
+        notes.find(leaf.id).not_nil!.body.should eq("revision 29")
+      end
+    end
+
+    it "keeps history exactly as long as something names it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Root", body: "first")
+        forked = notes.merkle.root_hash
+        notes.merkle.pin!("fork-point")
+
+        notes.set_body(note.id, "second")
+        notes.merkle.gc!
+        # The pinned tree survives a collection, and is still readable as
+        # a tree -- that is what makes it usable as a three-way merge base
+        # rather than merely a remembered string.
+        notes.merkle.object(forked).should_not be_nil
+        old = notes.merkle.note_object(notes.merkle.root_children(forked).first)
+        old.body.should eq("first")
+
+        notes.merkle.unpin!("fork-point")
+        notes.merkle.gc!
+        notes.merkle.object(forked).should be_nil
+      end
+    end
+
+    it "refuses to let the live root be pinned over or unpinned" do
+      with_test_db do |db|
+        merkle = Burl::Notes.new(db.db).merkle
+        expect_raises(Burl::Merkle::Error) { merkle.pin!("live") }
+        expect_raises(Burl::Merkle::Error) { merkle.unpin!("live") }
+      end
+    end
+
+    it "is what #compact! runs before the vacuum, not something beside it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Churn")
+        # A body big enough that the superseded objects are real bytes,
+        # edited enough times to clear the 1 MiB floor on their own.
+        body = "x" * 40_000
+        60.times { |i| notes.set_body(note.id, "#{body}#{i}") }
+        db.save
+
+        db.garbage_bytes.should be > Burl::Database::COMPACT_MIN_BYTES
+        # The trap this composition exists to avoid: object churn is not
+        # on the freelist, so a gate that only measured the freelist
+        # would answer "no" forever and the collector would never run.
+        db.reclaimable_bytes.should be < Burl::Database::COMPACT_MIN_BYTES
+        db.needs_compaction?.should be_true
+
+        db.compact!
+
+        db.garbage_bytes.should eq(0)
+        db.needs_compaction?.should be_false
+        notes.find(note.id).not_nil!.body.should eq("#{body}59")
+        notes.merkle.consistent?.should be_true
+
+        # ...and the file is still a polyglot, which is the half a bare
+        # collection would have left broken.
+        bytes = File.read(db.path).to_slice
+        String.new(bytes[-22, 22][0, 4]).should eq("PK\x05\x06")
+      end
+    end
+  end
+
+  describe "migration" do
+    it "gives a v1 .burl its first tree without touching the notes" do
+      with_scratch_path do |path|
+        titles = nil.as(Array(String)?)
+        db = Burl::Database.create(path)
+        notes = Burl::Notes.new(db.db)
+        root = notes.create(nil, "Root", body: "keep me")
+        notes.create(root.id, "Child", body: "and me")
+        titles = notes.all.map(&.title).sort
+
+        # Wind the file back to exactly what version 1 shipped: the four
+        # object-store tables did not exist, and neither did the header
+        # version that says so.
+        db.db.exec "DROP TABLE merkle_roots"
+        db.db.exec "DROP TABLE note_hashes"
+        db.db.exec "DROP TABLE object_edges"
+        db.db.exec "DROP TABLE objects"
+        db.db.exec "PRAGMA user_version = 1"
+        db.save
+        db.close
+
+        reopened = Burl::Database.open(path)
+        begin
+          # `CURRENT_VERSION`, not a literal: the claim is that opening
+          # brings the file current, and this step was renumbered 2 -> 3
+          # when #43's link binding landed in the same batch and took 2.
+          reopened.db.scalar("PRAGMA user_version").as(Int64)
+            .should eq(Burl::Migrate::CURRENT_VERSION)
+          again = Burl::Notes.new(reopened.db)
+          again.all.map(&.title).sort.should eq(titles)
+          again.merkle.consistent?.should be_true
+          again.merkle.stored_root_hash.should_not be_nil
+        ensure
+          reopened.close
+        end
+      end
+    end
+  end
+end

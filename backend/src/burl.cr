@@ -1,6 +1,7 @@
 require "./burl/zip_writer"
 require "./burl/sort_key"
 require "./burl/device_id"
+require "./burl/merkle"
 require "./burl/migrate"
 require "./burl/sql_export"
 require "./burl/html_export"
