@@ -1,0 +1,471 @@
+require "uuid"
+require "db"
+require "./sort_key"
+require "./device_id"
+
+module Burl
+  # A note's content as rows: ADR-0016 part 3, ticket #40.
+  #
+  # ## A block is a line
+  #
+  #     notes.body == blocks.map(&.text).join("\n")
+  #
+  # exactly, always, for every note and every `format`. `.split` and
+  # `.join` below are the two halves of that identity and they are each
+  # other's inverse on **every** string, including the awkward ones: a
+  # trailing newline, a run of blank lines, a body that is nothing but one
+  # empty line. A blank line is a block whose `text` is `""` -- an absence
+  # would make the round trip lossy, and a lossy round trip in the
+  # migration would silently reshape notes somebody already wrote.
+  #
+  # Line granularity rather than the ADR's "paragraph" is what makes this
+  # affordable. `RaylibWidgets::TextEditor` already models its buffer as
+  # `Array(String)` with "no element ever contains a newline", and every
+  # mutation it has is a whole-line assign, `insert` or `delete_at`. So the
+  # correspondence between a block and what the editor holds is
+  # *structural*: the editor carries a parallel array of block ids through
+  # the three operations it already performs, and nothing has to match
+  # blocks across two versions of a buffer.
+  #
+  # ## What maintains `notes.body`
+  #
+  # Three triggers in schema.sql, not this class. Writing a block row from
+  # stock `sqlite3` updates the note's body and reindexes `notes_fts`, and
+  # that is deliberate -- ADR-0011's recovery ladder does not stop being
+  # true because a table was added.
+  #
+  # The one thing this class does own is *when* that work happens.
+  # `#deferring` suspends the materialisation for one note across a
+  # multi-row write and does it once at the end, because the triggers are
+  # FOR EACH ROW (SQLite has no statement-level trigger) and the
+  # materialisation is a whole-note concatenation, so N rows written
+  # naively is N concatenations. On a thousand-line note that is 1702 ms
+  # against 6 ms -- see `backend/db/blocks_perf_bench.cr`, and
+  # `blocks_deferred`'s comment in schema.sql for why an empty table is the
+  # safe resting state.
+  class Blocks
+    class Error < Exception
+    end
+
+    # One row of `blocks`. `id` is a rowid and local to this database;
+    # `stable_id` is the identity that travels.
+    record Block,
+      id : Int64,
+      note_id : Int64,
+      ordinal : String,
+      text : String,
+      rich_spans : String?,
+      stable_id : String
+
+    SELECT_BLOCK = "SELECT id, note_id, ordinal, text, rich_spans, stable_id FROM blocks"
+
+    # **Every mutator below ends in a `@merkle.touch!`**, exactly as every
+    # mutator in `Burl::Notes` does, and for the reason that class spells
+    # out: a block's text and identity are inside its note's content hash
+    # since `burl-note-v2`, so a block write that did not rehash would
+    # leave the tree describing content the file no longer has -- and it
+    # would be **silent**, since nothing compares a hash until a second
+    # device exists. That is the exact shape of the bug #43 and #45
+    # produced where they met, arriving through a write path neither of
+    # them had.
+    #
+    # `Merkle#consistent?` recomputes the whole tree from the rows, and
+    # `backend/spec/blocks_spec.cr` asks it after every method here.
+    getter merkle : Merkle
+
+    # `device_id` is a constructor parameter for the reason `Notes`' is:
+    # a spec holding two `Blocks` over one database is the only way to
+    # prove that two devices inserting into the same slot converge without
+    # having two machines.
+    #
+    # `merkle` is a parameter so `Notes` can hand over the one it already
+    # has rather than there being two views of one store; a `Blocks` built
+    # on its own makes its own, which is what a spec and a benchmark want.
+    def initialize(@db : DB::Database, @device_id : String = DeviceId.current,
+                   merkle : Merkle? = nil)
+      @merkle = merkle || Merkle.new(@db)
+    end
+
+    # ------------------------------------------------------------------
+    # The round trip
+    # ------------------------------------------------------------------
+
+    # A body split into the lines that become blocks.
+    #
+    # `String#lines(chomp: true)` is deliberately *not* what this is:
+    # that method drops the empty final element after a trailing newline,
+    # which is exactly the information the round trip has to keep. Plain
+    # `split('\n')` keeps it, and keeps `""` mapping to one empty block
+    # rather than to none.
+    def self.split(body : String) : Array(String)
+      body.split('\n')
+    end
+
+    # The inverse. `.join(.split(body)) == body` for every `body`, which
+    # `backend/spec/blocks_spec.cr` asserts over a table of the awkward
+    # ones rather than over prose.
+    def self.join(texts : Enumerable(String)) : String
+      texts.join('\n')
+    end
+
+    # ------------------------------------------------------------------
+    # Reading
+    # ------------------------------------------------------------------
+
+    # A note's blocks in ordinal order -- the order they concatenate in,
+    # which is the order the materialising triggers use and the order the
+    # Merkle serialisation hashes them in. All three are the same plain
+    # `ORDER BY ordinal` and have to be.
+    def of(note_id : Int64) : Array(Block)
+      rows("#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
+    end
+
+    # Every block of every note in `note_ids`, grouped -- one query rather
+    # than one per note, for `Merkle#compute`, which hashes the whole tree
+    # and would otherwise ask this question once per note.
+    def by_note : Hash(Int64, Array(Block))
+      grouped = Hash(Int64, Array(Block)).new { |h, k| h[k] = [] of Block }
+      # Globally ordered by `(note_id, ordinal)`, which leaves each note's
+      # group in its own order once grouped -- the same trick
+      # `Merkle#all_rows` plays with `sort_key`, and the same index does
+      # the work.
+      @db.query("#{SELECT_BLOCK} ORDER BY note_id, ordinal") do |rs|
+        rs.each { block = read(rs); grouped[block.note_id] << block }
+      end
+      grouped
+    end
+
+    def find(stable_id : String) : Block?
+      rows("#{SELECT_BLOCK} WHERE stable_id = :stable_id", stable_id).first?
+    end
+
+    # The note's text, from the blocks rather than from `notes.body`. The
+    # two must agree; `backend/spec/blocks_spec.cr` is what says so, and
+    # this exists so that assertion has something to compare against that
+    # never reads the materialised column.
+    def text_of(note_id : Int64) : String
+      Blocks.join(of(note_id).map(&.text))
+    end
+
+    def count(note_id : Int64) : Int64
+      @db.scalar("SELECT COUNT(*) FROM blocks WHERE note_id = :note_id", note_id).as(Int64)
+    end
+
+    # ------------------------------------------------------------------
+    # Writing
+    # ------------------------------------------------------------------
+
+    # A fresh `blocks.stable_id`: 32 lowercase hex, no dashes, from the
+    # same generator `Notes.new_stable_id` uses. One representation
+    # everywhere, for the reason that column's comment gives -- the value
+    # ends up in a content hash and a dashed form would be a different
+    # identifier for the same block.
+    def self.new_stable_id : String
+      UUID.v7.hexstring
+    end
+
+    # Replaces one block's text, keeping its identity. The single call the
+    # editor makes on an ordinary keystroke flush, and the reason the API
+    # exists at all: after wave 3b the editor knows which block changed
+    # and says so, instead of handing back a whole buffer for `Notes` to
+    # re-derive.
+    def set_text(stable_id : String, text : String) : Nil
+      note_id = note_id_of(stable_id)
+      @db.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+      @merkle.touch!(note_id)
+    end
+
+    def set_rich_spans(stable_id : String, json : String?) : Nil
+      note_id = note_id_of(stable_id)
+      @db.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
+      @merkle.touch!(note_id)
+    end
+
+    # The note a block belongs to, raising rather than returning nil: a
+    # caller naming a block that is not there has a bug, and the
+    # alternative is a mutator that silently does nothing.
+    def note_id_of(stable_id : String) : Int64
+      @db.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
+        raise Error.new("no block #{stable_id}")
+    end
+
+    # Inserts a new block into `note_id` between two ordinals, either of
+    # which may be nil for "at the start" / "at the end". Returns it.
+    #
+    # The ordinal comes from `Burl::SortKey` with this device's suffix, so
+    # two devices inserting into the same gap while offline produce two
+    # different keys, both inside the gap, in an order both compute the
+    # same way -- the identical mechanism sibling order already uses.
+    def insert(note_id : Int64, text : String = "",
+               after : String? = nil, before : String? = nil,
+               stable_id : String = Blocks.new_stable_id,
+               rich_spans : String? = nil) : Block
+      ordinal = SortKey.key_between(after, before, @device_id)
+      @db.exec(<<-SQL, note_id, ordinal, text, rich_spans, stable_id)
+        INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+        VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+        SQL
+      @merkle.touch!(note_id)
+      find(stable_id) || raise Error.new("block #{stable_id} vanished on insert")
+    end
+
+    # Appends a block after the note's current last one.
+    def append(note_id : Int64, text : String = "",
+               stable_id : String = Blocks.new_stable_id) : Block
+      insert(note_id, text, after: max_ordinal(note_id), stable_id: stable_id)
+    end
+
+    def delete(stable_id : String) : Nil
+      note_id = note_id_of(stable_id)
+      @db.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
+      @merkle.touch!(note_id)
+    end
+
+    # Moves a block into the gap between two ordinals. A reorder is a new
+    # ordinal and nothing else -- the row keeps its id, its stable id and
+    # its text, which is the entire reason ordering is a fractional index
+    # rather than a position column that would have to renumber its
+    # neighbours.
+    def reorder(stable_id : String, after : String? = nil, before : String? = nil) : Nil
+      note_id = note_id_of(stable_id)
+      ordinal = SortKey.key_between(after, before, @device_id)
+      @db.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
+        ordinal, stable_id
+      @merkle.touch!(note_id)
+    end
+
+    # The largest ordinal in a note, or nil for a note with no blocks --
+    # `MAX` over a TEXT column is the maximum under BINARY collation,
+    # which is the same order everything else here sorts by.
+    def max_ordinal(note_id : Int64) : String?
+      @db.scalar("SELECT MAX(ordinal) FROM blocks WHERE note_id = :note_id", note_id).as(String?)
+    end
+
+    # ------------------------------------------------------------------
+    # Bulk writes
+    # ------------------------------------------------------------------
+
+    # Suspends `note_id`'s body materialisation for the duration of the
+    # block, then materialises once.
+    #
+    # Everything inside runs on **one** connection inside one
+    # transaction. Both halves are load-bearing: `@db` would check out a
+    # second pooled connection that is not in this transaction and, for a
+    # `Database.in_memory` (pool pinned to one connection), would not
+    # succeed at all -- the same constraint `Notes#sync_links!` documents
+    # -- and the transaction is what makes the deferral row unable to
+    # outlive the writes it covers. A crash mid-window rolls back the row
+    # and the blocks together, so the resting state stays "no rows, every
+    # write materialises".
+    #
+    # Reentrant only in the sense that it does not have to be: nothing
+    # here nests, and `INSERT` (not `INSERT OR IGNORE`) is what would say
+    # so loudly if that ever changed.
+    def deferring(note_id : Int64, &) : Nil
+      @db.transaction do |tx|
+        conn = tx.connection
+        conn.exec "INSERT INTO blocks_deferred (note_id) VALUES (:note_id)", note_id
+        begin
+          yield conn
+        ensure
+          conn.exec "DELETE FROM blocks_deferred WHERE note_id = :note_id", note_id
+        end
+        materialise!(conn, note_id)
+      end
+    end
+
+    # The materialisation, spelled the same way the triggers spell it.
+    # Called on the way out of `#deferring`, and available on its own as
+    # the repair for a body somebody managed to desynchronise.
+    def materialise!(session : DB::Database | DB::Connection, note_id : Int64) : Nil
+      session.exec(<<-SQL, note_id)
+        UPDATE notes
+        SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                    FROM (SELECT text FROM blocks
+                          WHERE note_id = :note_id ORDER BY ordinal) b)
+        WHERE id = :note_id
+        SQL
+    end
+
+    def materialise!(note_id : Int64) : Nil
+      materialise!(@db, note_id)
+    end
+
+    # ------------------------------------------------------------------
+    # Proving it
+    # ------------------------------------------------------------------
+
+    # Every note whose `body` disagrees with its blocks — empty for a
+    # database nothing has written behind the triggers' back.
+    #
+    # The direct analogue of `Merkle#stale_notes`, and needed for the same
+    # reason at a different layer. Since `burl-note-v2` the content hash
+    # covers the *blocks*, so a hand-edited `notes.body` no longer moves
+    # it: `Merkle#consistent?` would say the tree is fine while the column
+    # the whole application reads had quietly stopped agreeing with the
+    # rows behind it. This is the question that catches that, and
+    # `backend/spec/blocks_spec.cr` asks it after every mutation `Notes`
+    # offers.
+    #
+    # One statement, phrased exactly the way the triggers phrase the
+    # materialisation, so the two cannot drift into two different opinions
+    # about what a body is.
+    def desynchronised : Array(Int64)
+      ids = [] of Int64
+      @db.query(<<-SQL) do |rs|
+        SELECT n.id FROM notes n
+        WHERE n.body <> (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                         FROM (SELECT text FROM blocks
+                               WHERE note_id = n.id ORDER BY ordinal) b)
+        ORDER BY n.id
+        SQL
+        rs.each { ids << rs.read(Int64) }
+      end
+      ids
+    end
+
+    def consistent? : Bool
+      desynchronised.empty?
+    end
+
+    # Gives `note_id` the blocks that spell `body`, replacing whatever it
+    # has, and returns them.
+    #
+    # **Identity is preserved where the line at an index is textually
+    # unchanged, and minted fresh otherwise.** See `Notes#set_body`, which
+    # is the caller that matters and where the argument for that rule
+    # lives.
+    #
+    # Writes only what differs, which is what keeps an ordinary autosave
+    # -- one line changed in a note of any size -- to one `UPDATE`.
+    def replace_all(note_id : Int64, body : String) : Array(Block)
+      wanted = Blocks.split(body)
+      current = of(note_id)
+      if current.size == wanted.size
+        unchanged = true
+        current.each_with_index { |block, i| unchanged = false if block.text != wanted[i] }
+        return current if unchanged
+      end
+
+      keep = current.size < wanted.size ? current.size : wanted.size
+      deferring(note_id) do |conn|
+        # A changed line becomes a different block **in the same slot**:
+        # the row keeps its rowid and, more to the point, its `ordinal`,
+        # and what changes is its text and its `stable_id`. That is the
+        # identity rule -- to every peer and every hash this is a new
+        # block, because `stable_id` is what a block *is* -- implemented
+        # without touching the order at all.
+        #
+        # The alternative shapes were both worse, and measurably so. A
+        # fresh ordinal sequence for the whole note means two `UPDATE`s
+        # per line on every save (the column is half of a UNIQUE
+        # constraint, so the old keys have to be parked out of the way
+        # first), which took a one-line edit of a thousand-line note from
+        # 9 ms to 21 ms. Delete-and-reinsert with a key generated between
+        # the neighbours grows the key by a character on every edit at the
+        # same index, so a line somebody keeps rewriting accumulates one
+        # character per autosave flush, forever.
+        keep.times do |i|
+          next if current[i].text == wanted[i]
+          conn.exec "UPDATE blocks SET text = :text, stable_id = :stable_id WHERE id = :id",
+            wanted[i], Blocks.new_stable_id, current[i].id
+        end
+
+        current[keep..].each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+
+        # Whatever the note grew by goes on the end, keys walked up from
+        # the last surviving one with `SortKey.after` -- one character
+        # each in the common case, which is what `SortKey.after`'s
+        # scan-from-the-left exists to give.
+        previous = keep.zero? ? nil : current[keep - 1].ordinal
+        (keep...wanted.size).each do |i|
+          previous = SortKey.key_between(previous, nil, @device_id)
+          insert_row(conn, note_id, previous.not_nil!, wanted[i])
+        end
+      end
+      # After the transaction, not inside it: `Merkle#touch!` opens its
+      # own, and nesting one inside `#deferring`'s would put a second
+      # pooled connection outside the transaction that is holding the
+      # deferral row -- which for a `Database.in_memory` (pool pinned to
+      # one connection) does not merely misbehave, it deadlocks.
+      @merkle.touch!(note_id)
+      of(note_id)
+    end
+
+    # Rewrites a note's blocks **in place**, one text per existing block,
+    # keeping every id. The count has to match: this is for a rewrite that
+    # is known not to change the line structure, and a caller that has
+    # changed it is asking for `#replace_all` instead.
+    #
+    # Its one caller is `Notes#bind_link_ids!`, and the distinction from
+    # `#replace_all` is the whole reason it exists. Binding inserts the
+    # invisible half of a link -- it changes no character a reader can see
+    # and no newline at all -- and every device performs it independently
+    # and lands on identical bytes, which is what keeps it out of a change
+    # set (ADR-0016, ticket #39: it converges by agreeing, not by
+    # exchanging). Route it through `#replace_all` and that stops being
+    # true: the lines it touches would come back with *new* block ids, two
+    # devices would mint different ones for the same invisible rewrite,
+    # and a rewrite designed to need no sync would become the thing they
+    # disagree about.
+    def rewrite_texts(note_id : Int64, texts : Array(String)) : Nil
+      current = of(note_id)
+      unless current.size == texts.size
+        raise Error.new(
+          "note #{note_id} has #{current.size} blocks, not #{texts.size}: " \
+          "#rewrite_texts is for a rewrite that cannot change the line structure")
+      end
+      changed = current.each_with_index.reject { |block, i| block.text == texts[i] }.to_a
+      return if changed.empty?
+
+      deferring(note_id) do |conn|
+        changed.each do |(block, i)|
+          conn.exec "UPDATE blocks SET text = :text WHERE id = :id", texts[i], block.id
+        end
+      end
+      @merkle.touch!(note_id)
+    end
+
+    # Reinserts blocks exactly as they were, ids and ordinals included --
+    # what `Notes#restore` needs so that undoing a delete puts the note
+    # back as *the same note*, block identities and therefore content hash
+    # included, rather than as a textually identical stranger.
+    def restore_all(note_id : Int64, blocks : Array(Block)) : Nil
+      deferring(note_id) do |conn|
+        conn.exec "DELETE FROM blocks WHERE note_id = :note_id", note_id
+        blocks.each do |block|
+          conn.exec(<<-SQL, note_id, block.ordinal, block.text, block.rich_spans, block.stable_id)
+            INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+            SQL
+        end
+      end
+      @merkle.touch!(note_id)
+    end
+
+    private def insert_row(conn : DB::Connection, note_id : Int64,
+                           ordinal : String, text : String) : Nil
+      conn.exec(<<-SQL, note_id, ordinal, text, Blocks.new_stable_id)
+        INSERT INTO blocks (note_id, ordinal, text, stable_id)
+        VALUES (:note_id, :ordinal, :text, :stable_id)
+        SQL
+    end
+
+    private def rows(sql : String, *args) : Array(Block)
+      blocks = [] of Block
+      @db.query(sql, *args) { |rs| rs.each { blocks << read(rs) } }
+      blocks
+    end
+
+    private def read(rs : DB::ResultSet) : Block
+      Block.new(
+        id: rs.read(Int64),
+        note_id: rs.read(Int64),
+        ordinal: rs.read(String),
+        text: rs.read(String),
+        rich_spans: rs.read(String?),
+        stable_id: rs.read(String),
+      )
+    end
+  end
+end

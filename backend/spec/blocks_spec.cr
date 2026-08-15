@@ -1,0 +1,552 @@
+require "./spec_helper"
+
+# Content blocks (ADR-0016 part 3, ticket #40).
+#
+# Three groups of claim, and they fail in very different ways:
+#
+#   - the **round trip** is lossless. This is first because it is the one
+#     that damages a person's file rather than a feature: the migration
+#     splits every body in a `.burl` somebody already wrote, and any body
+#     that does not come back byte for byte has been silently reshaped,
+#     with no error anywhere and nothing to compare against afterwards.
+#   - the **materialisation** keeps `notes.body` and `notes_fts` true.
+#     `body` going stale is visible the moment somebody looks; the search
+#     index going stale is not, which is why it is asserted with a real
+#     query rather than by reading the trigger.
+#   - **every write path goes through blocks.** The ADR-0015-class
+#     invariant, and the one #43-meets-#45 already got wrong once: a spec
+#     asserting something over "every mutation" only covers the mutations
+#     that existed when it was written, so this one is a loop over the
+#     list and the list is the thing to grow.
+
+# The bodies worth being sure about. Ordinary prose is not on this list
+# because ordinary prose is not what breaks: what breaks is a trailing
+# newline (does the empty last line survive?), a run of blank lines (are
+# they blocks or an absence?) and a body that is nothing but newlines.
+AWKWARD_BODIES = {
+  "empty"                      => "",
+  "one empty line"             => "\n",
+  "two empty lines"            => "\n\n",
+  "one line, no newline"       => "single",
+  "one line with a newline"    => "single\n",
+  "two lines"                  => "first\nsecond",
+  "trailing newline"           => "first\nsecond\n",
+  "two trailing newlines"      => "first\nsecond\n\n",
+  "leading blank line"         => "\nfirst",
+  "a run of blank lines"       => "a\n\n\n\nb",
+  "blank lines at both ends"   => "\n\na\n\n",
+  "whitespace-only lines"      => "a\n   \n\tb\n",
+  "unicode and a wide grapheme" => "Ünïcode ✓\n👋 hello\n",
+  "text that looks like framing" => "7:gotcha,\n+12:not a field,\n",
+  "a windows line ending"       => "kept\r\nas one line's tail\r\n",
+}
+
+describe Burl::Blocks do
+  describe "the round trip" do
+    # Pure, and first: `.split` and `.join` are the only two functions in
+    # the design that a wrong answer from cannot be recovered.
+    it "joins back to exactly what it split, for every awkward body" do
+      AWKWARD_BODIES.each do |name, body|
+        Burl::Blocks.join(Burl::Blocks.split(body)).should eq(body), "#{name}: #{body.inspect}"
+      end
+    end
+
+    it "makes a blank line a block with empty text, not an absence" do
+      # The decision the whole encoding rests on, stated as an assertion
+      # so it cannot be quietly changed into "skip the empties".
+      Burl::Blocks.split("").should eq([""])
+      Burl::Blocks.split("\n").should eq(["", ""])
+      Burl::Blocks.split("a\n\nb").should eq(["a", "", "b"])
+      Burl::Blocks.split("a\n").should eq(["a", ""])
+    end
+
+    it "never puts a newline inside a block" do
+      AWKWARD_BODIES.each_value do |body|
+        Burl::Blocks.split(body).each { |text| text.should_not contain('\n') }
+      end
+    end
+
+    it "survives the database, not just the two functions" do
+      # The half that matters to a user: through `notes.body`, the
+      # materialising triggers and `blocks` rows, and back. A `.split`
+      # that is its own inverse in memory proves nothing if SQLite's
+      # `group_concat` disagrees about the empty string.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        AWKWARD_BODIES.each do |name, body|
+          note = notes.create(nil, "Round trip: #{name}", body: body)
+          notes.find(note.id).not_nil!.body.should eq(body), "create #{name}"
+          notes.blocks.text_of(note.id).should eq(body), "blocks #{name}"
+
+          # And again through the setter, from a body of a different
+          # shape, so the *replacement* path is covered rather than only
+          # the seeding one.
+          notes.set_body(note.id, "something else entirely\nwith two lines")
+          notes.set_body(note.id, body)
+          notes.find(note.id).not_nil!.body.should eq(body), "set_body #{name}"
+          notes.blocks.text_of(note.id).should eq(body), "set_body blocks #{name}"
+        end
+      end
+    end
+
+    it "gives an empty note exactly one empty block, not none" do
+      # Zero blocks and one empty block both materialise to `""`, so the
+      # column cannot tell them apart -- which is exactly why the rule has
+      # to be written down somewhere, and here is somewhere.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Empty")
+        notes.blocks.count(note.id).should eq(1)
+        notes.blocks.of(note.id).first.text.should eq("")
+      end
+    end
+  end
+
+  describe "the materialisation" do
+    it "rewrites notes.body when a block is edited" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Materialised", body: "alpha\nbeta\ngamma")
+        middle = notes.blocks.of(note.id)[1]
+
+        notes.blocks.set_text(middle.stable_id, "BETA")
+        notes.find(note.id).not_nil!.body.should eq("alpha\nBETA\ngamma")
+      end
+    end
+
+    it "keeps notes_fts answering after a block edit" do
+      # **The failure this exists for is silent.** `notes_fts` is
+      # external-content over `notes(title, body)` and is only ever
+      # updated by its own triggers on `notes`; whether those fire from
+      # inside the `blocks` trigger is a question about SQLite's
+      # `recursive_triggers`, and the answer was measured rather than
+      # reasoned (they do -- that pragma only stops a trigger re-entering
+      # *itself*). If it were wrong, search would go on returning the old
+      # text with nothing raising anywhere.
+      #
+      # A real MATCH, not an inspection of the trigger, and both
+      # directions: the new word findable and the old word gone.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Birds", body: "one cormorant\ntwo pelicans")
+        notes.search("pelicans").map(&.id).should eq([note.id])
+
+        second = notes.blocks.of(note.id)[1]
+        notes.blocks.set_text(second.stable_id, "two flamingos")
+
+        notes.search("flamingos").map(&.id).should eq([note.id])
+        notes.search("pelicans").should be_empty
+        notes.search("cormorant").map(&.id).should eq([note.id])
+      end
+    end
+
+    it "keeps notes_fts answering after an inserted and a deleted block" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Birds", body: "kestrel")
+        notes.blocks.append(note.id, "wheatear")
+        notes.search("wheatear").map(&.id).should eq([note.id])
+
+        notes.blocks.delete(notes.blocks.of(note.id).first.stable_id)
+        notes.search("kestrel").should be_empty
+        notes.find(note.id).not_nil!.body.should eq("wheatear")
+      end
+    end
+
+    it "moves updated_at, because a block edit is a note edit" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Stamped", body: "before")
+        db.db.exec "UPDATE notes SET updated_at = '1999-01-01T00:00:00.000Z' WHERE id = :id", note.id
+
+        notes.blocks.set_text(notes.blocks.of(note.id).first.stable_id, "after")
+        notes.find(note.id).not_nil!.updated_at.should_not eq("1999-01-01T00:00:00.000Z")
+      end
+    end
+
+    it "empties the body when the last block goes, rather than failing NOT NULL" do
+      # `group_concat` over zero rows is NULL, and `body` is NOT NULL.
+      # Without the COALESCE in the trigger this raises out of a delete.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Emptied", body: "one line")
+        notes.blocks.of(note.id).each { |block| notes.blocks.delete(block.stable_id) }
+        notes.find(note.id).not_nil!.body.should eq("")
+      end
+    end
+
+    it "re-materialises both notes when a block is moved between them" do
+      # Nothing in the API does this, which is why the trigger has to:
+      # the guarantee is about the table, not about `Burl::Blocks`. A
+      # first draft re-materialised only the destination and left the
+      # source note holding a body that still contained the moved line.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        from = notes.create(nil, "From", body: "stays\nmoves")
+        to = notes.create(nil, "To", body: "here")
+        moving = notes.blocks.of(from.id).last
+
+        db.db.exec "UPDATE blocks SET note_id = :to WHERE id = :id", to.id, moving.id
+        notes.find(from.id).not_nil!.body.should eq("stays")
+        notes.blocks.text_of(to.id).should eq(notes.find(to.id).not_nil!.body)
+      end
+    end
+
+    it "materialises once, at the end, inside a deferral window" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Deferred", body: "a\nb")
+
+        notes.blocks.deferring(note.id) do |conn|
+          conn.exec "UPDATE blocks SET text = 'A' WHERE note_id = :id AND text = 'a'", note.id
+          # Suspended, so the column has not caught up yet -- read on the
+          # same connection, since the window and the write are one
+          # transaction and nothing outside it can see either.
+          conn.scalar("SELECT body FROM notes WHERE id = :id", note.id).should eq("a\nb")
+        end
+
+        notes.find(note.id).not_nil!.body.should eq("A\nb")
+        # And the window is closed again: the table is empty at rest,
+        # which is what makes "every block write materialises" the
+        # default and a stock-sqlite3 edit still correct.
+        db.db.scalar("SELECT COUNT(*) FROM blocks_deferred").as(Int64).should eq(0)
+      end
+    end
+
+    it "closes the window even when the work inside it raises" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Aborted", body: "a")
+        expect_raises(Exception, "deliberate") do
+          notes.blocks.deferring(note.id) { raise "deliberate" }
+        end
+        db.db.scalar("SELECT COUNT(*) FROM blocks_deferred").as(Int64).should eq(0)
+        notes.find(note.id).not_nil!.body.should eq("a")
+      end
+    end
+  end
+
+  describe "the API wave 3b drives" do
+    it "reads a note's blocks in ordinal order" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Ordered", body: "one\ntwo\nthree")
+        notes.blocks.of(note.id).map(&.text).should eq(["one", "two", "three"])
+      end
+    end
+
+    it "sets one block's text without touching any other identity" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Edited", body: "one\ntwo\nthree")
+        before = notes.blocks.of(note.id).map(&.stable_id)
+
+        notes.blocks.set_text(before[1], "TWO")
+        notes.blocks.of(note.id).map(&.stable_id).should eq(before)
+        notes.blocks.of(note.id).map(&.text).should eq(["one", "TWO", "three"])
+      end
+    end
+
+    it "inserts between two blocks and keeps both their identities" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Inserted", body: "one\nthree")
+        first, last = notes.blocks.of(note.id)
+
+        inserted = notes.blocks.insert(note.id, "two", after: first.ordinal, before: last.ordinal)
+        notes.blocks.of(note.id).map(&.text).should eq(["one", "two", "three"])
+        notes.blocks.of(note.id).map(&.stable_id)
+          .should eq([first.stable_id, inserted.stable_id, last.stable_id])
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo\nthree")
+      end
+    end
+
+    it "inserts before the first block" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Prepended", body: "second")
+        first = notes.blocks.of(note.id).first
+        notes.blocks.insert(note.id, "first", before: first.ordinal)
+        notes.find(note.id).not_nil!.body.should eq("first\nsecond")
+      end
+    end
+
+    it "reorders a block without changing its identity or its text" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Reordered", body: "one\ntwo\nthree")
+        blocks = notes.blocks.of(note.id)
+
+        notes.blocks.reorder(blocks[2].stable_id, before: blocks[0].ordinal)
+        notes.find(note.id).not_nil!.body.should eq("three\none\ntwo")
+        notes.blocks.find(blocks[2].stable_id).not_nil!.text.should eq("three")
+      end
+    end
+
+    it "gives two devices different ordinals in the same gap, and one order" do
+      # Ticket #44's convergence claim, one level down. Two `Blocks` over
+      # one database stand in for two machines -- the only way to check
+      # this without two machines, and the same trick `sort_key_spec.cr`
+      # plays.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Two devices", body: "one\nthree")
+        first, last = notes.blocks.of(note.id)
+
+        left = Burl::Blocks.new(db.db, "device-a")
+        right = Burl::Blocks.new(db.db, "device-b")
+        a = left.insert(note.id, "from a", after: first.ordinal, before: last.ordinal)
+        b = right.insert(note.id, "from b", after: first.ordinal, before: last.ordinal)
+
+        a.ordinal.should_not eq(b.ordinal)
+        [a.ordinal, b.ordinal].each do |ordinal|
+          (ordinal > first.ordinal).should be_true
+          (ordinal < last.ordinal).should be_true
+        end
+        # Both blocks kept, in the order both devices compute the same
+        # way -- no exchange, nothing to resolve.
+        notes.blocks.of(note.id).map(&.text).size.should eq(4)
+      end
+    end
+
+    it "raises rather than silently doing nothing for a block that is not there" do
+      with_test_db do |db|
+        blocks = Burl::Blocks.new(db.db)
+        expect_raises(Burl::Blocks::Error) { blocks.set_text("nope", "text") }
+        expect_raises(Burl::Blocks::Error) { blocks.reorder("nope") }
+      end
+    end
+  end
+
+  describe "Notes#set_body over blocks" do
+    it "keeps the identity of a line that did not change" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Typing", body: "unchanged\nbeing edited\nalso unchanged")
+        before = notes.blocks.of(note.id).map(&.stable_id)
+
+        notes.set_body(note.id, "unchanged\nbeing edited!\nalso unchanged")
+        after = notes.blocks.of(note.id).map(&.stable_id)
+
+        after[0].should eq(before[0])
+        after[2].should eq(before[2])
+        # And the edited one is a *new* block, deliberately: the rule is
+        # exact index-and-text equality, and where it does not hold the
+        # honest answer is a new identity rather than a guessed match.
+        after[1].should_not eq(before[1])
+      end
+    end
+
+    it "writes nothing at all when the body has not changed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Idle", body: "line one\nline two")
+        before = notes.blocks.of(note.id)
+        db.db.exec "UPDATE notes SET updated_at = '1999-01-01T00:00:00.000Z' WHERE id = :id", note.id
+
+        notes.set_body(note.id, "line one\nline two")
+
+        notes.blocks.of(note.id).should eq(before)
+        # The timestamp is the tell: an autosave that rewrote the blocks
+        # would have fired `notes_set_updated_at` through the trigger, and
+        # this runs on every flush while somebody is not typing.
+        notes.find(note.id).not_nil!.updated_at.should eq("1999-01-01T00:00:00.000Z")
+      end
+    end
+
+    it "grows and shrinks a note by whole blocks" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Growing", body: "one")
+        first = notes.blocks.of(note.id).first.stable_id
+
+        notes.set_body(note.id, "one\ntwo\nthree")
+        notes.blocks.of(note.id).map(&.text).should eq(["one", "two", "three"])
+        notes.blocks.of(note.id).first.stable_id.should eq(first)
+
+        notes.set_body(note.id, "one")
+        notes.blocks.of(note.id).map(&.text).should eq(["one"])
+        notes.blocks.of(note.id).first.stable_id.should eq(first)
+      end
+    end
+
+    it "re-mints every id below an inserted line, and says so" do
+      # The cost of the rule, asserted rather than left to be discovered:
+      # inserting a line shifts every index below it, so index equality
+      # says every one of them is a different block. That is what ticket
+      # #46's editor removes by carrying real ids through its own
+      # `Array#insert`, and until then this is what `set_body` does.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Shifting", body: "a\nb\nc")
+        before = notes.blocks.of(note.id).map(&.stable_id)
+
+        notes.set_body(note.id, "NEW\na\nb\nc")
+        after = notes.blocks.of(note.id).map(&.stable_id)
+        (after & before).should be_empty
+      end
+    end
+
+    it "keeps every ordinal a real SortKey, with none left over" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Keys", body: "a\nb\nc")
+        notes.set_body(note.id, "c\nb\na\nd")
+
+        ordinals = notes.blocks.of(note.id).map(&.ordinal)
+        ordinals.should eq(ordinals.sort)
+        ordinals.uniq.size.should eq(ordinals.size)
+        # The transient `~<rowid>` keys `#replace_all` parks rows under
+        # while it rekeys them are inside one transaction and must never
+        # survive it -- a leftover would sort after every real key and
+        # silently move a line to the end of the note.
+        ordinals.each { |ordinal| ordinal.should_not start_with('~') }
+      end
+    end
+  end
+
+  describe "every write path" do
+    # The guard, and the reason this file exists. `#43` and `#45` each
+    # passed alone and left every referring note holding a hash for a body
+    # it no longer had, because a write path existed that neither spec
+    # knew about. This changes where body text *comes from*, so the list
+    # below is the inventory -- and the lesson from that batch is that a
+    # spec over "every mutation" only covers the ones that existed when it
+    # was written, so a new mutation belongs here on the day it lands.
+    it "leaves body equal to its blocks, through every mutation Notes offers" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        check = ->(what : String) do
+          stale = notes.blocks.desynchronised
+          fail "#{what} left notes #{stale} with a body their blocks do not spell" unless stale.empty?
+          # And the Merkle tree stays true at the same time, because the
+          # two invariants are now separate and a change can break either.
+          fail "#{what} left the tree inconsistent" unless notes.merkle.consistent?
+        end
+
+        check.call("a brand-new database")
+
+        root = notes.create(nil, "Root", body: "root line one\nroot line two")
+        check.call("create")
+
+        child = notes.create(root.id, "Child", body: "hello [[Root]]\nand a second line")
+        check.call("create with links")
+
+        notes.set_body(child.id, "rewritten\nentirely\nnow")
+        check.call("set_body")
+
+        notes.set_body(child.id, "")
+        check.call("set_body to empty")
+
+        notes.set_body(child.id, "back again")
+        check.call("set_body from empty")
+
+        # `#rename` is the one that reaches into *other* notes' bodies,
+        # through `#bind_referrers!` -> `#bind_link_ids!` -- the write
+        # path the last batch's bug lived on.
+        notes.rename(root.id, "Renamed root")
+        check.call("rename, which binds ids into other notes' bodies")
+
+        notes.blocks.set_text(notes.blocks.of(child.id).first.stable_id, "one line changed")
+        check.call("Blocks#set_text")
+
+        notes.blocks.append(child.id, "appended")
+        check.call("Blocks#append")
+
+        notes.blocks.delete(notes.blocks.of(child.id).first.stable_id)
+        check.call("Blocks#delete")
+
+        notes.set_format(child.id, "todotxt")
+        check.call("set_format")
+
+        notes.move(child.id, nil, notes.next_sort_key(nil))
+        check.call("move")
+
+        captured = notes.find(child.id).not_nil!
+        captured_blocks = notes.subtree_blocks(child.id)
+        notes.delete(child.id)
+        check.call("delete")
+
+        notes.restore(captured, blocks: captured_blocks)
+        check.call("restore")
+      end
+    end
+
+    it "notices a body written behind the triggers' back" do
+      # `#desynchronised` has to be able to fail, or the loop above proves
+      # nothing. And this is exactly the write the Merkle tree stopped
+      # being able to see when the hash moved to blocks, which is why
+      # there are two invariants now instead of one.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Honest", body: "as written")
+        notes.blocks.consistent?.should be_true
+
+        db.db.exec "UPDATE notes SET body = 'written around the blocks' WHERE id = :id", note.id
+        notes.blocks.desynchronised.should eq([note.id])
+        notes.merkle.consistent?.should be_true
+
+        notes.blocks.materialise!(note.id)
+        notes.blocks.consistent?.should be_true
+        notes.find(note.id).not_nil!.body.should eq("as written")
+      end
+    end
+
+    it "binds a link id in place, without giving the line a new identity" do
+      # Binding is invisible and convergent: every device performs it
+      # independently and lands on identical bytes, which is what keeps it
+      # out of a change set entirely (ADR-0016, ticket #39). Route it
+      # through `#replace_all` and that stops being true -- the touched
+      # line would come back with a *new* block id, a different one on
+      # each device, and a rewrite designed to need no sync would become
+      # the thing two devices disagree about.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        target = notes.create(nil, "Ideas")
+        referrer = notes.create(nil, "Mentions", body: "see [[Ideas]]\nand a second line")
+        before = notes.blocks.of(referrer.id).map(&.stable_id)
+
+        # A rename is what binds: the answer is knowable now and is about
+        # to stop being.
+        notes.rename(target.id, "Ideas renamed")
+
+        body = notes.find(referrer.id).not_nil!.body
+        body.should contain("[[Ideas::#{target.stable_id}]]")
+        notes.blocks.of(referrer.id).map(&.stable_id).should eq(before)
+        notes.blocks.text_of(referrer.id).should eq(body)
+      end
+    end
+
+    it "leaves a restored note hashing to exactly what it hashed before" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Undone", body: "first line\nsecond line")
+        before = notes.merkle.root_hash
+
+        captured = notes.find(note.id).not_nil!
+        blocks = notes.subtree_blocks(note.id)
+        notes.delete(note.id)
+        notes.restore(captured, blocks: blocks)
+
+        notes.merkle.root_hash.should eq(before)
+        notes.blocks.of(note.id).map(&.stable_id).should eq(blocks.map(&.stable_id))
+      end
+    end
+
+    it "restores from a body alone when there are no blocks to restore" do
+      # The import case, and the honest cost of it: the text comes back
+      # and the identities do not.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Imported", body: "first line\nsecond line")
+        captured = notes.find(note.id).not_nil!
+        before = notes.blocks.of(note.id).map(&.stable_id)
+        notes.delete(note.id)
+
+        notes.restore(captured)
+        notes.find(note.id).not_nil!.body.should eq("first line\nsecond line")
+        (notes.blocks.of(note.id).map(&.stable_id) & before).should be_empty
+      end
+    end
+  end
+end

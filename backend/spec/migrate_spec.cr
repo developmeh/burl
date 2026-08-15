@@ -36,6 +36,15 @@ private def with_v0_db(&)
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (4, 1, 1.0, 'Sooner', 'A note about herons.', 'plain')"
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, rich_spans) VALUES (2, 4, 1.0, 'Styled', 'Bold words here.', 'richtext', '[{\"from\":0,\"to\":4,\"bold\":true}]')"
 
+    # The note the v5 step can silently damage, and the reason it is in
+    # the shared fixture rather than in one example: `blocks` splits every
+    # body in the file, so a body with a trailing newline, a run of blank
+    # lines and a line that is only whitespace is what says whether the
+    # split is lossless. A fixture of one-line bodies would pass a
+    # migration that dropped every empty line in the database.
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES " \
+            "(6, NULL, 3.0, 'Awkward', 'First line\n\n\nFourth line\n   \n')"
+
     db.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (1, 4, 'ref')"
     db.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (3, 1, 'tag')"
 
@@ -82,6 +91,13 @@ private def scalar_i(db : DB::Database, sql : String) : Int64
   db.scalar(sql).as(Int64)
 end
 
+# The rowid behind a stable id -- what a note object names is the portable
+# half of the identity, and a spec comparing it against a row has to come
+# back the other way.
+private def top_id(notes : Burl::Notes, stable_id : String) : Int64
+  notes.resolve_stable_id(stable_id).not_nil!
+end
+
 describe Burl::Migrate do
   it "carries a 0.x database forward with every row intact" do
     with_v0_db do |path|
@@ -91,14 +107,14 @@ describe Burl::Migrate do
 
         # --- the notes themselves, ids and timestamps untouched
         all = notes.all.sort_by(&.id)
-        all.map(&.id).should eq([1_i64, 2, 3, 4, 5])
-        all.map(&.title).should eq(["Welcome", "Styled", "Later", "Sooner", "Preface"])
+        all.map(&.id).should eq([1_i64, 2, 3, 4, 5, 6])
+        all.map(&.title).should eq(["Welcome", "Styled", "Later", "Sooner", "Preface", "Awkward"])
         notes.find(3_i64).not_nil!.body.should eq("A note about pelicans.")
         notes.find(4_i64).not_nil!.format.should eq("plain")
         notes.find(2_i64).not_nil!.rich_spans.should eq("[{\"from\":0,\"to\":4,\"bold\":true}]")
 
         # --- sibling order, in its original sequence rather than by id
-        notes.children(nil).map(&.title).should eq(["Preface", "Welcome"])
+        notes.children(nil).map(&.title).should eq(["Preface", "Welcome", "Awkward"])
         notes.children(1_i64).map(&.title).should eq(["Sooner", "Later"])
 
         # --- links, both directions and both kinds
@@ -128,8 +144,8 @@ describe Burl::Migrate do
       db = Burl::Database.open(path)
       begin
         ids = Burl::Notes.new(db.db).all.map(&.stable_id)
-        ids.size.should eq(5)
-        ids.uniq.size.should eq(5)
+        ids.size.should eq(6)
+        ids.uniq.size.should eq(6)
         ids.each do |id|
           id.size.should eq(32)
           id.should match(/\A[0-9a-f]{32}\z/)
@@ -152,7 +168,7 @@ describe Burl::Migrate do
         notes = Burl::Notes.new(db.db)
         notes.merkle.stored_root_hash.should_not be_nil
         notes.merkle.consistent?.should be_true
-        scalar_i(db.db, "SELECT COUNT(*) FROM note_hashes").should eq(5)
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_hashes").should eq(6)
         # Nothing is garbage yet: the migration writes exactly the tree it
         # then names, and one pass over it collects nothing.
         notes.merkle.garbage_count.should eq(0)
@@ -208,7 +224,14 @@ describe Burl::Migrate do
         # re-enabled on the connection, and neither is visible until
         # something actually deletes.
         Burl::Notes.new(db.db).delete(4_i64)
-        scalar_i(db.db, "SELECT COUNT(*) FROM notes").should eq(3)
+        scalar_i(db.db, "SELECT COUNT(*) FROM notes").should eq(4)
+        # `blocks` is the fifth table hanging off `notes` by
+        # `ON DELETE CASCADE`, and the newest, so it is the one most
+        # likely to be missed if the rebuild's foreign-key discipline
+        # ever slips: notes 4 and 2 are gone, and so is every line of
+        # them.
+        scalar_i(db.db, "SELECT COUNT(*) FROM blocks WHERE note_id IN (2, 4)").should eq(0)
+        scalar_i(db.db, "SELECT COUNT(*) FROM blocks WHERE note_id = 6").should be > 0
         scalar_i(db.db, "SELECT COUNT(*) FROM note_files").should eq(0)
         scalar_i(db.db, "SELECT COUNT(*) FROM shortcuts").should eq(0)
         # `note_files_gc_delete` fires on the cascade too, which is what
@@ -342,6 +365,97 @@ describe Burl::Migrate do
         # report itself as modified today would be a visible change
         # made by an invisible one.
         Burl::Notes.new(db.db).find(1_i64).not_nil!.updated_at.should eq(before)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "gives every note blocks that spell exactly the body it had (v5)" do
+    # **The one that damages a file rather than a feature.** The v5 step
+    # splits every body in the database, and a split that is not lossless
+    # rewrites somebody's prose with nothing raising anywhere -- the note
+    # simply comes back with its blank lines gone. So the assertion is
+    # byte equality on the awkward note, not a shape check.
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        awkward = "First line\n\n\nFourth line\n   \n"
+        notes.find(6_i64).not_nil!.body.should eq(awkward)
+        notes.blocks.text_of(6_i64).should eq(awkward)
+        # Six lines: the trailing newline is a sixth, empty block rather
+        # than an absence, and the whitespace-only line is its own block
+        # rather than being trimmed away.
+        notes.blocks.of(6_i64).map(&.text)
+          .should eq(["First line", "", "", "Fourth line", "   ", ""])
+
+        # Every note, not only the interesting one.
+        notes.blocks.desynchronised.should be_empty
+        notes.all.each do |note|
+          notes.blocks.count(note.id).should be > 0
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "does not restamp updated_at while seeding blocks (v5)" do
+    # The seeding runs *before* the materialising triggers are created,
+    # precisely so the migration writes no `notes.body` and therefore
+    # never fires `notes_set_updated_at`. Get that order wrong and every
+    # note in somebody's file comes back claiming it was modified the day
+    # they upgraded.
+    with_v0_db do |path|
+      before = {} of Int64 => String
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.query("SELECT id, updated_at FROM notes") do |rs|
+          rs.each { before[rs.read(Int64)] = rs.read(String) }
+        end
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        Burl::Notes.new(db.db).all.each do |note|
+          note.updated_at.should eq(before[note.id]), "note #{note.id}"
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "rehashes into burl-note-v2, leaving the v1 objects for the collector (v5)" do
+    # The serialisation bump. What makes it a supported change rather than
+    # a breaking one is that nothing has to *read* the old objects: they
+    # become unreachable the moment the tree is rehashed, and `#gc!` walks
+    # `object_edges` rather than parsing bodies -- which is exactly the
+    # property that table was introduced to have, arriving at the first
+    # version bump as its comment predicted.
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        notes.merkle.consistent?.should be_true
+
+        root = notes.merkle.stored_root_hash.not_nil!
+        top = notes.merkle.note_object(notes.merkle.root_children(root).first)
+        # A v2 object: blocks in place of a body, and the text still
+        # reachable through them.
+        top.blocks.should_not be_empty
+        notes.merkle.body_of(top).should eq(notes.find(top_id(notes, top.stable_id)).not_nil!.body)
+
+        # Objects of all three kinds, and no v1 note object left alive.
+        kinds = [] of String
+        db.db.query("SELECT DISTINCT kind FROM objects ORDER BY kind") do |rs|
+          rs.each { kinds << rs.read(String) }
+        end
+        kinds.should eq(["block", "note", "root"])
+        scalar_i(db.db, "SELECT COUNT(*) FROM objects WHERE body LIKE '%burl-note-v1%'").should eq(0)
       ensure
         db.close
       end

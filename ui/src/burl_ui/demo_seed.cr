@@ -222,6 +222,19 @@ def seed_demo(db : Burl::Database)
   notes = Burl::Notes.new(sql)
   notes.all.each { |note| notes.sync_links!(note.id, note.body) }
 
+  # And the blocks behind each body (ADR-0016 part 3, ticket #40), for
+  # exactly the reason the paragraph above gives about `links`: the rows
+  # up there are hand-written, and since #40 a hand-written note row is
+  # *incomplete* rather than merely artificial. `notes.body` is
+  # materialised from `blocks`, so a note with no blocks has a body
+  # nothing stands behind -- it is outside the content hash, and the first
+  # block written to it would materialise an empty one over the text.
+  #
+  # Through the real API, and after `sync_links!` rather than before, so
+  # the ids `#bind_link_ids!` may have written into these bodies are the
+  # text that gets blocked.
+  notes.all.each { |note| notes.blocks.replace_all(note.id, note.body) }
+
   # What that gives the CONTEXT column: BACKLINKS something real to list
   # on `Getting started` (two of them, from `A nested note` and
   # `Second root note`), LINKS OUT something real on those two, and

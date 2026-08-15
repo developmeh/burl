@@ -53,6 +53,14 @@ CREATE TABLE notes (
     title         TEXT NOT NULL,
     -- Markdown source (docs/design/0001-ui-overview.md SS4: plain
     -- text/Markdown to start, not RTF).
+    --
+    -- **Since ADR-0016 part 3 (ticket #40) this column is materialised,
+    -- not authored.** `blocks` below holds one row per line and is the
+    -- source of truth; a trigger on that table rewrites this to
+    -- `group_concat(text, char(10))` in `ordinal` order after every
+    -- block write. Nothing but that trigger and `INSERT INTO notes`
+    -- should ever write here -- see the `blocks` comment for why the
+    -- column was kept at all rather than replaced by a view.
     body          TEXT NOT NULL DEFAULT '',
     icon          TEXT,
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -136,6 +144,20 @@ CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
 -- (not another trigger's table), so the UPDATE OF column list is what
 -- actually stops an infinite loop: touching only updated_at doesn't match
 -- it, so the second UPDATE this trigger issues doesn't re-fire itself.
+--
+-- ADR-0016 part 3 flagged that a `blocks` -> `notes` trigger breaks the
+-- premise of the sentence above, so the premise was re-checked against
+-- stock sqlite3 rather than re-reasoned. The answer is that the premise
+-- was never the load-bearing part. With `recursive_triggers` OFF SQLite
+-- skips a trigger only when **that same trigger** is already on the frame
+-- stack (vdbe.c's OP_Program compares `SubProgram.token` against every
+-- parent frame); a *different* trigger fires normally from inside one. So
+-- `blocks_materialise_*` below does re-enter this trigger, deliberately --
+-- a block edit is a note edit and `updated_at` should move -- and this
+-- trigger still does not re-enter itself, because `updated_at` is not in
+-- its own UPDATE OF list. Measured: with recursive_triggers ON a
+-- self-updating trigger ran to its own depth limit, with it OFF it ran
+-- exactly one level.
 CREATE TRIGGER notes_set_updated_at
     AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
     FOR EACH ROW
@@ -174,6 +196,168 @@ CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
     VALUES ('delete', old.id, old.title, old.body);
     INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
 END;
+
+-- --------------------------------------------------------------- blocks
+--
+-- ADR-0016 part 3, ticket #40. **A block is a line.**
+--
+--     notes.body == group_concat(blocks.text, char(10)) in ordinal order
+--
+-- exactly, for every note, always. A blank line is a block whose `text`
+-- is the empty string, not an absence -- which is what makes the round
+-- trip lossless over trailing newlines and runs of blank lines, and
+-- therefore what stops the migration silently reshaping somebody's notes.
+-- `Burl::Blocks` owns the split and the join and is specced on exactly
+-- those bodies.
+--
+-- Line rather than the ADR's "paragraph": it is finer, which only helps
+-- merging (different blocks in one note are not a conflict at all), it is
+-- uniform across all four `format`s so no format switch has to re-block a
+-- note, and it is what gives todo.txt a line identity that survives an
+-- edit (#25-#27).
+--
+-- **`notes.body` is kept, materialised, rather than becoming a view over
+-- this table.** That is the decision that makes blocks-as-truth
+-- affordable at all: stock `sqlite3` and ADR-0011's recovery ladder go on
+-- seeing whole documents, `notes_fts` goes on being external-content over
+-- `notes(title, body)`, and `html_export.cr`/`sql_export.cr`/the Markdown
+-- exporter are untouched.
+CREATE TABLE blocks (
+    -- A rowid, exactly as `notes.id` is, and local to this database for
+    -- exactly the same reason -- see `notes.stable_id` above.
+    id         INTEGER PRIMARY KEY,
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    -- Order within the note: a `Burl::SortKey` fractional index, the same
+    -- encoding and the same device suffix `notes.sort_key` uses, ordered
+    -- by plain `ORDER BY ordinal` under BINARY collation. Reused rather
+    -- than reinvented on purpose (ADR-0016 part 4): block order then
+    -- converges between two offline devices for free and by the identical
+    -- mechanism sibling order does. A per-note integer counter was
+    -- rejected -- two devices appending a block to the same note offline
+    -- would both produce the same ordinal and collide on precisely the
+    -- merge blocks exist to make possible.
+    --
+    -- Never hand-write a value here. `Burl::SortKey` is the only thing
+    -- allowed to produce one, and its "no key ends in the digit 0"
+    -- invariant is what keeps the space dense.
+    ordinal    TEXT NOT NULL,
+    -- The line. **Never contains a newline** -- that is the whole of the
+    -- correspondence with `RaylibWidgets::TextEditor`'s `@lines`, whose
+    -- own comment says the same thing about its elements, and it is what
+    -- makes the editor's block ids a parallel array rather than a match.
+    -- Not enforced by a CHECK: a stray newline is recoverable (it splits
+    -- on the next `Burl::Blocks.split` round trip) and a CHECK would turn
+    -- it into an exception out of an autosave.
+    text       TEXT NOT NULL DEFAULT '',
+    -- Block-local styling runs, same JSON shape as `notes.rich_spans` but
+    -- with offsets into this block's `text` rather than into the whole
+    -- body -- which is what stops `RichText.shift` being a whole-buffer
+    -- concern (ADR-0016 part 3).
+    --
+    -- Nothing writes it yet and that is deliberate rather than an
+    -- oversight: `ui/src/burl_ui/rich_text.cr` still owns note-level
+    -- spans and moving it is #46's half of this work, so `notes.rich_spans`
+    -- stays authoritative for the UI until then. The column exists now so
+    -- the migration that adds it is the one that already runs.
+    rich_spans TEXT,
+    -- The identity that travels with the block. Same generator and same
+    -- rendering as `notes.stable_id` -- a UUIDv7 as 32 lowercase hex, no
+    -- dashes -- because it ends up in the same places and must agree byte
+    -- for byte there (#48's convention, settled for blocks by ADR-0016
+    -- part 3).
+    stable_id  TEXT NOT NULL UNIQUE,
+    -- Both halves earn their place. Uniqueness is the invariant --
+    -- `group_concat` over a note with two blocks at one ordinal has no
+    -- defined answer -- and the index it creates is what makes the
+    -- materialising triggers below an ordered index scan rather than a
+    -- sort: `EXPLAIN QUERY PLAN` reports `CO-ROUTINE` over
+    -- `SEARCH blocks USING INDEX sqlite_autoindex_blocks_2 (note_id=?)`
+    -- with no `USE TEMP B-TREE FOR ORDER BY` under it.
+    UNIQUE (note_id, ordinal)
+) STRICT;
+
+-- Notes whose body materialisation is suspended for the rest of the
+-- current transaction. **Empty at rest, and empty is the safe state**:
+-- with no row here every block write materialises, so a block edited from
+-- stock `sqlite3` -- by somebody who has never heard of this table --
+-- still updates `notes.body` and still reindexes `notes_fts`.
+--
+-- It exists because the materialisation is a whole-note concatenation and
+-- the triggers are FOR EACH ROW (SQLite has no statement-level trigger),
+-- so a statement touching N blocks concatenates the note N times. On a
+-- 1000-line note, measured with stock sqlite3: 1000 blocks rewritten in
+-- one statement costs **1702 ms** with every trigger live and **6 ms**
+-- inside a window here, one materialisation at the end. Editing a single
+-- block is 6.8 ms either way -- the `WHEN NOT EXISTS` probe against an
+-- empty table is not measurable.
+--
+-- `Burl::Blocks#deferring` is the only writer, it opens and closes the
+-- window inside one transaction, and it materialises explicitly on the
+-- way out. A row can therefore never outlive its transaction: a crash
+-- rolls the window back together with the writes it was covering.
+CREATE TABLE blocks_deferred (
+    note_id INTEGER PRIMARY KEY
+) STRICT;
+
+-- The materialisation itself, in three triggers because SQLite has no
+-- combined one.
+--
+-- `COALESCE(..., '')` is not decoration: `group_concat` over zero rows
+-- returns NULL, and a note whose last block was just deleted would
+-- otherwise fail `body`'s NOT NULL. Deleting every block of a note leaves
+-- `body` empty, which is the right answer and the inverse of
+-- `Burl::Blocks.split("")` producing one empty block.
+--
+-- The `ORDER BY` lives in a subquery rather than inside `group_concat`.
+-- `group_concat(x, y ORDER BY z)` needs SQLite 3.44 (2023) to even parse,
+-- and this DDL is stored in the file: ADR-0011's recovery ladder found
+-- Python's bundled sqlite3 shipping 3.37, and a `.burl` whose schema an
+-- old sqlite3 cannot parse is a `.burl` that cannot be opened at all. The
+-- subquery form parses everywhere and was checked to keep its order
+-- (blocks inserted back-to-front come out in ordinal order).
+CREATE TRIGGER blocks_materialise_ai AFTER INSERT ON blocks
+    WHEN NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = NEW.note_id)
+    BEGIN
+        UPDATE notes
+        SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                    FROM (SELECT text FROM blocks
+                          WHERE note_id = NEW.note_id ORDER BY ordinal) b)
+        WHERE id = NEW.note_id;
+    END;
+
+-- Both sides, and the `NEW.note_id <> OLD.note_id` guard is why: a block
+-- moved from one note to another leaves the *old* note holding a body
+-- that still contains it. Found by moving one (`UPDATE blocks SET
+-- note_id = ...`) against a first draft that only re-materialised NEW,
+-- which left the source note stale and silent. Nothing in `Burl::Blocks`
+-- moves a block between notes, and that is exactly why the trigger has to
+-- cover it -- the guarantee is about the table, not about the API.
+CREATE TRIGGER blocks_materialise_au AFTER UPDATE OF text, ordinal, note_id ON blocks
+    BEGIN
+        UPDATE notes
+        SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                    FROM (SELECT text FROM blocks
+                          WHERE note_id = OLD.note_id ORDER BY ordinal) b)
+        WHERE id = OLD.note_id
+          AND NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = OLD.note_id);
+        UPDATE notes
+        SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                    FROM (SELECT text FROM blocks
+                          WHERE note_id = NEW.note_id ORDER BY ordinal) b)
+        WHERE id = NEW.note_id
+          AND NEW.note_id <> OLD.note_id
+          AND NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = NEW.note_id);
+    END;
+
+CREATE TRIGGER blocks_materialise_ad AFTER DELETE ON blocks
+    WHEN NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = OLD.note_id)
+    BEGIN
+        UPDATE notes
+        SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                    FROM (SELECT text FROM blocks
+                          WHERE note_id = OLD.note_id ORDER BY ordinal) b)
+        WHERE id = OLD.note_id;
+    END;
 
 -- ---------------------------------------------------------------- links
 
@@ -349,7 +533,14 @@ CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
 -- show hex.
 CREATE TABLE objects (
     hash TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('note', 'root')),
+    -- `'block'` joined the set with `burl-note-v2` (ADR-0016 part 3,
+    -- ticket #40). A note object stops carrying its body and carries its
+    -- blocks' hashes instead, so the *text* has to live somewhere in the
+    -- store or history and the three-way merge base would hold no words
+    -- at all. Block objects are tiny and dedupe hard: editing one line of
+    -- a thousand-line note adds one ~60-byte object, where before it
+    -- added a fresh copy of the whole body.
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block')),
     -- The **byte** length of `body`, stored: the same denormalisation
     -- `files.size_raw` above already makes, for a sharper reason.
     --
@@ -372,7 +563,10 @@ CREATE TABLE objects (
 -- walks the table and reads every body, which is the 87 ms above.
 CREATE INDEX objects_size_idx ON objects (size);
 
--- Parent hash -> child hashes, in the order the parent hashed them.
+-- Parent hash -> child hashes, in the order the parent hashed them. For a
+-- note that is its blocks first, then its child notes: GC only asks what
+-- is reachable, so one flat ordered list serves both and the note object
+-- itself is what keeps the two apart when something needs to read them.
 --
 -- Redundant with `objects.body`, which already names its children, and
 -- that redundancy is the point: **garbage collection must never have to
@@ -380,6 +574,11 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- to free a `burl-note-v1` object would stop working the day the
 -- serialisation gained a version 2, with the old objects still in the
 -- file. Reachability is one recursive CTE over this table instead.
+--
+-- That day arrived with ticket #40, and the design held: `burl-note-v2`
+-- objects sit beside the `burl-note-v1` objects a migrated file already
+-- had, the v1 ones are unreachable the moment the tree is rehashed, and
+-- `#gc!` frees them without ever having been taught to read one.
 --
 -- No foreign key on `child_hash`, unlike `parent_hash`. The collector
 -- deletes the whole unreachable set in one statement, and an FK on the
@@ -436,4 +635,4 @@ CREATE TABLE merkle_roots (
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

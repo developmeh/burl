@@ -18,6 +18,31 @@ def with_test_db(&)
   end
 end
 
+# The blocks a planted note needs, derived from the note's own stable id
+# so two databases plant *the same* blocks.
+#
+# Since ticket #40 a block's identity is inside the note's content hash,
+# which makes "two devices hold the same note" a stronger statement than
+# it was: they have to agree on the note's lines, not merely on its text.
+# Two devices that have exchanged a note do agree; two that independently
+# typed the same words do not, and nothing should paper over the
+# difference -- so a spec that wants the first case has to plant it, and a
+# `#restore` given no blocks re-splits the body and mints fresh ids, which
+# is the honest answer for an import and the wrong one for a peer.
+def planted_blocks(note_id : Int64, stable_id : String, body : String) : Array(Burl::Blocks::Block)
+  previous : String? = nil
+  Burl::Blocks.split(body).map_with_index do |text, i|
+    previous = Burl::SortKey.key_between(previous, nil, "planted-device")
+    Burl::Blocks::Block.new(
+      id: 0_i64, note_id: note_id, ordinal: previous.not_nil!,
+      # Derived from the note's whole stable id, not a prefix of it: a
+      # spec tree where every leaf's id starts with the same letter is
+      # normal, and a prefix would have every leaf's first block claiming
+      # the same identity.
+      text: text, rich_spans: nil, stable_id: "#{stable_id}-block-#{i}")
+  end
+end
+
 # A scratch path that does not exist yet, removed afterwards -- what the
 # export/copy specs need, since every one of those methods refuses to
 # overwrite whatever is already at its destination.

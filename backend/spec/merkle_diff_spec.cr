@@ -32,7 +32,8 @@ private def plant(notes : Burl::Notes, id : Int64, parent_id : Int64?,
   notes.restore(Burl::Note.new(
     id: id, parent_id: parent_id, sort_key: sort_key, title: title,
     body: body, icon: nil, created_at: "", updated_at: "",
-    stable_id: stable_id, format: "markdown", rich_spans: nil))
+    stable_id: stable_id, format: "markdown", rich_spans: nil),
+    blocks: planted_blocks(id, stable_id, body))
 end
 
 private def seed(notes : Burl::Notes) : Nil
@@ -64,8 +65,13 @@ describe Burl::Merkle::Diff do
       change.kind.should eq(Burl::Merkle::Diff::Kind::Modified)
       change.stable_id.should eq("4" * 32)
       change.fields.should eq(["body"])
-      change.base.not_nil!.body.should eq("deep")
-      change.other.not_nil!.body.should eq("deeper")
+      # Read back through the block objects each side stored, which is
+      # where a note's text lives since `burl-note-v2` (ticket #40) --
+      # and note that each side is asked its *own* store, because a diff
+      # between two databases is exactly the case where "the object is
+      # here" is not something either side may assume of the other.
+      base.merkle.body_of(change.base.not_nil!).should eq("deep")
+      other.merkle.body_of(change.other.not_nil!).should eq("deeper")
     end
   end
 

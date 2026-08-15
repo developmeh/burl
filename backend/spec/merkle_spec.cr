@@ -29,13 +29,24 @@ private def planted(id : Int64, parent_id : Int64?, stable_id : String,
     stable_id: stable_id, format: format, rich_spans: rich_spans)
 end
 
-private def sample_row(title : String = "Title", body : String = "Body",
+private def sample_row(title : String = "Title",
                        stable_id : String = "a" * 32, sort_key : String = "V1a4kQ",
-                       format : String = "markdown",
+                       format : String = "markdown", icon : String? = nil,
                        rich_spans : String? = nil) : Burl::Merkle::Row
   Burl::Merkle::Row.new(
     id: 1_i64, parent_id: nil, stable_id: stable_id, sort_key: sort_key,
-    title: title, format: format, body: body, rich_spans: rich_spans)
+    title: title, format: format, icon: icon, rich_spans: rich_spans)
+end
+
+# A note's text no longer reaches the serialisation as a `body` field
+# (`burl-note-v2`, ticket #40): it arrives as block hashes, and this is
+# what turns a string back into the list the note hashes. One block per
+# line -- `Burl::Blocks.split`'s rule -- so a spec that writes "a\nb" is
+# writing two blocks and saying so.
+private def block_hashes(body : String) : Array(String)
+  Burl::Blocks.split(body).map_with_index do |text, i|
+    Burl::Merkle.digest(Burl::Merkle.serialize_block("block-#{i}", text, nil))
+  end
 end
 
 describe Burl::Merkle do
@@ -44,8 +55,8 @@ describe Burl::Merkle do
       # The classic collision an unframed `a || b` concatenation allows:
       # ("ab", "c") and ("a", "bc") are different notes with the same
       # bytes. Length-prefixing is what makes them different objects.
-      left = Burl::Merkle.serialize_note(sample_row(title: "ab", body: "c"), nil, [] of String)
-      right = Burl::Merkle.serialize_note(sample_row(title: "a", body: "bc"), nil, [] of String)
+      left = Burl::Merkle.serialize_note(sample_row(title: "ab"), nil, block_hashes("c"), [] of String)
+      right = Burl::Merkle.serialize_note(sample_row(title: "a"), nil, block_hashes("bc"), [] of String)
       left.should_not eq(right)
       Burl::Merkle.digest(left).should_not eq(Burl::Merkle.digest(right))
     end
@@ -55,37 +66,49 @@ describe Burl::Merkle do
       # digits in any arrangement, including one that looks exactly like
       # this encoding's own framing.
       hostile = "7:gotcha,+12:not a field,"
-      left = Burl::Merkle.serialize_note(sample_row(title: hostile, body: ""), nil, [] of String)
-      right = Burl::Merkle.serialize_note(sample_row(title: "", body: hostile), nil, [] of String)
+      left = Burl::Merkle.serialize_note(sample_row(title: hostile), nil, block_hashes(""), [] of String)
+      right = Burl::Merkle.serialize_note(sample_row(title: ""), nil, block_hashes(hostile), [] of String)
       left.should_not eq(right)
     end
 
     it "tells NULL rich_spans from empty rich_spans" do
-      absent = Burl::Merkle.serialize_note(sample_row(rich_spans: nil), nil, [] of String)
-      empty = Burl::Merkle.serialize_note(sample_row(rich_spans: ""), nil, [] of String)
+      absent = Burl::Merkle.serialize_note(sample_row(rich_spans: nil), nil, [] of String, [] of String)
+      empty = Burl::Merkle.serialize_note(sample_row(rich_spans: ""), nil, [] of String, [] of String)
+      absent.should_not eq(empty)
+    end
+
+    it "tells NULL icon from empty icon" do
+      # `icon` joined the hashed fields with `burl-note-v2` (half of
+      # ticket #60), and it is the same `opt` marker doing the work:
+      # "never had an icon" and "has an icon that is the empty string"
+      # are two states and a hash that could not tell them apart would
+      # let one device silently adopt the other's.
+      absent = Burl::Merkle.serialize_note(sample_row(icon: nil), nil, [] of String, [] of String)
+      empty = Burl::Merkle.serialize_note(sample_row(icon: ""), nil, [] of String, [] of String)
       absent.should_not eq(empty)
     end
 
     it "distinguishes a root note from a note under a parent of the same name" do
-      unparented = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
-      parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, [] of String)
+      unparented = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
+      parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, [] of String, [] of String)
       unparented.should_not eq(parented)
     end
 
     it "never lets a note object and a tree object collide" do
       # Both encodings begin with their own tag, so no arrangement of
       # fields can make one read as the other.
-      note = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
+      note = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       root = Burl::Merkle.serialize_root([] of String)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v1,")
+      note.should start_with("12:burl-note-v2,")
       root.should start_with("12:burl-tree-v1,")
     end
 
-    it "round-trips every field, children included" do
+    it "round-trips every field, blocks and children included" do
       children = ["c" * 64, "d" * 64]
-      row = sample_row(title: "Ünïcode ✓", body: "line\nline\t,:", rich_spans: "[]")
-      text = Burl::Merkle.serialize_note(row, "b" * 32, children)
+      blocks = block_hashes("line\nline\t,:")
+      row = sample_row(title: "Ünïcode ✓", icon: "✓", rich_spans: "[]")
+      text = Burl::Merkle.serialize_note(row, "b" * 32, blocks, children)
       parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(text), text)
 
       parsed.stable_id.should eq(row.stable_id)
@@ -93,19 +116,45 @@ describe Burl::Merkle do
       parsed.sort_key.should eq(row.sort_key)
       parsed.title.should eq(row.title)
       parsed.format.should eq(row.format)
-      parsed.body.should eq(row.body)
+      parsed.icon.should eq("✓")
       parsed.rich_spans.should eq("[]")
+      # Two lists of hashes back to back, and the count in front of each
+      # is the only thing separating them -- a reader that dropped one
+      # would take the second list as more of the first and stop at the
+      # wrong byte, which `#done!` is what turns into an error.
+      parsed.blocks.should eq(blocks)
       parsed.children.should eq(children)
     end
 
+    it "tells a block's identity from its text" do
+      # Why a block is hashed at all instead of its text being
+      # concatenated into the note: two blocks reading the same are not
+      # the same block, and one line moved is not one line retyped. A
+      # merge acts on that difference.
+      left = Burl::Merkle.serialize_block("a" * 32, "same words", nil)
+      right = Burl::Merkle.serialize_block("b" * 32, "same words", nil)
+      left.should_not eq(right)
+
+      parsed = Burl::Merkle.parse_block(Burl::Merkle.digest(left), left)
+      parsed.stable_id.should eq("a" * 32)
+      parsed.text.should eq("same words")
+      parsed.rich_spans.should be_nil
+    end
+
+    it "never lets a block object and a note object collide" do
+      block = Burl::Merkle.serialize_block("a" * 32, "", nil)
+      block.should start_with("13:burl-block-v1,")
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", block) }
+    end
+
     it "refuses bytes that are not exactly what it would have written" do
-      text = Burl::Merkle.serialize_note(sample_row, nil, [] of String)
+      text = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       # Truncated, extended, and with a length that has a leading zero:
       # each is a different way for a corrupt store to hand back a
       # plausible wrong note, and each raises instead.
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3]) }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk") }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v1,") }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v2,") }
     end
   end
 
@@ -120,8 +169,10 @@ describe Burl::Merkle do
       [{1_i64, 2_i64}, {70_i64, 90_i64}].each do |(parent_rowid, child_rowid)|
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
-          notes.restore(planted(parent_rowid, nil, "a" * 32, "V1a4kQ", "Parent", "top"))
-          notes.restore(planted(child_rowid, parent_rowid, "b" * 32, "V1a4kQ", "Child", "under"))
+          notes.restore(planted(parent_rowid, nil, "a" * 32, "V1a4kQ", "Parent", "top"),
+            blocks: planted_blocks(parent_rowid, "a" * 32, "top"))
+          notes.restore(planted(child_rowid, parent_rowid, "b" * 32, "V1a4kQ", "Child", "under"),
+            blocks: planted_blocks(child_rowid, "b" * 32, "under"))
           roots << notes.merkle.root_hash
         end
       end
@@ -227,7 +278,8 @@ describe Burl::Merkle do
         2.times do
           with_test_db do |other|
             other_notes = Burl::Notes.new(other.db)
-            other_notes.restore(planted(9_i64, nil, "f" * 32, "V1a4kQ", "Twin", "same text"))
+            other_notes.restore(planted(9_i64, nil, "f" * 32, "V1a4kQ", "Twin", "same text"),
+              blocks: planted_blocks(9_i64, "f" * 32, "same text"))
             elsewhere << other_notes.merkle.hash_of(9_i64).not_nil!
           end
         end
@@ -292,16 +344,22 @@ describe Burl::Merkle do
         before_delete = notes.merkle.root_hash
 
         captured = notes.find(child.id).not_nil!
+        captured_blocks = notes.subtree_blocks(child.id)
         notes.delete(child.id)
         check.call("delete")
 
-        notes.restore(captured)
+        notes.restore(captured, blocks: captured_blocks)
         check.call("restore")
 
         # Not a coincidence and worth asserting on its own: an undone
-        # delete restores the note's own `stable_id`, so the tree comes
-        # back to the *same hash* it had. Every peer therefore sees
-        # nothing at all happened, which is the correct answer.
+        # delete restores the note's own `stable_id` *and* its blocks'
+        # (ticket #40), so the tree comes back to the *same hash* it had.
+        # Every peer therefore sees nothing at all happened, which is the
+        # correct answer -- and it is why `#delete` hands its blocks back
+        # rather than letting the cascade swallow them: re-splitting the
+        # body would give the same words a thousand new identities, and
+        # every peer would read the undo as a thousand deletions and a
+        # thousand creations.
         notes.merkle.root_hash.should eq(before_delete)
 
         notes.delete(root.id)
@@ -317,12 +375,20 @@ describe Burl::Merkle do
     it "notices a row written behind Notes' back" do
       # The other half of the same claim: `#consistent?` has to actually
       # be able to fail, or the spec above proves nothing.
+      #
+      # A *block* written around the API, not a body, and the change is
+      # the point rather than an adaptation. Since `burl-note-v2` the hash
+      # covers blocks, so blocks are where a rogue write shows -- and a
+      # rogue write to `notes.body` no longer moves the hash at all, which
+      # is what `blocks_spec.cr`'s `Blocks#desynchronised` exists to
+      # catch instead. Two invariants now, one each, rather than one
+      # asked to cover both.
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
-        note = notes.create(nil, "Honest")
+        note = notes.create(nil, "Honest", body: "as written")
         notes.merkle.consistent?.should be_true
 
-        db.db.exec "UPDATE notes SET body = 'written around the API' WHERE id = :id", note.id
+        db.db.exec "UPDATE blocks SET text = 'written around the API' WHERE note_id = :id", note.id
         notes.merkle.consistent?.should be_false
         notes.merkle.stale_notes.should eq([note.id])
 
@@ -388,7 +454,14 @@ describe Burl::Merkle do
         # rather than merely a remembered string.
         notes.merkle.object(forked).should_not be_nil
         old = notes.merkle.note_object(notes.merkle.root_children(forked).first)
-        old.body.should eq("first")
+        # Through the *blocks*, since `burl-note-v2` (ticket #40): a note
+        # object names its blocks and holds none of their text, so this
+        # only answers if the pinned root kept the block objects alive
+        # too. That is the whole reason block objects are stored rather
+        # than merely hashed -- a merge base with no words in it is not a
+        # merge base -- and this is where it is checked rather than
+        # asserted.
+        notes.merkle.body_of(old).should eq("first")
 
         notes.merkle.unpin!("fork-point")
         notes.merkle.gc!

@@ -191,7 +191,15 @@ module Burl
         fields << "sort_key" if base.sort_key != other.sort_key
         fields << "title" if base.title != other.title
         fields << "format" if base.format != other.format
-        fields << "body" if base.body != other.body
+        fields << "icon" if base.icon != other.icon
+        # Still reported as `body`, because that is the field a caller is
+        # asking about and `notes.body` is still the column it lands in.
+        # What is *compared* is the block hash list, which since ticket
+        # #40 is what a note object carries in place of its text — and it
+        # is strictly sharper than comparing the text was: two notes that
+        # read identically but whose lines have different identities are
+        # genuinely different notes to a merge, and this now says so.
+        fields << "body" if base.blocks != other.blocks
         fields << "rich_spans" if base.rich_spans != other.rich_spans
         fields
       end
