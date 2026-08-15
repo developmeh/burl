@@ -572,6 +572,14 @@ module Burl
           sync_rich_spans!(text_before, text_after)
           @body_autosaver.edited
         end
+
+        # Ticket #41's one hook, last so it sees the caret this frame
+        # left behind: is it inside an unclosed `[[`? Everything that
+        # follows from the answer -- opening, refreshing, closing the
+        # dropdown -- is `app_link_picker.cr`'s, and deliberately reads
+        # the caret rather than being told what was typed, so a click, an
+        # arrow key and an undo reach it exactly like a keystroke does.
+        sync_link_picker!
       end
 
       # Puts the body editor's cursor under the pixel (`mx`, `my`), or

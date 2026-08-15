@@ -114,6 +114,24 @@ CREATE TABLE notes (
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
 
+-- Title lookup, for `Notes#resolve_title` and everything built on it
+-- (ticket #41's `[[` dropdown asks it once per query; `#bind_link_ids!`
+-- asks it once per unbound link on every save).
+--
+-- `COLLATE NOCASE` in the index, not just in the query, and that is the
+-- whole point of the line: title resolution is
+-- `WHERE title = :title COLLATE NOCASE`, and SQLite will only use an
+-- index whose collation matches the comparison's -- an index on plain
+-- `title` (BINARY) is invisible to that query and the planner keeps
+-- scanning every note in the file. Checked with EXPLAIN QUERY PLAN
+-- rather than assumed.
+--
+-- Deliberately *not* UNIQUE. Duplicate titles are normal here (two notes
+-- called "Notes" under different parents), which is exactly why
+-- `resolve_title` has a documented tie-break and why the dropdown shows
+-- a tree path beside each candidate.
+CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
+
 -- recursive_triggers defaults OFF, and this trigger only re-enters itself
 -- (not another trigger's table), so the UPDATE OF column list is what
 -- actually stops an infinite loop: touching only updated_at doesn't match
@@ -418,4 +436,4 @@ CREATE TABLE merkle_roots (
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;

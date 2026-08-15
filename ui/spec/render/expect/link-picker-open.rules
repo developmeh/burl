@@ -1,0 +1,33 @@
+# Typing `[[note` into `Welcome`'s body, one character at a time through
+# the same `App#type_char` a keyboard reaches. The caret is inside an
+# unclosed `[[`, so the dropdown is up.
+mode EditBody
+body_text see [[noteStart here.
+
+# Still the editor's caret and the editor's mode chip: the picker is a
+# sub-state of `Mode::EditBody`, not a mode, precisely because typing has
+# to keep reaching the buffer while the list is open.
+footer_chip src
+
+link_picker_open true
+# The query the *results* were computed from, which is the assertion that
+# the search actually ran rather than that characters merely arrived --
+# the two are 120ms apart while a burst is being typed.
+link_picker_query note
+
+# Two titles containing "note", then the create-on-miss offer. The first
+# row carries a tree path and the second does not, which is the
+# disambiguation this list exists to show: `Notes#resolve_title` would
+# silently pick one of two same-titled notes, and a row that could not
+# say which subtree it came from would be asking the user to guess.
+#
+# `Create note "note"` sits *last*, deliberately: Enter with nothing
+# moved should pick a note that exists, not manufacture one called `not`
+# halfway through a word.
+link_picker_rows A nested note - Welcome / Examples, Second root note, Create note "note"
+link_picker_selected 0
+
+# The tree is untouched -- the picker never moves the selection, which is
+# what keeps the body pane under the caret while a link is being written.
+rows 6
+selected 0

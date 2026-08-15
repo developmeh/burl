@@ -862,3 +862,26 @@ link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
 # absence -- it says the click really was on the link, so "nothing
 # happened" is the rule holding rather than the click missing.
 link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175
+
+# The wikilink dropdown (ticket #41). Typing `[[` in the body opens a
+# filtered list of notes at the caret; this photographs it mid-word, with
+# the three rows the demo tree produces for `note` -- two titles that
+# contain it and the create-on-miss offer under them.
+#
+# The list has no column of its own, so its rows are *not* in the
+# manifest's `rows` array and the row rules cannot see them: the
+# `link_picker_*` rules in the expectations file are what assert the
+# contents, and the golden is what says they were drawn where the caret
+# is. Nothing "opens" the picker -- there is deliberately no action for
+# it (see `#build_actions`), because it appears from the text itself, so
+# `type:` is the whole trigger and `App#run_script` runs the same
+# `#sync_link_picker!` a real frame does between steps.
+link-picker-open	expand-all,edit-body,type:see [[note
+
+# ...and accepting the second row, which is the state the whole feature
+# exists for: the half-typed `[[note` becomes a *bound* link carrying
+# `Second root note`'s stable id, which is the one thing nobody types by
+# hand. `link-picker-down` then `link-picker-accept` are the Down and
+# Enter a keyboard sends, through the same table entries
+# `#update_link_picker` dispatches.
+link-picker-accepted	expand-all,edit-body,type:see [[note,link-picker-down,link-picker-accept

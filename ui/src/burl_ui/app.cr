@@ -14,6 +14,7 @@ require "./autosaver"
 require "./settings"
 require "./footer"
 require "./find"
+require "./link_picker"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
@@ -1460,6 +1461,32 @@ module Burl
             nil
           },
 
+          # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
+          # for the surface itself, and for why it is a sub-state of
+          # `Mode::EditBody` rather than a mode.
+          #
+          # Deliberately *not* here: an entry that opens it. Nothing
+          # opens this list; it appears because the caret is inside an
+          # unclosed `[[`, which is a fact about the text and is decided
+          # once, in `#sync_link_picker!`. A `"link-picker"` action would
+          # be a second way into a state that has no trigger -- and a
+          # scenario would then be able to photograph a dropdown with no
+          # `[[` above it, which is a frame the app cannot produce.
+          # `"type:see [[note"` is how a script gets here, through the
+          # same `#type_char` a keyboard uses.
+          "link-picker-up"      => ->{ move_link_picker_selection(-1) },
+          "link-picker-down"    => ->{ move_link_picker_selection(1) },
+          # Enter, and a click on a row. One entry for both, so the
+          # create-on-miss path cannot be reached one way and not the
+          # other.
+          "link-picker-accept"  => ->{ accept_link_picker! },
+          # Escape. Its own entry rather than a branch inside `"escape"`:
+          # that action flushes the body and hands the keyboard back to
+          # the tree, and dismissing a suggestion list should do neither
+          # -- the caret stays exactly where it is, mid-sentence, with the
+          # `[[` still typed.
+          "link-picker-dismiss" => ->{ dismiss_link_picker! },
+
           # File menu (this session) -- see `app_file_menu.cr` for the
           # panel itself, and for why F10 opens it. Every entry in the
           # dropdown dispatches through this same table by name, exactly
@@ -2126,6 +2153,16 @@ module Burl
           refresh_backlinks
           refresh_links_out
           refresh_attachments
+          # ...and the wikilink dropdown (ticket #41), for exactly the
+          # reason the three above are here: a step *is* a frame's input,
+          # and this is the one thing a real frame does between one
+          # keystroke and the next that decides whether the list is up.
+          # Without it `"type:see [[note"` would leave the picker closed
+          # and the `"link-picker-down"` step after it would silently do
+          # nothing -- which is the quietest possible way for a harness to
+          # pass. Gated on the mode because that is what
+          # `#update_after_layout` gates the real call on.
+          sync_link_picker! if @mode == Mode::EditBody
           if step.starts_with?("click:")
             x_s, y_s = step[6..].split(':')
             handle_click(x_s.to_i, y_s.to_i)
@@ -2478,7 +2515,15 @@ module Burl
         when Mode::Rename
           update_rename
         when Mode::EditBody
-          update_edit_body
+          # The wikilink dropdown (ticket #41) is a *sub-state* of this
+          # mode rather than a mode of its own, and this is the one place
+          # that decides which of the two owns a frame's input.
+          # `#update_link_picker` handles the four keys the list owns and
+          # then calls `#update_edit_body` itself, so typing never stops
+          # reaching the buffer -- the caret has not gone anywhere, which
+          # is exactly why the picker is not a mode. See
+          # `app_link_picker.cr`.
+          link_picker_open? ? update_link_picker : update_edit_body
         when Mode::Settings
           update_settings
         when Mode::ContextMenu

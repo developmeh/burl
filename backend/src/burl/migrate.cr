@@ -36,7 +36,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 3
+    CURRENT_VERSION = 4
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -76,7 +76,7 @@ module Burl
             # body text, so it needs the column v1 adds. A 0.x file gets
             # every step in one pass, in this order.
             migrated = true if version < 2 && to_v2(conn)
-            # v3 last, and the order is load-bearing rather than
+            # v3 before v4, and this order is load-bearing rather than
             # incidental: v2 rewrites body text and v3 hashes body text.
             # Building the tree first would record hashes for bodies that
             # are about to change, leaving every note's hash wrong on a
@@ -84,6 +84,15 @@ module Burl
             # nothing compares a hash until a second device exists.
             if version < 3 && !table?(conn, "objects")
               to_v3(conn)
+              migrated = true
+            end
+            # v4 is a bare `CREATE INDEX`, so unlike the three above it
+            # has nothing to report: it rewrites no row and cannot change
+            # a byte anybody could read back. `migrated` is only used to
+            # decide whether ADR-0011's lean ZIP tail has to be rebuilt,
+            # and an index does grow the file -- so it is deliberately
+            # *not* left out of that flag.
+            if version < 4 && to_v4(conn)
               migrated = true
             end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
@@ -389,6 +398,45 @@ module Burl
       # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
       # connection outside that transaction.
       Merkle.new(conn).rebuild!
+    end
+
+    # 3 -> 4: an index on `title COLLATE NOCASE` (ticket #41).
+    #
+    # `Notes#resolve_title` is `WHERE title = :title COLLATE NOCASE ORDER
+    # BY id LIMIT 1`, and until this step schema.sql declared exactly one
+    # index on `notes` (`parent_id`) -- so every title lookup was a scan
+    # of the whole table. That was affordable while the only caller was
+    # `#bind_link_ids!` on save; ticket #41's `[[` dropdown asks the same
+    # question once per query, while somebody is typing.
+    #
+    # **The collation has to be on the index, not only on the query.**
+    # SQLite will only use an index whose collating sequence matches the
+    # comparison's, so an index on plain `title` is invisible to a
+    # `= ... COLLATE NOCASE` lookup and the planner keeps scanning.
+    # Confirmed with EXPLAIN QUERY PLAN, which reports `SCAN notes`
+    # before this and `SEARCH notes USING INDEX notes_title_nocase_idx
+    # (title=?)` after it.
+    #
+    # Guarded by a lookup rather than by `IF NOT EXISTS`, for a reason
+    # that is not style: `sqlite_schema.sql` stores the statement's
+    # *original text*, so an `IF NOT EXISTS` here would leave a migrated
+    # file's schema textually different from a fresh one's -- and
+    # `migrate_spec.cr` compares exactly that, which is what makes
+    # "migrated forward" and "created current" the same database rather
+    # than two that merely behave alike. The guard is needed at all for
+    # the case `#stable_id_column?` exists for one step up: a database
+    # restored from `Burl::SqlExport` has the current schema but no
+    # `user_version`, because the export dumps `sqlite_schema` and that
+    # carries no header pragma.
+    private def self.to_v4(conn : DB::Connection) : Bool
+      return false if index?(conn, "notes_title_nocase_idx")
+      conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
+      true
+    end
+
+    private def self.index?(conn : DB::Connection, name : String) : Bool
+      conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' AND name = :name", name)
+        .as(Int64) > 0
     end
 
     # One row of the pre-migration `notes` table.
