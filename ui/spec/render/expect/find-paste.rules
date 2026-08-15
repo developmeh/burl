@@ -1,0 +1,37 @@
+# Ctrl+V into find-as-you-type's query box (ticket #16). The clipboard
+# was set by the `clipboard:` step -- a stand-in for the application that
+# did the copying -- and the text came back through the very same
+# `RaylibWidgets::Clipboard.read` a real Ctrl+V reads, which under this
+# harness means out to raylib/GLFW and back.
+mode Find
+
+# The whole ticket in one line, twice over. `nested` and not
+# `nestedsecond line of the clipboard`: a clipboard carrying two lines
+# arrives in a one-line field as its first line (`App#clipboard_single_line`
+# says why first-line rather than joined). And `nested` at all: before
+# this, Ctrl+V here did nothing whatsoever -- no text, no error, no beep
+# -- so an empty query is exactly what a regression looks like.
+find_query nested
+find_scope all
+
+# The paste re-ran the search, which is the half the query line above
+# cannot claim on its own: a paste that only filled the box would leave
+# `type to search` and no rows under it. One hit, because `nested` is a
+# token in "A nested note"'s title and in that same note's body ("a
+# nested one") -- one note, one hit, grouped under TITLES.
+find_results 1
+rows 1
+row 0 title A nested note
+row 0 depth 0
+row 0 marker none
+
+# ...and selecting that result revealed it in the outline it replaced
+# (`#sync_find_selection!` -> `TreeView#reveal`), which is index 3 once
+# its collapsed ancestors are expanded. Nothing in this script ever
+# touched the tree.
+selected 3
+
+# The body pane follows the highlighted result, as in `find-query`.
+format markdown
+
+footer_chip find

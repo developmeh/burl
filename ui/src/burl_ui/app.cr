@@ -7,6 +7,7 @@ require "raylib-widgets/syntax_highlighter"
 require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
+require "raylib-widgets/clipboard"
 require "./nuklear"
 require "./edit_controller"
 require "./autosaver"
@@ -1059,6 +1060,23 @@ module Burl
             nil
           },
 
+          # Ctrl+V, wherever the caret happens to be (ticket #16). One
+          # entry rather than one per field, and a router rather than a
+          # guard, for exactly the reason `#type_char` is one:
+          # "paste" is a single gesture whose only variable is which
+          # surface currently owns the caret, and a second table entry
+          # per field would be a second place that has to remember what
+          # mode it is in. `#paste_from_clipboard!` is that router.
+          #
+          # Zero-argument like everything else here, which it can be
+          # because the text is not a parameter -- it comes from the
+          # clipboard, which is process-wide state
+          # (`RaylibWidgets::Clipboard`). That is what lets a render
+          # scenario reach the real paste path at all: the `clipboard:`
+          # script step plays the part of the *other* application, and
+          # this action is then the same one a Ctrl+V dispatches.
+          "paste" => ->{ paste_from_clipboard! },
+
           # D4. Hands the caret to the body pane. It no longer *opens*
           # anything: the selected note's body is already loaded and
           # already on screen (`#sync_body_to_selection!`), so all that
@@ -1984,6 +2002,39 @@ module Burl
             step[5..].each_char { |c| type_char(c) }
             next
           end
+          # "clipboard:some text" -- puts text on the clipboard, which is
+          # the one thing a paste scenario needs and the one thing no
+          # action in this table can be: the text is an argument, exactly
+          # like `"type:"`'s is, so it cannot be a zero-argument entry
+          # (the same fact `"click:x:y"` and `"attach:path"` live with).
+          #
+          # This step is deliberately *not* a back door into the paste
+          # path -- it plays the part of the **other application**, the
+          # one that did the copying, and the paste itself still goes
+          # through `@actions["paste"]` like a real Ctrl+V. It writes
+          # through `RaylibWidgets::Clipboard.write`, so under the render
+          # harness (which runs against a real Xvfb) it goes out to
+          # raylib/GLFW and comes back in through the same
+          # `Raylib.get_clipboard_text` binding a real paste reads --
+          # including the `Char*`-to-`UInt8*` cast that #8 records as its
+          # own bug. Installing a fake provider here would be simpler and
+          # would stop exercising precisely that.
+          #
+          # The cost, stated rather than hidden: on a machine with a real
+          # `DISPLAY` (`nix run .#verify-render`) this replaces the
+          # developer's system clipboard for the length of the run. `env
+          # -u DISPLAY` avoids it, which is already the recipe for
+          # recording goldens.
+          #
+          # A literal `\n` means a real newline. The script format is one
+          # comma-separated line, so a multi-line clipboard is otherwise
+          # inexpressible -- and a multi-line clipboard is the whole
+          # point of the paste rule (`#clipboard_single_line`). Same
+          # escape, and same reasoning, as `rules.cr`'s `body_text`.
+          if step.starts_with?("clipboard:")
+            RaylibWidgets::Clipboard.write(step[10..].gsub("\\n", "\n"))
+            next
+          end
           # "wait:5" -- advances the autosave clocks by that many
           # seconds of *synthetic* time, without acting on the result.
           # The next `#update` ticks them again with a real frame's `dt`,
@@ -2006,7 +2057,7 @@ module Burl
           end
           unless action = @actions[step]?
             STDERR.puts "burl: unknown script action #{step.inspect}"
-            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
+            STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
             Raylib.close_window
             @db.close
             exit 2
@@ -2177,6 +2228,95 @@ module Burl
         @rename_text += ch
       end
 
+      # Ctrl+V's one destination-deciding method -- the same shape, and
+      # for the same reason, as `#type_char` (app_body.cr) is for one
+      # typed character. Ticket #16: #8 wired the real OS clipboard into
+      # `TextEditor`, which backs the note body and nothing else, so the
+      # app's two other places that accept typed text had no paste at
+      # all -- not a failure, not a beep, nothing.
+      #
+      # `Mode::EditBody` is listed here so this method means "paste
+      # wherever the caret is" rather than "paste, except in the one
+      # place it already worked". `#update_edit_body`'s own Ctrl+V still
+      # calls `@body_editor.paste` directly; both land on the identical
+      # `TextEditor#paste`, so routing that chord through this table
+      # entry too is a one-line follow-up rather than a behaviour
+      # change, and it belongs in a diff that owns `app_body.cr`.
+      private def paste_from_clipboard! : Nil
+        case @mode
+        when Mode::EditBody then @body_editor.paste
+        when Mode::Find     then find_paste!
+        when Mode::Rename   then rename_paste!
+        end
+      end
+
+      # The clipboard as a *one-line* field can hold it: everything up
+      # to the first newline, and nothing after it.
+      #
+      # `RaylibWidgets::Clipboard.read` normalizes `\r\n`/`\r` to `\n`
+      # (see its own comment) but deliberately does not strip them --
+      # `TextEditor` wants the line breaks, being a multi-line editor.
+      # Neither of this method's two callers can hold one: a note title
+      # is a single row in the outline and a find query is a single
+      # line in a box, and a `\n` sitting inside either would be an
+      # invisible character shifting every column measurement after it,
+      # which is the exact hazard `Clipboard`'s normalization exists to
+      # avoid one step earlier.
+      #
+      # **First line, not "joined with spaces" and not "newlines
+      # stripped".** Clipboard text with a trailing newline is the
+      # overwhelmingly common multi-line case here -- a line yanked out
+      # of a terminal, a file, or a list -- and first-line is exactly
+      # right for it while both joining rules would leave a trailing
+      # space or silently glue on whatever came next. For a genuinely
+      # multi-paragraph clipboard the result is visibly the first line,
+      # which the user can see and fix, rather than a 400-character
+      # run-on that reads as neither a title nor a query and would be
+      # truncated by the length cap anyway. The one case this loses on
+      # is a clipboard whose *first* line is empty ("\nfoo"), where the
+      # paste does nothing; that is rare, and it is the same nothing an
+      # empty clipboard does rather than a new failure mode.
+      #
+      # `#index` and one slice rather than `#lines.first?`: a clipboard
+      # can legitimately be megabytes, and there is no reason to
+      # allocate an array of every line of it to look at one.
+      private def clipboard_single_line : String
+        text = RaylibWidgets::Clipboard.read
+        if newline = text.index('\n')
+          text = text[0, newline]
+        end
+        text
+      end
+
+      # Ctrl+V into the rename field (ticket #16).
+      #
+      # An empty result is not a paste: it returns *before* spending the
+      # select-all state, so Ctrl+V with an empty clipboard leaves the
+      # title alone instead of quietly destroying it. `#write`'s own
+      # "an empty selection copies nothing" rule from #8 is the same
+      # decision seen from the other end -- with a real system clipboard
+      # in play, a no-op is always cheaper than a surprise.
+      def rename_paste! : Nil
+        text = clipboard_single_line
+        return if text.empty?
+        # A paste over a fresh selection replaces it, exactly as the
+        # first typed character does (`#rename_type_char`) -- pasting a
+        # title copied from elsewhere is the same "rename-then-retype"
+        # gesture, arriving through a different key.
+        if @rename_select_all
+          @rename_text = ""
+          @rename_select_all = false
+        end
+        # The same `RENAME_MAX_CHARS` policy a held-down key runs into,
+        # applied to what is left of the field rather than refused
+        # outright: a paste that would overflow is truncated, which is
+        # what every text field does, instead of dropping the whole
+        # thing for being one character too long.
+        room = RENAME_MAX_CHARS - @rename_text.size
+        return if room <= 0
+        @rename_text += text[0, room]
+      end
+
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
           # An all-whitespace title is as unusable as an empty one and
@@ -2222,7 +2362,17 @@ module Burl
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
         # is not text.
-        unless @ctrl_down.call
+        if @ctrl_down.call
+          # Ctrl+V (ticket #16), dispatched through the table like every
+          # other binding here. Ctrl+C/Ctrl+X are deliberately *not*
+          # bound -- see `#rename_paste!`/`App#paste_from_clipboard!` and
+          # the note in HANDOFF: this field's only selection state is the
+          # binary `@rename_select_all`, so "copy" would have to mean
+          # "copy the whole field whether or not anything is selected",
+          # which is a different verb from the Ctrl+C the body editor
+          # has (where an empty selection copies nothing, on purpose).
+          @actions["paste"].call if Raylib::KeyboardKey::V.pressed?
+        else
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end

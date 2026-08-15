@@ -750,3 +750,36 @@ link-followed-back	edit-body,type:see [[Getting started]],follow-link,nav-back
 # 78, + an empty section and its `+ add file` row 72 = LINKS OUT top
 # 150, + 22 for the section label = the first row at y 172..194.
 link-followed-by-click	expand-all,down,down,down,click:700:180
+
+# Ctrl+V into the two fields that had no paste at all before ticket
+# #16: the tree's inline rename row and find-as-you-type's query box.
+# #8 wired the real OS clipboard into `TextEditor`, which backs the note
+# body pane and nothing else.
+#
+# Two script steps, two very different roles, and keeping them apart is
+# what makes these scenarios worth anything. `clipboard:` is the *other
+# application* -- it writes through `RaylibWidgets::Clipboard.write`,
+# which under the harness goes out to raylib/GLFW and comes back in
+# through the same `Raylib.get_clipboard_text` binding a real Ctrl+V
+# reads. `paste` is the ordinary `@actions` entry the real Ctrl+V
+# dispatches to. Nothing here reaches into a field's buffer.
+#
+# The `\n` in both clipboards is a real newline (see `App#run_script`),
+# and it is the assertion these two scenarios exist for as much as the
+# paste itself: the clipboard carries two lines, and a one-line field
+# takes the first one. That rule lives in `App#clipboard_single_line`,
+# which explains why it is first-line rather than joined.
+
+# The query box. `nested` matches `A nested note` by title, so the list
+# below is a real answer to the pasted query rather than the placeholder
+# -- the paste re-ran the search, which is the half a golden of the box
+# alone could not tell from a paste that only filled the field.
+find-paste	find,clipboard:nested\nsecond line of the clipboard,paste
+
+# The rename row, entered with the title *selected*, so this also
+# photographs the rule that a paste over a fresh selection replaces it
+# the way the first typed character does. `rename_text` being exactly
+# `Pasted title` -- not `Getting startedPasted title`, and not the whole
+# two-line clipboard -- is the assertion; the row underneath still shows
+# its old name, because Enter commits and pasting does not.
+rename-paste	expand-all,down,rename,clipboard:Pasted title\nsecond line of the clipboard,paste

@@ -1,0 +1,28 @@
+# Ctrl+V into the tree's inline rename field (ticket #16), through the
+# same `@actions["paste"]` entry a real Ctrl+V dispatches to, with the
+# clipboard set by the `clipboard:` step standing in for whatever
+# application did the copying.
+mode Rename
+
+# Three assertions in one value, and none of them is visible to a golden
+# -- "Pasted title" and "Getting startedPasted title" both draw as some
+# dark glyphs in a white box:
+#
+#   - the paste happened at all (it did nothing before this ticket),
+#   - it *replaced* the fresh select-all rather than appending to it,
+#     the same way the first typed character does
+#     (`rename-double-click-replaced` makes that claim for typing),
+#   - and the clipboard's second line did not come with it: a one-line
+#     field takes the clipboard's first line (`App#clipboard_single_line`).
+rename_text Pasted title
+
+# Spent by the paste, exactly as `#rename_type_char` spends it. A paste
+# that left this true would throw the pasted title away on the next
+# keystroke.
+rename_select_all false
+
+# The row underneath still says `Getting started`: Enter commits a
+# rename, pasting does not.
+rows 6
+selected 1
+row 1 title Getting started

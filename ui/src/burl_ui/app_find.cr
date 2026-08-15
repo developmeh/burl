@@ -68,6 +68,18 @@ module Burl
       # The query caret, the same 2px bar the body editor draws.
       FIND_CARET_W = 2
 
+      # How long a query may get (ticket #16). Typing has never needed a
+      # cap -- a human hand is its own bound -- but a paste has no bound
+      # at all, and a clipboard is routinely a whole document: the query
+      # is re-measured with `measure_text` and drawn every frame and
+      # re-run against FTS5 on every change, none of which should be
+      # asked to carry a megabyte because someone hit Ctrl+V in the
+      # wrong box. Deliberately the same number as `RENAME_MAX_CHARS`
+      # rather than a second opinion: these are the app's two one-line
+      # fields, and there is no reason for them to disagree about how
+      # long "one line" is.
+      FIND_QUERY_MAX_CHARS = RENAME_MAX_CHARS
+
       FIND_LABEL     = Raylib::GRAY
       FIND_BORDER    = Raylib::DARKGRAY
       FIND_CARET     = Raylib::BLACK
@@ -196,6 +208,27 @@ module Burl
         refresh_find_results!
       end
 
+      # Ctrl+V into the query (ticket #16), through the same
+      # `#refresh_find_results!` a typed character goes through -- which
+      # is the whole reason this is four lines: "every change to the
+      # query re-runs the search" is stated once, above, and a paste is
+      # a change to the query like any other. A paste that re-ran
+      # nothing would leave the box saying one thing and the list
+      # showing the answer to another.
+      #
+      # Called from `App#paste_from_clipboard!`, which is where the
+      # newline rule and the "an empty clipboard pastes nothing" rule
+      # both live (`#clipboard_single_line`), so this file does not get
+      # a second opinion about either.
+      def find_paste! : Nil
+        text = clipboard_single_line
+        return if text.empty?
+        room = FIND_QUERY_MAX_CHARS - @find_query.size
+        return if room <= 0
+        @find_query += text[0, room]
+        refresh_find_results!
+      end
+
       private def find_backspace! : Nil
         return if @find_query.empty?
         @find_query = @find_query[0, @find_query.size - 1]
@@ -253,6 +286,14 @@ module Burl
           # itself is one people press twice" reasoning the footer's menu
           # button already documents.
           @actions["escape"].call if Raylib::KeyboardKey::K.pressed?
+          # Ctrl+V (ticket #16). No Ctrl+C companion, deliberately: this
+          # field has no selection model at all -- no caret to move, no
+          # anchor, Backspace is the entire editing model (see
+          # `#draw_find_field`) -- so a copy here could only mean "the
+          # whole query", which is a different verb from the Ctrl+C
+          # everywhere else in the app and would overwrite a real system
+          # clipboard to do it.
+          @actions["paste"].call if Raylib::KeyboardKey::V.pressed?
         else
           # raylib queues typed characters separately from key-press
           # events specifically so a caller can drain more than one per
@@ -334,9 +375,9 @@ module Burl
       # The query box: a border, the query in the app's own font, and a
       # caret after it.
       #
-      # **Not a `Raygui.text_box`**, unlike the tree's rename row, and
-      # the difference is not stylistic. raygui's text box owns its own
-      # keyboard handling: it reads raylib's input itself, from inside
+      # **Not a `Raygui.text_box`**, and the difference is not
+      # stylistic. raygui's text box owns its own keyboard handling: it
+      # reads raylib's input itself, from inside
       # the draw call, and writes into a C buffer. Three things follow.
       # It cannot be driven by `BURL_UI_SCRIPT` at all -- scripted steps
       # run before the first frame, so raygui never sees them, which is
@@ -348,10 +389,17 @@ module Burl
       # list, where Up/Down/Enter have to keep working while the caret is
       # in the field.
       #
-      # None of that applies to the rename row (a transient in-place
-      # editor committed with Enter), which is why raygui is still right
-      # there and wrong here. What this gives up is raygui's selection
-      # and cursor movement inside the field -- deliberately: a find
+      # This paragraph used to end "none of that applies to the rename
+      # row, which is why raygui is still right there" -- it isn't, and
+      # hasn't been since double-click rename needed the title to arrive
+      # *selected*, which raygui's box cannot express. That row is now
+      # hand-drawn from these same constants and types through the same
+      # `#type_char` router (`app_draw.cr#draw_rename_field`,
+      # `App#rename_type_char`), which is also why ticket #16 needed one
+      # paste branch per field and no raygui plumbing at all.
+      #
+      # What this gives up is raygui's selection and cursor movement
+      # inside the field -- deliberately: a find
       # query is a short string that is retyped rather than edited, and
       # Backspace is the whole editing model the mockup shows.
       private def draw_find_field : Nil
