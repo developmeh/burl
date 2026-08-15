@@ -302,6 +302,32 @@ module Burl
       @merkle.touch!(id)
     end
 
+    # `#set_body` for a caller that already knows which block each of its
+    # lines is -- the body editor, since ticket #46, and nothing else.
+    #
+    # It exists rather than the UI calling `blocks.reconcile` and
+    # `#sync_links!` in sequence for the reason the last batch's
+    # intersection bug taught: a write path that reaches body text has
+    # three obligations (the rows, the links derived from them, the hash
+    # over them), and the way that goes wrong is a caller remembering two
+    # of the three. There is one body-writing method per kind of caller,
+    # and each of them discharges all three.
+    #
+    # Returns one stable id per line, which the editor writes back into
+    # its buffer -- see `Blocks#reconcile` for what the ids mean and
+    # `ui/src/burl_ui/body_blocks.cr` for the cycle they close.
+    def set_body_lines(id : Int64, lines : Array({String?, String})) : Array(String)
+      ids = @blocks.reconcile(id, lines)
+      # From the same array the blocks were written from, not from a
+      # re-read of `notes.body`: they are equal by the materialisation's
+      # definition, and deriving it here keeps this method's cost
+      # independent of the note's size in the way the whole ticket is
+      # about.
+      sync_links!(id, Blocks.join(lines.map(&.[1])))
+      @merkle.touch!(id)
+      ids
+    end
+
     # Switches how `body` is interpreted. No Crystal-side validation of
     # `format`: schema.sql's CHECK constraint is the single authority on
     # the allowed set, and duplicating it here would be a second place to

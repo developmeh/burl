@@ -235,11 +235,26 @@ module Burl
       # independently. Undo restores the *text*, and the edges follow --
       # which is exactly why capturing them at delete time would have
       # been the wrong fix.
+      #
+      # The **blocks** are the exception, and they are captured (ticket
+      # #46). Links are derived from body text, so re-deriving them is
+      # right; a block's `stable_id` is derived from nothing -- it *is*
+      # the identity, it is inside the note's content hash since #40, and
+      # it cascades away with the row. Restore without it and the note
+      # comes back textually perfect with a thousand fresh block ids and a
+      # different hash, so every peer sees a thousand blocks deleted and a
+      # thousand created where a delete was undone and nothing happened at
+      # all. `Notes#subtree_blocks` exists for exactly this call, and
+      # `Notes#restore`'s `blocks:` argument for exactly this caller.
       def delete_selected : Nil
         row = @tree.selected_row
         return unless row
         note = row.item
         captured = [note] + @notes.subtree(note.id, UNBOUNDED_DEPTH)
+        # Grouped now rather than at undo time: the rows are gone by then,
+        # and `#restore` takes one note's blocks at a time in the same
+        # parent-before-child order `captured` is already in.
+        captured_blocks = @notes.subtree_blocks(note.id).group_by(&.note_id)
         id = note.id
         @notes.delete(id)
         push_edit(Edit.new(
@@ -250,7 +265,7 @@ module Burl
           # target-types `->` literals from the expected param type) but
           # segfaulted at the call site when actually invoked: found by
           # running `redo` after this exact undo, not by reading it.
-          -> { captured.each { |n| @notes.restore(n) }; nil },
+          -> { captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }; nil },
         ))
       end
 

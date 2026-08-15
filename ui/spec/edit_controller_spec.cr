@@ -418,6 +418,43 @@ describe Burl::UI::EditController do
     end
   end
 
+  it "gives a deleted subtree its block identities back, not just its text" do
+    # Ticket #46. `links` are re-derived from body text on restore, which
+    # is why capturing them would have been the wrong fix (ticket #10);
+    # a block's `stable_id` is derived from nothing, it *is* the identity,
+    # and it is inside the note's content hash since #40. Restore without
+    # it and the subtree comes back textually perfect with fresh block ids
+    # and a different hash -- so every peer sees every block deleted and
+    # recreated where a delete was undone and nothing happened at all.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child", body: "one\ntwo\nthree")
+      grandchild = notes.create(child.id, "Grandchild", body: "deep")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.expand(root.id)
+      tree.select_item(child.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      before_child = notes.blocks.of(child.id).map(&.stable_id)
+      before_grandchild = notes.blocks.of(grandchild.id).map(&.stable_id)
+      before_hash = notes.merkle.hash_of(child.id)
+
+      ctl.delete_selected
+      ctl.undo
+
+      notes.blocks.of(child.id).map(&.stable_id).should eq(before_child)
+      notes.blocks.of(grandchild.id).map(&.stable_id).should eq(before_grandchild)
+      notes.blocks.of(child.id).map(&.text).should eq(["one", "two", "three"])
+      # Which is the whole point: the same identities hash to the same
+      # thing, so an undo puts the tree back rather than producing a new
+      # one that says the same words.
+      notes.merkle.hash_of(child.id).should eq(before_hash)
+      notes.blocks.consistent?.should be_true
+      notes.merkle.consistent?.should be_true
+    end
+  end
+
   it "undoes and redoes a create" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

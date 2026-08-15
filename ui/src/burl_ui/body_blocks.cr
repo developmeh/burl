@@ -1,0 +1,99 @@
+require "burl-backend/burl"
+require "raylib-widgets/text_editor"
+
+module Burl
+  module UI
+    # The join between the two halves of ticket #46: `Burl::Blocks`, where
+    # a note's content is rows with identities, and
+    # `RaylibWidgets::TextEditor`, which carries an id per line through
+    # every edit it performs.
+    #
+    # Two methods, and they are each other's inverse. `#editor_for` builds
+    # a buffer out of a note's blocks with their ids seeded into it;
+    # `#flush!` hands the buffer's lines and ids back and writes the ids it
+    # gets in return. Everything the body pane does happens between them.
+    #
+    # ## Why this is a module and not three lines in `App`
+    #
+    # Because `App` requires raylib and therefore cannot be specced on this
+    # host at all, and this is the part with an invariant worth proving:
+    # that typing, splitting, joining and undoing leave block identity
+    # where it belongs. `EditController` is here for the same reason and
+    # `ui/spec/body_blocks_spec.cr` is what proves it.
+    #
+    # ## The staleness window, and why it does not exist here
+    #
+    # `TextEditor#line_ids=` raises on a size mismatch, and its comment
+    # explains what it is protecting against: an owner that reads the ids,
+    # goes away to save, and writes an array back after the user has
+    # pressed Enter would attach every id below the split to the wrong
+    # line -- silently, and permanently.
+    #
+    # The answer taken here is to make the window not exist rather than to
+    # reconcile across it. `#flush!` reads the lines, writes them, and
+    # assigns the ids back in **one synchronous pass**: no frame is drawn,
+    # no input is sampled and no other method of `App` runs between the
+    # read and the write, because raylib's input is polled once per frame
+    # from `App#update` and every caller of this is inside that call. The
+    # ids therefore describe the buffer they are being written into, by
+    # construction.
+    #
+    # Assignment is `#set_line_id` per row rather than `#line_ids=` even
+    # so. It costs nothing, it cannot misalign the rows it does not touch,
+    # and it leaves the size check below as the thing that would notice if
+    # the paragraph above ever stopped being true -- which is a real bug
+    # and should be loud, not smoothed over.
+    module BodyBlocks
+      # A buffer over `note_id`'s blocks, every line carrying the id of the
+      # block it came from.
+      #
+      # The text comes from the *blocks*, not from the caller's `body`.
+      # They are equal by the materialisation's definition, and taking it
+      # from the blocks is what makes the ids and the text provably
+      # describe the same rows read in the same query -- a `Note` struct
+      # from the tree's snapshot is a copy taken at some earlier moment,
+      # and seeding ids beside text from a different moment is the exact
+      # misalignment this whole file exists to avoid.
+      #
+      # `body` is the fallback for a note with no blocks at all. That is a
+      # broken state -- `Blocks#desynchronised` reports it -- but it is a
+      # state a hand-restored database can be in, and coming up empty over
+      # a note that visibly has text would look like data loss and then
+      # cause some. With `nil` ids throughout, the first flush stores every
+      # line and the note repairs itself.
+      def self.editor_for(notes : Notes, note_id : Int64?, body : String) : RaylibWidgets::TextEditor
+        return RaylibWidgets::TextEditor.new(body) unless note_id
+        blocks = notes.blocks.of(note_id)
+        return RaylibWidgets::TextEditor.new(body) if blocks.empty?
+        RaylibWidgets::TextEditor.new(
+          Blocks.join(blocks.map(&.text)),
+          blocks.map { |block| block.stable_id.as(String?) },
+        )
+      end
+
+      # Write the buffer back, per block, and take the ids home.
+      #
+      # What a one-line edit costs after this is one `UPDATE`. What
+      # pressing Enter at the top of a thousand-line note costs is one
+      # `INSERT` -- where the whole-buffer path rewrote and re-minted every
+      # block below the caret, because index equality was the only thing it
+      # had to match on. `backend/db/blocks_perf_bench.cr` measures both.
+      def self.flush!(notes : Notes, note_id : Int64, editor : RaylibWidgets::TextEditor) : Nil
+        lines = Array({String?, String}).new(editor.line_count)
+        editor.line_count.times { |row| lines << {editor.line_id(row), editor.line(row)} }
+
+        ids = notes.set_body_lines(note_id, lines)
+
+        # One id per line, still, or something ran between the read and
+        # the write and the ids about to be assigned describe a buffer
+        # that no longer exists. Nothing can, and that is the point of
+        # asking: this is the assertion that would catch the day it can.
+        if ids.size != editor.line_count
+          raise "flush wrote #{ids.size} blocks for a buffer that now has " \
+                "#{editor.line_count} lines: the editor changed under a save"
+        end
+        ids.each_with_index { |id, row| editor.set_line_id(row, id) }
+      end
+    end
+  end
+end
