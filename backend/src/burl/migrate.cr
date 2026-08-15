@@ -3,6 +3,7 @@ require "./sort_key"
 require "./device_id"
 require "./wiki_links"
 require "./rich_spans"
+require "./blocks"
 require "./merkle"
 require "./notes"
 
@@ -36,7 +37,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 4
+    CURRENT_VERSION = 5
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -93,6 +94,17 @@ module Burl
             # and an index does grow the file -- so it is deliberately
             # *not* left out of that flag.
             if version < 4 && to_v4(conn)
+              migrated = true
+            end
+            # v5 last, and after v2 for the same reason v3 is: it hashes
+            # body text, and v2 rewrites it. It also *re-*hashes what v3
+            # hashed, because the serialisation moved to `burl-note-v2` --
+            # so on a 0.x file v3 builds a v1 tree that v5 immediately
+            # replaces. Left that way rather than made conditional: each
+            # step has to keep producing its own version, and a v3 that
+            # skipped its rebuild "because v5 is coming" would be wrong
+            # for the file that is already at 3.
+            if version < 5 && to_v5(conn, device)
               migrated = true
             end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
@@ -394,10 +406,24 @@ module Burl
         ) STRICT
         SQL
 
-      # On `conn`, not on a `DB::Database`: this is inside the migration's
-      # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
-      # connection outside that transaction.
-      Merkle.new(conn).rebuild!
+      # The tree itself is **not** built here, and that moved with ticket
+      # #40 rather than being an omission.
+      #
+      # A migration step is a historical artifact and has to keep
+      # producing *its own* version -- but `Merkle` is not, and there is
+      # only ever one of it in the binary. This step used to build a
+      # `burl-note-v1` tree by calling whatever `Merkle` happened to be,
+      # which was true exactly as long as `Merkle` stayed at v1. It is at
+      # v2 now, and a v2 tree needs the `blocks` table v5 creates and the
+      # widened `objects.kind` CHECK v5 installs, neither of which exists
+      # at this point in the sequence.
+      #
+      # So the rule is: **the tree is built once, by the last step that
+      # changes the serialisation** -- `to_v5` below. The end state is
+      # identical (a 0.x file arrives with a complete tree in the current
+      # format, which is what `migrate_spec.cr` asserts); what changed is
+      # that it is no longer built twice, the first time in a format the
+      # code can no longer produce.
     end
 
     # 3 -> 4: an index on `title COLLATE NOCASE` (ticket #41).
@@ -432,6 +458,210 @@ module Burl
       return false if index?(conn, "notes_title_nocase_idx")
       conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
       true
+    end
+
+    # 4 -> 5: a note's content becomes rows in `blocks`, `notes.body`
+    # becomes a trigger-maintained concatenation of them, and the Merkle
+    # serialisation moves to `burl-note-v2` (ADR-0016 part 3, ticket #40).
+    #
+    # Four things in an order that is entirely load-bearing:
+    #
+    #   1. **The tables, then the rows, then the triggers.** Seeding
+    #      before the triggers exist is not a micro-optimisation. It means
+    #      the migration writes no `notes.body` at all -- the blocks are
+    #      derived *from* the bodies, so materialising would rewrite each
+    #      one to the bytes it already holds -- and therefore that
+    #      `notes_set_updated_at` never fires, so nobody's file comes back
+    #      claiming every note was modified the day they upgraded. It is
+    #      also what keeps this affordable: materialising per row while
+    #      inserting a thousand of them costs 716 ms for one note.
+    #   2. **`objects.kind` gains `'block'`** before anything hashes,
+    #      because a v2 note object names block objects and the v3 CHECK
+    #      would reject them. A column type is not changing, but a CHECK
+    #      constraint cannot be altered either, so this is the same table
+    #      rebuild `to_v1` is -- in miniature, since `objects` is the
+    #      target of no cascade and holds no rowid anybody references.
+    #   3. **The tree is rebuilt**, in the new serialisation. Every
+    #      `burl-note-v1` object stays in the store, now unreachable, and
+    #      `Merkle#gc!` frees it on the next compaction without ever
+    #      having been able to parse one -- which is precisely the
+    #      property `object_edges` was introduced to have, arriving at
+    #      the first serialisation bump exactly as its comment predicted.
+    #
+    # A file whose notes are large pays for this once. On the shape of
+    # database this is aimed at -- a few hundred notes of a few dozen
+    # lines -- it is a few thousand inserts inside the migration's own
+    # transaction.
+    # Each of the three is separately guarded by a structural check rather
+    # than the whole step being guarded by one, and that is not
+    # belt-and-braces. The three arrive independently: a file restored
+    # from `Burl::SqlExport` has all of them and no `user_version`, and a
+    # file whose object store was dropped and rebuilt (which is exactly
+    # what `merkle_spec.cr`'s migration example does, and what a repair
+    # would do) has the `blocks` table but a version-3 `objects`. One
+    # guard over all three would read the first answer and skip the other
+    # two, leaving a database with no tree at all and nothing saying so.
+    private def self.to_v5(conn : DB::Connection, device : String) : Bool
+      unless table?(conn, "blocks")
+        create_blocks(conn, device)
+      end
+      widen_object_kinds(conn) unless objects_allow_block?(conn)
+      # Unguarded, and last. It is idempotent -- hashing is a pure
+      # function of the rows -- so the cost of running it on a file that
+      # did not need it is one rehash, against a file left with a v1 tree
+      # and nothing to notice it if this were skipped.
+      #
+      # On `conn`, not on a `DB::Database`: this is inside the migration's
+      # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
+      # connection outside that transaction.
+      Merkle.new(conn).rebuild!
+      true
+    end
+
+    # Does `objects.kind` already admit `'block'`? Read off the stored
+    # DDL, which is the same place `#table?` and `#index?` look and the
+    # only place the answer is written down -- SQLite exposes no
+    # `pragma_check_constraints`.
+    private def self.objects_allow_block?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
+      !!sql.try(&.includes?("'block'"))
+    end
+
+    private def self.create_blocks(conn : DB::Connection, device : String) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE blocks (
+            id         INTEGER PRIMARY KEY,
+            note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+            ordinal    TEXT NOT NULL,
+            text       TEXT NOT NULL DEFAULT '',
+            rich_spans TEXT,
+            stable_id  TEXT NOT NULL UNIQUE,
+            UNIQUE (note_id, ordinal)
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE blocks_deferred (
+            note_id INTEGER PRIMARY KEY
+        ) STRICT
+        SQL
+
+      seed_blocks(conn, device)
+
+      conn.exec <<-SQL
+        CREATE TRIGGER blocks_materialise_ai AFTER INSERT ON blocks
+            WHEN NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = NEW.note_id)
+            BEGIN
+                UPDATE notes
+                SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                            FROM (SELECT text FROM blocks
+                                  WHERE note_id = NEW.note_id ORDER BY ordinal) b)
+                WHERE id = NEW.note_id;
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER blocks_materialise_au AFTER UPDATE OF text, ordinal, note_id ON blocks
+            BEGIN
+                UPDATE notes
+                SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                            FROM (SELECT text FROM blocks
+                                  WHERE note_id = OLD.note_id ORDER BY ordinal) b)
+                WHERE id = OLD.note_id
+                  AND NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = OLD.note_id);
+                UPDATE notes
+                SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                            FROM (SELECT text FROM blocks
+                                  WHERE note_id = NEW.note_id ORDER BY ordinal) b)
+                WHERE id = NEW.note_id
+                  AND NEW.note_id <> OLD.note_id
+                  AND NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = NEW.note_id);
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER blocks_materialise_ad AFTER DELETE ON blocks
+            WHEN NOT EXISTS (SELECT 1 FROM blocks_deferred WHERE note_id = OLD.note_id)
+            BEGIN
+                UPDATE notes
+                SET body = (SELECT COALESCE(group_concat(b.text, char(10)), '')
+                            FROM (SELECT text FROM blocks
+                                  WHERE note_id = OLD.note_id ORDER BY ordinal) b)
+                WHERE id = OLD.note_id;
+            END
+        SQL
+    end
+
+    # One block per line of every note, in the ordinal order the body
+    # already reads in.
+    #
+    # `Burl::Blocks.split` rather than any spelling of "lines", and that
+    # is the whole correctness of the step: a trailing newline and a run
+    # of blank lines both have to survive as blocks with empty text, or
+    # the migration silently reshapes prose somebody wrote. An empty body
+    # becomes exactly one empty block, which is what `.split("")` says and
+    # what makes the join its inverse.
+    #
+    # Keys come from `SortKey.after` walked up from nothing, the same way
+    # `#fractional_keys` assigns sibling keys in `to_v1` -- the short,
+    # evenly-spread sequence a note would have if its lines had been typed
+    # in order, rather than a transcription of anything.
+    private def self.seed_blocks(conn : DB::Connection, device : String) : Nil
+      # Buffered before a single row is written, for the reason
+      # `read_v0_notes` gives: one connection, one transaction, and a
+      # cursor left open across writes is the sort of thing that works
+      # until it does not.
+      bodies = [] of {Int64, String}
+      conn.query("SELECT id, body FROM notes ORDER BY id") do |rs|
+        rs.each { bodies << {rs.read(Int64), rs.read(String)} }
+      end
+
+      bodies.each do |(note_id, body)|
+        previous : String? = nil
+        Blocks.split(body).each do |text|
+          ordinal = SortKey.key_between(previous, nil, device)
+          previous = ordinal
+          conn.exec(<<-SQL, note_id, ordinal, text, Blocks.new_stable_id)
+            INSERT INTO blocks (note_id, ordinal, text, stable_id)
+            VALUES (:note_id, :ordinal, :text, :stable_id)
+            SQL
+        end
+      end
+    end
+
+    # `objects.kind` gains `'block'`. A CHECK constraint cannot be
+    # `ALTER`ed, so this is SQLite's table-rebuild procedure again --
+    # short, this time, because `objects` is the target of no
+    # `ON DELETE CASCADE` and carries no triggers of its own. What it does
+    # carry is three inbound foreign keys (`object_edges.parent_hash`,
+    # `note_hashes.hash`, `merkle_roots.hash`), which is why the rename
+    # still needs `legacy_alter_table`: without it SQLite re-parses the
+    # whole schema mid-rename, and at that instant those three clauses
+    # name an `objects` that does not exist. `to_v1`'s comment predicted
+    # the first trigger or view naming `notes` from outside would be where
+    # a re-parsing rename stopped being harmless; this is the same shape,
+    # arriving from the other direction.
+    private def self.widen_object_kinds(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE objects_new (
+            hash TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block')),
+            size INTEGER NOT NULL,
+            body TEXT NOT NULL
+        ) STRICT
+        SQL
+      conn.exec "INSERT INTO objects_new (hash, kind, size, body) SELECT hash, kind, size, body FROM objects"
+      conn.exec "DROP TABLE objects"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE objects_new RENAME TO objects"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      # Dropped with the table it was on, so it comes back explicitly --
+      # and it is not decoration: `Database#needs_compaction?` asks
+      # `SUM(size)` on every autosave tick and this index is what keeps
+      # that from reading every body (3.9 ms against 87 ms, measured in
+      # `merkle_perf_bench.cr`).
+      conn.exec "CREATE INDEX objects_size_idx ON objects (size)"
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

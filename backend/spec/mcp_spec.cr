@@ -489,6 +489,48 @@ describe Burl::MCP::Tools do
         notes.backlinks(root.id).map(&.title).should eq(["Outsider"])
       end
     end
+
+    it "gives the blocks back too, so the notes come back as the same notes" do
+      # Ticket #40's half of the same argument `stable_id` already makes
+      # above. A note's blocks carry the identities its content hash is
+      # built from, so a restore that re-split the body would hand the
+      # text back under new line ids -- and every peer would read the undo
+      # as every line having been deleted and retyped. The payload is the
+      # only undo on this side, so the payload carries them.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Doomed", body: "first line\nsecond line\n\nfourth")
+        before_ids = notes.blocks.of(note.id).map(&.stable_id)
+        before_root = notes.merkle.root_hash
+
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted["blocks"].as_a.size.should eq(4)
+
+        restore_args = JSON.parse(
+          %({"notes":#{deleted["notes"].to_json},"blocks":#{deleted["blocks"].to_json}}))
+        tools.call("burl_note_restore", restore_args)
+
+        notes.find(note.id).not_nil!.body.should eq("first line\nsecond line\n\nfourth")
+        notes.blocks.of(note.id).map(&.stable_id).should eq(before_ids)
+        notes.merkle.root_hash.should eq(before_root)
+      end
+    end
+
+    it "still restores the text when an older client sends no blocks" do
+      # The fallback is tolerated for the reason `#note_from`'s field
+      # fallbacks are: this is an undo, and a payload missing something
+      # should still give the words back. What it cannot give back is the
+      # identities, and that is the honest cost rather than a bug.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Doomed", body: "one\ntwo")
+        before_ids = notes.blocks.of(note.id).map(&.stable_id)
+
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
+
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo")
+        (notes.blocks.of(note.id).map(&.stable_id) & before_ids).should be_empty
+      end
+    end
   end
 
   describe "arguments" do

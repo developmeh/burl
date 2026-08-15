@@ -1,5 +1,6 @@
 require "digest/sha256"
 require "db"
+require "./blocks"
 
 module Burl
   # The content-addressed object store and the Merkle tree over the note
@@ -65,8 +66,30 @@ module Burl
     # future serialisation must never be able to collide with this one.
     # Bumping the version here is what makes a format change a different
     # hash rather than a silent reinterpretation of old bytes.
-    NOTE_TAG = "burl-note-v1"
-    ROOT_TAG = "burl-tree-v1"
+    #
+    # ## v2 (ADR-0016 part 3, ticket #40)
+    #
+    # A note stops hashing its raw `body` and hashes **its blocks' hashes,
+    # in ordinal order** instead; a block hashes its own stable id and
+    # text. That is what puts block *identity* inside the tree, which is
+    # what a merge needs in order to say "this block changed" rather than
+    # "the text is different somewhere".
+    #
+    # `icon` joined the hashed fields at the same time, closing half of
+    # ticket #60 while the tag was moving anyway. Attachments stayed out
+    # and #60 stays open for them: `sqlar` is keyed on the local rowid, so
+    # what identifies an attachment across devices is genuinely unsettled.
+    #
+    # Everything already excluded stays excluded -- every rowid,
+    # `created_at`, `updated_at`.
+    #
+    # The bump is a supported change rather than a breaking one because
+    # the reader is strict and the migration rehashes: v1 objects sit in
+    # the store beside the v2 ones until the collector, which has never
+    # been able to parse either, frees them for being unreachable.
+    NOTE_TAG  = "burl-note-v2"
+    ROOT_TAG  = "burl-tree-v1"
+    BLOCK_TAG = "burl-block-v1"
 
     # Both a `DB::Database` and a bare `DB::Connection` are accepted, and
     # the connection case is not hypothetical: `Burl::Migrate` builds the
@@ -75,7 +98,10 @@ module Burl
     # connection that is not in that transaction.
     alias Session = DB::Database | DB::Connection
 
-    # One `notes` row, as much of it as the hash covers.
+    # One `notes` row, as much of it as the hash covers. `body` is not
+    # here: since v2 the text arrives as blocks, and a `body` in this
+    # record would be a second, redundant description of it that could
+    # disagree.
     record Row,
       id : Int64,
       parent_id : Int64?,
@@ -83,11 +109,15 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
-      body : String,
+      icon : String?,
       rich_spans : String?
 
     # A parsed note object: what `#note_object` gets back out of the store.
-    # `children` are hashes, in `sort_key` order.
+    # `blocks` are block-object hashes in ordinal order, `children` are
+    # note-object hashes in `sort_key` order. Two separate arrays because
+    # they mean different things -- `object_edges` flattens them into one
+    # ordered list, which is all garbage collection needs, and this is
+    # where the distinction comes back.
     record NoteObject,
       hash : String,
       stable_id : String,
@@ -95,9 +125,17 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
-      body : String,
+      icon : String?,
       rich_spans : String?,
+      blocks : Array(String),
       children : Array(String)
+
+    # A parsed block object.
+    record BlockObject,
+      hash : String,
+      stable_id : String,
+      text : String,
+      rich_spans : String?
 
     # An object ready to be written: hash, kind, the bytes, its children.
     record Blob,
@@ -161,15 +199,18 @@ module Burl
     end
 
     # The bytes a note hashes to. `parent_stable_id` is the *parent's*
-    # stable id, never a rowid, and `children` are hashes in `sort_key`
-    # order — which is why ticket #44 had to land first: two devices that
-    # disagree on sibling order would hash identical content differently.
+    # stable id, never a rowid; `blocks` are block hashes in `ordinal`
+    # order and `children` are note hashes in `sort_key` order — which is
+    # why ticket #44 had to land first: two devices that disagree on
+    # sibling order would hash identical content differently, and the same
+    # argument now covers block order, which is why `blocks.ordinal` is
+    # the same fractional index rather than a counter.
     #
     # Deliberately absent: every rowid, `created_at`, `updated_at`. A
     # wall-clock timestamp in the hash makes two devices diverge over
     # nothing at all, which is the whole failure this excludes.
     def self.serialize_note(row : Row, parent_stable_id : String?,
-                            children : Array(String)) : String
+                            blocks : Array(String), children : Array(String)) : String
       String.build do |io|
         net(io, NOTE_TAG)
         net(io, row.stable_id)
@@ -177,11 +218,36 @@ module Burl
         net(io, row.sort_key)
         net(io, row.title)
         net(io, row.format)
-        net(io, row.body)
+        opt(io, row.icon)
         opt(io, row.rich_spans)
+        net(io, blocks.size.to_s)
+        blocks.each { |block| net(io, block) }
         net(io, children.size.to_s)
         children.each { |child| net(io, child) }
       end
+    end
+
+    # The bytes a block hashes to: its identity and its text.
+    #
+    # `stable_id` is *inside* the hash rather than beside it, and that is
+    # the whole reason blocks are hashed separately at all. Two blocks
+    # with the same text and different ids are different blocks -- one
+    # line moved is not the same event as one line retyped -- and a
+    # serialisation that left the id out would collapse them and hand the
+    # merge resolver a story it cannot tell apart.
+    def self.serialize_block(stable_id : String, text : String,
+                             rich_spans : String?) : String
+      String.build do |io|
+        net(io, BLOCK_TAG)
+        net(io, stable_id)
+        net(io, text)
+        opt(io, rich_spans)
+      end
+    end
+
+    def self.block_blob(block : Blocks::Block) : Blob
+      text = serialize_block(block.stable_id, block.text, block.rich_spans)
+      Blob.new(digest(text), "block", text, [] of String)
     end
 
     # The bytes the forest root hashes to. burl's notes are a forest (many
@@ -260,12 +326,24 @@ module Burl
       sort_key = reader.net
       title = reader.net
       format = reader.net
-      body = reader.net
+      icon = reader.opt
       rich_spans = reader.opt
+      blocks = read_children(reader)
       children = read_children(reader)
       reader.done!
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, body, rich_spans, children)
+        format, icon, rich_spans, blocks, children)
+    end
+
+    def self.parse_block(hash : String, text : String) : BlockObject
+      reader = Reader.new(text)
+      tag = reader.net
+      raise Error.new("#{hash} is not a #{BLOCK_TAG} object (tag #{tag.inspect})") unless tag == BLOCK_TAG
+      stable_id = reader.net
+      block_text = reader.net
+      rich_spans = reader.opt
+      reader.done!
+      BlockObject.new(hash, stable_id, block_text, rich_spans)
     end
 
     def self.parse_root(text : String) : Array(String)
@@ -295,6 +373,19 @@ module Burl
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_note(hash, text)
+    end
+
+    # A note's text, back out of the store: what history and the merge
+    # base are *for*, and the reason block objects are stored rather than
+    # merely hashed. The note object names its blocks and nothing more, so
+    # without these rows a fork-point tree would hold no words at all.
+    def block_object(hash : String) : BlockObject
+      text = object(hash) || raise Error.new("no object #{hash}")
+      Merkle.parse_block(hash, text)
+    end
+
+    def body_of(note : NoteObject) : String
+      Blocks.join(note.blocks.map { |hash| block_object(hash).text })
     end
 
     def root_children(hash : String) : Array(String)
@@ -399,9 +490,20 @@ module Burl
       # `Database.in_memory` pins its pool to one connection, so a write
       # issued while a result set from the same session is still open
       # would deadlock rather than misbehave visibly.
+      block_blobs = blocks_of(note_id).map { |block| Merkle.block_blob(block) }
       children = child_ids(note_id).map { |child_id| ensure_hash(child_id) }
-      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id), children)
-      hash = store(Blob.new(Merkle.digest(text), "note", text, children))
+      block_hashes = block_blobs.map(&.hash)
+      # Stored before the note that names them, so the store never holds a
+      # note object whose blocks are not there yet -- the same
+      # child-before-parent discipline `#compute` builds its `blobs` array
+      # in, for the same reason.
+      store_leaves(block_blobs)
+      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id), block_hashes, children)
+      # `object_edges` gets one flat ordered list: blocks, then child
+      # notes. GC only asks what is reachable, and a block object that no
+      # edge named would be collected out from under the note that hashes
+      # it.
+      hash = store(Blob.new(Merkle.digest(text), "note", text, block_hashes + children))
       @db.exec(<<-SQL, note_id, hash)
         INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)
         ON CONFLICT(note_id) DO UPDATE SET hash = excluded.hash
@@ -461,6 +563,23 @@ module Burl
       hash_of(note_id) || recompute!(note_id)
     end
 
+    # How many rows go into one multi-`VALUES` statement.
+    #
+    # A note object now has one child per *line* as well as one per child
+    # note (`burl-note-v2`, ticket #40), so a thousand-line note writes a
+    # thousand `object_edges` rows every time it is rehashed -- which is
+    # every autosave flush. One statement per row cost 6 ms of the 15 ms a
+    # `set_body` on such a note took; batched it is under 1 ms.
+    #
+    # Chunked rather than one statement of any size because the bind
+    # parameters are the limit: `SQLITE_MAX_VARIABLE_NUMBER` is 32766 on
+    # anything current but was **999** before SQLite 3.32 (2020), and
+    # ADR-0011's recovery ladder found Python's bundled sqlite3 running
+    # 3.37 in the wild. 200 rows is 600 or 800 parameters, comfortably
+    # under the old ceiling, and the per-statement overhead this exists to
+    # avoid is already amortised two hundred times over.
+    BATCH_ROWS = 200
+
     private def store(blob : Blob) : String
       result = @db.exec(
         "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:hash, :kind, :size, :body)",
@@ -468,19 +587,44 @@ module Burl
       # Only a genuinely new object needs edges. An object already in the
       # store already has them, by construction — the bytes are the same
       # bytes, so the children are the same children.
-      if result.rows_affected > 0
-        blob.children.each_with_index do |child, seq|
-          @db.exec("INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :seq, :c)",
-            blob.hash, seq, child)
-        end
-      end
+      store_edges(blob) if result.rows_affected > 0
       blob.hash
     end
 
+    private def store_edges(blob : Blob) : Nil
+      seq = 0
+      blob.children.each_slice(BATCH_ROWS) do |chunk|
+        args = [] of DB::Any
+        chunk.each do |child|
+          args << blob.hash << seq.to_i64 << child
+          seq += 1
+        end
+        @db.exec(
+          "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES " +
+          Array.new(chunk.size, "(?, ?, ?)").join(", "), args: args)
+      end
+    end
+
+    # Writes a batch of childless objects — block objects, which is every
+    # object that has no edges of its own. Same `INSERT OR IGNORE`
+    # semantics as `#store`, in as few statements as the parameter ceiling
+    # allows.
+    private def store_leaves(blobs : Array(Blob)) : Nil
+      return if blobs.empty?
+      blobs.each_slice(BATCH_ROWS) do |chunk|
+        args = [] of DB::Any
+        chunk.each { |blob| args << blob.hash << blob.kind << blob.text.bytesize.to_i64 << blob.text }
+        @db.exec(
+          "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES " +
+          Array.new(chunk.size, "(?, ?, ?, ?)").join(", "), args: args)
+      end
+    end
+
+    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, icon, rich_spans"
+
     private def note_row(note_id : Int64) : Row?
       @db.query_one?(<<-SQL, note_id) { |rs| read_row(rs) }
-        SELECT id, parent_id, stable_id, sort_key, title, format, body, rich_spans
-        FROM notes WHERE id = :id
+        SELECT #{ROW_COLUMNS} FROM notes WHERE id = :id
         SQL
     end
 
@@ -492,8 +636,33 @@ module Burl
         sort_key: rs.read(String),
         title: rs.read(String),
         format: rs.read(String),
-        body: rs.read(String),
+        icon: rs.read(String?),
         rich_spans: rs.read(String?),
+      )
+    end
+
+    # A note's blocks in ordinal order — the same plain `ORDER BY ordinal`
+    # `Blocks#of` and schema.sql's materialising triggers use, and it has
+    # to be, since the hash covers the blocks in exactly this order.
+    private def blocks_of(note_id : Int64) : Array(Blocks::Block)
+      blocks = [] of Blocks::Block
+      @db.query(<<-SQL, note_id) do |rs|
+        SELECT id, note_id, ordinal, text, rich_spans, stable_id
+        FROM blocks WHERE note_id = :note_id ORDER BY ordinal
+        SQL
+        rs.each { blocks << read_block(rs) }
+      end
+      blocks
+    end
+
+    private def read_block(rs : DB::ResultSet) : Blocks::Block
+      Blocks::Block.new(
+        id: rs.read(Int64),
+        note_id: rs.read(Int64),
+        ordinal: rs.read(String),
+        text: rs.read(String),
+        rich_spans: rs.read(String?),
+        stable_id: rs.read(String),
       )
     end
 
@@ -533,10 +702,16 @@ module Burl
         by_parent[row.parent_id] << row
         stable_ids[row.id] = row.stable_id
       end
+      # One query for every block in the file rather than one per note.
+      # This method's whole job is to be the *independent* answer
+      # `#consistent?` compares against, and it is asked on every
+      # `merkle_spec` assertion, so a query per note would make proving the
+      # invariant cost more than maintaining it.
+      blocks = all_blocks
 
       hashes = {} of Int64 => String
       blobs = [] of Blob
-      children = hash_children(nil, by_parent, stable_ids, hashes, blobs)
+      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs)
       root_text = Merkle.serialize_root(children)
       root = Blob.new(Merkle.digest(root_text), "root", root_text, children)
       blobs << root
@@ -544,17 +719,24 @@ module Burl
     end
 
     # Post-order, so `blobs` comes out child-before-parent and can be
-    # inserted straight down the array.
+    # inserted straight down the array. Block blobs go in before the note
+    # that names them, for the same reason.
     private def hash_children(parent_id : Int64?,
                               by_parent : Hash(Int64?, Array(Row)),
+                              blocks : Hash(Int64, Array(Blocks::Block)),
                               stable_ids : Hash(Int64, String),
                               hashes : Hash(Int64, String),
                               blobs : Array(Blob)) : Array(String)
       (by_parent[parent_id]? || [] of Row).map do |row|
-        kids = hash_children(row.id, by_parent, stable_ids, hashes, blobs)
+        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs)
+        block_hashes = (blocks[row.id]? || [] of Blocks::Block).map do |block|
+          blob = Merkle.block_blob(block)
+          blobs << blob
+          blob.hash
+        end
         parent_stable_id = row.parent_id.try { |pid| stable_ids[pid]? }
-        text = Merkle.serialize_note(row, parent_stable_id, kids)
-        blob = Blob.new(Merkle.digest(text), "note", text, kids)
+        text = Merkle.serialize_note(row, parent_stable_id, block_hashes, kids)
+        blob = Blob.new(Merkle.digest(text), "note", text, block_hashes + kids)
         blobs << blob
         hashes[row.id] = blob.hash
         blob.hash
@@ -592,7 +774,12 @@ module Burl
     def rebuild! : String
       computed = compute
       transactional do
-        computed.blobs.each { |blob| store(blob) }
+        # Block objects have no edges, so the whole run of them goes in a
+        # handful of statements; everything else keeps the one-at-a-time
+        # path, which is where the edge writing lives.
+        leaves, rest = computed.blobs.partition { |blob| blob.kind == "block" }
+        store_leaves(leaves)
+        rest.each { |blob| store(blob) }
         @db.exec "DELETE FROM note_hashes"
         computed.note_hashes.each do |note_id, hash|
           @db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)", note_id, hash
@@ -613,12 +800,26 @@ module Burl
       # its own order once grouped — the same order the hash is defined
       # over, obtained in one pass.
       @db.query(<<-SQL) do |rs|
-        SELECT id, parent_id, stable_id, sort_key, title, format, body, rich_spans
-        FROM notes ORDER BY sort_key
+        SELECT #{ROW_COLUMNS} FROM notes ORDER BY sort_key
         SQL
         rs.each { rows << read_row(rs) }
       end
       rows
+    end
+
+    # Every block in the file, grouped by note and in ordinal order within
+    # each — `ORDER BY note_id, ordinal` leaves each group in its own
+    # order once grouped, the same trick `#all_rows` plays with
+    # `sort_key`, served by the same `UNIQUE (note_id, ordinal)` index.
+    private def all_blocks : Hash(Int64, Array(Blocks::Block))
+      grouped = Hash(Int64, Array(Blocks::Block)).new { |h, k| h[k] = [] of Blocks::Block }
+      @db.query(<<-SQL) do |rs|
+        SELECT id, note_id, ordinal, text, rich_spans, stable_id
+        FROM blocks ORDER BY note_id, ordinal
+        SQL
+        rs.each { block = read_block(rs); grouped[block.note_id] << block }
+      end
+      grouped
     end
 
     # ------------------------------------------------------------------

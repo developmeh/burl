@@ -4,6 +4,7 @@ require "./wiki_links"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
+require "./blocks"
 require "./merkle"
 
 module Burl
@@ -38,6 +39,25 @@ module Burl
     # going unnoticed until two devices meet.
     getter merkle : Merkle
 
+    # A note's content, as rows (ADR-0016 part 3, ticket #40).
+    #
+    # **`notes.body` is materialised from this table, not written.** Every
+    # method below that used to `UPDATE notes SET body` now writes blocks
+    # and lets schema.sql's triggers rewrite the column, and there are
+    # exactly two exceptions, both `INSERT INTO notes` (`#create` and
+    # `#restore`), where the row has to exist before a block can reference
+    # it and the value is immediately re-materialised from the blocks that
+    # follow.
+    #
+    # That inventory is the point. #43 and #45 landed in the same batch
+    # each correct alone, and the bug lived only where they met -- a body
+    # rewritten through a write path neither of their specs knew existed.
+    # This changes where body text *comes from*, so the write paths were
+    # counted rather than assumed: `#create`, `#restore`, `#set_body` and
+    # `#bind_link_ids!` are all of them, and `backend/spec/blocks_spec.cr`
+    # asserts `body == blocks` after every one.
+    getter blocks : Blocks
+
     # `device_id` is a constructor parameter rather than a lookup inside
     # the two key helpers so a spec can hold two `Notes` over one database
     # and have them behave as two machines — which is the only way to
@@ -46,6 +66,10 @@ module Burl
     # everywhere real.
     def initialize(@db : DB::Database, @device_id : String = DeviceId.current)
       @merkle = Merkle.new(@db)
+      # One `Merkle`, shared, rather than two views of one store: the read
+      # counter `merkle_spec.cr` asserts a bound on is per handle, and two
+      # of them would make "how much did this cost" unanswerable.
+      @blocks = Blocks.new(@db, @device_id, @merkle)
     end
 
     # `sort_key` for a new last child of `parent_id` (root when nil): a
@@ -124,6 +148,12 @@ module Burl
         VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id)
         #{RETURNING_NOTE}
         SQL
+      # The row is inserted with its body and then immediately given the
+      # blocks that spell it, which rewrites the identical text back into
+      # the column. One of the two places `notes.body` is still written
+      # directly, and the only order that can work: a block references a
+      # note, so the note has to exist first.
+      @blocks.replace_all(note.id, body)
       # Both directions of D7, and both are real here: a note can be
       # created with a body already full of links (undo/redo, an import,
       # a template), and its *title* can be what a dozen other notes
@@ -158,12 +188,27 @@ module Burl
     # link pointing at it and to every content hash over it, so an undo
     # would silently break exactly the relationships ADR-0016 part 1
     # exists to make survivable.
-    def restore(note : Note, format : String = note.format) : Note
+    # `blocks` rides along for the fourth time and completes the argument.
+    # A note's blocks are its content and its content's *identities*, and
+    # since ticket #40 those identities are inside the note's content hash
+    # -- so a note restored with fresh block ids would come back with a
+    # different hash despite being textually identical, and every peer
+    # would see a thousand blocks deleted and a thousand created where
+    # nothing happened at all. `#delete` returns exactly what this takes;
+    # a caller that passes nothing gets blocks re-split from the body,
+    # which is right for an import and wrong for an undo.
+    def restore(note : Note, format : String = note.format,
+                blocks : Array(Blocks::Block)? = nil) : Note
       restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id) { |rs| Note.from_result_set(rs) }
         INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
         VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id)
         #{RETURNING_NOTE}
         SQL
+      if blocks
+        @blocks.restore_all(restored.id, blocks)
+      else
+        @blocks.replace_all(restored.id, restored.body)
+      end
       # Undoing a delete has to give back the *edges* too, and both
       # directions of them were cascaded away with the row: the links
       # this note made (rebuilt from its own body) and the links other
@@ -213,8 +258,46 @@ module Burl
       @merkle.touch!(id)
     end
 
+    # Replaces a note's whole body.
+    #
+    # ## Why a whole-body setter still exists after ticket #40
+    #
+    # Because three callers write whole bodies and always will: the MCP
+    # server's `burl_note_set_body`/`burl_note_append` (a model hands over
+    # a document, not a block id), any importer, and
+    # `ui/src/burl_ui/demo_seed.cr`. None of them has block ids and none
+    # of them should have to invent any.
+    #
+    # ## The identity rule, and why it is not the heuristic ADR-0016
+    # ## rejects
+    #
+    # A block keeps its identity when the line **at that index** is
+    # **textually identical**; otherwise the old block is deleted and a
+    # fresh id is minted. That is the whole rule. There is no similarity
+    # score, no edit distance, no longest-common-subsequence, no window,
+    # no threshold and nothing to tune -- two total functions of the two
+    # arrays, `==` on `Int32` and `==` on `String`.
+    #
+    # ADR-0016 part 3 rejects "deriving blocks from a text buffer", and
+    # what it rejects is *matching blocks across two versions*: guessing
+    # that this paragraph is a descendant of that one, a guess that "fails
+    # exactly when a large edit makes it matter most" and fails
+    # **silently**, because a wrong guess still produces plausible blocks.
+    # This cannot guess. Where the answer is not certain it does not
+    # produce a doubtful match, it produces a new block -- which is the
+    # honest answer to "is this the same line", and the answer a merge can
+    # safely act on.
+    #
+    # What it costs is that an edit which *shifts* lines -- pressing Enter
+    # near the top of a long note -- re-mints every id below the caret,
+    # because index equality is what it is. That is the price of not
+    # guessing, it is measured in `backend/db/blocks_perf_bench.cr`, and
+    # it is transitional: once ticket #46's editor holds real block ids
+    # this rule stops being consulted for the edits the editor makes, and
+    # is left only for the three whole-body callers above, where there is
+    # no better information to be had.
     def set_body(id : Int64, body : String) : Nil
-      @db.exec "UPDATE notes SET body = :body WHERE id = :id", body, id
+      @blocks.replace_all(id, body)
       sync_links!(id, body)
       @merkle.touch!(id)
     end
@@ -291,6 +374,17 @@ module Burl
     # (ticket #10, closed with D7): they are derived from body text, so
     # restoring the rows restores the text, and `#restore` re-derives
     # both directions from it. Nothing needs capturing here.
+    #
+    # The blocks of the deleted subtree go with it, and a caller that
+    # means to undo has to capture them first with `#subtree_blocks` --
+    # the same way it already captures the `Note` rows. **This
+    # deliberately does not return them**, even though that would read
+    # better: `Burl::UI::EditController` wraps this call in a `Proc(Nil)`
+    # and Crystal target-types a `->` literal from the expected type, so a
+    # non-nil return here compiles silently and then segfaults when the
+    # undo is actually invoked. That is not hypothetical -- it is written
+    # down in that file, in a comment left by whoever found it by running
+    # `redo` rather than by reading anything.
     def delete(id : Int64) : Nil
       # The parent has to be read while the note still exists, and it is
       # the parent -- not the note -- that gets touched: the note and its
@@ -301,6 +395,40 @@ module Burl
       parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
       @db.exec "DELETE FROM notes WHERE id = :id", id
       @merkle.touch!(parent_id)
+    end
+
+    # Every block of `id` and of its whole subtree, in the order
+    # `#restore` wants them back — the block half of the undo payload,
+    # captured before a `#delete` the same way `#subtree` is.
+    #
+    # Needed because a note's blocks carry the identities its content hash
+    # is built from (ticket #40): restore without them and the text comes
+    # back under new line ids, which every peer reads as every line having
+    # been deleted and retyped. `Blocks::Block` carries its own `note_id`,
+    # so one flat array covers a whole subtree and the caller never has to
+    # keep notes and blocks paired.
+    #
+    # One recursive query rather than one per note: deleting a subtree is
+    # a single user action and should not be a query per descendant.
+    def subtree_blocks(id : Int64) : Array(Blocks::Block)
+      blocks = [] of Blocks::Block
+      @db.query(<<-SQL, id) do |rs|
+        WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM notes WHERE id = :id
+            UNION ALL
+            SELECT n.id FROM notes n JOIN subtree s ON n.parent_id = s.id
+        )
+        SELECT b.id, b.note_id, b.ordinal, b.text, b.rich_spans, b.stable_id
+        FROM blocks b JOIN subtree s ON s.id = b.note_id
+        ORDER BY b.note_id, b.ordinal
+        SQL
+        rs.each do
+          blocks << Blocks::Block.new(
+            id: rs.read(Int64), note_id: rs.read(Int64), ordinal: rs.read(String),
+            text: rs.read(String), rich_spans: rs.read(String?), stable_id: rs.read(String))
+        end
+      end
+      blocks
     end
 
     # Every note, in no particular tree order -- callers that need tree
@@ -646,12 +774,36 @@ module Burl
       return nil unless row
       spans, updated_at = row
 
+      # ## Through blocks, and **in place** (ticket #40)
+      #
+      # This is the one write path in the codebase that rewrites a note
+      # other than the one being edited, so it is also the one most worth
+      # spelling out after `notes.body` stopped being written directly.
+      #
+      # `#rewrite_texts`, not `Blocks#replace_all`, and the difference is
+      # the argument above rather than an optimisation. Binding is
+      # *invisible* and *convergent*: it changes no character a reader can
+      # see, it inserts no newline, and every device performs it
+      # independently and lands on identical bytes, which is exactly why
+      # ADR-0016 never has to carry the rewrite in a change set. Send it
+      # through `#replace_all` and the lines it touched would come back
+      # with new block ids -- different ones on each device -- and a
+      # rewrite designed to need no sync would become the thing two
+      # devices disagree about.
+      #
+      # The line count cannot change, and that is structural rather than
+      # hoped for: `WikiLinks.extract` stops scanning at a newline, so a
+      # link never spans one and an inserted `::<id>` lands strictly
+      # inside the line it was found on. `#rewrite_texts` raises if that
+      # is ever untrue rather than quietly re-blocking the note.
+      #
       # One transaction and every statement through `tx.connection`, for
       # the reason `#sync_links!` documents just above.
+      @blocks.rewrite_texts(id, Blocks.split(bound))
       @db.transaction do |tx|
         conn = tx.connection
-        conn.exec "UPDATE notes SET body = :body, rich_spans = :spans WHERE id = :id",
-          bound, RichSpans.shift(spans, insertions), id
+        conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+          RichSpans.shift(spans, insertions), id
         conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
       end
       # This note's *body* just changed, so its hash has to follow --

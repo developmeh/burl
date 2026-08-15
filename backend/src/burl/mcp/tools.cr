@@ -317,6 +317,15 @@ module Burl
         # reinserts by explicit id, and a child whose parent is not there
         # yet fails the schema's foreign key.
         captured = [note] + @notes.subtree(id, UNBOUNDED_DEPTH)
+        # The blocks the cascade takes with them (ADR-0016 part 3, ticket
+        # #40). Same argument as `stable_id` in `#write_note`, one level
+        # down: a note's blocks carry the identities its content hash is
+        # built from, so a restore that re-split the body would give the
+        # text back under a thousand new block ids and every peer would
+        # read that as a thousand deletions and a thousand creations. The
+        # payload is the only undo on this side, so the payload has to
+        # carry them.
+        blocks = @notes.subtree_blocks(id)
         @notes.delete(id)
 
         JSON.build do |json|
@@ -324,6 +333,19 @@ module Burl
             json.field "deleted", captured.size
             json.field "notes" do
               json.array { captured.each { |n| write_note(json, n, body: true) } }
+            end
+            json.field "blocks" do
+              json.array do
+                blocks.each do |block|
+                  json.object do
+                    json.field "note_id", block.note_id
+                    json.field "stable_id", block.stable_id
+                    json.field "ordinal", block.ordinal
+                    json.field "text", block.text
+                    json.field "rich_spans", block.rich_spans
+                  end
+                end
+              end
             end
           end
         end
@@ -333,9 +355,34 @@ module Burl
         rows = args["notes"]?.try(&.as_a?)
         raise ToolFailure.new("Missing required argument: notes (an array)") unless rows
 
+        # Blocks are grouped by the note they belong to, and their absence
+        # is tolerated for the reason `#note_from`'s fallbacks are: this
+        # is an undo, and a payload from an older client should still give
+        # the text back. Without them `Notes#restore` re-splits the body,
+        # which is the right answer for an import and a lossy one for an
+        # undo -- the words come back, the identities do not.
+        by_note = Hash(Int64, Array(Blocks::Block)).new { |h, k| h[k] = [] of Blocks::Block }
+        args["blocks"]?.try(&.as_a?).try &.each do |row|
+          object = row.as_h? || raise ToolFailure.new("Each entry in blocks must be an object")
+          entry = JSON::Any.new(object)
+          note_id = arg_i64(entry, "note_id")
+          by_note[note_id] << Blocks::Block.new(
+            # A rowid nothing reads: `Blocks#restore_all` inserts without
+            # one and lets SQLite assign it, exactly as `notes.id` is the
+            # one identity `#note_from` does *not* invent a fallback for.
+            id: 0_i64,
+            note_id: note_id,
+            ordinal: arg_s(entry, "ordinal"),
+            text: arg_s?(entry, "text") || "",
+            rich_spans: arg_s?(entry, "rich_spans"),
+            stable_id: arg_s?(entry, "stable_id") || Blocks.new_stable_id,
+          )
+        end
+
         restored = rows.map do |row|
           object = row.as_h? || raise ToolFailure.new("Each entry in notes must be an object")
-          @notes.restore(note_from(JSON::Any.new(object)))
+          note = note_from(JSON::Any.new(object))
+          @notes.restore(note, blocks: by_note[note.id]?)
         end
 
         JSON.build do |json|
@@ -625,12 +672,13 @@ module Burl
           name: "burl_note_restore",
           title: "Undo a delete",
           description: "Reinsert notes returned by burl_note_delete, with their original " \
-                       "ids, parents, bodies and styling. Pass the array exactly as it " \
-                       "came back, in the same order.",
+                       "ids, parents, bodies and styling. Pass the whole payload back " \
+                       "exactly as it came, both arrays, in the same order.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "notes":{"type":"array","description":"The notes array from burl_note_delete, unmodified","items":{"type":"object"}}},
+               "notes":{"type":"array","description":"The notes array from burl_note_delete, unmodified","items":{"type":"object"}},
+               "blocks":{"type":"array","description":"The blocks array from burl_note_delete, unmodified. Leaving it out still restores the text, but the notes come back with new line identities","items":{"type":"object"}}},
              "required":["notes"]}
             JSON
         ),
