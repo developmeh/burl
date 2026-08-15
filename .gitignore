@@ -3,3 +3,6 @@ build/
 /result
 /result-*
 /.direnv/
+
+# Agent worktrees (Claude Code `isolation: worktree`) -- transient, per-session
+.claude/worktrees/
