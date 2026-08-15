@@ -18,13 +18,15 @@ private FIXTURE = <<-MD
   ```
   MD
 
-# Yields the fixture's top-level blocks *while the document node is still
-# on this method's stack*. Not a bare `blocks` getter returning the array:
-# `Cmark::Node`s are thin wrappers over pointers the document owns and
-# frees when it is collected, so a helper that let the document go out of
-# scope and handed back only its children would be handing back dangling
-# pointers -- a use-after-free that would show up as an occasional
-# segfault, not a failing assertion.
+# Yields the fixture's top-level blocks.
+#
+# This used to carry a warning: `Cmark::Node`s were thin wrappers over
+# pointers the document owned and freed when it was collected, so letting
+# the document go out of scope while holding its children handed back
+# dangling pointers. Ticket #37 is that hazard, and it is gone -- a
+# `Markdown::Node` is an ordinary Crystal object with no pointer in it, and
+# a block outliving its document is now as safe as any other value. The
+# helper stays because it is convenient, not because it is load-bearing.
 private def with_blocks(&)
   document = Burl::UI::Markdown.parse(FIXTURE)
   yield Burl::UI::Markdown.blocks(document)
@@ -150,5 +152,55 @@ describe Burl::UI::Markdown do
   it "returns an empty block list for empty source" do
     document = Burl::UI::Markdown.parse("")
     Burl::UI::Markdown.blocks(document).should be_empty
+  end
+
+  # --- ticket #37: nothing here points into cmark's heap ---------------
+  #
+  # Both of these would have been meaningless against the old
+  # `Cmark::Node`, which is the point: they assert the property that makes
+  # the crash impossible, not the absence of the crash. A spec cannot
+  # assert "did not segfault" -- a segfault is not a failed expectation,
+  # it is a dead process -- so these assert the two things that are true
+  # only because no C pointer survives `.parse`.
+
+  it "hands back blocks that stay readable after the document is gone" do
+    # The document goes out of scope inside this method, so by the time
+    # the collector has run, the old code's blocks were wrappers over a
+    # tree their document's finalizer had freed. These are Crystal
+    # objects holding Crystal strings, so the collector has nothing to
+    # take away.
+    blocks = with_blocks { |bs| bs }
+    5.times { GC.collect }
+
+    blocks[0].type.heading?.should be_true
+    Burl::UI::Markdown.text(blocks[0]).should eq("Shopping")
+    Burl::UI::Markdown.text(blocks[1]).should eq("A bold claim and an italic one.")
+    Burl::UI::Markdown.code_language(blocks[3]).should eq("crystal")
+  end
+
+  it "survives repeated parses of a large body with collections in between" do
+    # The shape that crashed: a document parsed, walked, and dropped, over
+    # and over, with the collector running while the previous walk's nodes
+    # are still queued for finalization. `ui/bench/body_frame_bench.cr`
+    # did exactly this and could not finish a single run until #37 was
+    # fixed -- 24 of 24 runs died with "Invalid memory access (signal 11)"
+    # inside `GC_invoke_finalizers`, or hung spinning at 100% of a core.
+    source = String.build do |io|
+      200.times do |i|
+        io << "## Section " << i << "\n\nprose with **strong**, *emphasis* and `code`.\n\n"
+        io << "- one\n- two\n\n```crystal\nputs " << i << "\n```\n\n"
+      end
+    end
+
+    headings = 0
+    50.times do |i|
+      document = Burl::UI::Markdown.parse(source)
+      Burl::UI::Markdown.blocks(document).each do |block|
+        headings += 1 if Burl::UI::Markdown.heading?(block)
+        Burl::UI::Markdown.text(block)
+      end
+      GC.collect if i % 5 == 0
+    end
+    headings.should eq(200 * 50)
   end
 end

@@ -193,34 +193,30 @@ module Burl
       # toggling between the two doesn't jump the scroll position around.
       private def markdown_lines(source : String) : Array(StyledLine)
         lines = [] of StyledLine
-        # `document` owns every node reached below it and frees the whole
-        # tree the moment it becomes collectable (markdown.cr says so;
-        # `Cmark::Node#finalize` is where). Nothing escapes this method
-        # but Crystal `String`s, copied into the spans.
+        # `document` is a plain Crystal object tree holding Crystal
+        # `String`s -- no cmark memory reaches this file at all, and none
+        # of it is alive by the time `Markdown.parse` returns (ticket #37;
+        # markdown.cr explains why that is the fix rather than a style).
+        #
+        # This used to end with `raise if document.type.none?`, reading the
+        # document one last time so the collector could not free the C tree
+        # out from under a walk that had stopped referencing it. That was a
+        # real bug and a real fix -- "Invalid memory access (signal 11)"
+        # while simply arrowing onto a markdown note, invisible to a render
+        # harness that draws four frames and exits -- and it is now
+        # impossible by construction rather than by a line somebody has to
+        # remember not to delete.
         document = Markdown.parse(source)
         Markdown.blocks(document).each_with_index do |block, i|
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero?
           append_block(lines, block, 0)
         end
-        # Not decoration, and not defensive programming: `blocks` above
-        # was `document`'s last *use*, which made the whole tree
-        # collectable for the rest of the walk -- and it really was
-        # collected mid-walk, freeing every node still being read. That
-        # is a `#draw` running sixty times a second, so it allocated hard
-        # enough to trigger a GC within seconds: "Invalid memory access
-        # (signal 11)" while simply arrowing onto a markdown note in the
-        # running app. Invisible to the render harness, which draws four
-        # frames and exits. Found by actually driving the binary with
-        # real X11 input, then pinned down by re-running it for 1500
-        # frames. Reading `document` here is what keeps it live across
-        # everything above.
-        raise "burl: markdown document freed mid-walk" if document.type.none?
         lines
       end
 
       # One markdown block, appended to `lines` at `indent` pixels in.
       # Recursive, because lists and block quotes contain blocks.
-      private def append_block(lines : Array(StyledLine), node : Cmark::Node, indent : Int32) : Nil
+      private def append_block(lines : Array(StyledLine), node : Markdown::Node, indent : Int32) : Nil
         size = @settings.font_size
         case
         when Markdown.heading?(node)
@@ -254,7 +250,7 @@ module Burl
       # `indent` and the item's own content is indented past it, so a
       # wrapped second line hangs under the text rather than under the
       # bullet, and a nested list steps in by exactly one marker width.
-      private def append_list(lines : Array(StyledLine), list : Cmark::Node, indent : Int32) : Nil
+      private def append_list(lines : Array(StyledLine), list : Markdown::Node, indent : Int32) : Nil
         size = @settings.font_size
         ordered = Markdown.ordered_list?(list)
         number = {list.list_start.to_i, 1}.max
@@ -299,13 +295,13 @@ module Burl
       # `color` is what unstyled text inherits, which is how a heading's
       # plain words come out heading-coloured while a `**strong**` run
       # inside it still stands out.
-      private def inline_spans(node : Cmark::Node, color : Raylib::Color, size : Int32) : Array(StyledSpan)
+      private def inline_spans(node : Markdown::Node, color : Raylib::Color, size : Int32) : Array(StyledSpan)
         spans = [] of StyledSpan
         append_inline(spans, node, color, size)
         spans
       end
 
-      private def append_inline(spans : Array(StyledSpan), node : Cmark::Node,
+      private def append_inline(spans : Array(StyledSpan), node : Markdown::Node,
                                 color : Raylib::Color, size : Int32) : Nil
         node.children.each do |child|
           case

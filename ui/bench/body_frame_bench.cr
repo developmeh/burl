@@ -49,37 +49,17 @@ require "../src/burl_ui/markdown"
 # this: the body pane is one of several things a frame has to do.
 FRAME_BUDGET_MS = 1000.0 / 60.0
 
-# Every document this benchmark parses, kept alive until it exits.
+# This file used to hold every document it parsed in a global array, as a
+# workaround for ticket #37 -- without it, this program died with
+# "Invalid memory access (signal 11)" inside `GC_invoke_finalizers`, and
+# on this machine it did so on **24 runs out of 24**, not occasionally.
 #
-# **This is not tidiness and it is not a leak: it is a workaround for
-# ticket #37**, and removing it makes this program crash roughly one run
-# in ten with "Invalid memory access (signal 11)" inside
-# `GC_invoke_finalizers`.
-#
-# `Cmark::Node#finalize` (cr-cmark-gfm's `src/cmark/node.cr`) starts with
-# `LibCmark.cmark_node_parent(@node_p)` -- it dereferences the C node to
-# decide whether it owns it. A *child* wrapper (everything
-# `Markdown.blocks`, `Node#children` and `EventIterator` hand back) is a
-# separate Crystal object with its own finalizer, and Boehm's finalizers
-# are unordered: the document's can run first, `cmark_node_free` the
-# whole tree, and leave every child wrapper still queued with a dangling
-# `@node_p`. The next finalizer to run then reads freed memory.
-#
-# `App#markdown_lines`' `raise if document.type.none?` guard is not the
-# same problem and does not cover this one: it keeps the tree alive
-# across the *walk*, and this fires afterwards, whenever the GC gets
-# round to the wrappers the walk produced.
-#
-# Holding the documents means nothing is ever freed and no child wrapper
-# can ever dangle. It costs this process some memory and buys a
-# benchmark that reports a number instead of a stack trace.
-DOCUMENTS = [] of Cmark::Node
-
-def parse_kept(source : String) : Cmark::Node
-  doc = Burl::UI::Markdown.parse(source)
-  DOCUMENTS << doc
-  doc
-end
+# The workaround is gone because the bug is: `Burl::UI::Markdown.parse`
+# no longer hands back a `Cmark::Node`, so there is no C pointer left for
+# a finalizer to dereference and nothing to keep alive. See markdown.cr
+# for the mechanism. Leaving this note here rather than deleting it,
+# because the number below is only meaningful next to the fact that the
+# unfixed version of this benchmark could not finish a run.
 
 # Two sizes, both from ticket #33's own measurements: the demo-seeded
 # file it called 34.7% of a core headless, and the single 60 KB markdown
@@ -153,9 +133,9 @@ SIZES.each do |label, target|
 
   # #33's two halves, separated because they fail differently: the parse
   # is cmark and libc malloc, the walk is Crystal allocation and GC.
-  parse_ms = bench(50) { parse_kept(source) }
+  parse_ms = bench(50) { Burl::UI::Markdown.parse(source) }
   walk_ms = bench(50) do
-    doc = parse_kept(source)
+    doc = Burl::UI::Markdown.parse(source)
     total = 0
     Burl::UI::Markdown.blocks(doc).each { |b| total += Burl::UI::Markdown.text(b).size }
     total
@@ -184,7 +164,7 @@ SIZES.each do |label, target|
     text_memo.get(editor, nil) { |ls| ls.join('\n') }
     tokens_memo.get(editor, nil) { |ls| Burl::UI::BodyTokens.for_lines(ls) }
     struct_memo.get(editor, 0) do
-      parse_kept(source)
+      Burl::UI::Markdown.parse(source)
       0
     end
   end
