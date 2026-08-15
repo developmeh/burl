@@ -1,0 +1,262 @@
+require "./spec_helper"
+
+# The schema as it shipped before this migration existed, read at compile
+# time so the spec binary carries it the same way `Database::SCHEMA_SQL`
+# carries the current one — a spec that read it off disk at runtime would
+# pass or fail depending on where it was run from.
+SCHEMA_V0_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v0.sql") }}
+
+# A `.burl` on the old schema with something of every kind in it: notes in
+# a tree, both directions of `links`, a small `sqlar` attachment, a large
+# chunked one across `files`/`file_chunks`/`note_files`, and a `shortcut`.
+#
+# Four of those five tables reference `notes(id)` with `ON DELETE CASCADE`,
+# which is precisely why the fixture has to contain them: the migration
+# drops and recreates `notes`, and the single most likely way to get this
+# wrong is to do that with foreign keys enabled and cascade the user's
+# entire attachment set into nothing. A fixture with only notes in it
+# would pass a broken migration.
+private def with_v0_db(&)
+  path = File.tempname("burl-spec-v0", ".burl")
+  replay_sql_script(SCHEMA_V0_SQL, into: path)
+
+  db = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?foreign_keys=1")
+  begin
+    # Sibling order is deliberately *not* id order: `Welcome` (id 1) sorts
+    # after `Preface` (id 5) at the root, and `Later` (id 3) after `Sooner`
+    # (id 4) under it. A migration that assigned new keys by rowid would
+    # look perfectly fine on a fixture whose two orders agreed.
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (1, NULL, 2.0, 'Welcome', 'Start here, see [[Sooner]].')"
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (5, NULL, 1.0, 'Preface', 'Read me first.')"
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (3, 1, 2.0, 'Later', 'A note about pelicans.')"
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (4, 1, 1.0, 'Sooner', 'A note about herons.', 'plain')"
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, rich_spans) VALUES (2, 4, 1.0, 'Styled', 'Bold words here.', 'richtext', '[{\"from\":0,\"to\":4,\"bold\":true}]')"
+
+    db.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (1, 4, 'ref')"
+    db.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (3, 1, 'tag')"
+
+    db.exec "INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data) " \
+            "VALUES ('notes/3/plan.txt', 3, 'plan.txt', 'text/plain', 5, X'68656c6c6f')"
+
+    db.exec "INSERT INTO files (id, content_hash, name_hint, mime, size_raw, size_stored, codec) " \
+            "VALUES (7, 'abc123', 'big.bin', 'application/octet-stream', 6, 6, 'stored')"
+    db.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (7, 0, X'010203')"
+    db.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (7, 1, X'040506')"
+    db.exec "INSERT INTO note_files (note_id, file_id) VALUES (4, 7)"
+
+    db.exec "INSERT INTO shortcuts (id, note_id, filename, external_path) " \
+            "VALUES (1, 2, 'talk.pdf', '/home/you/Documents/talk.pdf')"
+  ensure
+    db.close
+  end
+
+  begin
+    yield path
+  ensure
+    File.delete(path) if File.exists?(path)
+  end
+end
+
+# Comments and quoting differ between a table SQLite stored from
+# schema.sql and one it stored from the migration's own DDL (the rename in
+# step 7 leaves the name quoted), and neither difference means anything.
+# Everything else does.
+private def normalize_sql(sql : String?) : String?
+  return nil unless sql
+  sql.lines.map { |line| line.sub(/--.*$/, "") }.join(" ").gsub(/\s+/, " ").gsub('"', "").strip
+end
+
+private def schema_of(db : DB::Database) : Array({String, String, String?})
+  rows = [] of {String, String, String?}
+  db.query("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name") do |rs|
+    rs.each { rows << {rs.read(String), rs.read(String), normalize_sql(rs.read(String?))} }
+  end
+  rows
+end
+
+private def scalar_i(db : DB::Database, sql : String) : Int64
+  db.scalar(sql).as(Int64)
+end
+
+describe Burl::Migrate do
+  it "carries a 0.x database forward with every row intact" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+
+        # --- the notes themselves, ids and timestamps untouched
+        all = notes.all.sort_by(&.id)
+        all.map(&.id).should eq([1_i64, 2, 3, 4, 5])
+        all.map(&.title).should eq(["Welcome", "Styled", "Later", "Sooner", "Preface"])
+        notes.find(3_i64).not_nil!.body.should eq("A note about pelicans.")
+        notes.find(4_i64).not_nil!.format.should eq("plain")
+        notes.find(2_i64).not_nil!.rich_spans.should eq("[{\"from\":0,\"to\":4,\"bold\":true}]")
+
+        # --- sibling order, in its original sequence rather than by id
+        notes.children(nil).map(&.title).should eq(["Preface", "Welcome"])
+        notes.children(1_i64).map(&.title).should eq(["Sooner", "Later"])
+
+        # --- links, both directions and both kinds
+        scalar_i(db.db, "SELECT COUNT(*) FROM links").should eq(2)
+        notes.backlinks(4_i64).map(&.id).should eq([1_i64])
+        notes.tagged_with(1_i64).map(&.id).should eq([3_i64])
+
+        # --- the small attachment, whose primary key encodes a note id
+        scalar_i(db.db, "SELECT COUNT(*) FROM sqlar WHERE name = 'notes/3/plan.txt'").should eq(1)
+        db.db.scalar("SELECT data FROM sqlar WHERE note_id = 3").as(Bytes).should eq("hello".to_slice)
+
+        # --- the chunked one, all three tables of it
+        scalar_i(db.db, "SELECT COUNT(*) FROM files").should eq(1)
+        scalar_i(db.db, "SELECT COUNT(*) FROM file_chunks").should eq(2)
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_files").should eq(1)
+
+        # --- and the one with no blob at all
+        scalar_i(db.db, "SELECT COUNT(*) FROM shortcuts").should eq(1)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "gives every note a distinct 32-hex stable id" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        ids = Burl::Notes.new(db.db).all.map(&.stable_id)
+        ids.size.should eq(5)
+        ids.uniq.size.should eq(5)
+        ids.each do |id|
+          id.size.should eq(32)
+          id.should match(/\A[0-9a-f]{32}\z/)
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "leaves the full-text index answering queries" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        # The index is explicitly rebuilt at the end of the migration.
+        # Both halves of what it indexes are checked: a word only in a
+        # body, and a word only in a title.
+        notes.search("pelicans").map(&.id).should eq([3_i64])
+        notes.search("Preface").map(&.id).should eq([5_i64])
+        # And it is still *live* — a rebuild that left the triggers off
+        # would satisfy the two lines above and silently stop indexing.
+        notes.set_body(5_i64, "Now mentioning cormorants.")
+        notes.search("cormorants").map(&.id).should eq([5_i64])
+        notes.search("Read").should be_empty
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "leaves the migrated keys usable by the ordinary insert path" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        siblings = notes.children(1_i64)
+        between = notes.sort_key_between(siblings[0].sort_key, siblings[1].sort_key)
+        notes.create(1_i64, "Wedged in", sort_key: between)
+        notes.children(1_i64).map(&.title).should eq(["Sooner", "Wedged in", "Later"])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "leaves ON DELETE CASCADE working, which the rebuild had to turn off" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        # Note 4 owns a chunked attachment and has a child (2) which owns
+        # a shortcut. Deleting it should take all of that with it — the
+        # foreign keys were re-declared by the migration's own DDL and
+        # re-enabled on the connection, and neither is visible until
+        # something actually deletes.
+        Burl::Notes.new(db.db).delete(4_i64)
+        scalar_i(db.db, "SELECT COUNT(*) FROM notes").should eq(3)
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_files").should eq(0)
+        scalar_i(db.db, "SELECT COUNT(*) FROM shortcuts").should eq(0)
+        # `note_files_gc_delete` fires on the cascade too, which is what
+        # takes the blob itself.
+        scalar_i(db.db, "SELECT COUNT(*) FROM files").should eq(0)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "lands on exactly the schema a fresh database has" do
+    with_v0_db do |path|
+      migrated = Burl::Database.open(path)
+      begin
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            # This is the drift guard. `Burl::Migrate` writes the version-1
+            # `notes` DDL out literally, because a migration has to keep
+            # producing version 1 even after schema.sql moves on — and a
+            # literal copy is exactly the kind of thing that rots. If the
+            # two ever disagree, this fails instead of a user's file.
+            schema_of(migrated.db).should eq(schema_of(fresh.db))
+            scalar_i(migrated.db, "PRAGMA user_version").should eq(1)
+            scalar_i(fresh.db, "PRAGMA user_version").should eq(1)
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        migrated.close
+      end
+    end
+  end
+
+  it "is a no-op the second time, and on a database created current" do
+    with_v0_db do |path|
+      first = Burl::Database.open(path)
+      before = Burl::Notes.new(first.db).all.map { |n| {n.id, n.stable_id, n.sort_key} }.sort_by(&.[0])
+      first.close
+
+      second = Burl::Database.open(path)
+      begin
+        after = Burl::Notes.new(second.db).all.map { |n| {n.id, n.stable_id, n.sort_key} }.sort_by(&.[0])
+        # Stable ids are generated, so a second migration pass would be
+        # visible here as new ones — which is the failure that matters,
+        # since every `[[Text::id]]` link written between the two opens
+        # would have been silently orphaned.
+        after.should eq(before)
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+
+    with_test_db do |db|
+      Burl::Migrate.run(db.db).should be_false
+    end
+  end
+
+  it "leaves the file a valid polyglot, not a bare SQLite database" do
+    with_v0_db do |path|
+      # A migration is a write, and ADR-0011's iron rule is that any write
+      # which grows the database clobbers the ZIP lean tail. `Database.open`
+      # saves after migrating for exactly this reason; without it the file
+      # would open fine forever and `unzip` would hand back nothing.
+      db = Burl::Database.open(path)
+      db.close
+      bytes = File.read(path).to_slice
+      String.new(bytes[0, 15]).should eq("SQLite format 3")
+      # The lean tail's end-of-central-directory record.
+      bytes.size.should be > 22
+      String.new(bytes[bytes.size - 22, 4]).should eq("PK\x05\x06")
+    end
+  end
+end

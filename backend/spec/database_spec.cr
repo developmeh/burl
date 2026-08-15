@@ -32,7 +32,10 @@ describe Burl::Database do
         notes = Burl::Notes.new(db.db)
         notes.count.should eq(0)
         root = notes.create(nil, "First note")
-        root.sort_key.should eq(1.0)
+        root.sort_key.should_not be_empty
+        # An in-memory database is created from schema.sql like any
+        # other, so it is stamped current and never migrated.
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         notes.count.should eq(1)
         notes.all.map(&.title).should eq(["First note"])
       ensure

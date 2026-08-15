@@ -1,14 +1,28 @@
 require "./spec_helper"
 
 describe Burl::Notes do
-  it "creates a root note, appending sort_key 1.0 when none exists" do
+  it "creates a root note with an opening sort_key and an identity of its own" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Root")
       note.parent_id.should be_nil
-      note.sort_key.should eq(1.0)
       note.title.should eq("Root")
       note.body.should eq("")
+      # Read straight back out of `RETURNING` — the place the old REAL
+      # `sort_key` needed an explicit `CAST` to come back with the right
+      # type at all.
+      note.sort_key.should_not be_empty
+      note.stable_id.should match(/\A[0-9a-f]{32}\z/)
+      notes.find(note.id).not_nil!.sort_key.should eq(note.sort_key)
+      notes.find(note.id).not_nil!.stable_id.should eq(note.stable_id)
+    end
+  end
+
+  it "gives every note a distinct stable id, which the rowid cannot be" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      ids = (1..10).map { |i| notes.create(nil, "n#{i}").stable_id }
+      ids.uniq.size.should eq(10)
     end
   end
 
@@ -18,27 +32,30 @@ describe Burl::Notes do
       root = notes.create(nil, "Root")
       a = notes.create(root.id, "A")
       b = notes.create(root.id, "B")
-      a.sort_key.should eq(1.0)
-      b.sort_key.should eq(2.0)
+      a.sort_key.should be < b.sort_key
 
       other_root = notes.create(nil, "Other root")
-      other_root.sort_key.should eq(2.0) # root notes (parent_id nil) are one sibling group too
+      # Root notes (parent_id nil) are one sibling group too.
+      other_root.sort_key.should be > root.sort_key
+      notes.children(nil).map(&.title).should eq(["Root", "Other root"])
     end
   end
 
-  it "computes a midpoint sort_key to insert between two siblings" do
+  it "computes a sort_key strictly between two siblings" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      a = notes.create(root.id, "A", sort_key: 1.0)
-      b = notes.create(root.id, "B", sort_key: 2.0)
+      a = notes.create(root.id, "A")
+      b = notes.create(root.id, "B")
       mid = notes.sort_key_between(a.sort_key, b.sort_key)
       inserted = notes.create(root.id, "Between", sort_key: mid)
-      inserted.sort_key.should eq(1.5)
+      inserted.sort_key.should be > a.sort_key
+      inserted.sort_key.should be < b.sort_key
+      notes.children(root.id).map(&.title).should eq(["A", "Between", "B"])
 
-      notes.sort_key_between(nil, a.sort_key).should eq(0.0)
-      notes.sort_key_between(b.sort_key, nil).should eq(3.0)
-      notes.sort_key_between(nil, nil).should eq(1.0)
+      notes.sort_key_between(nil, a.sort_key).should be < a.sort_key
+      notes.sort_key_between(b.sort_key, nil).should be > b.sort_key
+      notes.sort_key_between(nil, nil).should_not be_empty
     end
   end
 
@@ -69,8 +86,8 @@ describe Burl::Notes do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       root = notes.create(nil, "Root")
-      b = notes.create(root.id, "B", sort_key: 2.0)
-      a = notes.create(root.id, "A", sort_key: 1.0)
+      b = notes.create(root.id, "B")
+      a = notes.create(root.id, "A", sort_key: notes.sort_key_between(nil, b.sort_key))
       grandchild = notes.create(a.id, "Grandchild")
 
       notes.children(root.id).map(&.id).should eq([a.id, b.id])
@@ -85,11 +102,12 @@ describe Burl::Notes do
       b = notes.create(nil, "B")
       child = notes.create(a.id, "Child")
 
-      notes.move(child.id, b.id, 5.0)
+      key = notes.next_sort_key(b.id)
+      notes.move(child.id, b.id, key)
 
       moved = notes.all.find! { |n| n.id == child.id }
       moved.parent_id.should eq(b.id)
-      moved.sort_key.should eq(5.0)
+      moved.sort_key.should eq(key)
     end
   end
 
@@ -100,8 +118,8 @@ describe Burl::Notes do
       child = notes.create(root.id, "Child")
       grandchild = notes.create(child.id, "Grandchild")
 
-      expect_raises(Burl::Notes::CycleError) { notes.move(root.id, grandchild.id, 1.0) }
-      expect_raises(Burl::Notes::CycleError) { notes.move(root.id, root.id, 1.0) }
+      expect_raises(Burl::Notes::CycleError) { notes.move(root.id, grandchild.id, notes.next_sort_key(grandchild.id)) }
+      expect_raises(Burl::Notes::CycleError) { notes.move(root.id, root.id, notes.next_sort_key(root.id)) }
 
       # Rejected moves must not have partially applied.
       unchanged = notes.all.find! { |n| n.id == root.id }
@@ -115,7 +133,7 @@ describe Burl::Notes do
       root = notes.create(nil, "Root")
       child = notes.create(root.id, "Child")
 
-      notes.move(child.id, nil, 9.0)
+      notes.move(child.id, nil, notes.next_sort_key(nil))
 
       moved = notes.all.find! { |n| n.id == child.id }
       moved.parent_id.should be_nil
@@ -172,8 +190,15 @@ describe Burl::Notes do
       restored_child = notes.all.find! { |n| n.id == child.id }
       restored_child.parent_id.should eq(root.id)
       restored_child.body.should eq("child body")
+      # The identity has to come back *as it was*. A restore that minted
+      # a new `stable_id` would give the text back and quietly orphan
+      # every `[[Text::id]]` link pointing at this note — an undo that
+      # loses relationships instead of restoring them.
+      restored_child.stable_id.should eq(child.stable_id)
+      restored_child.sort_key.should eq(child.sort_key)
       restored_grandchild = notes.all.find! { |n| n.id == grandchild.id }
       restored_grandchild.parent_id.should eq(child.id)
+      restored_grandchild.stable_id.should eq(grandchild.stable_id)
     end
   end
 

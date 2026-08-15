@@ -145,17 +145,61 @@ RICHTEXT_DEMO_SPANS = <<-JSON
    {"from":38,"to":44,"color":[0,121,241]}]
   JSON
 
+# The device this fixture pretends to have been written on.
+#
+# A literal rather than `Burl::DeviceId.current`, and that is the whole
+# point of it: `sort_key` carries a six-character suffix derived from the
+# writing device, so seeding with the *real* device id would give this
+# fixture different bytes on every machine. Every golden render's footer
+# shows the `.burl`'s size in KB, so "different bytes" means "goldens that
+# only reproduce on the machine that recorded them".
+#
+# `stable_id`s are literal for the same reason and one more: they are
+# random by construction, so a generated one would move the file size on
+# every single run, not merely between machines.
+DEMO_DEVICE_ID = "burl-demo-fixture"
+
+# Sibling keys, in the order the tree draws them. Two roots (1, 6), two
+# children of Welcome (2, 3), two children of Examples (4, 5) — so three
+# independent sibling groups, each needing only a first and a second key.
+#
+# `V` and `W` are what `Burl::SortKey` produces for "the first note in an
+# empty group" and "one past it": the middle digit of the alphabet, then
+# the next one along. `demo_seed_spec.cr` asserts these are exactly what
+# the generator would return, so a change to the encoding fails a spec
+# instead of quietly reordering the demo tree.
+DEMO_SORT_KEY_FIRST  = "V" + Burl::SortKey.suffix_for(DEMO_DEVICE_ID)
+DEMO_SORT_KEY_SECOND = "W" + Burl::SortKey.suffix_for(DEMO_DEVICE_ID)
+
+# Fixed identities for the six demo notes (ADR-0016 part 1): 32 lowercase
+# hex characters each, the same rendering `Notes.new_stable_id` produces.
+# Hand-written, sequential and obviously fake, because a fixture's
+# identity should be recognisable in a debugger.
+DEMO_STABLE_IDS = {
+  1 => "0de00000000000000000000000000001",
+  2 => "0de00000000000000000000000000002",
+  3 => "0de00000000000000000000000000003",
+  4 => "0de00000000000000000000000000004",
+  5 => "0de00000000000000000000000000005",
+  6 => "0de00000000000000000000000000006",
+}
+
 def seed_demo(db : Burl::Database)
   sql = db.db
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (1, NULL, 1.0, 'Welcome', 'Start here.')"
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (2, 1, 1.0, 'Getting started', 'D2 tree spike.')"
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (3, 1, 2.0, 'Examples', '')"
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (4, 3, 1.0, 'A nested note', :body, 'markdown')",
-    MARKDOWN_DEMO_BODY
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, rich_spans) VALUES (5, 3, 2.0, 'Another one', :body, 'richtext', :spans)",
-    RICHTEXT_DEMO_BODY, RICHTEXT_DEMO_SPANS
-  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (6, NULL, 2.0, 'Second root note', :body, 'todotxt')",
-    TODOTXT_DEMO_BODY
+  first = DEMO_SORT_KEY_FIRST
+  second = DEMO_SORT_KEY_SECOND
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, stable_id) VALUES (1, NULL, :key, 'Welcome', 'Start here.', :stable_id)",
+    first, DEMO_STABLE_IDS[1]
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, stable_id) VALUES (2, 1, :key, 'Getting started', 'D2 tree spike.', :stable_id)",
+    first, DEMO_STABLE_IDS[2]
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, stable_id) VALUES (3, 1, :key, 'Examples', '', :stable_id)",
+    second, DEMO_STABLE_IDS[3]
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, stable_id) VALUES (4, 3, :key, 'A nested note', :body, 'markdown', :stable_id)",
+    first, MARKDOWN_DEMO_BODY, DEMO_STABLE_IDS[4]
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, rich_spans, stable_id) VALUES (5, 3, :key, 'Another one', :body, 'richtext', :spans, :stable_id)",
+    second, RICHTEXT_DEMO_BODY, RICHTEXT_DEMO_SPANS, DEMO_STABLE_IDS[5]
+  sql.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, stable_id) VALUES (6, NULL, :key, 'Second root note', :body, 'todotxt', :stable_id)",
+    second, TODOTXT_DEMO_BODY, DEMO_STABLE_IDS[6]
 
   # The two `ref` links into `Getting started` (id 2) come out of the
   # bodies above now, not out of literal INSERTs (D7, ticket #1). That

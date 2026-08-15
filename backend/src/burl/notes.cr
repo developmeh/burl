@@ -1,5 +1,8 @@
+require "uuid"
 require "./note"
 require "./wiki_links"
+require "./sort_key"
+require "./device_id"
 
 module Burl
   # The traversal/search interface ADR-0006 calls for
@@ -20,52 +23,68 @@ module Burl
       end
     end
 
-    def initialize(@db : DB::Database)
+    # `device_id` is a constructor parameter rather than a lookup inside
+    # the two key helpers so a spec can hold two `Notes` over one database
+    # and have them behave as two machines — which is the only way to
+    # prove ticket #44's convergence claim without two machines. Nothing
+    # in the app passes it; `Burl::DeviceId.current` is the answer
+    # everywhere real.
+    def initialize(@db : DB::Database, @device_id : String = DeviceId.current)
     end
 
-    # `sort_key` for a new last child of `parent_id` (root when nil):
-    # one past the current maximum, or 1.0 for a first child --
-    # docs/design/0002-schema.md's "insert between two siblings is
-    # (before + after) / 2" convention, applied at the open end.
-    def next_sort_key(parent_id : Int64?) : Float64
-      max = @db.scalar(<<-SQL, parent_id).as(Float64?)
+    # `sort_key` for a new last child of `parent_id` (root when nil): a
+    # fractional key just past the current maximum, or an opening key for
+    # a first child.
+    #
+    # `MAX(sort_key)` over a TEXT column is the maximum under BINARY
+    # collation, which is the same order `#children`'s `ORDER BY` uses —
+    # the whole point of the encoding is that there is only ever one
+    # order and SQL already knows it.
+    def next_sort_key(parent_id : Int64?) : String
+      max = @db.scalar(<<-SQL, parent_id).as(String?)
         SELECT MAX(sort_key) FROM notes WHERE parent_id IS :parent_id
         SQL
-      max ? max + 1.0 : 1.0
+      SortKey.key_between(max, nil, @device_id)
     end
 
-    # Midpoint `sort_key` to insert between two siblings, per
-    # docs/design/0002-schema.md. Either bound may be nil for "insert at
-    # the start" / "insert at the end" of the sibling list.
-    def sort_key_between(before : Float64?, after : Float64?) : Float64
-      case {before, after}
-      when {Nil, Nil}    then 1.0
-      when {Nil, Float64} then after.as(Float64) - 1.0
-      when {Float64, Nil} then before.as(Float64) + 1.0
-      else
-        (before.as(Float64) + after.as(Float64)) / 2.0
-      end
-    end
-
-    # `RETURNING`'s columns, `sort_key` cast explicitly -- crystal-sqlite3's
-    # `sqlite3_column_type()` reports a whole-number value straight out of
-    # `RETURNING` as `SQLITE_INTEGER` even on a `REAL`-affinity column,
-    # blowing up `Note.from_result_set`'s `rs.read(Float64)` with a
-    # `ColumnTypeMismatchError`. Found by running `create`, not by reading
-    # it: a plain `SELECT` *after* the row is committed reads back as
-    # `Float64` correctly (verified directly against the driver), so this
-    # is specifically a `RETURNING`-in-the-same-statement quirk, the same
-    # "found by running it" shape as the `ESCAPE '\'` and named-parameter
-    # gotchas in `backend/db/queries.sql`'s header. `CAST` forces a real
-    # type conversion rather than handing back the optimized-for-storage
-    # raw value, so it reports `FLOAT` like it should.
+    # A `sort_key` strictly between two siblings' keys. Either bound may
+    # be nil for "insert at the start" / "insert at the end" of the
+    # sibling list, and both may be, for the first note in an empty group.
     #
-    # The column list is `notes`' own physical order, which
-    # `Note.from_result_set` reads positionally -- `format` is last here
-    # because schema.sql appends it last, deliberately (see the comment on
-    # that column).
-    RETURNING_NOTE = "RETURNING id, parent_id, CAST(sort_key AS REAL) AS sort_key, " \
-                     "title, body, icon, created_at, updated_at, format, rich_spans"
+    # Unlike the REAL midpoint this replaced, the result is never a
+    # midpoint of anything: it is the shortest string the encoding can put
+    # in the gap, plus this device's suffix. Two devices calling this with
+    # the same neighbours get two different keys, both inside the gap, in
+    # an order both of them compute the same way — see `Burl::SortKey`.
+    def sort_key_between(before : String?, after : String?) : String
+      SortKey.key_between(before, after, @device_id)
+    end
+
+    # A fresh `notes.stable_id`: 32 lowercase hex characters, no dashes.
+    #
+    # UUIDv7, so ids generated on one device sort by creation time, which
+    # costs nothing here and is free ordering information for anything
+    # downstream. The **rendering** is the part that is load-bearing and
+    # not negotiable: the same 32-hex string goes in this column, in a
+    # `[[Text::id]]` link's id half, and into a content hash, and a dashed
+    # form in any one of those three would be a different identifier for
+    # the same note.
+    def self.new_stable_id : String
+      UUID.v7.hexstring
+    end
+
+    # `RETURNING`'s columns, in `notes`' own physical order, which
+    # `Note.from_result_set` reads positionally -- `format`, `rich_spans`
+    # and `stable_id` are last here because schema.sql appends them last,
+    # deliberately (see the comments on those columns).
+    #
+    # `sort_key` used to be wrapped in `CAST(... AS REAL)` here, to work
+    # around crystal-sqlite3 reporting a whole-number REAL straight out of
+    # `RETURNING` as `SQLITE_INTEGER`. That went with the column's type:
+    # a TEXT fractional key has no such ambiguity, and `#create`'s spec
+    # reads one straight back out of `RETURNING` to say so.
+    RETURNING_NOTE = "RETURNING id, parent_id, sort_key, " \
+                     "title, body, icon, created_at, updated_at, format, rich_spans, stable_id"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -74,13 +93,19 @@ module Burl
     # instead. Returns the full row via `RETURNING`, populated with the
     # schema's own `created_at`/`updated_at` defaults rather than
     # recomputing them client-side.
+    #
+    # `stable_id` is generated here and is not a parameter: a note's
+    # identity is made once, when the note is, and the only caller that
+    # legitimately supplies one is `#restore`, which has its own method
+    # because it is putting a note *back* rather than making one.
     def create(parent_id : Int64?, title : String, body : String = "",
-               icon : String? = nil, sort_key : Float64? = nil,
+               icon : String? = nil, sort_key : String? = nil,
                format : String = "markdown") : Note
       key = sort_key || next_sort_key(parent_id)
-      note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (parent_id, sort_key, title, body, icon, format)
-        VALUES (:parent_id, :sort_key, :title, :body, :icon, :format)
+      stable_id = Notes.new_stable_id
+      note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id)
+        VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id)
         #{RETURNING_NOTE}
         SQL
       # Both directions of D7, and both are real here: a note can be
@@ -109,10 +134,17 @@ module Burl
     # nobody restoring a note wants *different* styling than it had, and
     # leaving it out would silently strip a richtext note's formatting on
     # undo while giving its text back intact -- the worst of both.
+    #
+    # `stable_id` rides along for the third time and for the strongest
+    # version of the same reason: a restored note that came back with a
+    # *new* identity would be a different note to every `[[Text::id]]`
+    # link pointing at it and to every content hash over it, so an undo
+    # would silently break exactly the relationships ADR-0016 part 1
+    # exists to make survivable.
     def restore(note : Note, format : String = note.format) : Note
-      restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans)
-        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans)
+      restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
+        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id)
         #{RETURNING_NOTE}
         SQL
       # Undoing a delete has to give back the *edges* too, and both
@@ -189,7 +221,7 @@ module Burl
     # itself or one of its own descendants -- `would_cycle?` only needs
     # calling when there's an actual new parent to check; moving to root
     # (`new_parent_id` nil) can never cycle.
-    def move(id : Int64, new_parent_id : Int64?, sort_key : Float64) : Nil
+    def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
       if new_parent_id && would_cycle?(id, new_parent_id)
         raise CycleError.new(id, new_parent_id)
       end

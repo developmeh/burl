@@ -1,0 +1,313 @@
+require "db"
+require "./sort_key"
+require "./device_id"
+require "./notes"
+
+module Burl
+  # Forward-only schema migration, keyed on `PRAGMA user_version` and run
+  # from `Database.open`.
+  #
+  # burl is going to a new major version and backwards compatibility with
+  # 0.x *behaviour* is explicitly not required — but a `.burl` on somebody's
+  # disk holds their notes, and the file is the whole product (ADR-0010:
+  # one portable file you can mail to somebody). So the schema changes and
+  # the data comes with it.
+  #
+  # ## Where the version lives
+  #
+  # In the database header, written by the last line of schema.sql. A
+  # database created from that file is stamped current and never migrated;
+  # a `.burl` written before the version existed reads 0, which is
+  # SQLite's default and therefore also what every pre-existing file
+  # already says without anybody having planned for it.
+  #
+  # The version is read **inside** the write transaction, not before it.
+  # burl and `burl-mcp` can open the same file at the same moment
+  # (ADR-0015), and two processes that both read "0" outside a transaction
+  # would both try to rebuild the same table — the second one dropping the
+  # table the first had just finished writing. `BEGIN IMMEDIATE` takes the
+  # write lock first, so the loser of that race reads 1 and does nothing.
+  module Migrate
+    class Error < Exception
+    end
+
+    # The version schema.sql stamps. Bump both together, and add a step
+    # below in the same commit.
+    CURRENT_VERSION = 1
+
+    V1_INSERT = <<-SQL
+      INSERT INTO notes_new
+          (id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+           format, rich_spans, stable_id)
+      VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :created_at,
+              :updated_at, :format, :rich_spans, :stable_id)
+      SQL
+
+    # Brings `db` up to `CURRENT_VERSION`, returning true if anything was
+    # actually rewritten — `Database.open` uses that to decide whether the
+    # ZIP lean tail needs rebuilding, since a migration is a write and
+    # ADR-0011's iron rule is that any write that grows the database
+    # clobbers the tail.
+    def self.run(db : DB::Database, device : String = DeviceId.current) : Bool
+      migrated = false
+      db.using_connection do |conn|
+        # `PRAGMA foreign_keys` is a no-op inside a transaction, so this
+        # has to happen before `BEGIN` — and it has to happen at all,
+        # because step 6 below drops `notes`, which is the target of
+        # `ON DELETE CASCADE` from `links`, `sqlar`, `note_files` and
+        # `shortcuts`. With foreign keys on, that one statement would take
+        # every link and every attachment in the file with it. That is not
+        # a hypothetical: flipping this one word to ON fails five of
+        # `migrate_spec.cr`'s eight examples, which is how it was checked
+        # rather than assumed.
+        conn.exec "PRAGMA foreign_keys = OFF"
+        begin
+          conn.exec "BEGIN IMMEDIATE"
+          begin
+            version = conn.scalar("PRAGMA user_version").as(Int64)
+            if version < 1 && !stable_id_column?(conn)
+              to_v1(conn, device)
+              migrated = true
+            end
+            conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
+            # Step 10 of SQLite's procedure, and it earns its place here
+            # rather than being ceremony: foreign keys were off for the
+            # whole rebuild, so nothing checked them, and this is the only
+            # thing standing between a botched copy and a file whose links
+            # point at rows that are not there.
+            check_foreign_keys(conn)
+            conn.exec "COMMIT"
+          rescue ex
+            begin
+              conn.exec "ROLLBACK"
+            rescue
+              # A failure that already aborted the transaction leaves
+              # nothing to roll back; the original exception is the
+              # interesting one and must not be replaced by this.
+            end
+            raise ex
+          end
+        ensure
+          conn.exec "PRAGMA foreign_keys = ON"
+        end
+      end
+      migrated
+    end
+
+    # A database restored from `Burl::SqlExport`'s output has the current
+    # *schema* but no `user_version`: the export dumps `sqlite_schema`,
+    # which does not carry a header pragma. Without this check the
+    # migration below would happily try to add a `stable_id` column to a
+    # table that already has one, and the failure would land on a file
+    # somebody had just recovered.
+    private def self.stable_id_column?(conn : DB::Connection) : Bool
+      conn.scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'stable_id'")
+        .as(Int64) > 0
+    end
+
+    private def self.check_foreign_keys(conn : DB::Connection) : Nil
+      violations = [] of String
+      conn.query("PRAGMA foreign_key_check") do |rs|
+        rs.each { violations << "#{rs.read} row #{rs.read} -> #{rs.read} (fk #{rs.read})" }
+      end
+      return if violations.empty?
+      raise Error.new("migration left dangling references: #{violations.join("; ")}")
+    end
+
+    # 0 -> 1: `sort_key` REAL becomes a `Burl::SortKey` fractional index,
+    # and every note gains a `stable_id` (tickets #44 and #48).
+    #
+    # Both are one table rebuild rather than two, because `sort_key`
+    # changing type inside a `STRICT` table cannot be an `ALTER`. This is
+    # SQLite's documented 12-step ALTER TABLE procedure
+    # (sqlite.org/lang_altertable.html), and the two hazards specific to
+    # *this* schema are called out where they bite:
+    #
+    #   - `notes` is the target of four `ON DELETE CASCADE` foreign keys,
+    #     so step 6's `DROP TABLE` has to happen with `foreign_keys` off
+    #     (handled by the caller, which is where a pragma outside a
+    #     transaction has to live).
+    #   - `notes_fts` is external-content FTS5 with three sync triggers,
+    #     all of them `ON notes`. That means they are dropped along with
+    #     the table in step 6 and recreated in step 8, and — usefully —
+    #     that they do **not** fire during step 5, so `created_at` and
+    #     `updated_at` are copied across untouched rather than being
+    #     rewritten by `notes_set_updated_at`.
+    private def self.to_v1(conn : DB::Connection, device : String) : Nil
+      rows = read_v0_notes(conn)
+      keys = fractional_keys(rows, device)
+
+      # Step 4: the new table. Written out literally rather than sliced
+      # out of `Database::SCHEMA_SQL`, because a migration is a historical
+      # artifact: it has to keep producing *version 1* even after
+      # schema.sql has moved on to version 2. `migrate_spec.cr` compares a
+      # migrated database's `sqlite_schema` against a freshly created
+      # one's, so the two agreeing is checked rather than trusted.
+      conn.exec <<-SQL
+        CREATE TABLE notes_new (
+            id            INTEGER PRIMARY KEY,
+            parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+            sort_key      TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            body          TEXT NOT NULL DEFAULT '',
+            icon          TEXT,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            format        TEXT NOT NULL DEFAULT 'markdown'
+                          CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
+            rich_spans    TEXT,
+            stable_id     TEXT NOT NULL UNIQUE
+        ) STRICT
+        SQL
+
+      # Step 5: the content, with the two new values computed per row.
+      # Ids are preserved exactly — `sqlar.name` is `notes/<id>/<filename>`
+      # under a CHECK constraint, so a renumber here would invalidate
+      # every attachment in the file.
+      rows.each do |row|
+        conn.exec(V1_INSERT,
+          row.id, row.parent_id, keys[row.id], row.title, row.body, row.icon,
+          row.created_at, row.updated_at, row.format, row.rich_spans,
+          Notes.new_stable_id)
+      end
+
+      # Steps 6 and 7. `legacy_alter_table` is what the documented
+      # procedure asks for around the rename, and the reason is that
+      # modern SQLite's `ALTER TABLE ... RENAME` re-parses the whole
+      # schema so it can rewrite references to the renamed table — at this
+      # instant that schema is full of references to a `notes` which no
+      # longer exists (four `REFERENCES notes(id)` clauses and
+      # `notes_fts`'s `content='notes'`). Legacy mode makes the rename
+      # what it says it is, a change of name and nothing else.
+      #
+      # Measured rather than assumed, and the honest answer is narrower
+      # than the rule: SQLite 3.53 completes this rename with legacy mode
+      # *off* too, and `migrate_spec.cr` passes either way. It stays on
+      # because the tolerance is not promised, and because the first
+      # trigger or view that names `notes` from outside the table — which
+      # ADR-0016 part 3's `blocks` table would add — is where a re-parsing
+      # rename stops being harmless.
+      conn.exec "DROP TABLE notes"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE notes_new RENAME TO notes"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+
+      # Step 8: the index and the four triggers that went with the table.
+      conn.exec "CREATE INDEX notes_parent_id_idx ON notes (parent_id)"
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes BEGIN
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+
+      # The index is rebuilt explicitly rather than left alone. Rowids and
+      # text both survived the copy, so in principle the existing index
+      # still describes the new table exactly — but "in principle" is a
+      # bad basis for a search index nobody will look at until it is
+      # wrong, and `notes_fts` spent this whole procedure pointed at a
+      # table that was dropped and recreated underneath it. One rebuild
+      # costs a scan of a few hundred rows.
+      conn.exec "INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"
+    end
+
+    # One row of the pre-migration `notes` table.
+    record V0Note,
+      id : Int64,
+      parent_id : Int64?,
+      sort_key : Float64,
+      title : String,
+      body : String,
+      icon : String?,
+      created_at : String,
+      updated_at : String,
+      format : String,
+      rich_spans : String?
+
+    # Every note, buffered before a single row is written. The whole
+    # rebuild runs on one connection inside one transaction, and reading a
+    # cursor while writing through the same connection is exactly the sort
+    # of thing that works until it does not.
+    #
+    # `CAST(sort_key AS REAL)` for the reason the old
+    # `Notes::RETURNING_NOTE` carried the same cast: crystal-sqlite3 reads
+    # the driver's reported column type, and a whole-number value in a
+    # REAL column can come back reported as an integer.
+    private def self.read_v0_notes(conn : DB::Connection) : Array(V0Note)
+      rows = [] of V0Note
+      conn.query(<<-SQL) do |rs|
+        SELECT id, parent_id, CAST(sort_key AS REAL), title, body, icon,
+               created_at, updated_at, format, rich_spans
+        FROM notes
+        ORDER BY id
+        SQL
+        rs.each do
+          rows << V0Note.new(
+            id: rs.read(Int64),
+            parent_id: rs.read(Int64?),
+            sort_key: rs.read(Float64),
+            title: rs.read(String),
+            body: rs.read(String),
+            icon: rs.read(String?),
+            created_at: rs.read(String),
+            updated_at: rs.read(String),
+            format: rs.read(String),
+            rich_spans: rs.read(String?),
+          )
+        end
+      end
+      rows
+    end
+
+    # New fractional keys for every note, by rowid.
+    #
+    # Sibling groups are rebuilt one at a time in their *existing* order —
+    # the old REAL key, ties broken by id, which is what
+    # `Notes#children`'s `ORDER BY sort_key` produced before this ran (its
+    # tie-break was undefined; id is the one that matches
+    # `#resolve_title`'s "oldest wins" convention elsewhere). Keys are then
+    # assigned by walking `SortKey.after` up from nothing, so the result is
+    # the same short, evenly-spread sequence a fresh database would have
+    # if the notes had been created in that order — not a transcription of
+    # the numbers, which would have carried the old spacing's exhaustion
+    # into the new encoding for no benefit.
+    private def self.fractional_keys(rows : Array(V0Note), device : String) : Hash(Int64, String)
+      keys = {} of Int64 => String
+      groups = rows.group_by(&.parent_id)
+      groups.each_value do |siblings|
+        previous : String? = nil
+        siblings.sort_by! { |row| {row.sort_key, row.id} }
+        siblings.each do |row|
+          key = SortKey.key_between(previous, nil, device)
+          keys[row.id] = key
+          previous = key
+        end
+      end
+      keys
+    end
+  end
+end
