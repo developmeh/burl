@@ -64,6 +64,25 @@ module Burl
       def contains?(pos : Int32) : Bool
         pos >= start && pos <= end_index
       end
+
+      # Is character offset `pos` *on* this link -- half-open, so the
+      # offset one past the final `]` is not.
+      #
+      # The click-shaped question, where `#contains?` is the
+      # caret-shaped one, and the difference is not pedantry. A caret
+      # sits *between* characters and deserves the latitude
+      # `#contains?` gives it; a click names a glyph, and the pixel ->
+      # character step it arrives through
+      # (`App#visual_column_for_pixel`) clamps every pixel past the end
+      # of a line to that line's last column. So a line ending in a
+      # link would answer "yes, this link" for a click anywhere in the
+      # empty half of the pane beside it -- text the user can see is
+      # blank. Following a link from a blank space is worse than not
+      # following it at all, which is why the two questions get two
+      # methods rather than one with an opinion.
+      def covers?(pos : Int32) : Bool
+        pos >= start && pos < end_index
+      end
     end
 
     # Every link in `body`, in the order they appear.
@@ -124,6 +143,14 @@ module Burl
     # Ctrl+Enter follow from here".
     def self.at(body : String, pos : Int32) : Ref?
       extract(body).find(&.contains?(pos))
+    end
+
+    # The link *on* character offset `pos`, or nil -- "what did this
+    # click land on" (ticket #17). The half-open counterpart of `.at`;
+    # see `Ref#covers?` for why a click and a caret are not asking the
+    # same question.
+    def self.on(body : String, pos : Int32) : Ref?
+      extract(body).find(&.covers?(pos))
     end
 
     private def self.parse(inner : String, start : Int32, size : Int32) : Ref?

@@ -1702,13 +1702,26 @@ module Burl
         elsif @mode == Mode::Find && px < @tree_pane_width
           handle_find_click(px, py)
         elsif in_body_pane?(px, py)
-          # Safe to switch mode before positioning only because the body
-          # pane's origin does not depend on the mode -- see
-          # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
-          # that established that, which this ordering would otherwise
-          # reintroduce.
-          @mode = Mode::EditBody
-          position_body_cursor(px, py, extending: false)
+          # Ticket #17's gesture rule, and the one place it is decided:
+          # while the body pane is read-only, a click that lands on a
+          # `[[link]]` follows it instead of taking the caret. Anything
+          # else in the pane -- ordinary text, blank space below the
+          # last line, a link that resolves to nothing -- falls through
+          # to the click this has always been. `#follow_body_link_at?`
+          # (app_body.cr) holds the full reasoning, including why the
+          # editor's own clicks are excluded there rather than here:
+          # `run_script`'s `click:x:y` arrives at this same method in
+          # every mode, so a guard written on this side would let a
+          # scripted click reach an outcome a real one cannot.
+          unless follow_body_link_at?(px, py)
+            # Safe to switch mode before positioning only because the body
+            # pane's origin does not depend on the mode -- see
+            # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
+            # that established that, which this ordering would otherwise
+            # reintroduce.
+            @mode = Mode::EditBody
+            position_body_cursor(px, py, extending: false)
+          end
         else
           handle_tree_click(px, py)
         end
@@ -1949,6 +1962,14 @@ module Burl
           # row that *was* selected. `run_script` runs before the first
           # `#update` (see `ui.cr`), so there is no earlier sync to lean
           # on here.
+          #
+          # The layout goes first, for one step further along the same
+          # argument: a hit test has to resolve against the pane width,
+          # row count and wrap column count the frame this step is
+          # setting up will actually be drawn with, or a scripted click
+          # lands where no real click could. See `#recompute_layout!`,
+          # which is this problem written down.
+          recompute_layout!
           sync_body_to_selection!
           # ...and the two lists `#update` refreshes right after that
           # sync, for exactly the same reason one step down: the CONTEXT
@@ -2162,15 +2183,41 @@ module Burl
       def update : Nil
         @frame += 1
 
+        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         # Recomputed every frame, first, so both this frame's input
-        # handling (hit-testing a click, wrapping the body editor for
-        # Up/Down) and `#draw` use the same numbers -- resizing the OS
-        # window or dragging the divider takes effect on the very next
-        # frame, not with a one-frame lag against whichever one happened
-        # to read a stale value.
+        # handling and `#draw` use the same numbers -- see
+        # `#recompute_layout!`.
+        recompute_layout!
+        update_after_layout
+      end
+
+      # Every layout number the rest of this class reads, recomputed
+      # from the window and the divider.
+      #
+      # Its own method, and called from `#run_script` as well as from
+      # `#update`, because a script step *is* a frame's input as far as
+      # everything downstream is concerned -- and a hit test resolved
+      # against numbers no frame ever had is a scripted gesture that
+      # cannot reach what a real one reaches. That was live, not
+      # theoretical: `@visible_rows` and `@body_wrap_columns` sat at
+      # their declaration defaults (0 and 48) until the first `#update`,
+      # so a scripted `click:x:y` into the body pane resolved against a
+      # one-row-tall pane wrapped at 48 columns while the frame it was
+      # photographing drew nineteen rows wrapped at twenty-seven.
+      # Clicking a `[[link]]` (ticket #17) is the first gesture precise
+      # enough for that to matter, and the caret every earlier body
+      # click placed was landing on the wrong character for the same
+      # reason -- silently, because nothing asserted which character.
+      # `@body_pane_width`'s own "given a real value here" note in
+      # `#initialize` is the same bug, patched one ivar at a time; this
+      # is the general form of that patch.
+      #
+      # Deliberately *not* including `@splitter.update`, which reads the
+      # live mouse: this is the layout that follows from the divider's
+      # position, not the input that moves it.
+      private def recompute_layout! : Nil
         @window_w = Raylib.get_screen_width
         @window_h = Raylib.get_screen_height
-        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         @tree_pane_width = @splitter.position
         @panel_w = @tree_pane_width - 8
         # `content_h`, not `@window_h`: the footer owns the bottom
@@ -2216,7 +2263,15 @@ module Burl
                                avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
                                {(@body_pane_width / avg_char_px).to_i, 1}.max
                              end
+      end
 
+      # The rest of one frame: the selection/body sync, the CONTEXT
+      # column's three queries, the mode's own input handling, and the
+      # two autosave clocks. Split from `#update` only so the layout
+      # above it could become callable on its own (see
+      # `#recompute_layout!`); nothing here is called from anywhere
+      # else, and the pair is still exactly what "one frame" means.
+      private def update_after_layout : Nil
         # The footer's file details, refreshed here with the rest of the
         # per-frame numbers rather than cached and invalidated. Both are
         # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
@@ -2230,8 +2285,17 @@ module Burl
         # The size itself is `#refresh_db_file_size`, which `#reset_to!`
         # calls too -- a database swap changes the answer and cannot wait
         # for this line to come round again.
+        #
+        # Deliberately on *this* side of the layout split (ticket #11
+        # landed it here; ticket #17 made the split underneath it). It
+        # is per-*frame* data, not layout, and `#recompute_layout!` runs
+        # once per scripted step as well as once per frame -- putting a
+        # `COUNT(*)` there would newly run one per script step, a change
+        # neither ticket asked for. `#reset_to!`'s own direct call is
+        # what keeps `db_on_disk?` honest between frames.
         refresh_db_file_size
         @note_count = @notes.count
+
 
         # Once per frame, before any input is dispatched: whatever the
         # tree has selected is what the body pane shows, and the note
@@ -2270,6 +2334,15 @@ module Burl
         else
           update_tree
         end
+
+        # After the mode dispatch, because it describes what a click
+        # *would* do and the mode is what decides that (ticket #17):
+        # the pointer turns into a hand over a link the read-only body
+        # pane would follow, and stays an arrow everywhere else --
+        # including over a dangling one, which a click deliberately
+        # does not follow. See `#update_body_link_cursor`
+        # (app_body.cr).
+        update_body_link_cursor
 
         dt = Raylib.get_frame_time.to_f64
         flush_body! if @body_autosaver.tick(dt)

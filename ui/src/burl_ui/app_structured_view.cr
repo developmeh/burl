@@ -85,11 +85,30 @@ module Burl
       # larger than body text, and `#draw_structured` measures each span
       # to place the next one -- a span that measured at one size and
       # drew at another is the cursor-misalignment bug in miniature.
-      record StyledSpan, text : String, color : Raylib::Color, size : Int32
+      #
+      # `link` is the `[[target]]` this run is part of, or nil for
+      # ordinary text (ticket #17). Carried on the span rather than
+      # inferred from `MD_LINK` at hit-test time because the colour is
+      # ambiguous by design: a real markdown `[text](url)` is drawn in
+      # exactly the same blue, and following *that* would navigate to a
+      # note named after a URL. It also survives the wrap pass, which
+      # splits `[[Getting started]]` into two words on the way to
+      # measuring them -- both halves keep the target, so a click on
+      # either follows the same link even when the wrap put them on
+      # different rows.
+      record StyledSpan, text : String, color : Raylib::Color, size : Int32,
+        link : String? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
       record StyledLine, spans : Array(StyledSpan), indent : Int32
+
+      # One span at the pixel it is drawn at. The structural view's
+      # answer to "where is this actually on screen", produced once per
+      # frame by `#place_structured` and consumed by both the drawing
+      # and the hit test -- see that method for why those two must not
+      # be two computations.
+      record PlacedSpan, span : StyledSpan, x : Int32, y : Int32
 
       # Draws already-laid-out structural lines, virtualised on exactly
       # the plain path's terms: same `@body_scroll`, same
@@ -103,15 +122,69 @@ module Burl
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
         @body_scroll.update(lines.size, body_visible_rows)
+        place_structured(lines).each do |placed|
+          span = placed.span
+          draw_text(span.text, placed.x, placed.y, span.size, span.color)
+          # Recorded at the moment it is drawn, from the same rectangle
+          # the glyphs went into -- `DrawnAttachment`'s contract
+          # (app_attachments.cr), for the same reason: the manifest
+          # reports this as render-harness ground truth, and a link
+          # burl claims to have drawn somewhere it did not is the one
+          # thing a golden cannot say out loud.
+          next unless target = span.link
+          @drawn_body_links << DrawnLink.new(
+            target: target, x: placed.x, y: placed.y,
+            w: measure_text(span.text, span.size), h: ROW_HEIGHT)
+        end
+      end
+
+      # Where every visible structural span sits, in one pass.
+      #
+      # The whole point is that there is exactly one of these. The
+      # drawing walks it and the click hit test (`#structured_link_at`)
+      # walks it, so the pixel a glyph went to and the pixel a click is
+      # resolved against are the same arithmetic rather than two copies
+      # of it -- the rule `App#body_position_at`'s own comment states
+      # for the plain path, which this view had no equivalent of until
+      # a click had to mean something in it.
+      #
+      # Recomputed on demand rather than read back off the last frame,
+      # which is what `DrawnAttachment`'s geometry block gives the same
+      # reason for: `#run_script` replays its steps *before the first
+      # frame*, so a hit test against what a previous draw recorded
+      # would have nothing at all to read and every scripted
+      # `click:x:y` into this pane would silently miss. What is recorded
+      # (`@drawn_body_links`) is the manifest's ground truth; what is
+      # hit-tested is this.
+      private def place_structured(lines : Array(StyledLine)) : Array(PlacedSpan)
+        placed = [] of PlacedSpan
         lines.each_with_index do |line, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
           x = @body_pane_x + line.indent
           line.spans.each do |span|
-            draw_text(span.text, x, y, span.size, span.color)
+            placed << PlacedSpan.new(span, x, y)
             x += measure_text(span.text, span.size)
           end
         end
+        placed
+      end
+
+      # The `[[target]]` under the pixel (`px`, `py`) in the structural
+      # view, or nil (ticket #17).
+      #
+      # A row band rather than a glyph-exact box vertically: rows tile
+      # the pane on the `ROW_HEIGHT` grid the plain path also uses, and
+      # a click between two lines of text belongs to one of them, not
+      # to nothing.
+      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : String?
+        hit = place_structured(lines).find do |placed|
+          next false unless placed.span.link
+          w = measure_text(placed.span.text, placed.span.size)
+          px >= placed.x && px < placed.x + w &&
+            py >= placed.y && py < placed.y + ROW_HEIGHT
+        end
+        hit.try(&.span.link)
       end
 
       # The whole of a markdown body, laid out. A blank line between
@@ -286,7 +359,12 @@ module Burl
         at = 0
         refs.each do |ref|
           spans << StyledSpan.new(text[at...ref.start], color, size) if ref.start > at
-          spans << StyledSpan.new(text[ref.start...ref.end_index], MD_LINK, size)
+          # The one place a span is given a `link` (ticket #17): this is
+          # where `Burl::WikiLinks` -- the one scanner -- has already
+          # said where the link starts and ends, so the span that gets
+          # drawn blue and the span a click can follow are one span,
+          # decided once.
+          spans << StyledSpan.new(text[ref.start...ref.end_index], MD_LINK, size, ref.target)
           at = ref.end_index
         end
         spans << StyledSpan.new(text[at..], color, size) if at < text.size
@@ -374,11 +452,22 @@ module Burl
               x = 0
               pending = false
             elsif pending
-              current << StyledSpan.new(" ", span.color, span.size)
+              # The separating space takes the *following* run's style,
+              # `link` included -- which is what puts the space inside
+              # `[[Getting started]]` back together with both of its
+              # halves in `#coalesce` below. It also means the space
+              # before a link belongs to the link, widening its click
+              # target by one space; that is the same latitude the
+              # colour has always had (this span has been drawn in
+              # `MD_LINK` since D7 -- a space has no ink to show it) and
+              # is worth strictly more than the alternative, which is
+              # two blue runs measured separately and drawn a pixel
+              # apart.
+              current << StyledSpan.new(" ", span.color, span.size, span.link)
               x += gap
               pending = false
             end
-            current << StyledSpan.new(token, span.color, span.size)
+            current << StyledSpan.new(token, span.color, span.size, span.link)
             x += width
           end
         end
@@ -404,8 +493,15 @@ module Burl
         merged = [] of StyledSpan
         spans.each do |span|
           last = merged.last?
-          if last && last.color == span.color && last.size == span.size
-            merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size)
+          # `link` joins colour and size in the key (ticket #17), so
+          # that two *different* links written back to back stay two
+          # spans with two targets rather than merging into one blue
+          # run that could only follow one of them. It splits nothing
+          # that used to merge except that case: every other adjacent
+          # pair sharing a colour shares a link (or shares nil), which
+          # is why no golden moved.
+          if last && last.color == span.color && last.size == span.size && last.link == span.link
+            merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link)
           else
             merged << span
           end

@@ -1,0 +1,17 @@
+# The same click, one renderer over: `A nested note` switched to
+# `plain` so the body pane is showing raw source, and the `[[Getting
+# started]]` the syntax highlighter drew blue is clicked directly
+# (ticket #17).
+#
+# The destination is identical to `link-clicked-in-view`, which is the
+# point of having both -- one rule, two renderers, one outcome. Its
+# `format markdown` is `Getting started`'s own format, not the `plain`
+# the fixture switch left behind on the note that was departed.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+body_text D2 tree spike.
+format markdown
+backlinks A nested note, Second root note
+body_links none

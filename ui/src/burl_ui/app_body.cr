@@ -50,6 +50,73 @@ module Burl
         :plain    => Raylib::DARKGRAY,
       }
 
+      # --- ticket #17: clicking a `[[link]]` ---------------------------
+      #
+      # **The rule: a click follows a link in the read-only body, and
+      # places the caret in the editable one.** In `Mode::EditBody` a
+      # left click means exactly what it has always meant (put the
+      # caret here; Ctrl+click adds a second one), and Ctrl+Enter is
+      # how the caret follows a link. In every mode where the body pane
+      # has no caret, a click that lands on a link follows it, and a
+      # click anywhere else in the pane still enters the editor as
+      # before.
+      #
+      # It is the same condition `#draw_body_pane` already branches on
+      # -- `@mode != Mode::EditBody` -- and that is the argument for it
+      # over inventing a third modifier. There is one condition, not
+      # two: the frame that draws a body you cannot type into is
+      # exactly the frame where blue text is a button, and the frame
+      # that draws a caret is exactly the frame where it is text you
+      # are editing. A user never has to know which rule applies,
+      # because it is the same fact the caret already tells them. A
+      # modifier (Ctrl+click, Alt+click) would have been a second thing
+      # to know *and* would have collided with multi-cursor's Ctrl.
+      #
+      # Both renderers obey it, which is the other half of the ticket:
+      # the structural view hit-tests the spans it laid out
+      # (`#structured_link_at`, app_structured_view.cr) and the source
+      # view hit-tests through the caret arithmetic it already had
+      # (`#source_link_at`) -- and `#body_link_at` picks between them
+      # on the very same dispatch `#draw_body_pane` uses to pick a
+      # renderer, so the view you are looking at is always the view
+      # being hit-tested.
+      #
+      # A **dangling** link is deliberately *not* consumed: it falls
+      # through to the ordinary click, which enters the editor with the
+      # caret in the typo. Navigating is impossible (there is nothing
+      # to navigate to) and swallowing the click would leave a piece of
+      # blue text that answers a click with nothing at all -- where
+      # what the user almost certainly wants, having clicked a link
+      # that goes nowhere, is to fix it. The pointer says so before the
+      # click: `#update_body_link_cursor` shows the hand over a link
+      # that resolves and leaves the arrow over one that does not.
+
+      # One `[[link]]` as it was actually drawn: what it points at, and
+      # the rectangle its glyphs went into.
+      #
+      # The same record-what-you-drew contract `DrawnAttachment`
+      # (app_attachments.cr) and `DrawnRow` (app_draw.cr) keep, for the
+      # same purpose -- `app_manifest.cr` reports it, so a render
+      # scenario can assert that the pixel it clicked is a pixel burl
+      # says it drew a link on. Like both of those, it is *not* what
+      # the hit test reads: a script replays its steps before the first
+      # frame, so a hit test against a previous draw's record would
+      # have nothing to read (see `#place_structured`).
+      record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32
+
+      # Every link the body pane drew this frame, in draw order, from
+      # whichever of the two renderers ran. Declared here with a default
+      # rather than in `app.cr`'s `initialize` -- Crystal accepts that
+      # from any file reopening the class (`@armed_attachment` in
+      # `app_attachments.cr` is the standing precedent) and this belongs
+      # beside the pane that fills it.
+      @drawn_body_links = [] of DrawnLink
+
+      # Whether the pointer is currently showing the "this is a link"
+      # hand, so that `Raylib.set_mouse_cursor` is called on the frames
+      # the answer *changes* rather than sixty times a second.
+      @body_link_cursor = false
+
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no
       # body pane at all, and a click in that empty space must not put
@@ -66,6 +133,118 @@ module Burl
         # bound cost nothing to leave out and now costs a wrong caret.
         !@body_note_id.nil? && px >= @body_pane_x && px < @body_pane_x + @body_pane_width &&
           py >= TEXT_TOP && py < footer_y
+      end
+
+      # The `[[target]]` text under the pixel (`px`, `py`), or nil --
+      # the whole of ticket #17's hit test, both renderers (see the
+      # rule at the top of this file).
+      #
+      # `#structured_body_lines` is the same dispatch `#draw_body_pane`
+      # makes, called from the one method that owns it, so "which
+      # renderer is on screen" and "which renderer is being hit-tested"
+      # cannot become two answers. Its nil is the plain path's yes: a
+      # `plain` note, or a structural result with nothing drawable in
+      # it, falls through to raw source in both places.
+      private def body_link_at(px : Int32, py : Int32) : String?
+        return nil unless in_body_pane?(px, py)
+        if lines = structured_body_lines
+          structured_link_at(lines, px, py)
+        else
+          source_link_at(px, py)
+        end
+      end
+
+      # The source view's half: pixel -> character offset -> link,
+      # reusing the caret arithmetic a click into the editor already
+      # goes through (`#body_position_at`) and the offset conversion
+      # `follow_link_at_caret!` already goes through
+      # (`#body_offset_of`). Nothing here is new geometry, which is the
+      # point -- the blue run was drawn from `Burl::WikiLinks` and is
+      # now hit-tested against `Burl::WikiLinks`, so the coloured text
+      # and the clickable text are the same characters by construction.
+      #
+      # `.on`, not `.at`: see `WikiLinks::Ref#covers?` for why a click
+      # is asked a half-open question and a caret an inclusive one.
+      private def source_link_at(px : Int32, py : Int32) : String?
+        return nil unless pos = body_position_at(px, py)
+        Burl::WikiLinks.on(@body_editor.text, body_offset_of(pos)).try(&.target)
+      end
+
+      # Follows the link under (`px`, `py`), and says whether it did.
+      #
+      # `false` for "nothing here to follow" *and* for a dangling link,
+      # which is what makes the caller fall through to the ordinary
+      # click in both cases -- see the rule at the top of this file for
+      # why a dangling link is not swallowed.
+      #
+      # `#navigate_to!` and nothing else: it is what reveals the
+      # target's ancestors, flushes the body being left, and pushes the
+      # Alt+Left history. A second navigation path here would be a
+      # second set of those to forget.
+      private def follow_body_link_at?(px : Int32, py : Int32) : Bool
+        # The editor owns the caret, so it owns the click -- the whole
+        # of the gesture rule, in one line, in the one place both
+        # renderers and both callers pass through.
+        return false if @mode == Mode::EditBody
+        return false unless target = body_link_at(px, py)
+        return false unless id = @notes.resolve_title(target)
+        navigate_to!(id)
+        true
+      end
+
+      # The pointer's own answer to "is this blue text a button?".
+      #
+      # Called once per frame from `#update`. A hand over a link that
+      # resolves, the ordinary arrow over everything else *including a
+      # dangling one* -- which is what makes the two kinds of blue text
+      # tell themselves apart before the click rather than after it,
+      # and is the only discoverability this feature has that costs no
+      # pixels (a golden cannot photograph a cursor; the X server draws
+      # it).
+      #
+      # `@dangling_links`, not a `#resolve_title` query: that list is
+      # already exactly "targets in this body that resolve to nothing",
+      # recomputed on selection change and body flush precisely so that
+      # nothing has to hit the database per frame (see
+      # `#refresh_dangling_links!`). Case-insensitively, because
+      # resolution is.
+      #
+      # It does cost a second layout pass on the frames the pointer is
+      # inside the body pane -- the same pass `#draw_body_pane` already
+      # runs sixty times a second on the same note-sized body -- and
+      # that is deliberate rather than unnoticed: measured on this
+      # machine's software-GL Xvfb, parking the pointer on a link cost
+      # 38% of one core against 37% with it over the tree. A cache
+      # would have to be invalidated by every edit, undo, format
+      # switch, resize and font-size change, which is the "the one call
+      # site nobody remembered" trade this file's neighbours already
+      # refuse in the same words.
+      private def update_body_link_cursor : Nil
+        # Asked before the hit test, not after, so the frames that
+        # cannot want a hand do not pay for the layout pass either: the
+        # editor owns the click while it has the caret, and an overlay
+        # owns the input while it is up, so in neither case may the
+        # pointer promise a follow that will not happen. Stated as the
+        # two surfaces that float over this pane rather than as a list
+        # of modes that don't, so a mode added later defaults to the
+        # honest answer -- it only has to declare its bounds (or be
+        # Nuklear's) to be excluded.
+        blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
+        target = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        wanted = (hovered = target) ? !dangling_link?(hovered) : false
+        return if wanted == @body_link_cursor
+        @body_link_cursor = wanted
+        Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
+      end
+
+      # Does `target` name nothing, as of the last time the dangling
+      # list was recomputed? Only the cursor asks: the follow path
+      # resolves for real (`Notes#resolve_title`), because a list
+      # refreshed on selection change and flush can be a moment behind
+      # a note created since, and being a moment behind is fine for a
+      # pointer shape and not for a navigation.
+      private def dangling_link?(target : String) : Bool
+        @dangling_links.any? { |d| d.compare(target, case_insensitive: true).zero? }
       end
 
       # Ctrl+click's half of multi-cursor: drop an additional caret
@@ -375,6 +554,12 @@ module Burl
 
       private def draw_body_pane : Nil
         @body_lines = 0
+        # Cleared here rather than in `#draw`, beside the other
+        # drawn-record lists: this pane is the only thing that fills it,
+        # and an early `return` below (no note selected) has to leave
+        # the previous frame's links behind no more than a drawn frame
+        # does.
+        @drawn_body_links.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
         # on the edit mode is what made it a pane nobody could find. The
@@ -422,17 +607,9 @@ module Burl
         # Deriving it from the selection was one more place that had to
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
-        if @mode != Mode::EditBody
-          structured = case @body_format
-                       when "markdown" then markdown_lines(@body_editor.text)
-                       when "todotxt"  then todotxt_lines(@body_editor.text)
-                       when "richtext" then richtext_lines(@body_editor.text)
-                       else                 nil
-                       end
-          if structured && !structured.empty?
-            draw_structured(structured)
-            return
-          end
+        if structured = structured_body_lines
+          draw_structured(structured)
+          return
         end
 
         wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
@@ -487,21 +664,73 @@ module Burl
           # positioned by measuring the segment's own prefix, the
           # identical call the caret above uses, so a coloured run and
           # the caret can never disagree about where a column is.
+          #
+          # The kind rides along as a fourth element rather than being
+          # thrown away with the colour lookup (ticket #17): a `:link`
+          # run is the one the pane has to *record* as well as draw,
+          # and recovering "was that blue a wikilink" from a
+          # `Raylib::Color` afterwards would be guessing -- rich-text
+          # spans can be any colour a swatch produces, this one
+          # included. Rich runs carry no kind, which is the truth: a
+          # richtext body's colours come from `rich_spans`, and D7
+          # colours no links in it.
           runs = if rich
-                   rich_segment_runs(wl)
+                   rich_segment_runs(wl).map { |(from, to, color)| {from, to, color, nil.as(Symbol?)} }
                  else
                    token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
-                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain]}
+                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain], kind.as(Symbol?)}
                    end
                  end
-          runs.each do |(from, to, color)|
-            draw_text(wl.text[from...to],
-              @body_pane_x + measure_text(wl.text[0, from], @settings.font_size),
-              y, @settings.font_size, color)
+          runs.each do |(from, to, color, kind)|
+            run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
+            run_text = wl.text[from...to]
+            draw_text(run_text, run_x, y, @settings.font_size, color)
+            next unless kind == :link
+            # Which link, asked of the one scanner rather than parsed
+            # back out of the drawn text -- a soft wrap can cut
+            # `[[Getting started]]` in half, and half a link parses to
+            # nothing. `wl.start_col + from` is the run's column in the
+            # *logical* line, which is the coordinate system
+            # `#with_link_tokens` tokenized in, so the two agree by
+            # construction.
+            ref = Burl::WikiLinks.on(@body_editor.line(wl.logical_row), wl.start_col + from)
+            next unless ref
+            @drawn_body_links << DrawnLink.new(
+              target: ref.target, x: run_x, y: y,
+              w: measure_text(run_text, @settings.font_size), h: ROW_HEIGHT)
           end
         end
 
         draw_rich_toolbar if rich_toolbar_visible?
+      end
+
+      # The structural lines this frame would draw, or nil for "the
+      # plain path is what is on screen".
+      #
+      # Lifted out of `#draw_body_pane` verbatim when a click had to
+      # know which renderer it was clicking into (ticket #17). It is
+      # the *decision*, not the layout: both callers get the same
+      # answer to "structural or raw source", so the hit test can never
+      # be resolving against a view that is not the one drawn -- the
+      # `== Mode::Tree` bug this pane already produced once, in the
+      # shape it would take next.
+      #
+      # Cheap enough to ask twice a frame at worst (once to draw, once
+      # for a click), and the alternative -- caching it on an ivar --
+      # would be one more thing that has to be invalidated whenever the
+      # buffer changes, which is the same trade `#refresh_backlinks`
+      # and friends already make in the other direction.
+      private def structured_body_lines : Array(StyledLine)?
+        return nil if @mode == Mode::EditBody
+        return nil unless @body_note_id
+        lines = case @body_format
+                when "markdown" then markdown_lines(@body_editor.text)
+                when "todotxt"  then todotxt_lines(@body_editor.text)
+                when "richtext" then richtext_lines(@body_editor.text)
+                else                 nil
+                end
+        return nil if lines.nil? || lines.empty?
+        lines
       end
 
       # Tokens for every *logical* body line, in order.

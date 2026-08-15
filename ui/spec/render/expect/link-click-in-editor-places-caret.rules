@@ -1,0 +1,17 @@
+# The editor keeps its click (ticket #17): the same pixel that follows
+# a link from the read-only pane places the caret when the editor owns
+# it, and Ctrl+Enter stays the way a caret follows one.
+#
+# `selected 3` and `mode EditBody` are "nothing was navigated", which
+# on their own would also be true of a click that missed every link in
+# the note. `body_link_covers` is what closes that gap: the pixel the
+# scenario clicked is inside a box the body pane says it drew this very
+# link into, so this frame is the rule holding rather than the hit test
+# failing to find anything.
+rows 6
+selected 3
+mode EditBody
+row 3 title A nested note
+format markdown
+body_links Getting started
+body_link_covers 465 175 Getting started

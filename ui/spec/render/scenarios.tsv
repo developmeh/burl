@@ -439,14 +439,25 @@ richtext-toolbar	expand-all,down,down,down,down,edit-body
 # `App#position_body_cursor` a real press-and-drag makes; `"rich-bold"`
 # is the same `@actions` entry the B button dispatches. x=900 is past
 # the right edge of an 800px window on purpose -- it resolves to
-# end-of-line, which makes this select the whole of the first line
-# without the scenario having to know how wide "runs" measures.
+# end-of-row, which makes this select to the end of a line without the
+# scenario having to know how wide "runs" measures.
+#
+# The release point is y=62, one row *below* the press, and that is a
+# fact about the pane rather than a flourish: the body pane is 210px
+# wide and the first line does not fit on one visual row, so a drag
+# ending level with where it started selects the part of the line the
+# wrap left on that row and nothing else. It used to end at y=40 and
+# still select the whole logical line -- but only because a scripted
+# click resolved against a 48-column wrap that no drawn frame ever
+# had (see `App#recompute_layout!`, ticket #17); the golden this
+# records is unchanged, because what the *pixels* did was always
+# wrapped.
 #
 # So the first line turns bold: its plain words go maroon, while the
 # italic and coloured runs inside it keep their own colours, because
 # `RichText.apply` merges with what is there instead of replacing it.
 # A regression to "replace" renders this line one flat colour.
-richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900:40,rich-bold
+richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold
 
 # ...and then Escape, which flushes and hands the caret back to the
 # tree, so the same note is now drawn by the read-only path
@@ -454,7 +465,7 @@ richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900
 # one frame: a span that did not exist when the app started, made with
 # the toolbar, surviving into the view renderer. The toolbar is gone
 # again here, and the body's first line has moved back up a row with it.
-richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:900:40,rich-bold,escape
+richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape
 
 # Footer bar (this item). The four save states of mockups.html rev 2 are
 # not equally reachable, and the split is a fact about `Burl::Database`
@@ -809,3 +820,45 @@ find-paste	find,clipboard:nested\nsecond line of the clipboard,paste
 # two-line clipboard -- is the assertion; the row underneath still shows
 # its old name, because Enter commits and pasting does not.
 rename-paste	expand-all,down,rename,clipboard:Pasted title\nsecond line of the clipboard,paste
+# Clicking the blue text itself (ticket #17). The rule these three
+# scenarios exist to pin down is one sentence: a click follows a link
+# in the read-only body pane and places the caret in the editable one.
+# It needs all three because it is a rule about two renderers and two
+# modes, and any two of them are satisfiable by an implementation that
+# gets the third wrong.
+#
+# `A nested note` (row 3) is the markdown fixture, and its body points
+# at `[[Getting started]]` -- the same link every other D7 scenario
+# uses, here clicked rather than followed from the caret or from the
+# CONTEXT column.
+#
+# The coordinates are read off the manifest's own `body_links` boxes
+# rather than eyeballed or computed by hand: the pane is 210px wide and
+# wraps by a *measured* average glyph width, so where a link lands is a
+# fact about the font, not arithmetic anyone should be redoing in a
+# comment. (465, 131) is the middle of the structural view's box at
+# 400,120,130x22; (465, 175) the middle of the source view's at
+# 400,164,130x22.
+
+# The structural (read-only markdown) view: the half of the ticket that
+# had no geometry at all before this -- spans laid out by a word-wrap
+# pass that recorded nothing. The click lands on `Getting started`,
+# which `#navigate_to!` has to reveal from inside a collapsed-by-default
+# parent, and the frame is that note: one line of body, two backlinks.
+link-clicked-in-view	expand-all,down,down,down,click:465:131
+
+# The same link in the *source* view, reached by switching the note to
+# `plain` so the raw text is what is on screen (ticket #2's format
+# actions, used here as a fixture rather than as the thing under test).
+# Same rule, other renderer: this one hit-tests through the caret
+# arithmetic the editor already had, and the note it lands on is the
+# same one.
+link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
+
+# ...and the other half of the rule, which is the half that makes it a
+# rule rather than a special case: the identical pixel, clicked while
+# the editor owns the caret, places the caret and does not navigate.
+# `body_link_covers` is what makes this frame an assertion instead of an
+# absence -- it says the click really was on the link, so "nothing
+# happened" is the rule holding rather than the click missing.
+link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175

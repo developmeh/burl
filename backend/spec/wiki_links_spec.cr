@@ -85,4 +85,18 @@ describe Burl::WikiLinks do
       Burl::WikiLinks.at(body, 23).should be_nil
     end
   end
+
+  describe ".on" do
+    it "answers which link a click landed on, excluding the offset past its end" do
+      body = "see [[Storage engine]] here"
+      Burl::WikiLinks.on(body, 3).should be_nil
+      Burl::WikiLinks.on(body, 4).not_nil!.target.should eq("Storage engine")
+      Burl::WikiLinks.on(body, 21).not_nil!.target.should eq("Storage engine")
+      # The one offset the two methods disagree about, and the whole
+      # reason both exist: a caret there is still on the link
+      # (`.at` says so), a click there landed on the space after it.
+      Burl::WikiLinks.at(body, 22).should_not be_nil
+      Burl::WikiLinks.on(body, 22).should be_nil
+    end
+  end
 end

@@ -1,0 +1,19 @@
+# A click on the blue text in the read-only structural view follows it
+# (ticket #17). The frame is the *destination*: `Getting started`,
+# revealed and selected, with its own one-line body in the pane.
+#
+# `selected 1` is the whole gesture. `body_text` is what says the pane
+# followed the selection rather than merely highlighting a row, and
+# `backlinks` is the same fact from the other end -- the note now on
+# screen is the one two other notes link to.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+body_text D2 tree spike.
+format markdown
+backlinks A nested note, Second root note
+# The destination has no links of its own, which is also the assertion
+# that the previous note's recorded links did not survive the
+# navigation into a frame that never drew them.
+body_links none

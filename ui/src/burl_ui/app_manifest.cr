@@ -240,6 +240,34 @@ module Burl
             j.field "menu" do
               j.array { @file_menu.entries.each { |e| j.string e.label } }
             end
+            # The `[[links]]` the *body pane* drew this frame, with the
+            # rectangles their glyphs went into (ticket #17). Both
+            # renderers report through it -- the structural view's laid
+            # out spans and the source view's `:link` token runs -- and
+            # it is the only ground truth available for the gesture
+            # that came with it: a click follows a link because it
+            # landed inside one of these boxes, so a scenario asserting
+            # a jump can also assert that the pixel it clicked is a
+            # pixel burl says it drew a link on. `rules.cr` turns that
+            # into a real check by requiring every box to be inside the
+            # body region and to have actually inked something.
+            #
+            # Empty in `Mode::EditBody`? No -- deliberately not: the
+            # editor colours its links too, and recording them there is
+            # what lets a scenario prove the *caret* rule (a click on a
+            # link the editor owns places a caret and does not
+            # navigate) rather than merely observing that nothing
+            # happened.
+            j.field "body_links" do
+              j.array do
+                @drawn_body_links.each do |l|
+                  j.object do
+                    j.field "target", l.target
+                    j.field "bbox" { j.array { [l.x, l.y, l.w, l.h].each { |v| j.number v } } }
+                  end
+                end
+              end
+            end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's
             # buffer) rather than measured off the pixels, same as

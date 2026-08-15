@@ -192,7 +192,11 @@ def seed_demo(db : Burl::Database)
   # not one. It is a real link everywhere it matters -- listed, drawn
   # blue in the editor, followable with Ctrl+Enter -- and colouring it
   # there means teaching that renderer about spans that cross its
-  # tokens, which is its own change.
+  # tokens, which is its own change. Ticket #17 (a click on a link
+  # follows it) inherits exactly that boundary and widens it by
+  # nothing: a click follows what is drawn as a link, so this one is
+  # clickable in the source view and not in the todo.txt structural
+  # view -- the same known gap in a second place rather than a new one.
 
   # Two attachments on `Second root note` (id 6), one of each visible
   # shape -- see this file's own note above. Everything else in the tree

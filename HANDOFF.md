@@ -264,11 +264,25 @@ first flush of that note would have deleted it. That moved 76 goldens
 KB); all re-recorded, all reviewed. Known cosmetic gap, deliberate: the
 **todo.txt structural view doesn't colour wikilinks**, because it
 colours whole space-separated tokens and a two-word `[[...]]` isn't one.
-**Clicking the blue text in the body doesn't follow it yet** — that is
-ticket #17, left out because it is a hit test in two renderers and the
-gesture collides with caret placement in the editor. Ctrl+Enter, the
-CONTEXT column, and both were verified live with xdotool on a private
-Xvfb, keyboard *and* real mouse press.
+**Clicking the blue text follows it as of ticket #17** (2026-08-14),
+under one rule that both renderers obey: *a click follows a link in
+the read-only body pane and places the caret in the editable one* —
+the same `@mode != Mode::EditBody` condition that already decides
+which renderer draws, so the caret's presence is the whole of what
+tells a user which a click will do. A dangling link is deliberately
+not consumed (it falls through to the ordinary click, caret in the
+typo), and the pointer says so first: a hand over a link that
+resolves, the arrow over one that does not. That work also found and
+fixed a silent one: **`run_script` dispatched every step against
+layout numbers no frame ever had** — `@visible_rows` 0 and
+`@body_wrap_columns` 48 until the first `#update` — so every scripted
+body click resolved a caret against a differently-wrapped buffer than
+the frame it was photographing. `App#recompute_layout!` is now called
+per step as well as per frame; the only visible consequence was two
+richtext scenarios whose scripted drag had been selecting a whole
+logical line through a pane that draws it wrapped. Ctrl+Enter, the
+CONTEXT column, and every arm of the click rule were verified live
+with xdotool on a private Xvfb, keyboard *and* real mouse press.
 
 **A `.burl` gives space back now** (ticket #15, closed 2026-08-11,
 ADR-0014). Found by using the app, not by reading it: an attachment added

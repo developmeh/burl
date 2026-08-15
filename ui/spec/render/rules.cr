@@ -132,6 +132,10 @@ record Row,
   text_bbox : Array(Int32),
   band_bbox : Array(Int32)
 
+# One `[[link]]` the body pane drew, as the manifest reports it
+# (ticket #17): what it points at, and where its glyphs went.
+record BodyLink, target : String, bbox : Array(Int32)
+
 record Region, name : String, bbox : Array(Int32) do
   def contains?(x : Int32, y : Int32) : Bool
     bx, by, bw, bh = bbox
@@ -186,6 +190,10 @@ class Manifest
   # double-click rename, and for every frame not in `Mode::Rename`.
   getter rename_text : String
   getter rename_select_all : Bool
+  # The `[[links]]` the body pane drew, in draw order. Empty for a
+  # manifest that predates ticket #17, which is what those frames meant
+  # (nothing recorded them, and nothing could be clicked).
+  getter body_links : Array(BodyLink)
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -213,6 +221,9 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    @body_links = j["body_links"]?.try(&.as_a.map { |l|
+      BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
+    }) || [] of BodyLink
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     @regions = j["regions"].as_a.map do |r|
@@ -508,6 +519,34 @@ class Rules
       check "body editor reports at least one wrapped line" { m.body_lines > 0 }
     end
 
+    # Ticket #17: a recorded `[[link]]` is a claim that a click there
+    # follows something, so the pixels have to back it. Two ways they
+    # can fail to: a box outside the pane the pane says it drew in
+    # (arithmetic that drifted from the drawing), and a box with
+    # nothing in it (a link recorded for text that never reached the
+    # framebuffer -- scrolled past, clipped, or drawn in the background
+    # colour). Either one makes the whole gesture a lie, and neither is
+    # visible to a golden: an unclickable link looks exactly like a
+    # clickable one.
+    m.body_links.each do |link|
+      lx, ly, lw, lh = link.bbox
+      if body
+        bx, by, bw, bh = body.bbox
+        # The origin, not the whole box: a word wider than the pane is
+        # left to overflow and is clipped by the scissor rectangle
+        # (`app_draw.cr`), so a long link legitimately measures past
+        # the right edge. Where it *starts* is still a fact about the
+        # layout.
+        check "link #{link.target.inspect} starts inside the body region (at #{lx},#{ly})" do
+          lx >= bx && ly >= by && lx < bx + bw && ly < by + bh
+        end
+      end
+      link_ratio = f.ink_ratio(lx, ly, lw, lh, m.background)
+      check "link #{link.target.inspect} has visible ink (ratio #{link_ratio.round(4)})" do
+        link_ratio > 0.0
+      end
+    end
+
     # The footer is drawn on every frame in every mode, so it is always
     # assertable -- and it is the one surface whose entire content is
     # text, which makes "did anything reach the framebuffer" the exact
@@ -573,6 +612,8 @@ class Rules
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   menu Open database..., Quit
+  #   body_links Getting started
+  #   body_link_covers 512 76 Getting started
   #   find_query one
   #   find_scope .re
   #   find_results 2
@@ -652,6 +693,43 @@ class Rules
         want_format = parts[1] == "none" ? "" : parts[1]
         check "expected format #{want_format.inspect}, got #{@manifest.format.inspect}" do
           @manifest.format == want_format
+        end
+      when "body_links"
+        # The `[[links]]` the body pane drew, comma-separated, in draw
+        # order -- `body_links Getting started`, or `body_links none`
+        # for a body with none. Targets, not the drawn text: a
+        # `[[Target|label]]` shows the label and follows the target,
+        # and the target is the half a click is about.
+        #
+        # A wrapped link is recorded once per row it occupies (the
+        # source view splits a run at the wrap; the structural view
+        # lays out two spans), so a repeat here is a link crossing a
+        # line, not a duplicate.
+        want_links = line.split(' ', 2)[1]? || ""
+        want_links = "" if want_links == "none"
+        expected_links = want_links.split(',').map(&.strip).reject(&.empty?)
+        got_links = @manifest.body_links.map(&.target)
+        check "expected body links #{expected_links.inspect}, got #{got_links.inspect}" do
+          got_links == expected_links
+        end
+      when "body_link_covers"
+        # `body_link_covers 512 76 Getting started` -- the pixel
+        # (512, 76) is inside a recorded box for that link.
+        #
+        # The assertion a scenario about *not* following can make and
+        # nothing else can: a frame where a click on a link left the
+        # caret where it landed looks identical to a frame where the
+        # click missed every link in the note. This is what says the
+        # click was on the link and the rule held anyway.
+        cover_x = parts[1].to_i
+        cover_y = parts[2].to_i
+        cover_target = line.split(' ', 4)[3]? || ""
+        hit = @manifest.body_links.find do |l|
+          bx, by, bw, bh = l.bbox
+          cover_x >= bx && cover_y >= by && cover_x < bx + bw && cover_y < by + bh
+        end
+        check "expected a #{cover_target.inspect} link at (#{cover_x},#{cover_y}), got #{hit.try(&.target).inspect}" do
+          !hit.nil? && hit.target == cover_target
         end
       when "find_results"
         # The hit count, which is deliberately *not* the drawn-row count
