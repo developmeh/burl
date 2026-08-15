@@ -29,6 +29,21 @@ Conventions:
   Name the ticket in the message prose too: the trailer is for the
   tracker, the prose is for whoever reads `git log` without one.
 
+  **The trailer must sit in the same final paragraph as every other
+  trailer, with no blank line above it.** Git parses trailers out of the
+  *last paragraph* only, so this — which looks perfectly reasonable —
+  sends nothing at all:
+
+      Implements: https://todo.sr.ht/~ninjapanzer/burl/23
+      <blank line>
+      Co-Authored-By: ...
+
+  Two pushes were burned on exactly that before `git log -1
+  --format='%(trailers)'` was asked what git actually saw, and the answer
+  was the `Co-Authored-By:` line alone. Check with that (or
+  `git interpret-trailers --parse`) before concluding the *server* is at
+  fault — the whole failure is silent on both sides.
+
   It fires on **push**, and the pusher needs triage access on the
   tracker. That timing is what makes it fit the worktree/agent workflow
   rather than fight it — an agent commits in its own worktree and never
