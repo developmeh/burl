@@ -151,6 +151,93 @@ module Burl
         Raygui.set_font(font)
         font
       end
+
+      # A memo in front of `MeasureTextEx`, and the only thing in this
+      # codebase allowed to call it.
+      #
+      # raylib measures a string by looking every codepoint up with
+      # `GetGlyphIndex`, which is a **linear scan** over `font.glyphCount`
+      # comparing codepoints — no lookup table, upstream. Our atlas is 95
+      # glyphs ordered from codepoint 32, so a lowercase Latin letter sits
+      # around index 65 and costs ~65 comparisons; a profile of the idle
+      # app put `GetGlyphIndex` at 15.3% of all cycles and `MeasureTextEx`
+      # at another 4.5%, on both a six-note demo file and a 60 KB note.
+      # None of that is layout the app did not already know: the same
+      # strings, at the same size, in the same font, are re-measured every
+      # frame for as long as somebody leaves the window open, and
+      # `#draw_structured` measures some spans *twice* in a single frame
+      # (once to place them, once for the link's hit rectangle).
+      #
+      # What this must not do is change any *answer*. The value cached is
+      # the exact `Int32` the uncached expression produced, from the same
+      # `(font, size, spacing)` triple `App#draw_text` draws with — a
+      # measured width that disagreed with the drawn glyphs by even one
+      # pixel is the shape of bug that once put burl's body caret off its
+      # characters, and the 77 committed golden renders are what actually
+      # holds that line.
+      class MeasureCache
+        # The one thing a keyed memo cannot express: the font itself is
+        # part of the key and is not hashable. Rather than ask every
+        # caller to remember to invalidate — the "one call site nobody
+        # remembered" bug this repo keeps finding by hand — the identity
+        # of the font handed in is re-checked on every lookup and a
+        # different one empties the cache. Three integer comparisons
+        # against a call that scans the whole string.
+        #
+        # `texture.id` alone would not do it: raylib recycles GL texture
+        # names, so a font unloaded and another loaded can land on the
+        # same id. `base_size` and `glyph_count` are the two other fields
+        # that change what a measurement means.
+        record FontToken, texture_id : UInt32, base_size : Int32, glyph_count : Int32
+
+        # Above any plausible steady-state working set (a frame measures
+        # the visible tree rows, the visible body lines, and one entry per
+        # *distinct word* in the wrapped document — vocabulary, not
+        # length), and small enough that the worst case is a few hundred
+        # KB of retained keys.
+        MAX_ENTRIES = 16_384
+
+        getter hits : Int64 = 0_i64
+        getter misses : Int64 = 0_i64
+
+        def initialize
+          @widths = Hash({String, Int32}, Int32).new
+          @token = nil.as(FontToken?)
+        end
+
+        def size : Int32
+          @widths.size
+        end
+
+        def clear : Nil
+          @widths.clear
+        end
+
+        def measure(font : Raylib::Font, text : String, size : Int32) : Int32
+          token = FontToken.new(font.texture.id, font.base_size, font.glyph_count)
+          if @token != token
+            @token = token
+            @widths.clear
+          end
+
+          key = {text, size}
+          if cached = @widths[key]?
+            @hits += 1
+            return cached
+          end
+          @misses += 1
+
+          width = Raylib.measure_text_ex(font, text, size.to_f32, TEXT_SPACING).x.round.to_i
+          # Dropped wholesale rather than evicted one at a time: there is
+          # no recency information here worth the bookkeeping, the bound
+          # is only there to stop unbounded growth across a long editing
+          # session, and the frame that pays for a refill pays exactly
+          # what *every* frame cost before this cache existed.
+          @widths.clear if @widths.size >= MAX_ENTRIES
+          @widths[key] = width
+          width
+        end
+      end
     end
   end
 end

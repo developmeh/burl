@@ -20,6 +20,17 @@ module RaylibWidgets
   # recomputing the flattened list on every expand/collapse/selection
   # change -- not every frame -- is not worth optimising further until it
   # demonstrably needs to be.
+  #
+  # "On every expand/collapse, not every frame" is what `@rows` makes
+  # true; it was not, before. `#visible_rows` built a fresh array and
+  # re-walked the whole tree on every call, and one frame calls it from
+  # several places (the row loop, the scrollbar's extent, a hit test, the
+  # footer's breadcrumb), so the flattening ran several times per frame
+  # and every copy but one was thrown away immediately. That showed up in
+  # a profile not as traversal time but as garbage *collections triggered
+  # from inside the draw path* -- ~6% of all cycles on a six-note tree.
+  # `bench/tree_view_bench.cr` has the numbers on trees people actually
+  # have.
   class TreeView(T)
     record Row(T), item : T, depth : Int32, has_children : Bool, expanded : Bool
 
@@ -29,6 +40,11 @@ module RaylibWidgets
       @children = Hash(Int64?, Array(T)).new { |h, k| h[k] = [] of T }
       @expanded = Set(Int64).new
       @selected = 0
+      # `nil` means "not built yet" and is what every invalidation resets
+      # this to. An empty tree memoises an *empty array*, which is a
+      # warm cache, not a cold one -- otherwise the one shape with
+      # nothing to gain would re-walk every frame forever.
+      @rows = nil.as(Array(Row(T))?)
       replace_items(all_items)
     end
 
@@ -43,6 +59,7 @@ module RaylibWidgets
       @children.clear
       all_items.each { |item| @children[item.parent_id] << item }
       @children.each_value { |list| list.sort_by!(&.sort_key) }
+      invalidate_rows!
       count = visible_rows.size
       @selected = @selected.clamp(0, {count - 1, 0}.max)
     end
@@ -116,22 +133,38 @@ module RaylibWidgets
       @selected = i.clamp(0, count - 1)
     end
 
+    # The flattened, currently-visible rows.
+    #
+    # Memoised, and the returned array is the memo itself rather than a
+    # copy: every caller in this class and in burl reads it (slices it,
+    # indexes it, `#index`es it) and none of them mutates it, and handing
+    # back a `dup` would put the per-frame allocation this exists to
+    # remove straight back. Treat it as read-only; if a caller ever needs
+    # to reorder or filter it, it should `dup` at that call site rather
+    # than make every frame pay.
     def visible_rows : Array(Row(T))
+      rows = @rows
+      return rows if rows
       rows = [] of Row(T)
       build_rows(nil, 0, rows)
-      rows
+      @rows = rows
     end
 
     def expanded?(item_id : Int64) : Bool
       @expanded.includes?(item_id)
     end
 
+    # `#add?`/`#delete` rather than `#add`, so re-expanding an already
+    # expanded row is genuinely free instead of quietly throwing the memo
+    # away. `App#update_tree` calls `expand` from a keypress and
+    # `#reveal` calls it once per ancestor, and neither knows or cares
+    # whether the row was already open.
     def expand(item_id : Int64) : Nil
-      @expanded.add(item_id)
+      invalidate_rows! if @expanded.add?(item_id)
     end
 
     def collapse(item_id : Int64) : Nil
-      @expanded.delete(item_id)
+      invalidate_rows! if @expanded.delete(item_id)
     end
 
     def toggle_expand(item_id : Int64) : Nil
@@ -269,6 +302,16 @@ module RaylibWidgets
         return parent_id if items.any? { |i| i.id == item_id }
       end
       nil
+    end
+
+    # The whole invalidation surface, and it is deliberately this small:
+    # the only two things `#visible_rows` reads are `@children` (rebuilt
+    # solely by `#replace_items`) and `@expanded` (mutated solely by
+    # `#expand`/`#collapse`, which `#toggle_expand` and `#reveal` both go
+    # through). `@selected` is not one of them -- the selection moves
+    # through the rows without changing them.
+    private def invalidate_rows! : Nil
+      @rows = nil
     end
 
     private def build_rows(parent_id : Int64?, depth : Int32, rows : Array(Row(T))) : Nil
