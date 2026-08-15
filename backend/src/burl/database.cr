@@ -8,6 +8,7 @@ require "./html_export"
 # a recursive CTE that ADR-0006 put in exactly one place, and a second
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
+require "./merkle"
 require "./migrate"
 
 module Burl
@@ -59,7 +60,14 @@ module Burl
     getter path : String
     getter db : DB::Database
 
+    # The Merkle store over this database (ADR-0016 part 5, ticket #45).
+    # `Database` only ever asks it two things -- how much of it is garbage
+    # and to collect it -- and both are part of ADR-0014's reclaim story,
+    # not a second one beside it. See `#needs_compaction?` and `#compact!`.
+    getter merkle : Merkle
+
     private def initialize(@path, @db)
+      @merkle = Merkle.new(@db)
     end
 
     # Opens an existing `.burl`. SQLite parses a file from the front and
@@ -93,6 +101,13 @@ module Burl
       raise AlreadyExistsError.new(path) if File.exists?(path)
       apply_schema(path)
       database = new(path, connect(path))
+      # An empty forest still has a root hash, and a database that has one
+      # from its first instant is one `Merkle#consistent?` can be asked
+      # about immediately. Without this the honest answer for a brand-new
+      # `.burl` would be "not yet hashed", which is indistinguishable from
+      # "something wrote behind `Burl::Notes`' back" -- the one state that
+      # check exists to catch.
+      database.merkle.update_root!
       database.save
       database
     end
@@ -146,7 +161,9 @@ module Burl
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
                    "&checkout_timeout=0.5&retry_attempts=0")
       apply_schema_to(db)
-      new(path, db)
+      database = new(path, db)
+      database.merkle.update_root! # see `.create` for why an empty tree still gets one
+      database
     end
 
     def close : Nil
@@ -393,9 +410,36 @@ module Burl
       free_pages * @db.scalar("PRAGMA page_size").as(Int64)
     end
 
-    # Both PRAGMAs above are header reads, not scans, so this is cheap
-    # enough to ask on every autosave tick rather than on a schedule of
-    # its own.
+    # Superseded objects in the Merkle store: every note edit writes a new
+    # object for that note and for each of its ancestors, and the previous
+    # ones stay until nothing names them (ADR-0016 part 5, ticket #45).
+    #
+    # These are not on the freelist -- they are live rows -- so
+    # `#reclaimable_bytes` above cannot see them, and `#compact!` gives
+    # them back only because it collects them first.
+    def garbage_bytes : Int64
+      @merkle.garbage_bytes
+    end
+
+    # Both PRAGMAs in `#reclaimable_bytes` are header reads rather than
+    # scans, and that used to be the whole of this method's cost. It is
+    # not any more: `#garbage_bytes` walks the object graph with a
+    # recursive CTE, because object churn is now a second thing that
+    # bloats a `.burl` and a gate that could not see it would never fire
+    # for a file whose only bloat was history.
+    #
+    # That ordering trap is worth stating, since getting it wrong is
+    # silent: garbage collection only *creates* freelist pages, so a
+    # `#needs_compaction?` that measured the freelist alone would answer
+    # "no", the collector would never run, and the store would grow
+    # without bound while the gate kept saying the file was fine.
+    #
+    # The cost is measured, not assumed: **8.6 ms** over a 500-note file
+    # carrying 11k objects and 7.7 MB of garbage, against 0.01 ms for the
+    # two PRAGMAs alone (`backend/db/merkle_perf_bench.cr`). That is
+    # affordable once per autosave tick, which is tens of seconds apart,
+    # and would not be per frame. `Merkle#garbage_bytes` documents the
+    # phrasing that got it there from 87 ms.
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
                           min_ratio : Float64 = COMPACT_MIN_RATIO) : Bool
       # Nothing on disk is nothing to compact -- an `.in_memory`
@@ -403,7 +447,7 @@ module Burl
       # guard `#save` makes, and asked first so the PRAGMAs below are
       # not run for a database that could not be rewritten anyway.
       return false unless File.exists?(@path)
-      free = reclaimable_bytes
+      free = reclaimable_bytes + garbage_bytes
       return false if free < min_bytes
       total = @db.scalar("PRAGMA page_count").as(Int64) *
               @db.scalar("PRAGMA page_size").as(Int64)
@@ -443,9 +487,41 @@ module Burl
     # followed by a call to `#save` — see `#with_exclusive_file` for why
     # a vacuum outside the lock is as dangerous as an unserialised
     # checkpoint.
+    #
+    # ## Where Merkle garbage collection lives, and why it is here
+    #
+    # Inside this method, immediately before the `VACUUM`, in the same
+    # `flock` -- not on a timer of its own and not beside this (ADR-0016
+    # part 5, ticket #45). Three things put it exactly here:
+    #
+    # - Deleting object rows gives back **no bytes**. It moves pages onto
+    #   the freelist, which is precisely the state ADR-0014 was written
+    #   about, and only the `VACUUM` below turns those pages back into
+    #   file size. A collector that ran anywhere else would leave the
+    #   file exactly as large and the freelist larger.
+    # - This is already the "the file is measurably bloated" moment.
+    #   `#needs_compaction?` counts unreachable objects toward the same
+    #   two thresholds, so history that has grown into real space is one
+    #   of the things that brings us here in the first place.
+    # - `VACUUM` cannot run inside a transaction, and the collector is a
+    #   single autocommit `DELETE`, so the two compose without either one
+    #   having to know about the other's locking.
+    #
+    # What survives a collection is what some row in `merkle_roots`
+    # reaches: the live tree always, plus every fork point a sync peer
+    # pinned. History nobody named is what gets reclaimed, which is the
+    # only definition of garbage that does not require guessing.
+    #
+    # It is not free, and the collection is the expensive half rather than
+    # the vacuum: measured over a store with 10,848 unreachable objects
+    # (~15 MB), 1150 ms to collect and 49 ms to vacuum and save, taking
+    # the file from 17.2 MB to 1.6 MB. That is roughly 100 us per object
+    # freed, so the cost is proportional to the garbage rather than to the
+    # database -- which is why the gate above measures the garbage.
     def compact! : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
+        @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)
       end

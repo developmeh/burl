@@ -1,0 +1,240 @@
+require "./spec_helper"
+
+# Comparing two trees (ADR-0016 part 5, ticket #45).
+#
+# Every example here builds two real `.burl` files and compares them in
+# process. There is no networking in any of it, deliberately: the sync
+# transport (#39) becomes a *consumer* of this, and the part that has to
+# be right -- what changed, and how little was read to find out -- is
+# provable without one.
+
+# Two databases that start life identical, note for note and hash for
+# hash, so anything a spec then does to one of them is the entire
+# difference between them.
+private def with_two_dbs(&)
+  with_test_db do |base|
+    with_test_db do |other|
+      base_notes = Burl::Notes.new(base.db)
+      other_notes = Burl::Notes.new(other.db)
+      # The `Database` handles come last so the examples that only need
+      # `Notes` can take two block arguments and ignore them.
+      yield base_notes, other_notes, base, other
+    end
+  end
+end
+
+# The same note planted in both databases: same stable id, same sort key,
+# same rowid is *not* required and is deliberately varied by the caller
+# where it matters.
+private def plant(notes : Burl::Notes, id : Int64, parent_id : Int64?,
+                  stable_id : String, sort_key : String, title : String,
+                  body : String = "") : Burl::Note
+  notes.restore(Burl::Note.new(
+    id: id, parent_id: parent_id, sort_key: sort_key, title: title,
+    body: body, icon: nil, created_at: "", updated_at: "",
+    stable_id: stable_id, format: "markdown", rich_spans: nil))
+end
+
+private def seed(notes : Burl::Notes) : Nil
+  plant(notes, 1_i64, nil, "1" * 32, "V1a4kQ", "Root", "root body")
+  plant(notes, 2_i64, 1_i64, "2" * 32, "V1a4kQ", "Alpha", "alpha body")
+  plant(notes, 3_i64, 1_i64, "3" * 32, "W1a4kQ", "Beta", "beta body")
+  plant(notes, 4_i64, 3_i64, "4" * 32, "V1a4kQ", "Beta child", "deep")
+end
+
+describe Burl::Merkle::Diff do
+  it "says nothing at all about two identical databases" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      base.merkle.root_hash.should eq(other.merkle.root_hash)
+      Burl::Merkle::Diff.between(base.merkle, other.merkle).should be_empty
+    end
+  end
+
+  it "reports an edited body as one Modified naming the field" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.set_body(4_i64, "deeper")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.size.should eq(1)
+      change = changes.first
+      change.kind.should eq(Burl::Merkle::Diff::Kind::Modified)
+      change.stable_id.should eq("4" * 32)
+      change.fields.should eq(["body"])
+      change.base.not_nil!.body.should eq("deep")
+      change.other.not_nil!.body.should eq("deeper")
+    end
+  end
+
+  it "reports a rename without touching the notes that link to it" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.rename(2_i64, "Alpha renamed")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map(&.stable_id).should eq(["2" * 32])
+      changes.first.fields.should eq(["title"])
+    end
+  end
+
+  it "reports a new note and its descendants as Added" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      added = other.create(1_i64, "Gamma", body: "new")
+      other.create(added.id, "Gamma child")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map(&.kind).uniq.should eq([Burl::Merkle::Diff::Kind::Added])
+      changes.size.should eq(2)
+      changes.compact_map(&.other.try(&.title)).sort.should eq(["Gamma", "Gamma child"])
+    end
+  end
+
+  it "reports a deleted subtree as Removed, with no tombstone anywhere" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.delete(3_i64)
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map(&.kind).uniq.should eq([Burl::Merkle::Diff::Kind::Removed])
+      # Both the subtree root and the child under it, found by walking
+      # the *base* tree -- nothing in `other` records that they ever
+      # existed, which is the whole point of the fork-point model.
+      changes.map(&.stable_id).sort.should eq([("3" * 32), ("4" * 32)].sort)
+    end
+  end
+
+  it "reports a move as one Modified, not a delete and an unrelated create" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      # `Beta child` leaves `Beta` and becomes a child of `Alpha`.
+      other.move(4_i64, 2_i64, other.next_sort_key(2_i64))
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.size.should eq(1)
+      change = changes.first
+      change.stable_id.should eq("4" * 32)
+      change.kind.should eq(Burl::Merkle::Diff::Kind::Modified)
+      change.moved?.should be_true
+      change.base.not_nil!.parent_stable_id.should eq("3" * 32)
+      change.other.not_nil!.parent_stable_id.should eq("2" * 32)
+    end
+  end
+
+  it "reports a reorder as a sort_key change on the note that moved" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.move(3_i64, 1_i64, other.sort_key_between(nil, "V1a4kQ"))
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map(&.stable_id).should eq(["3" * 32])
+      changes.first.reordered?.should be_true
+      changes.first.moved?.should be_false
+    end
+  end
+
+  it "is symmetric in shape: reversing the arguments swaps Added and Removed" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.delete(2_i64)
+
+      forward = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      backward = Burl::Merkle::Diff.between(other.merkle, base.merkle)
+      forward.map(&.kind).should eq([Burl::Merkle::Diff::Kind::Removed])
+      backward.map(&.kind).should eq([Burl::Merkle::Diff::Kind::Added])
+      forward.map(&.stable_id).should eq(backward.map(&.stable_id))
+    end
+  end
+
+  it "descends only where the hashes differ" do
+    # The claim the whole data structure exists for, and one an
+    # implementation that walked everything would still pass the result
+    # assertions of. So the number of objects *read* is what is asserted.
+    with_two_dbs do |base, other, base_db, other_db|
+      # A wide, deep tree: 8 top-level branches, 8 notes down each.
+      branch_ids = [] of Int64
+      id = 0_i64
+      8.times do |b|
+        id += 1
+        branch = id
+        branch_ids << branch
+        plant(base, branch, nil, "b#{b}".ljust(32, '0'), "V#{b}a4kQ", "Branch #{b}")
+        plant(other, branch, nil, "b#{b}".ljust(32, '0'), "V#{b}a4kQ", "Branch #{b}")
+        8.times do |n|
+          id += 1
+          plant(base, id, branch, "n#{b}x#{n}".ljust(32, '0'), "V#{n}a4kQ", "Note #{b}.#{n}", "body")
+          plant(other, id, branch, "n#{b}x#{n}".ljust(32, '0'), "V#{n}a4kQ", "Note #{b}.#{n}", "body")
+        end
+      end
+      base.merkle.root_hash.should eq(other.merkle.root_hash)
+
+      # One leaf, in one branch, changes.
+      other.set_body(id, "the only edit in seventy-two notes")
+
+      # Fresh handles, so the read counter starts at zero and counts only
+      # what the comparison itself cost.
+      left = Burl::Merkle.new(base_db.db)
+      right = Burl::Merkle.new(other_db.db)
+      changes = Burl::Merkle::Diff.between(left, right)
+      changes.map(&.stable_id).should eq(["n7x7".ljust(32, '0')])
+
+      # 72 notes exist on each side. Finding the one that moved must not
+      # cost anything like reading them: the eight top-level branches are
+      # compared by hash and seven of them prune whole, then eight
+      # children of the surviving branch, one of which prunes. The two
+      # root objects are read on top of that.
+      (left.objects_read + right.objects_read).should be < 40
+    end
+  end
+
+  it "finds a note that moved out of a subtree that was deleted" do
+    # The awkward shape: the note's old parent no longer exists on the
+    # other side at all, so it is unmatched at every level and only pairs
+    # up once both sides have been expanded.
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.move(4_i64, 1_i64, other.next_sort_key(1_i64))
+      other.delete(3_i64)
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      by_id = changes.to_h { |change| {change.stable_id, change} }
+      by_id["3" * 32].kind.should eq(Burl::Merkle::Diff::Kind::Removed)
+      by_id["4" * 32].kind.should eq(Burl::Merkle::Diff::Kind::Modified)
+      by_id["4" * 32].moved?.should be_true
+      changes.size.should eq(2)
+    end
+  end
+
+  it "compares a fork point against the tree that grew out of it" do
+    # The three-way merge base, without a second store to keep it in: the
+    # pinned tree *is* the base, and diffing the live root against it is
+    # "what have I done since we last agreed".
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root", body: "original")
+      notes.merkle.pin!("fork-point")
+      forked = notes.merkle.root_hash_named("fork-point").not_nil!
+
+      notes.set_body(root.id, "diverged")
+      notes.create(root.id, "New since the fork")
+
+      # Both sides are the same database; only the root hash differs.
+      # Nothing about `Diff` requires two files, which is what makes the
+      # fork point free.
+      base = Burl::Merkle.new(db.db)
+      changes = Burl::Merkle::Diff.between_roots(base, forked, base, notes.merkle.root_hash)
+      changes.map(&.kind).sort_by(&.to_s)
+        .should eq([Burl::Merkle::Diff::Kind::Added, Burl::Merkle::Diff::Kind::Modified])
+    end
+  end
+end
