@@ -1,5 +1,10 @@
 require "./spec_helper"
 
+# Two well-formed stable ids for the `[[Text::id]]` specs below: 32
+# lowercase hex characters, the one rendering ADR-0016 part 1 allows.
+ID    = "0191f3c4d5e647a8b9c0d1e2f3a4b5c6"
+OTHER = "00112233445566778899aabbccddeeff"
+
 describe Burl::WikiLinks do
   describe ".extract" do
     it "finds a plain link and reports where it is" do
@@ -97,6 +102,138 @@ describe Burl::WikiLinks do
       # (`.at` says so), a click there landed on the space after it.
       Burl::WikiLinks.at(body, 22).should_not be_nil
       Burl::WikiLinks.on(body, 22).should be_nil
+    end
+  end
+
+  # --- ticket #43: `[[Text::id]]` -------------------------------------
+
+  describe "the bound form" do
+    it "splits an id off the right of the target" do
+      ref = Burl::WikiLinks.extract("see [[Storage engine::#{ID}]] here")[0]
+      ref.target.should eq("Storage engine")
+      ref.id.should eq(ID)
+      ref.bound?.should be_true
+      ref.label.should be_nil
+      # `#display` is what a reader sees, and it has never been the id.
+      ref.display.should eq("Storage engine")
+    end
+
+    it "keeps a label, split off before the id is looked for" do
+      ref = Burl::WikiLinks.extract("[[Storage engine::#{ID}|the notes]]")[0]
+      ref.target.should eq("Storage engine")
+      ref.id.should eq(ID)
+      ref.label.should eq("the notes")
+      ref.display.should eq("the notes")
+    end
+
+    it "leaves a title containing :: alone" do
+      # The whole reason the parse runs right to left. Each of these has
+      # a `::` in it and none of them has a 32-hex tail, so the `::` is
+      # part of the title and the link is unbound.
+      {
+        "[[C++::the basics]]"          => "C++::the basics",
+        "[[Rust::iterators|see also]]" => "Rust::iterators",
+        "[[Thing::deadbeef]]"          => "Thing::deadbeef",
+        "[[Thing::#{ID}0]]"            => "Thing::#{ID}0",
+        "[[Thing::#{ID[0, 31]}]]"      => "Thing::#{ID[0, 31]}",
+        "[[Thing::#{ID.upcase}]]"      => "Thing::#{ID.upcase}",
+        "[[Thing::#{"g" * 32}]]"       => "Thing::#{"g" * 32}",
+        "[[Thing:#{ID}]]"              => "Thing:#{ID}",
+      }.each do |body, target|
+        ref = Burl::WikiLinks.extract(body)[0]
+        ref.target.should eq(target)
+        ref.id.should be_nil
+      end
+    end
+
+    it "reads a title that itself contains :: and then an id" do
+      ref = Burl::WikiLinks.extract("[[C++::the basics::#{ID}]]")[0]
+      ref.target.should eq("C++::the basics")
+      ref.id.should eq(ID)
+    end
+
+    it "is not a link with no text half at all" do
+      # ADR-0011's recovery ladder is the reason: a bare `[[::id]]` in a
+      # `.burl` read with stock `sqlite3` would be a meaningless
+      # identifier where prose should be, so it degrades to literal text
+      # rather than becoming a link only burl can follow.
+      Burl::WikiLinks.extract("[[::#{ID}]]").should be_empty
+      Burl::WikiLinks.extract("[[  ::#{ID}]]").should be_empty
+    end
+
+    it "tolerates whitespace around the id the same way it does the target" do
+      ref = Burl::WikiLinks.extract("[[ Storage engine::#{ID} ]]")[0]
+      ref.target.should eq("Storage engine")
+      ref.id.should eq(ID)
+    end
+
+    it "reports where the id sits, so a renderer can skip it" do
+      body = "see [[Storage engine::#{ID}]] here"
+      ref = Burl::WikiLinks.extract(body)[0]
+      body[ref.id_at, ref.id_size].should eq("::#{ID}")
+      ref.id_end.should eq(ref.end_index - Burl::WikiLinks::CLOSE.size)
+      ref.literal(body).should eq("[[Storage engine]]")
+    end
+
+    it "reports where an id would go for an unbound link" do
+      # The same field, answering the binder's question rather than the
+      # renderer's -- which is why there is one field and not two.
+      body = "see [[Storage engine ]] here"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.id_size.should eq(0)
+      ref.literal(body).should eq("[[Storage engine ]]")
+      body.insert(ref.id_at, "::#{ID}").should eq("see [[Storage engine::#{ID} ]] here")
+    end
+  end
+
+  describe ".bind" do
+    it "adds the invisible half and changes no visible character" do
+      body = "A [[ Ideas ]], a [[Plans|the plan]] and a [[Nope]].\n"
+      bound, insertions = Burl::WikiLinks.bind(body) do |ref|
+        case ref.target
+        when "Ideas" then ID
+        when "Plans" then OTHER
+        end
+      end
+      bound.should eq(
+        "A [[ Ideas::#{ID} ]], a [[Plans::#{OTHER}|the plan]] and a [[Nope]].\n")
+      # Everything a reader sees is still there, in order, spacing
+      # included -- which is the whole argument that this does not break
+      # `Notes#rename`'s promise not to rewrite prose.
+      bound.gsub("::#{ID}", "").gsub("::#{OTHER}", "").should eq(body)
+      insertions.should eq([{10, 34}, {24, 34}])
+    end
+
+    it "never touches a link that is already bound" do
+      body = "[[Ideas::#{ID}]] and [[Ideas]]"
+      bound, insertions = Burl::WikiLinks.bind(body) { OTHER }
+      bound.should eq("[[Ideas::#{ID}]] and [[Ideas::#{OTHER}]]")
+      insertions.should eq([{55, 34}])
+    end
+
+    it "is a no-op when nothing resolves, down to the returned string" do
+      body = "[[Ideas]] and [[Plans::#{ID}]]"
+      bound, insertions = Burl::WikiLinks.bind(body) { nil }
+      insertions.should be_empty
+      bound.should eq(body)
+    end
+
+    it "is idempotent" do
+      body = "[[Ideas]] twice, [[Ideas]]"
+      once, _ = Burl::WikiLinks.bind(body) { ID }
+      twice, insertions = Burl::WikiLinks.bind(once) { ID }
+      twice.should eq(once)
+      insertions.should be_empty
+    end
+
+    it "counts insertion offsets in characters, not bytes" do
+      # Same trap as `.extract`'s own: a byte-based offset here would
+      # shift `rich_spans` by the wrong amount for any note with an
+      # accent in it, silently.
+      body = "café [[Ideas]]"
+      bound, insertions = Burl::WikiLinks.bind(body) { ID }
+      bound.should eq("café [[Ideas::#{ID}]]")
+      insertions.should eq([{12, 34}])
     end
   end
 end

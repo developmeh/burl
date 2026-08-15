@@ -18,6 +18,35 @@ module Burl
   # and `[[Storage engine]]` are the same link. An empty target
   # (`[[]]`, `[[|label]]`, `[[   ]]`) is not a link at all.
   #
+  # ## The bound form: `[[Text::id]]` (ticket #43, ADR-0016 part 2)
+  #
+  #     [[Storage engine::0191f3...]]        -> target "Storage engine", id "0191f3..."
+  #     [[Storage engine::0191f3...|notes]]  -> ... and label "notes"
+  #
+  # The id half is a `notes.stable_id`: exactly 32 lowercase hex
+  # characters, the one rendering ADR-0016 part 1 allows anywhere. The
+  # **id is authoritative and the text is presentation** -- a bound link
+  # keeps pointing at the same note after a rename, and the text half is
+  # what keeps the raw file readable with stock `sqlite3` and in every
+  # text export (ADR-0011's recovery ladder, which a bare `[[::id]]`
+  # would gut).
+  #
+  # **Parsed from the right**, and that is the whole reason a title
+  # containing `::` is safe -- which is the question ADR-0016 left open.
+  # The label comes off first at the *first* `|` (the split this parser
+  # has always used, kept rather than re-decided), then the id comes off
+  # the *tail* of what is left. `[[C++::the basics]]` has a tail that is
+  # not 32 hex characters, so the whole thing is text and the link is
+  # unbound; only a suffix that is exactly `::` plus 32 lowercase hex is
+  # ever read as an id. A title that genuinely ends that way is
+  # ambiguous by construction and resolves as bound -- an accepted
+  # collision, not an oversight, and the only one this grammar has.
+  #
+  # `[[::0191f3...]]` -- an id with no text at all -- is deliberately
+  # *not* a link, for the same reason `[[]]` is not: the text half is
+  # required, and degrading to literal prose is better than a link
+  # nothing but burl can read.
+  #
   # A link never spans a newline. That is a real decision, not an
   # oversight: an unclosed `[[` is a normal thing to have in a document
   # being typed, and a scanner that let it run to the next `]]` anywhere
@@ -36,15 +65,72 @@ module Burl
     OPEN  = "[["
     CLOSE = "]]"
 
+    # What separates a link's text half from its id half, and how long an
+    # id is. 32 lowercase hex characters, no dashes -- the single
+    # rendering of a `notes.stable_id` (ADR-0016 part 1), shared by the
+    # column, this grammar and the content hash. A dashed UUID here would
+    # be a *different* identifier for the same note.
+    ID_SEPARATOR = "::"
+    ID_LENGTH    = 32
+
+    # Characters an id suffix occupies: `::` plus the id. Fixed, because
+    # the id's length is.
+    ID_SUFFIX_SIZE = ID_SEPARATOR.size + ID_LENGTH
+
     # One `[[...]]` occurrence. `start`/`size` are in *characters*, not
     # bytes, and cover the brackets as well as the text between them --
     # they are what a caret position or a click gets compared against,
     # and both of those are character offsets in `TextEditor`.
-    record Ref, target : String, label : String?, start : Int32, size : Int32 do
+    #
+    # `id` is the stable id this link is bound to, or nil for an unbound
+    # one. `id_at` is where that suffix begins -- and it is meaningful
+    # either way: for a bound link it is where `::` actually is (what a
+    # renderer eliding the id needs), for an unbound one it is where an
+    # id *would* be inserted (what the binder needs). One field answers
+    # both questions because they are the same offset.
+    record Ref,
+      target : String,
+      label : String?,
+      start : Int32,
+      size : Int32,
+      id : String?,
+      id_at : Int32 do
       # What a reader should see: the label when there is one, the
-      # target otherwise.
+      # target otherwise. Never the id -- that half is machinery, and
+      # nothing displays it.
       def display : String
         label || target
+      end
+
+      # Is this link carrying a stable id?
+      def bound? : Bool
+        !id.nil?
+      end
+
+      # Characters the id suffix occupies inside this link: 34 when
+      # bound, 0 when not. The half-open range `id_at...id_end` is
+      # exactly what a renderer hiding the id has to skip.
+      def id_size : Int32
+        bound? ? ID_SUFFIX_SIZE : 0
+      end
+
+      def id_end : Int32
+        id_at + id_size
+      end
+
+      # This link exactly as it appears in `body`, minus the id.
+      #
+      # For anything that has to fall back to showing the raw link --
+      # `Burl::HtmlExport` leaves a link it cannot resolve as literal
+      # text, which is how CommonMark gives "a dangling link stays
+      # plain" for free -- because *the id is never displayed*. Not a
+      # re-rendering from the parsed parts: whitespace, the label
+      # separator and everything else a person typed comes back
+      # character for character, and only the 34 characters nobody typed
+      # are dropped.
+      def literal(body : String) : String
+        return body[start, size] unless bound?
+        body[start, id_at - start] + body[id_end, end_index - id_end]
       end
 
       # Character index one past the closing bracket -- the half-open
@@ -154,11 +240,85 @@ module Burl
     end
 
     private def self.parse(inner : String, start : Int32, size : Int32) : Ref?
-      target, _, label = inner.partition('|')
-      target = target.strip
+      # Right to left, in two steps. `#partition` splits on the *first*
+      # `|`, which is what this has always done and is kept rather than
+      # re-decided -- a label may contain `|`, a target may not. Then the
+      # id comes off the tail of the target half, which is the step that
+      # makes `::` inside a title harmless.
+      raw_target, _, raw_label = inner.partition('|')
+      text, id, id_offset = split_id(raw_target)
+      target = text.strip
       return nil if target.empty?
-      label = label.strip
-      Ref.new(target, label.empty? ? nil : label, start, size)
+      label = raw_label.strip
+      Ref.new(target, label.empty? ? nil : label, start, size,
+        id, start + OPEN.size + id_offset)
+    end
+
+    # `{text, id, offset}` for a link's target half: the presentation
+    # text, the stable id if there is one, and the offset *within
+    # `raw`* where the id suffix sits (bound) or belongs (unbound).
+    #
+    # Trailing whitespace is measured off before the tail is examined, so
+    # `[[Storage engine::0191... ]]` is bound and an id inserted into
+    # `[[Storage engine ]]` lands against the text rather than against
+    # the bracket. Leading whitespace is left where it is, because the
+    # offset is counted from the start.
+    private def self.split_id(raw : String) : {String, String?, Int32}
+      trimmed = raw.rstrip
+      cut = trimmed.size - ID_SUFFIX_SIZE
+      if cut >= 0
+        tail = trimmed[cut..]
+        if tail.starts_with?(ID_SEPARATOR)
+          id = tail[ID_SEPARATOR.size..]
+          return {trimmed[0, cut], id, cut} if stable_id?(id)
+        end
+      end
+      {raw, nil, trimmed.size}
+    end
+
+    # Exactly 32 lowercase hex characters. Uppercase is deliberately not
+    # accepted: one rendering everywhere (ADR-0016 part 1), so
+    # `[[Thing::ABCD...]]` is a title that happens to contain `::`, not a
+    # link bound to a differently-spelled id.
+    private def self.stable_id?(text : String) : Bool
+      return false unless text.size == ID_LENGTH
+      text.each_char.all? { |c| c.ascii_number? || ('a' <= c <= 'f') }
+    end
+
+    # `body` with a `::<id>` written into every unbound link the block
+    # resolves, plus the `{at, size}` insertions that produced it -- in
+    # *original* `body` offsets, ascending, which is what a caller
+    # keeping character-offset data (`notes.rich_spans`) in step needs.
+    #
+    # The block is called once per unbound link and returns the stable id
+    # to bind, or nil to leave it alone. Already-bound links are never
+    # touched, which is the whole of what makes re-running this a no-op.
+    #
+    # Nothing visible changes: this inserts the invisible half of a link
+    # and never rewrites, reorders or re-spaces a character a reader can
+    # see. `Notes#bind_link_ids!` is where that distinction is argued
+    # against `Notes#rename`'s promise not to edit anyone's prose.
+    def self.bind(body : String, & : Ref -> String?) : {String, Array({Int32, Int32})}
+      insertions = [] of {Int32, Int32}
+      cursor = 0
+      bound = String.build do |io|
+        extract(body).each do |ref|
+          next if ref.bound?
+          id = yield ref
+          next unless id
+          io << body[cursor, ref.id_at - cursor]
+          io << ID_SEPARATOR << id
+          # Measured from what was actually written rather than assumed
+          # to be `ID_SUFFIX_SIZE`: these offsets are what shifts
+          # `rich_spans`, and a length that disagreed with the text by
+          # one would corrupt styling silently, which is the worst
+          # failure available here.
+          insertions << {ref.id_at, ID_SEPARATOR.size + id.size}
+          cursor = ref.id_at
+        end
+        io << body[cursor..]
+      end
+      {bound, insertions}
     end
   end
 end

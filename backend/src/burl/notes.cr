@@ -1,6 +1,7 @@
 require "uuid"
 require "./note"
 require "./wiki_links"
+require "./rich_spans"
 require "./sort_key"
 require "./device_id"
 
@@ -167,8 +168,24 @@ module Burl
     # silently edited other notes' prose would be a much bigger promise
     # than this one makes -- the links follow the text, the text does
     # not follow the rename.
+    #
+    # That rule is intact, and ticket #43 is worth reading against it
+    # rather than as an exception to it. `#bind_referrers!` below does
+    # write into other notes' bodies, and what it writes is the
+    # *invisible* half of a link: not one character a reader can see
+    # moves, changes or disappears. The prohibition was about silently
+    # editing what somebody's prose says, and this cannot. See
+    # `#bind_link_ids!` for the full argument -- and do not read the
+    # call below as the rule having been quietly dropped.
     def rename(id : Int64, title : String) : Nil
       previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
+      # Ticket #43, and the ordering is the whole of it: bind while the
+      # old title still resolves. A moment later it names nothing, and
+      # the links that were about to break are the ones no later pass
+      # can identify. `#bind_referrers!` writes down the answer this
+      # rename is about to invalidate -- see `#bind_link_ids!` for why
+      # that is not the body rewrite this method still refuses to do.
+      bind_referrers!(previous) if previous && previous != title
       @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
       resync_referrers!(previous) if previous && previous != title
       resync_referrers!(title)
@@ -399,6 +416,18 @@ module Burl
     # created, which is the exact order people actually write in --
     # mention it, then make it.
     #
+    # Ticket #43 gave the second direction one extra action rather than a
+    # third trigger: the moment a title resolves is also the moment the
+    # answer can be written down, so `#resync_referrers!` binds a stable
+    # id into the referring text (`#bind_link_ids!`) before it
+    # reconciles the edges. Nothing binds on `#set_body`, deliberately --
+    # that path runs on every autosave flush, against text a person has
+    # a caret in, and rewriting the row underneath a live editor would
+    # be churn at best: the editor would flush its own unbound copy back
+    # on the next keystroke. Links authored while the target already
+    # exists are #41's picker's job; links authored before it are this
+    # one's.
+    #
     # Deletion needs neither: `links.dst_id`/`src_id` are both
     # `ON DELETE CASCADE`, so removing a note removes every edge
     # touching it. The referring *text* stays as it was, which is right
@@ -420,8 +449,14 @@ module Burl
     # exception out of an autosave.
     def sync_links!(id : Int64, body : String) : Nil
       wanted = Set(Int64).new
-      WikiLinks.targets(body).each do |target|
-        dst = resolve_title(target)
+      seen = Set({String?, String}).new
+      WikiLinks.extract(body).each do |ref|
+        # Distinct by *both* halves, not by target text alone: after
+        # ticket #43 two links reading the same can point at different
+        # notes, and two reading differently (a stale text half beside a
+        # fresh one) can point at the same.
+        next unless seen.add?({ref.id, ref.target})
+        dst = resolve_ref(ref)
         wanted << dst if dst && dst != id
       end
 
@@ -462,6 +497,22 @@ module Burl
     # renaming a note called `a` does not re-sync every note containing
     # the letter a.
     def resync_referrers!(title : String) : Nil
+      # Bind first, then reconcile the edges from whatever the body says
+      # afterwards -- one pass, and `#sync_links!` never sees a body the
+      # row no longer holds.
+      each_referrer(title) do |id, body|
+        bound = bind_link_ids!(id, body)
+        sync_links!(id, bound || body)
+      end
+    end
+
+    # Every note whose body mentions `[[title`, with its body -- the scan
+    # `#resync_referrers!` and `#bind_referrers!` share.
+    #
+    # Buffered before the block runs a single query of its own, because
+    # the block writes: reading a cursor while writing through the same
+    # pool is the shape of problem that works until it does not.
+    private def each_referrer(title : String, & : Int64, String ->) : Nil
       return if title.strip.empty?
       pattern = "%#{WikiLinks::OPEN}#{escape_like(title)}%"
       candidates = [] of {Int64, String}
@@ -472,7 +523,124 @@ module Burl
         SQL
         rs.each { candidates << {rs.read(Int64), rs.read(String)} }
       end
-      candidates.each { |(id, body)| sync_links!(id, body) }
+      candidates.each { |(id, body)| yield id, body }
+    end
+
+    # --- ticket #43: binding a stable id into the text -------------------
+
+    # Binds every note that mentions `[[title`, while `title` still
+    # resolves.
+    #
+    # The mirror of `#resync_referrers!`, and it fires at the mirror
+    # moment: that one runs *after* a title starts existing, this one
+    # runs *before* one stops. Both are the same act -- "the answer is
+    # knowable now, write it down" -- and rename is the only event where
+    # "now" is before rather than after.
+    #
+    # Without this, the ticket's headline case is the one it misses. A
+    # link typed at a note that already existed never went through
+    # `#resync_referrers!` (nothing resolved late; it resolved
+    # immediately), so it is still unbound when a rename comes along --
+    # which is exactly the link the rename breaks, and by then the old
+    # title names nothing and no later pass can tell what it meant.
+    def bind_referrers!(title : String) : Nil
+      each_referrer(title) { |id, body| bind_link_ids!(id, body) }
+    end
+
+    # Writes `::<stable_id>` into every unbound `[[link]]` in `id`'s body
+    # whose target title resolves, returning the rewritten body or nil
+    # when nothing changed.
+    #
+    # ## Why this is not the body rewrite `#rename` refuses to do
+    #
+    # `#rename` is explicit that it is "notably *not* a rewrite of
+    # anyone's body text", and this is called from the same three events
+    # rename's own `#resync_referrers!` is. The rule has not been
+    # dropped; it has been read for what it protects. **Injection adds
+    # the invisible half of a link and never changes a visible
+    # character.** Every character a reader can see -- including the
+    # spaces inside `[[ Ideas ]]` -- is in the same order afterwards, and
+    # the only difference is a machine-readable suffix that nothing
+    # displays (ticket #42 hides it on screen; `WikiLinks::Ref#display`
+    # has never included it). The prohibition was against silently
+    # editing what somebody's prose *says*, and that survives intact.
+    #
+    # The converse holds too, and is why there is no "refresh the stale
+    # text half" pass here: a link whose text no longer matches its
+    # target's title still works, so rewriting it would buy nothing and
+    # would cost exactly the thing above -- it would change characters a
+    # reader can see. ADR-0016 part 2 calls that refresh cosmetic and
+    # optional; this is the argument for leaving it out entirely.
+    #
+    # ## Why it is safe to run from anywhere, and idempotent
+    #
+    # Already-bound links are skipped by the scanner, so a second pass
+    # over the same body inserts nothing, returns nil and writes nothing
+    # at all. That is what keeps this out of a change set: every device
+    # resolves the same title to the same *stable* id independently and
+    # lands on identical bytes, so ADR-0016's sync never has to carry the
+    # rewrite (ticket #39). It converges by agreeing, not by exchanging.
+    #
+    # ## Two side effects that are deliberate
+    #
+    # `rich_spans` is shifted, because those are character offsets into
+    # the body this just made longer -- see `Burl::RichSpans` for why
+    # that arithmetic had to be re-implemented in the backend rather than
+    # calling `Burl::UI::RichText.shift`.
+    #
+    # `updated_at` is put *back*, in a second UPDATE that the
+    # `notes_set_updated_at` trigger deliberately does not watch. An
+    # invisible rewrite should not make a dozen notes report themselves
+    # as just-modified because somebody renamed one unrelated note; the
+    # timestamp is presentation, and this changed nothing presentable.
+    # (It is outside the content hash either way -- ADR-0016 part 5
+    # excludes wall-clock time so two devices cannot diverge on nothing.)
+    def bind_link_ids!(id : Int64, body : String) : String?
+      bound, insertions = WikiLinks.bind(body) { |ref| resolve_title_stable_id(ref.target) }
+      return nil if insertions.empty?
+
+      row = @db.query_one?("SELECT rich_spans, updated_at FROM notes WHERE id = :id", id) do |rs|
+        {rs.read(String?), rs.read(String)}
+      end
+      return nil unless row
+      spans, updated_at = row
+
+      # One transaction and every statement through `tx.connection`, for
+      # the reason `#sync_links!` documents just above.
+      @db.transaction do |tx|
+        conn = tx.connection
+        conn.exec "UPDATE notes SET body = :body, rich_spans = :spans WHERE id = :id",
+          bound, RichSpans.shift(spans, insertions), id
+        conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
+      end
+      bound
+    end
+
+    # The note a `[[link]]` points at, or nil.
+    #
+    # **A bound link resolves by id and only by id.** There is no
+    # fall-back to the text half, and that is the point of the feature:
+    # the id is authoritative, so the link survives its target being
+    # renamed, and a bound id that resolves to nothing here means the
+    # target genuinely is not in this database -- deleted, or written on
+    # another device that has not synced yet. Falling back to a title
+    # match would turn "this link is dangling" into "this link now points
+    # at whatever happens to be called that", which is exactly the
+    # silent re-guess binding exists to remove. A dangling link keeps its
+    # id, so restoring the target re-resolves it *exactly* rather than by
+    # name.
+    def resolve_ref(ref : WikiLinks::Ref) : Int64?
+      if stable_id = ref.id
+        resolve_stable_id(stable_id)
+      else
+        resolve_title(ref.target)
+      end
+    end
+
+    # The note carrying `stable_id`, or nil. Indexed for free by the
+    # column's own UNIQUE constraint.
+    def resolve_stable_id(stable_id : String) : Int64?
+      @db.query_one?("SELECT id FROM notes WHERE stable_id = :stable_id", stable_id, as: Int64)
     end
 
     # The note a `[[target]]` names, or nil when nothing carries that
@@ -485,9 +653,28 @@ module Burl
     # longest" is the least surprising one, and being deterministic is
     # what keeps a save from silently repointing a link because a query
     # came back in a different order.
+    #
+    # Since ticket #43 this is the *binding* mechanism rather than the
+    # standing one: `#bind_link_ids!` asks this question once and writes
+    # the answer into the text, after which the link resolves by id and
+    # this tie-break is never re-run against it. A duplicate title that
+    # used to be silently re-guessed on every save is now a choice made
+    # once and recorded -- which also means the choice is visible in the
+    # body text, where a person can see it and change it.
     def resolve_title(title : String) : Int64?
       @db.query_one?(<<-SQL, title, as: Int64)
         SELECT id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
+        SQL
+    end
+
+    # `#resolve_title`'s answer as a stable id rather than a rowid -- the
+    # same query, one column over, rather than two round trips. A
+    # separate method rather than a flag because the tie-break comment
+    # above is the contract, and both callers depend on the two answers
+    # naming the same note.
+    private def resolve_title_stable_id(title : String) : String?
+      @db.query_one?(<<-SQL, title, as: String)
+        SELECT stable_id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
         SQL
     end
 
