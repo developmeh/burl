@@ -36,6 +36,50 @@ module RaylibWidgets
   # it, and `#edit_all` below is where it lives -- see its comment for
   # why the cursors are processed bottom-up and why the ones already
   # processed still have to be shifted afterwards.
+  #
+  # ## Line identity
+  #
+  # `@line_ids` is a parallel `Array(String?)`, one entry per logical
+  # line, that an *owner* may use to give a line a name that survives
+  # editing. `nil` means "this line has no id yet" -- a line the editor
+  # created that the owner has never seen. The editor never invents one:
+  # this shard has no dependencies (not even on raylib) and keeps none,
+  # so where ids come from and what they look like is entirely the
+  # owner's business. Read them with `#line_ids`/`#line_id`, hand real
+  # ones back with `#line_ids=`/`#set_line_id`.
+  #
+  # An owner that ignores all of that pays nothing: the array is filled
+  # with `nil`, carried along, and never looked at.
+  #
+  # The rules, which are the whole of the feature:
+  #
+  # - **Editing a line's text keeps its id.** Identity is not the text.
+  # - **Splitting a line (Enter) keeps the id on the *upper* half**; the
+  #   lower half is a new line and gets `nil`. See
+  #   `#insert_newline_at_active`.
+  # - **Joining two lines keeps the *upper* line's id** and drops the
+  #   lower one's. See `#delete_backward_at_active`; the same rule holds
+  #   for a forward delete and for deleting a multi-line selection, so
+  #   there is one sentence to remember rather than one per keystroke.
+  # - **Deleting a line drops its id; inserting one adds `nil`.**
+  #
+  # Split and join are exact inverses under these rules, so Enter
+  # followed by Backspace restores the original line *and* its original
+  # id, minting nothing.
+  #
+  # Undo carries the ids (`Snapshot`), so undoing an edit restores the
+  # identity that edit destroyed instead of leaving the owner to mint a
+  # fresh id for text that already had one.
+  #
+  # Keeping the two arrays in step needs no equivalent of the cursor
+  # shifting `#edit_all` does: ids live *inside* the array and are
+  # re-indexed by the very same `insert`/`delete_at` that re-indexes the
+  # text, where a cursor is a position stored *outside* it. What that
+  # costs instead is discipline -- every structural change must touch
+  # both arrays -- and `#write_line`, `#insert_line` and `#delete_lines`
+  # below are that discipline made checkable: no method other than those
+  # three (plus `#initialize` and `#restore`, which replace both arrays
+  # wholesale) may mutate `@lines`.
   class TextEditor
     record Pos, row : Int32, col : Int32 do
       include Comparable(Pos)
@@ -68,7 +112,19 @@ module RaylibWidgets
     # undoing a multi-cursor edit that left three carets behind and
     # getting one caret back would strand the user in a state the edit
     # never produced.
-    private record Snapshot, lines : Array(String), cursors : Array(CursorState)
+    #
+    # It captures `line_ids` for the same class of reason, one level
+    # down. Undo that restored the text but not the identity would hand
+    # the owner a line it had never seen before with text it had already
+    # stored -- so an undone Enter would leave a line with no id, and the
+    # owner would mint a second identity for a line that already had one.
+    # A snapshot is the only place line identity can be *recovered*
+    # rather than reassigned, which is why this is one field and not an
+    # optional extra.
+    private record Snapshot,
+      lines : Array(String),
+      line_ids : Array(String?),
+      cursors : Array(CursorState)
 
     # The half-open region of the *old* document one single-cursor edit
     # replaced -- `from` where the replacement starts, `to` where the
@@ -81,9 +137,22 @@ module RaylibWidgets
     # them; a renderer draws a caret per entry.
     getter cursors : Array(CursorState)
 
-    def initialize(text : String = "")
+    # `line_ids`, when given, must have exactly one entry per line of
+    # `text` -- an owner that has stored this text as N identified lines
+    # is the only caller with any business supplying them, and a
+    # length it did not expect means it is about to attach every id to
+    # the wrong line. Loud is the only safe failure. Omitting the
+    # argument (what every existing caller does) starts every line at
+    # `nil`.
+    def initialize(text : String = "", line_ids : Array(String?)? = nil)
       @lines = text.split('\n')
       @lines = [""] of String if @lines.empty?
+      @line_ids = if line_ids
+                    check_id_count(line_ids)
+                    line_ids.dup
+                  else
+                    Array(String?).new(@lines.size, nil)
+                  end
       @cursors = [CursorState.new(Pos.new(0, 0))]
       # Which cursor the single-cursor internals are currently acting
       # on. Only ever non-zero *inside* `#edit_all`/`#each_cursor`,
@@ -105,6 +174,54 @@ module RaylibWidgets
 
     def line(row : Int32) : String
       @lines[row]
+    end
+
+    # ------------------------------------------------ line identity
+
+    # Every line's id in line order, `nil` where a line has none yet.
+    # A copy, so an owner holding on to it cannot desynchronise the
+    # editor's own array by mutating it, and cannot be surprised by it
+    # changing under a subsequent edit.
+    def line_ids : Array(String?)
+      @line_ids.dup
+    end
+
+    def line_id(row : Int32) : String?
+      @line_ids[row]
+    end
+
+    # Hand back ids after the owner has assigned real ones -- the whole
+    # array at once, which is the shape a save that persisted every line
+    # produces.
+    #
+    # The size check is not defensive politeness. Between reading
+    # `#line_ids` and writing them back the user may have pressed Enter,
+    # and an array one short would then attach every id below the split
+    # to the wrong line, silently and permanently. Raising is the only
+    # honest answer the *editor* can give; deciding what the owner does
+    # about it (re-read and retry, or set the ids it is sure of one at a
+    # time with `#set_line_id`) is the owner's problem, not this shard's.
+    #
+    # Uniqueness is deliberately not policed. This class does not
+    # generate ids and has no opinion about what makes two of them the
+    # same; the owner that mints them is the only authority on that.
+    def line_ids=(ids : Array(String?)) : Nil
+      check_id_count(ids)
+      @line_ids = ids.dup
+    end
+
+    # One line's id, for the far more common case of a save that only
+    # had to create identity for the handful of lines that lacked it.
+    # Unlike `#line_ids=` this cannot misalign the ones it does not
+    # touch.
+    def set_line_id(row : Int32, id : String?) : Nil
+      @line_ids[row] = id
+    end
+
+    private def check_id_count(ids : Array(String?)) : Nil
+      return if ids.size == @lines.size
+      raise ArgumentError.new(
+        "line_ids has #{ids.size} entries for #{@lines.size} lines")
     end
 
     # The primary cursor. Deliberately *not* "the first cursor in
@@ -615,6 +732,38 @@ module RaylibWidgets
       @cursors = kept
     end
 
+    # ------------------------------------------ structural mutation
+
+    # The only three methods allowed to touch `@lines`, so that "the two
+    # arrays are the same length and entry `i` of one describes entry `i`
+    # of the other" is a property of *three* methods rather than of
+    # every edit path. `grep -n '@lines\.\|@lines\[' ` over this file
+    # should find `@lines` mutated nowhere else.
+
+    # New text for an existing line. **Keeps the id**: a block that is
+    # edited is still the same block, which is the entire reason ids
+    # exist rather than the text being matched up after the fact.
+    private def write_line(row : Int32, text : String) : Nil
+      @lines[row] = text
+    end
+
+    # A line that did not exist before, and therefore has no identity
+    # until an owner gives it one.
+    private def insert_line(row : Int32, text : String) : Nil
+      @lines.insert(row, text)
+      @line_ids.insert(row, nil)
+    end
+
+    private def delete_line(row : Int32) : Nil
+      @lines.delete_at(row)
+      @line_ids.delete_at(row)
+    end
+
+    private def delete_lines(range : Range(Int32, Int32)) : Nil
+      @lines.delete_at(range)
+      @line_ids.delete_at(range)
+    end
+
     # ------------------------------------------------------- editing
 
     def insert_char(ch : Char) : Nil
@@ -658,14 +807,20 @@ module RaylibWidgets
     # insert as well as of the deletes: typing over a selection is a
     # delete followed by an insert, and both halves have to land in the
     # same `EditSpan` for `#shift_pos` to move the other cursors right.
+    #
+    # For identity a multi-line selection delete is a **join**: the one
+    # surviving line is `from.row`'s head with `to.row`'s tail stuck on,
+    # so `from.row` keeps its id under the same "the upper line wins"
+    # rule Backspace-at-column-0 follows, and every line the selection
+    # swallowed loses its own.
     private def take_selection_at_active : EditSpan?
       range = range_of(active)
       return nil unless range
       from, to = range
       prefix = @lines[from.row][0, from.col]
       suffix = @lines[to.row][to.col..]
-      @lines[from.row] = prefix + suffix
-      @lines.delete_at((from.row + 1)..(to.row)) if to.row > from.row
+      write_line(from.row, prefix + suffix)
+      delete_lines((from.row + 1)..(to.row)) if to.row > from.row
       @cursors[@active] = CursorState.new(from, nil)
       EditSpan.new(from, to)
     end
@@ -675,18 +830,41 @@ module RaylibWidgets
       p = active.cursor
       span ||= EditSpan.new(p, p)
       line = @lines[p.row]
-      @lines[p.row] = line[0, p.col] + ch + line[p.col..]
+      write_line(p.row, line[0, p.col] + ch + line[p.col..])
       @cursors[@active] = CursorState.new(Pos.new(p.row, p.col + 1), nil)
       span
     end
 
+    # Enter, the **split**, and the decision the whole identity scheme
+    # turns on: the **upper** half keeps the line's id, the lower half
+    # gets `nil`.
+    #
+    # The argument is the common keystroke. Enter is pressed at the end
+    # of a line far more often than anywhere else -- "this block is
+    # finished, start the next one" -- and there the upper half is the
+    # entire original text while the lower half is empty. Giving the id
+    # to the lower half would move an established block's identity onto
+    # a brand-new empty line and mint a fresh one for text that never
+    # changed a character; to anything downstream comparing two versions
+    # that reads as the block having been deleted and a different one
+    # created, which is exactly the false churn ids exist to prevent.
+    #
+    # Enter at column 0 is the mirror case and the rule serves it less
+    # well: the upper half is empty and keeps the id while all the text
+    # moves down to a new line. That is accepted deliberately. The
+    # alternative is a rule that switches on `p.col`, and a
+    # column-dependent rule is a heuristic -- the class of thing making
+    # identity structural exists to delete. "The upper half is the same
+    # line, the lower half is new" holds at every column, is one
+    # sentence, and matches what the user sees: the text above the caret
+    # did not move.
     private def insert_newline_at_active : EditSpan?
       span = take_selection_at_active
       p = active.cursor
       span ||= EditSpan.new(p, p)
       line = @lines[p.row]
-      @lines[p.row] = line[0, p.col]
-      @lines.insert(p.row + 1, line[p.col..])
+      write_line(p.row, line[0, p.col])
+      insert_line(p.row + 1, line[p.col..])
       @cursors[@active] = CursorState.new(Pos.new(p.row + 1, 0), nil)
       span
     end
@@ -700,23 +878,47 @@ module RaylibWidgets
       before = line[0, p.col]
       after = line[p.col..]
       if parts.size == 1
-        @lines[p.row] = before + parts[0] + after
+        # No structural change at all: one line's text is replaced, so
+        # pasting a word into the middle of a block leaves it the same
+        # block.
+        write_line(p.row, before + parts[0] + after)
         landed = Pos.new(p.row, before.size + parts[0].size)
       else
-        @lines[p.row] = before + parts.first
+        # A multi-line paste is a split with lines dropped into the gap,
+        # and follows the split rule: `p.row` keeps its id, every line
+        # this creates -- including the last, which carries the original
+        # line's tail -- is new and starts with none.
+        write_line(p.row, before + parts.first)
         middle = parts[1...-1]
         # `Array#insert` takes one object at a time (no variadic
         # form) -- insert each middle line in order, one index
         # further along each time.
-        middle.each_with_index { |m, i| @lines.insert(p.row + 1 + i, m) }
+        middle.each_with_index { |m, i| insert_line(p.row + 1 + i, m) }
         last_row = p.row + parts.size - 1
-        @lines.insert(last_row, parts.last + after)
+        insert_line(last_row, parts.last + after)
         landed = Pos.new(last_row, parts.last.size)
       end
       @cursors[@active] = CursorState.new(landed, nil)
       span
     end
 
+    # Backspace, and at column 0 the **join** -- where the second
+    # identity decision lives: the **upper** line (`p.row - 1`) keeps its
+    # id and the lower line's is dropped.
+    #
+    # This is the split rule read backwards, and that is the point.
+    # Enter leaves the id above and `nil` below; Backspace keeps the id
+    # above and discards what is below. So Enter-then-Backspace is an
+    # exact identity on ids as well as on text -- the single most common
+    # thing a user does by accident, and the one place a wrong rule would
+    # quietly destroy an id per typo.
+    #
+    # When the lower line *did* have an id it is genuinely lost, and no
+    # rule avoids that: two lines becoming one means one of two ids has
+    # to go. Which one is then decided by where the text came from -- the
+    # merged line starts with the upper line's characters, at the same
+    # position, and the caret lands mid-line at the seam rather than at
+    # the start of anything new.
     private def delete_backward_at_active : EditSpan?
       return take_selection_at_active if range_of(active)
       p = active.cursor
@@ -724,12 +926,12 @@ module RaylibWidgets
       if p.col > 0
         from = Pos.new(p.row, p.col - 1)
         line = @lines[p.row]
-        @lines[p.row] = line[0, p.col - 1] + line[p.col..]
+        write_line(p.row, line[0, p.col - 1] + line[p.col..])
       else
         prev_len = @lines[p.row - 1].size
         from = Pos.new(p.row - 1, prev_len)
-        @lines[p.row - 1] += @lines[p.row]
-        @lines.delete_at(p.row)
+        write_line(p.row - 1, @lines[p.row - 1] + @lines[p.row])
+        delete_line(p.row)
       end
       @cursors[@active] = CursorState.new(from, nil)
       EditSpan.new(from, p)
@@ -742,11 +944,14 @@ module RaylibWidgets
       return nil if p.row == @lines.size - 1 && p.col == line.size
       if p.col < line.size
         to = Pos.new(p.row, p.col + 1)
-        @lines[p.row] = line[0, p.col] + line[p.col + 1..]
+        write_line(p.row, line[0, p.col] + line[p.col + 1..])
       else
+        # The same join as Backspace-at-column-0, reached by a different
+        # key, and it keeps the same id for the same reason: the rule is
+        # about which line survives, not about which key was pressed.
         to = Pos.new(p.row + 1, 0)
-        @lines[p.row] = line + @lines[p.row + 1]
-        @lines.delete_at(p.row + 1)
+        write_line(p.row, line + @lines[p.row + 1])
+        delete_line(p.row + 1)
       end
       @cursors[@active] = CursorState.new(p, nil)
       EditSpan.new(p, to)
@@ -805,11 +1010,12 @@ module RaylibWidgets
     end
 
     private def current_snapshot : Snapshot
-      Snapshot.new(@lines.dup, @cursors.dup)
+      Snapshot.new(@lines.dup, @line_ids.dup, @cursors.dup)
     end
 
     private def restore(snap : Snapshot) : Nil
       @lines = snap.lines.dup
+      @line_ids = snap.line_ids.dup
       @cursors = snap.cursors.dup
       @active = 0
       @last_action = nil
