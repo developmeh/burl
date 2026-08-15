@@ -100,6 +100,25 @@ module Burl
         %(move "#{title}" #{ARROW} #{parent_title || ROOT}#{SEPARATOR}esc cancels)
       end
 
+      # `linked 3 notes to "Ideas"` (ticket #42).
+      #
+      # What creating or renaming a note just did to *other* notes: every
+      # one of them that was already writing `[[Ideas]]` now carries a
+      # real link to it, ids and all (`Notes#resync_referrers!`). The
+      # file zone again, and for the reason `.drag_status` establishes --
+      # it is the transient status line for things happening to the
+      # database, and this is the loudest thing burl does without being
+      # asked.
+      #
+      # `.note_count` rather than a second pluralisation, so `1 note`
+      # reads the same here as it does two fields away in the file
+      # details. Quoted like `.drag_status`'s title, for the same reason:
+      # a title with a space in it is otherwise indistinguishable from
+      # the words around it.
+      def self.linked_notes(count : Int32, title : String) : String
+        %(linked #{note_count(count.to_i64)} to "#{title}")
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

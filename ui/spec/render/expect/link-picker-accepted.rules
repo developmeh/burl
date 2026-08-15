@@ -12,13 +12,20 @@ body_text see [[Second root note::0de00000000000000000000000000006]]Start here.
 # ...and the editor now reports it as a link, which is the round trip:
 # `WikiLinks` reads back what the picker wrote.
 #
-# Three times, not once, and that is a fact about the bound form rather
-# than a duplicate: a link recorded once per visual row it occupies, and
-# `[[Second root note::0de0...0006]]` is 51 characters, which wraps
-# across three rows of a pane this wide. It is also the clearest possible
-# argument for the id being elided in the editor -- which is #43's
-# follow-up, not this ticket's.
-body_links Second root note, Second root note, Second root note
+# Twice, not once, and that is a fact about wrapping rather than a
+# duplicate: a link is recorded once per visual row it occupies.
+#
+# It was *three* times when this scenario was first recorded, and the
+# comment then called that "the clearest possible argument for the id
+# being elided in the editor". #42 landed in the same batch and elided
+# it, so the drawn form is `[[Second root note]]` rather than the 51
+# characters of `[[Second root note::0de0...0006]]`, and it now spans two
+# rows instead of three. The buffer still holds the id; only the pane
+# stopped showing it.
+#
+# Not one row, because a wrap can still break at a space *inside* a
+# bound link -- the remaining cosmetic case #42 records and did not fix.
+body_links Second root note, Second root note
 
 # Closed on accept, with nothing left to offer.
 link_picker_open false

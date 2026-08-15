@@ -1,4 +1,5 @@
 require "./app"
+require "./body_display"
 require "./markdown"
 require "./todotxt"
 
@@ -96,8 +97,16 @@ module Burl
       # measuring them -- both halves keep the target, so a click on
       # either follows the same link even when the wrap put them on
       # different rows.
+      #
+      # A `WikiLinks::Ref` rather than the target text since ticket #42:
+      # a bound link resolves by *id*, with no title fall-back
+      # (`Notes#resolve_ref`), so a span carrying only the text would
+      # follow a rename's stale words to whatever is called that now --
+      # which is the failure `[[Text::id]]` exists to remove. It is also
+      # what lets the draw ask `#dangling_link?` per span without a
+      # database query.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
-        link : String? = nil
+        link : Burl::WikiLinks::Ref? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -131,9 +140,9 @@ module Burl
           # reports this as render-harness ground truth, and a link
           # burl claims to have drawn somewhere it did not is the one
           # thing a golden cannot say out loud.
-          next unless target = span.link
+          next unless ref = span.link
           @drawn_body_links << DrawnLink.new(
-            target: target, x: placed.x, y: placed.y,
+            target: ref.target, x: placed.x, y: placed.y,
             w: measure_text(span.text, span.size), h: ROW_HEIGHT)
         end
       end
@@ -177,7 +186,7 @@ module Burl
       # the pane on the `ROW_HEIGHT` grid the plain path also uses, and
       # a click between two lines of text belongs to one of them, not
       # to nothing.
-      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : String?
+      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : Burl::WikiLinks::Ref?
         hit = place_structured(lines).find do |placed|
           next false unless placed.span.link
           w = measure_text(placed.span.text, placed.span.size)
@@ -230,7 +239,15 @@ module Burl
           # the layout: re-wrapping `puts "hello"` at the pane width
           # would be actively wrong. Drawn line for line, indented, and
           # left to run off the right edge if it must.
-          node.literal.chomp('\n').split('\n').each do |code|
+          # `BodyDisplay.strip`, for the same reason `#append_text_with_links`
+          # uses `Ref#literal` (ticket #42): a code block draws its source
+          # verbatim, and `WikiLinks` has no code-fence awareness -- a
+          # `[[like this]]` inside a fence *is* extracted and so *is*
+          # bound, which would otherwise leave a fenced block as the one
+          # place in the app an id is still on screen. It is not coloured
+          # or clickable in here, and does not become so; only the 34
+          # characters nobody typed go.
+          BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
             lines << StyledLine.new([StyledSpan.new(code, MD_CODE, size)], indent + STRUCT_INDENT_PX)
           end
         when node.type.block_quote?
@@ -308,7 +325,8 @@ module Burl
           when child.type.text?
             append_text_with_links(spans, child.literal, color, size)
           when child.type.code?
-            spans << StyledSpan.new(child.literal, MD_CODE, size)
+            # Stripped for the same reason a fenced block is; see there.
+            spans << StyledSpan.new(BodyDisplay.strip(child.literal), MD_CODE, size)
           when Markdown.strong?(child)
             append_inline(spans, child, MD_STRONG, size)
           when Markdown.emphasis?(child)
@@ -342,9 +360,14 @@ module Burl
       # `MD_LINK`, the same colour a real markdown link gets, because it
       # is the same thing to the reader: text that names somewhere else.
       # The brackets stay visible (the editing view keeps them too, and
-      # the view is drawn from the same source the editor edits), so
-      # nothing here has to hide characters the caret would still have
-      # to move through.
+      # the view is drawn from the same source the editor edits) -- but
+      # the *id* does not, in either view (ticket #42).
+      #
+      # `Ref#literal`, not a slice of `text` and not a re-rendering from
+      # the parsed parts: it hands back the link character for character
+      # as somebody typed it, whitespace and `|` included, minus only the
+      # 34 characters nobody typed. `Burl::HtmlExport` leans on the same
+      # method for the same reason.
       private def append_text_with_links(spans : Array(StyledSpan), text : String,
                                          color : Raylib::Color, size : Int32) : Nil
         refs = Burl::WikiLinks.extract(text)
@@ -359,8 +382,12 @@ module Burl
           # where `Burl::WikiLinks` -- the one scanner -- has already
           # said where the link starts and ends, so the span that gets
           # drawn blue and the span a click can follow are one span,
-          # decided once.
-          spans << StyledSpan.new(text[ref.start...ref.end_index], MD_LINK, size, ref.target)
+          # decided once. Ticket #42 adds the colour to that list: a
+          # link pointing at nothing is drawn in `LINK_DANGLING`, from
+          # the list `#refresh_dangling_links!` keeps, so this stays a
+          # layout pass with no database in it.
+          link_color = dangling_link?(ref) ? LINK_DANGLING : MD_LINK
+          spans << StyledSpan.new(ref.literal(text), link_color, size, ref)
           at = ref.end_index
         end
         spans << StyledSpan.new(text[at..], color, size) if at < text.size
@@ -371,7 +398,15 @@ module Burl
       private def todotxt_lines(source : String) : Array(StyledLine)
         size = @settings.font_size
         lines = [] of StyledLine
-        Todotxt.parse(source).each do |todo|
+        # Stripped on the way in (ticket #42). This view colours whole
+        # space-separated tokens and a two-word `[[...]]` is not one, so
+        # it has never coloured wikilinks -- a known cosmetic gap, and
+        # not one this ticket closes. What it *does* close is the id
+        # showing through: fixing it at the source is the whole of the
+        # change here, because `Todotxt.parse` indexes into the text it
+        # is given and nothing downstream needs an offset back into the
+        # body.
+        Todotxt.parse(BodyDisplay.strip(source)).each do |todo|
           spans = [] of StyledSpan
           # A completed task recedes *whole*: its priority and its tags
           # dim along with its text rather than staying bright inside a

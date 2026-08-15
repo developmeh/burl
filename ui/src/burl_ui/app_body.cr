@@ -1,5 +1,6 @@
 require "raylib-cr"
 require "./app"
+require "./body_display"
 require "./body_memo"
 require "./body_tokens"
 
@@ -51,6 +52,47 @@ module Burl
         :link     => Raylib::BLUE,
         :plain    => Raylib::DARKGRAY,
       }
+
+      # A `[[link]]` that points at nothing (ticket #42).
+      #
+      # **Two colours, not three.** While the migration to `[[Text::id]]`
+      # runs there are genuinely three states -- carrying an id; carrying
+      # no id but resolving by title; and resolving to nothing at all --
+      # and the middle one is folded in with the first here, deliberately
+      # (ADR-0016 part 8). It behaves exactly as linked: the click
+      # follows, the pointer is a hand, `Notes#links_out` lists it. A
+      # third colour would light up a condition the user cannot act on
+      # and would go out again on its own the next time anything touches
+      # that title. The distinction is still available -- `Ref#bound?`
+      # answers it -- for a diagnostic view, which this is not.
+      #
+      # So the predicate is `Notes#resolve_ref`, whole: id when bound,
+      # title otherwise. That is a change of predicate on the machinery
+      # `@dangling_links`/`#dangling_link?` already had, which is why
+      # colouring costs no per-frame query (see
+      # `#refresh_dangling_links!`).
+      #
+      # A muted blue, and it is constructed rather than named because
+      # both of the obvious named answers are taken:
+      #
+      #   - `Raylib::SKYBLUE` is `HIGHLIGHT` (app.cr) -- the selection
+      #     band under every selected tree row. Blue text in the colour
+      #     this app already spells "selected" would be one word saying
+      #     two things.
+      #   - `Raylib::GRAY` is what the CONTEXT column dims its `(new)`
+      #     rows to, and it is right *there*: a row in a list is already
+      #     known to be a link, so greying it says the only thing left
+      #     to say. In a body the run sits in a paragraph of prose and
+      #     has two things to say at once -- *this is a link* (so,
+      #     still blue) and *it goes nowhere yet* (so, not the blue of
+      #     one that does).
+      #
+      # Desaturated rather than merely lightened, so it stays legible
+      # against `BACKGROUND` at 7px: paling `BLUE` towards the
+      # background is how a "dimmed" colour ends up unreadable.
+      # `app_rich_text.cr`'s swatches are the standing precedent for
+      # building a `Raylib::Color` here rather than taking a named one.
+      LINK_DANGLING = Raylib::Color.new(r: 120_u8, g: 140_u8, b: 170_u8, a: 255_u8)
 
       # --- ticket #17: clicking a `[[link]]` ---------------------------
       #
@@ -167,13 +209,78 @@ module Burl
       #     and it is remapped by `RichText.shift` on edits that leave
       #     the buffer's *lines* alone (a toolbar press changes no
       #     characters at all).
+      #   - `@dangling_links` decides a link span's colour (ticket #42),
+      #     and it is the one field here that can change while the
+      #     buffer does not: creating a note elsewhere makes a
+      #     `[[link]]` in *this* note resolve, and the next flush
+      #     notices. Naming it here is the whole of that -- nothing
+      #     invalidates anything by hand, exactly as the note above
+      #     promises.
       #
       # Compared with `==` rather than by identity: `RichText.apply`/
       # `.shift` hand back fresh arrays, so identity would miss on every
       # keystroke in a richtext note for no reason, and the arrays are
       # a handful of runs.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span)}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink)}
       @body_structured_memo = BodyMemo(Array(StyledLine)?, StructuredKey).new
+
+      # Which columns of each logical line are the hidden half of a
+      # `[[Text::id]]` (ticket #42) -- one entry per logical line, in the
+      # same order, so `hidden[wl.logical_row]` sits beside
+      # `line_tokens[wl.logical_row]` and is read the same way.
+      #
+      # Memoised on the same terms as the tokens next door and for the
+      # same reason: it is another `WikiLinks.extract` per line, and
+      # ticket #34's whole finding was that re-running that scanner over
+      # an unchanged buffer sixty times a second is real work.
+      #
+      # The key is `@body_format`, and it names the one thing other than
+      # the characters this reads: **a richtext note hides nothing**.
+      # `rich_spans` are character offsets into this very buffer and the
+      # richtext structural view lays out from them, so hiding a run in
+      # one of its two views and not the other would show the id in
+      # whichever view the reader switched to. One format, one answer;
+      # the reason is `app_rich_text.cr`'s, so the fix belongs there
+      # (reported, not left as a TODO).
+      @body_hidden_memo = BodyMemo(Array(Array(BodyDisplay::Run)), String?).new
+
+      # The buffer as it is *drawn*: the same lines with every id gone,
+      # held in a second `TextEditor` -- or nil, which is the answer for
+      # every note that has no bound link in it and therefore nothing to
+      # hide.
+      #
+      # ## Why a whole editor and not a array of strings
+      #
+      # Because the wrap is the hard part. Hiding 34 characters and
+      # leaving `TextEditor#wrapped_lines` to break the line as though
+      # they were still there makes a paragraph carrying one link wrap
+      # up to 34 columns early -- which in the default window's 27-column
+      # body pane does not read as "ragged", it reads as broken (it was
+      # tried; the frame is in this ticket's history). So the wrap has
+      # to see the text the reader sees.
+      #
+      # Everything that then has to agree with that wrap is a method on
+      # the same class: `#wrapped_lines`, `#visual_index_of`,
+      # `#position_at`, and the four motions `TextEditor` computes
+      # against a wrap width (`#move_up`/`#move_down`/`#move_home`/
+      # `#move_end`, the last two carrying ticket #9's `visual_end_col`
+      # subtlety). Handing all of them one editor whose lines *are* the
+      # drawn lines gets that agreement by construction, and reuses
+      # every one of those implementations rather than growing a second
+      # copy of them here -- which is the mistake this file's neighbours
+      # keep recording (two copies of one piece of caret arithmetic is
+      # the bug it has already had to find by hand).
+      #
+      # **The buffer is still the coordinate system.** Nothing outside
+      # the layout ever sees a display position: `#display_pos` and
+      # `#buffer_pos` convert at the boundary, and `body_offset_of`,
+      # `rich_spans`, `WikiLinks` offsets and every caret stored anywhere
+      # go on counting the real text. See `body_display.cr`.
+      #
+      # Nil rather than a copy when nothing is hidden, so a note with no
+      # bound links runs exactly the code it ran before this existed --
+      # same object, same wrap, same everything, and no golden can move.
+      @body_display_memo = BodyMemo(RaylibWidgets::TextEditor?, String?).new
 
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no
@@ -203,7 +310,13 @@ module Burl
       # cannot become two answers. Its nil is the plain path's yes: a
       # `plain` note, or a structural result with nothing drawable in
       # it, falls through to raw source in both places.
-      private def body_link_at(px : Int32, py : Int32) : String?
+      # The `WikiLinks::Ref`, not its target text (ticket #42): a bound
+      # link resolves by *id* and deliberately has no title fall-back
+      # (`Notes#resolve_ref`), so a caller handed only the text would
+      # have thrown away the half that answers where the link goes --
+      # and would silently follow a rename's stale text instead, which
+      # is the exact failure `[[Text::id]]` exists to remove.
+      private def body_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
         return nil unless in_body_pane?(px, py)
         if lines = structured_body_lines
           structured_link_at(lines, px, py)
@@ -223,9 +336,9 @@ module Burl
       #
       # `.on`, not `.at`: see `WikiLinks::Ref#covers?` for why a click
       # is asked a half-open question and a caret an inclusive one.
-      private def source_link_at(px : Int32, py : Int32) : String?
+      private def source_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
         return nil unless pos = body_position_at(px, py)
-        Burl::WikiLinks.on(body_text, body_offset_of(pos)).try(&.target)
+        Burl::WikiLinks.on(body_text, body_offset_of(pos))
       end
 
       # The body buffer as one string, joined at most once per change
@@ -258,8 +371,14 @@ module Burl
         # of the gesture rule, in one line, in the one place both
         # renderers and both callers pass through.
         return false if @mode == Mode::EditBody
-        return false unless target = body_link_at(px, py)
-        return false unless id = @notes.resolve_title(target)
+        return false unless ref = body_link_at(px, py)
+        # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
+        # authoritative and the text is presentation, so after a rename
+        # the text half is stale and resolving by it is how a *bound*
+        # link stops following. The two answers only agree for an
+        # unbound link, which is precisely the case that never needed
+        # this.
+        return false unless id = @notes.resolve_ref(ref)
         navigate_to!(id)
         true
       end
@@ -302,21 +421,33 @@ module Burl
         # honest answer -- it only has to declare its bounds (or be
         # Nuklear's) to be excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
-        target = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
-        wanted = (hovered = target) ? !dangling_link?(hovered) : false
+        ref = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        wanted = (hovered = ref) ? !dangling_link?(hovered) : false
         return if wanted == @body_link_cursor
         @body_link_cursor = wanted
         Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
       end
 
-      # Does `target` name nothing, as of the last time the dangling
-      # list was recomputed? Only the cursor asks: the follow path
-      # resolves for real (`Notes#resolve_title`), because a list
-      # refreshed on selection change and flush can be a moment behind
-      # a note created since, and being a moment behind is fine for a
-      # pointer shape and not for a navigation.
-      private def dangling_link?(target : String) : Bool
-        @dangling_links.any? { |d| d.compare(target, case_insensitive: true).zero? }
+      # Does this link point at nothing, as of the last time the
+      # dangling list was recomputed?
+      #
+      # The pointer shape and the two renderers' colouring ask; the
+      # follow path resolves for real (`Notes#resolve_ref`), because a
+      # list refreshed on selection change and flush can be a moment
+      # behind a note created since, and being a moment behind is fine
+      # for a colour and not for a navigation.
+      #
+      # Keyed on `{id, target}` rather than on the target text alone
+      # (ticket #42) -- the same pair `Notes#sync_links!` dedupes on,
+      # for the same reason it started to: after `[[Text::id]]` two
+      # links reading identically can point at different notes, so
+      # `[[Ideas]]` beside a `[[Ideas::<dead id>]]` is one working link
+      # and one dangling one, and a list of strings could only have
+      # called both dangling.
+      private def dangling_link?(ref : Burl::WikiLinks::Ref) : Bool
+        @dangling_links.any? do |(id, target)|
+          id == ref.id && target.compare(ref.target, case_insensitive: true).zero?
+        end
       end
 
       # Ctrl+click's half of multi-cursor: drop an additional caret
@@ -330,7 +461,140 @@ module Burl
       def add_body_cursor(px : Int32, py : Int32) : Nil
         return unless in_body_pane?(px, py)
         return unless pos = body_position_at(px, py)
-        @body_editor.add_cursor_at(pos)
+        @body_editor.add_cursor_at(atomic_pos(pos, nil))
+      end
+
+      # --- ticket #42: a bound link is one token to the caret ----------
+      #
+      # **The caret never goes inside a `[[Text::id]]`.** It rests at the
+      # first or the last character and nowhere between; arrows step
+      # over the whole thing, a click on any part of it lands on the
+      # nearer edge, and Backspace behind it (or Delete in front of it)
+      # removes the link entire.
+      #
+      # That is containment, not decoration. Hiding the id means the
+      # text on screen is no longer the text in the buffer, and every
+      # display/buffer mapping goes wrong in the same place: a position
+      # *inside* the hidden run, which has no column on screen to name.
+      # Making the token atomic means no call site ever has one -- so
+      # the mapping in `BodyDisplay` only ever has to skip whole runs,
+      # and `#body_offset_of`, `rich_spans` and `WikiLinks`' own offsets
+      # all keep counting the buffer exactly as they did. Obsidian's
+      # live preview and Notion both work this way.
+      #
+      # **Only bound links.** ADR-0016 says "links become atomic tokens"
+      # and this is deliberately the narrower rule, because the whole
+      # argument above is about the hidden run: an unbound `[[Ideas]]`
+      # has none, so a caret inside it is an ordinary caret in ordinary
+      # characters and there is nothing to protect it from. Taking the
+      # wider reading would have made a link somebody is still typing --
+      # the one they most want to fix a letter of -- undeletable except
+      # whole, in exchange for nothing. The distinction is the one the
+      # colour already draws: a link that is *bound* is a thing, a link
+      # that is only text is text.
+      #
+      # Accepted with it, as the ticket states: editing a bound link's
+      # display text is a deliberate act (delete it and write it again,
+      # or #41's picker), and undo restores the whole token. What is
+      # explicitly *not* affected is the file format -- a hand-written
+      # or externally-edited `[[Title::id]]` still parses, because this
+      # is a rule about a caret and not about a body.
+      #
+      # Multi-cursor is the stated gap: `TextEditor#move_to` collapses
+      # every cursor onto one (its own comment says so, and that is the
+      # right answer for a click), so enforcing this on a secondary
+      # caret would silently destroy the other carets. With several
+      # cursors a link is ordinary text again, which is the same
+      # latitude `Ctrl+D` already takes.
+
+      # The bound link that `pos` is strictly inside, or nil.
+      #
+      # "Strictly": `Ref#covers?` is half-open, so a caret one past the
+      # final `]` is already outside, and `pos.col == ref.start` is
+      # excluded here because the first character is one of the two
+      # places the caret is allowed to be.
+      private def atomic_link_at(pos : RaylibWidgets::TextEditor::Pos) : Burl::WikiLinks::Ref?
+        line = @body_editor.line(pos.row)
+        return nil unless line.includes?(Burl::WikiLinks::OPEN)
+        ref = Burl::WikiLinks.on(line, pos.col)
+        return nil unless ref && ref.bound? && pos.col > ref.start
+        ref
+      end
+
+      # `pos`, moved out of any bound link it is inside.
+      #
+      # `forward` is the direction the caret was travelling -- true
+      # leaves it after the link, false before it, nil (a click, or a
+      # move with no direction to speak of) takes the nearer edge, which
+      # is what makes clicking the left half of a link put the caret in
+      # front of it and the right half behind it.
+      private def atomic_pos(pos : RaylibWidgets::TextEditor::Pos,
+                             forward : Bool?) : RaylibWidgets::TextEditor::Pos
+        ref = atomic_link_at(pos)
+        return pos unless ref
+        col = case forward
+              when true  then ref.end_index
+              when false then ref.start
+              else            (pos.col - ref.start) <= (ref.end_index - pos.col) ? ref.start : ref.end_index
+              end
+        RaylibWidgets::TextEditor::Pos.new(pos.row, col)
+      end
+
+      # Put the caret back on a token boundary after a frame that moved
+      # it, having remembered where it started.
+      #
+      # One call at the end of `#update_edit_body` rather than a guard
+      # per motion: arrows, Home/End, a click, a drag, undo and redo all
+      # move the caret, several of them without passing through anything
+      # the others do, and "the caret moved this frame" is a single
+      # before/after compare -- the same trick the autosaver's own edit
+      # detection already leans on two lines further down, and for the
+      # same reason (a dozen call sites, one fact).
+      #
+      # `extending:` follows whatever selection state there already is,
+      # so a Shift+arrow that ran into a link extends the selection over
+      # the whole of it and a plain arrow does not start one.
+      private def snap_caret_out_of_link!(before : RaylibWidgets::TextEditor::Pos) : Nil
+        return unless @body_editor.cursors.size == 1
+        pos = @body_editor.cursor
+        return if pos == before
+        return unless ref = atomic_link_at(pos)
+        forward = if before.row != pos.row
+                    nil
+                  elsif before.col <= ref.start
+                    true
+                  elsif before.col >= ref.end_index
+                    false
+                  end
+        target = atomic_pos(pos, forward)
+        return if target == pos
+        @body_editor.move_to(target, extending: @body_editor.selecting?)
+      end
+
+      # Backspace behind a bound link, or Delete in front of one, takes
+      # the whole token -- the other half of the rule above, and the
+      # half a user meets first.
+      #
+      # Selected and deleted rather than deleted character by character
+      # so it is *one* edit: `TextEditor` snapshots per edit, so 52
+      # `delete_backward`s would be 52 presses of Ctrl+Z to put back
+      # something the user removed with one press of Backspace.
+      #
+      # Returns whether it consumed the keystroke.
+      private def delete_link_token?(backward : Bool) : Bool
+        return false unless @body_editor.cursors.size == 1
+        return false if @body_editor.selecting?
+        pos = @body_editor.cursor
+        line = @body_editor.line(pos.row)
+        return false unless line.includes?(Burl::WikiLinks::OPEN)
+        ref = Burl::WikiLinks.extract(line).find do |r|
+          r.bound? && (backward ? r.end_index == pos.col : r.start == pos.col)
+        end
+        return false unless ref
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(pos.row, ref.start))
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(pos.row, ref.end_index), extending: true)
+        @body_editor.delete_selection
+        true
       end
 
       # One typed character arriving somewhere -- the single place that
@@ -425,6 +689,10 @@ module Burl
         end
 
         text_before = body_text
+        # Where the caret started the frame, for `#snap_caret_out_of_link!`
+        # at the bottom -- one compare covering every way the caret can
+        # move below, arrows and clicks and undo alike.
+        caret_before = @body_editor.cursor
         extending = @shift_down.call
         # Alt+Left is "go back through followed links" everywhere, not
         # only in the tree (D7, ticket #1) -- following a link from the
@@ -438,15 +706,35 @@ module Burl
           @body_editor.move_left(extending)
         end
         @body_editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
-        @body_editor.move_up(@body_wrap_columns, extending) if key_repeated?(Raylib::KeyboardKey::Up)
-        @body_editor.move_down(@body_wrap_columns, extending) if key_repeated?(Raylib::KeyboardKey::Down)
+        # The four wrap-aware motions run over the *drawn* grid when one
+        # exists (ticket #42, `#body_move_visual`) and are otherwise the
+        # single unchanged call they have always been -- `#body_move_visual`
+        # answers false and the `unless` falls through to it.
+        if key_repeated?(Raylib::KeyboardKey::Up)
+          unless body_move_visual(extending, &.move_up(@body_wrap_columns, extending))
+            @body_editor.move_up(@body_wrap_columns, extending)
+          end
+        end
+        if key_repeated?(Raylib::KeyboardKey::Down)
+          unless body_move_visual(extending, &.move_down(@body_wrap_columns, extending))
+            @body_editor.move_down(@body_wrap_columns, extending)
+          end
+        end
         # Home/End are wrap-aware (ticket #9) and so take the same
         # `@body_wrap_columns` the vertical pair above does: in a
         # wrapped body the visual row is the row the user sees the
         # caret on, and the logical line's ends are somewhere else
         # entirely.
-        @body_editor.move_home(@body_wrap_columns, extending) if Raylib::KeyboardKey::Home.pressed?
-        @body_editor.move_end(@body_wrap_columns, extending) if Raylib::KeyboardKey::End.pressed?
+        if Raylib::KeyboardKey::Home.pressed?
+          unless body_move_visual(extending, &.move_home(@body_wrap_columns, extending))
+            @body_editor.move_home(@body_wrap_columns, extending)
+          end
+        end
+        if Raylib::KeyboardKey::End.pressed?
+          unless body_move_visual(extending, &.move_end(@body_wrap_columns, extending))
+            @body_editor.move_end(@body_wrap_columns, extending)
+          end
+        end
         # `!@ctrl_down.call`, because Ctrl+Enter is D7's follow-the-link
         # binding down in the Ctrl chain below: without this guard it
         # would split the line *and* jump, leaving a stray newline in a
@@ -458,8 +746,16 @@ module Burl
         # opened it. Enter deliberately does not: a held Enter inserting
         # twenty-five blank lines a second is nobody's gesture, and
         # unlike a motion it is destructive to the note.
-        @body_editor.delete_backward if key_repeated?(Raylib::KeyboardKey::Backspace)
-        @body_editor.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
+        # ...and both go through `#delete_link_token?` first, which is
+        # where "Backspace deletes a bound link whole" lives (ticket
+        # #42). It answers false for every other keystroke, which is why
+        # this is two lines rather than a branch.
+        if key_repeated?(Raylib::KeyboardKey::Backspace)
+          @body_editor.delete_backward unless delete_link_token?(backward: true)
+        end
+        if key_repeated?(Raylib::KeyboardKey::Delete)
+          @body_editor.delete_forward unless delete_link_token?(backward: false)
+        end
 
         # Click (or click-and-drag) to position the cursor. A press sets
         # the cursor; continuing to hold and move extends the selection
@@ -545,6 +841,12 @@ module Burl
           end
         end
 
+        # A bound link is one token to the caret (ticket #42): whatever
+        # moved it above, it does not come to rest inside the hidden
+        # half of a link. Here rather than beside each motion for the
+        # reason the method's own comment gives.
+        snap_caret_out_of_link!(caret_before)
+
         # A single before/after text compare per frame -- cheap at
         # single-note-body scale (the same "not worth optimising
         # further" call this codebase already makes elsewhere) -- is
@@ -604,7 +906,14 @@ module Burl
       # the end of what was just typed.
       private def position_body_cursor(mx : Int32, my : Int32, extending : Bool) : Nil
         return unless pos = body_position_at(mx, my)
-        @body_editor.move_to(pos, extending: extending)
+        # Snapped here and not in `#body_position_at`, which is also the
+        # hit test's route to `WikiLinks.on` (`#source_link_at`): a
+        # position snapped to a link's *end* is one past its last
+        # character, and half-open `#covers?` would then answer "no
+        # link here" for a click that landed squarely on one.
+        # `#body_position_at` says where the pixel is; this says where a
+        # caret may sit.
+        @body_editor.move_to(atomic_pos(pos, nil), extending: extending)
       end
 
       # The pixel -> logical position half of the above, split out so
@@ -615,7 +924,7 @@ module Burl
       # character off from where a first one would is the same bug
       # wearing a hat.
       private def body_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
-        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        wrapped = body_wrapped_lines
         # `body_text_top`, not `TEXT_TOP`: a richtext note's body starts
         # one row lower, to leave the toolbar its strip
         # (`#rich_toolbar_reserved?`), and `app_draw.cr` draws from this
@@ -628,8 +937,105 @@ module Burl
         # *last* wrapped line rather than to nothing.
         return nil if visual_row < 0
         return nil unless wl = wrapped[visual_row]?
+        # `wl.text` is what was drawn on that row -- ids already gone
+        # (ticket #42) -- so the pixel arithmetic below is unchanged and
+        # measures exactly the glyphs the pointer was over.
         visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
-        @body_editor.position_at(@body_wrap_columns, visual_row, visual_col)
+        # ...and the answer comes back in buffer columns, because that
+        # is what every caller of this counts in. The conversion is the
+        # boundary, and it is the only one.
+        buffer_pos(body_layout.position_at(@body_wrap_columns, visual_row, visual_col))
+      end
+
+      # Which columns of each logical line are hidden, memoised -- see
+      # `@body_hidden_memo`'s declaration for the key and for why a
+      # richtext note hides nothing.
+      private def body_hidden_runs : Array(Array(BodyDisplay::Run))
+        @body_hidden_memo.get(@body_editor, @body_format) do |lines|
+          if @body_format == "richtext"
+            lines.map { BodyDisplay::NONE }
+          else
+            lines.map { |line| BodyDisplay.runs(line) }
+          end
+        end
+      end
+
+      # The drawn buffer, or nil when it is the same as the real one.
+      # See `@body_display_memo` for why this is an editor rather than
+      # an array of strings.
+      private def display_editor : RaylibWidgets::TextEditor?
+        @body_display_memo.get(@body_editor, @body_format) do |lines|
+          runs = body_hidden_runs
+          if runs.all?(&.empty?)
+            nil
+          else
+            RaylibWidgets::TextEditor.new(
+              lines.map_with_index { |line, row| BodyDisplay.visible(line, runs[row]) }.join('\n'))
+          end
+        end
+      end
+
+      # Whichever editor the pane is laid out from. Every wrap, row
+      # index and visual column in this file comes from here, and every
+      # one of them is a *display* coordinate.
+      #
+      # Line numbers are shared, not converted: a hidden run never
+      # spans a newline (`WikiLinks` refuses to let a link do so), so
+      # the display buffer has exactly the lines the real one does, in
+      # order. Only columns differ, which is why `#display_pos` and
+      # `#buffer_pos` touch nothing but `col`.
+      private def body_layout : RaylibWidgets::TextEditor
+        display_editor || @body_editor
+      end
+
+      private def body_wrapped_lines : Array(RaylibWidgets::TextEditor::WrappedLine)
+        body_layout.wrapped_lines(@body_wrap_columns)
+      end
+
+      private def display_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
+        runs = body_hidden_runs[pos.row]? || BodyDisplay::NONE
+        return pos if runs.empty?
+        RaylibWidgets::TextEditor::Pos.new(pos.row, BodyDisplay.visible_col(runs, pos.col))
+      end
+
+      private def buffer_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
+        runs = body_hidden_runs[pos.row]? || BodyDisplay::NONE
+        return pos if runs.empty?
+        RaylibWidgets::TextEditor::Pos.new(pos.row, BodyDisplay.buffer_col(runs, pos.col))
+      end
+
+      # Up, Down, Home and End, over the grid that is on screen.
+      #
+      # These four are the only motions `TextEditor` resolves against a
+      # *wrap*, and a wrap of the buffer is not the wrap being drawn
+      # once an id is hidden -- so run them on the display editor and
+      # write the result back through `#buffer_pos`. Everything else
+      # (left, right, click, typing) is column arithmetic that needs no
+      # wrap at all and goes straight to the real buffer as before.
+      #
+      # The shadow cursor is *left where it lands* and only re-synced
+      # when something else moved the real one, which is what preserves
+      # `TextEditor`'s sticky desired column across a run of Down
+      # presses: after this method writes back, the two agree, so the
+      # next Down finds no reason to reset it. (`#buffer_pos` and
+      # `#display_pos` round-trip exactly for every position a caret can
+      # hold -- `ui/spec/body_display_spec.cr` pins that, and the atomic
+      # rule below is what keeps a caret out of the one column where
+      # they would not.)
+      #
+      # Returns false when there is nothing hidden (so the caller uses
+      # the plain path, unchanged) or when there are several cursors:
+      # `TextEditor#move_to` collapses them all onto one, and losing
+      # every extra caret to an arrow key would be a far worse bug than
+      # the one this is fixing.
+      private def body_move_visual(extending : Bool, & : RaylibWidgets::TextEditor -> Nil) : Bool
+        d = display_editor
+        return false unless d && @body_editor.cursors.size == 1
+        want = display_pos(@body_editor.cursor)
+        d.move_to(want) unless d.cursor == want
+        yield d
+        @body_editor.move_to(buffer_pos(d.cursor), extending: extending)
+        true
       end
 
       # The character column in `text` whose glyph boundary is closest
@@ -711,20 +1117,35 @@ module Burl
           return
         end
 
-        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        # The *drawn* buffer's wrap (ticket #42): with an id hidden, the
+        # line on screen is shorter than the line in the editor, and
+        # wrapping the latter would break a paragraph up to 34 columns
+        # early. `#body_layout` is the same editor `#body_position_at`
+        # hit-tests against, so what is drawn and what is clicked cannot
+        # be two answers -- the rule this pane already keeps for the two
+        # renderers, applied to the two buffers.
+        layout = body_layout
+        wrapped = layout.wrapped_lines(@body_wrap_columns)
         @body_lines = wrapped.size
         # One visual row per caret. The *primary* (index 0) is what the
         # viewport follows: with several carets there is no single
         # "the" cursor to keep on screen, and scrolling to whichever
         # one happens to be last in the list would yank the view around
         # every time Ctrl+D found a match further down.
-        caret_rows = @body_editor.cursors.map { |c| @body_editor.visual_index_of(c.cursor, wrapped) || 0 }
+        caret_rows = @body_editor.cursors.map { |c| layout.visual_index_of(display_pos(c.cursor), wrapped) || 0 }
         # A richtext note's colours come from its spans, not from
         # markdown tokens, so the whole tokenizer pass is skipped rather
         # than run and discarded -- and, more to the point, a stray `*`
         # in a richtext body is a literal asterisk, not emphasis.
         rich = @body_format == "richtext"
-        line_tokens = rich ? [] of Array(RaylibWidgets::SyntaxHighlighter::Token) : body_line_tokens
+        # Tokenised from `layout`, so the columns tokens carry are the
+        # columns the segments below are sliced in (ticket #42). The
+        # scanner sees a link with its id already gone, which changes
+        # nothing about where the link starts or ends on screen -- and
+        # where it starts and ends *in the buffer* is asked of the real
+        # line further down, because that is the half carrying the id
+        # that decides where the link goes.
+        line_tokens = rich ? [] of Array(RaylibWidgets::SyntaxHighlighter::Token) : body_line_tokens(layout)
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
@@ -750,7 +1171,11 @@ module Burl
             # first, which is the same bug with an extra witness.
             @body_editor.cursors.each_with_index do |state, ci|
               next unless caret_rows[ci] == i
-              caret_col = (state.cursor.col - wl.start_col).clamp(0, wl.text.size)
+              # `#display_pos`, because the caret is a buffer position
+              # and this row is drawn text (ticket #42) -- the one
+              # conversion the caret needs, and it is a no-op for every
+              # note with nothing hidden in it.
+              caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
               caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
             end
@@ -781,10 +1206,6 @@ module Burl
                    end
                  end
           runs.each do |(from, to, color, kind)|
-            run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
-            run_text = wl.text[from...to]
-            draw_text(run_text, run_x, y, @settings.font_size, color)
-            next unless kind == :link
             # Which link, asked of the one scanner rather than parsed
             # back out of the drawn text -- a soft wrap can cut
             # `[[Getting started]]` in half, and half a link parses to
@@ -792,7 +1213,27 @@ module Burl
             # *logical* line, which is the coordinate system
             # `#with_link_tokens` tokenized in, so the two agree by
             # construction.
-            ref = Burl::WikiLinks.on(@body_editor.line(wl.logical_row), wl.start_col + from)
+            #
+            # Asked *before* the draw now rather than after it (ticket
+            # #42), because the answer decides the colour: a link that
+            # points at nothing is drawn in `LINK_DANGLING`. Still only
+            # for a `:link` run, so nothing else on the line pays for
+            # it.
+            # Asked of the *real* line at the *real* column (ticket
+            # #42): the drawn line has had the id taken out of it, and
+            # the id is the half that says where the link goes. So the
+            # column is mapped back with `#buffer_pos` and the scanner
+            # is pointed at `@body_editor`'s own text -- which is also
+            # what makes `ref.target`, recorded below, the target rather
+            # than a re-parse of what happens to be on screen.
+            ref = if kind == :link
+                    at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
+                    Burl::WikiLinks.on(@body_editor.line(wl.logical_row), at.col)
+                  end
+            color = LINK_DANGLING if ref && dangling_link?(ref)
+            run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
+            run_text = wl.text[from...to]
+            draw_text(run_text, run_x, y, @settings.font_size, color)
             next unless ref
             @drawn_body_links << DrawnLink.new(
               target: ref.target, x: run_x, y: y,
@@ -842,7 +1283,8 @@ module Burl
       private def structured_body_lines : Array(StyledLine)?
         return nil if @mode == Mode::EditBody
         return nil unless @body_note_id
-        key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width, @rich_spans}
+        key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
+               @rich_spans, @dangling_links}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
@@ -881,8 +1323,15 @@ module Burl
       # That is per-call overhead which disappears entirely when the
       # call does not happen, which is the only optimisation available
       # for it short of rewriting the highlighter.
-      private def body_line_tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
-        @body_tokens_memo.get(@body_editor, nil) { |lines| BodyTokens.for_lines(lines) }
+      # `editor` is the buffer being *drawn* -- `#body_layout`, which is
+      # the real one unless something is hidden (ticket #42). Tokens are
+      # columns, and columns belong to whichever text the draw loop is
+      # slicing; tokenising the real buffer and slicing the drawn one
+      # would put every colour on the wrong characters of any line
+      # carrying a bound link. There is exactly one caller, so the memo
+      # is never asked about two different buffers in turn.
+      private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
+        @body_tokens_memo.get(editor, nil) { |lines| BodyTokens.for_lines(lines) }
       end
 
       # `{from, to, kind}` runs covering one wrapped segment completely,

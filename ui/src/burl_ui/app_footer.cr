@@ -144,8 +144,34 @@ module Burl
       # while an operation is in progress (mockup rev 2, frame 5) rather
       # than being a second widget that is empty almost always.
       private def footer_file_details : String
-        drag_status_text || external_change_text || Footer.file_details(
+        drag_status_text || link_status_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count)
+      end
+
+      # --- ticket #42: `linked 3 notes to "Ideas"` ----------------------
+      #
+      # How long the message stays up, in frames. The same number
+      # `EXTERNAL_CHANGE_FRAMES` uses and for the same reasons -- read at
+      # a glance, gone before it becomes furniture -- and frames rather
+      # than wall-clock so it behaves identically under
+      # `BURL_UI_SCREENSHOT_FRAMES` and needs no clock override.
+      LINK_STATUS_FRAMES = 150
+
+      # Declared here with defaults rather than in `app.cr`'s
+      # `initialize`, on the standing precedent `@drawn_body_links` and
+      # the body memos set: this belongs beside the zone that shows it,
+      # and neither needs a constructor argument.
+      @link_status : String? = nil
+      @link_status_frame = 0
+
+      # Between the drag status and the external-change notice in the
+      # chain, which is the order of "whose hand is on it": a drag is a
+      # gesture happening *now*, this is the result of one the user just
+      # made, and the external-change notice is somebody else's program.
+      private def link_status_text : String?
+        return nil unless text = @link_status
+        return nil if @frame - @link_status_frame >= LINK_STATUS_FRAMES
+        text
       end
 
       # `changed by another program - reloaded`, for a short while after
