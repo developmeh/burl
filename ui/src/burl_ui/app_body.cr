@@ -186,8 +186,13 @@ module Burl
         @body_editor.move_right(extending) if Raylib::KeyboardKey::Right.pressed?
         @body_editor.move_up(@body_wrap_columns, extending) if Raylib::KeyboardKey::Up.pressed?
         @body_editor.move_down(@body_wrap_columns, extending) if Raylib::KeyboardKey::Down.pressed?
-        @body_editor.move_home(extending) if Raylib::KeyboardKey::Home.pressed?
-        @body_editor.move_end(extending) if Raylib::KeyboardKey::End.pressed?
+        # Home/End are wrap-aware (ticket #9) and so take the same
+        # `@body_wrap_columns` the vertical pair above does: in a
+        # wrapped body the visual row is the row the user sees the
+        # caret on, and the logical line's ends are somewhere else
+        # entirely.
+        @body_editor.move_home(@body_wrap_columns, extending) if Raylib::KeyboardKey::Home.pressed?
+        @body_editor.move_end(@body_wrap_columns, extending) if Raylib::KeyboardKey::End.pressed?
         # `!@ctrl_down.call`, because Ctrl+Enter is D7's follow-the-link
         # binding down in the Ctrl chain below: without this guard it
         # would split the line *and* jump, leaving a stray newline in a

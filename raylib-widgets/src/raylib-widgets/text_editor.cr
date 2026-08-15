@@ -223,17 +223,26 @@ module RaylibWidgets
       each_cursor { move_visual(wrap_width, 1, extending) }
     end
 
-    # Logical-line Home/End. A soft-wrap-aware Home/End (jump to the
-    # start/end of the *visual* row instead) is a reasonable follow-up
-    # but not implemented here -- most plain-text editors ship
-    # logical-line Home/End first and add the wrap-aware variant later
-    # as a refinement, not a prerequisite.
-    def move_home(extending : Bool = false) : Nil
-      each_cursor { set_cursor(Pos.new(active.cursor.row, 0), extending) }
+    # Home/End over the *visual* row the caret is on, not the logical
+    # line -- in a soft-wrapped body pane those are different places,
+    # and the logical answer sends the caret off the screen row the key
+    # was pressed on. On a line short enough not to wrap the two
+    # coincide exactly (one segment, `start_col` 0, `text` the whole
+    # line), so nothing about an unwrapped line changes.
+    #
+    # `wrap_width` is a parameter here for the same reason
+    # `#move_up`/`#move_down` take one rather than reading a field:
+    # only the caller knows the viewport width. Both also clear the
+    # sticky `desired_col` (that is `set_cursor`'s default), because
+    # Home/End are a deliberate horizontal move -- a Down straight
+    # after Home means "column 0 of the next row", not "back to
+    # wherever the last vertical run started".
+    def move_home(wrap_width : Int32, extending : Bool = false) : Nil
+      each_cursor { move_home_at_active(wrap_width, extending) }
     end
 
-    def move_end(extending : Bool = false) : Nil
-      each_cursor { set_cursor(Pos.new(active.cursor.row, @lines[active.cursor.row].size), extending) }
+    def move_end(wrap_width : Int32, extending : Bool = false) : Nil
+      each_cursor { move_end_at_active(wrap_width, extending) }
     end
 
     # Jump the cursor directly to an arbitrary position -- what a mouse
@@ -297,6 +306,49 @@ module RaylibWidgets
       # The sticky column rides along on the cursor it belongs to, so a
       # second cursor in a different column keeps its own.
       set_cursor(Pos.new(target.logical_row, new_col), extending, desired_col: col_in_seg)
+    end
+
+    private def move_home_at_active(wrap_width : Int32, extending : Bool) : Nil
+      wrapped = wrapped_lines(wrap_width)
+      idx = visual_index_of(active.cursor, wrapped)
+      return unless idx
+      wl = wrapped[idx]
+      set_cursor(Pos.new(wl.logical_row, wl.start_col), extending)
+    end
+
+    private def move_end_at_active(wrap_width : Int32, extending : Bool) : Nil
+      wrapped = wrapped_lines(wrap_width)
+      idx = visual_index_of(active.cursor, wrapped)
+      return unless idx
+      set_cursor(Pos.new(wrapped[idx].logical_row, visual_end_col(wrapped, idx)), extending)
+    end
+
+    # The column End lands on for the segment at `idx`.
+    #
+    # For the *last* segment of a logical row that is the line's own
+    # end -- exactly what logical-line End always did, which is why an
+    # unwrapped line (whose only segment is its last) keeps its old
+    # behaviour by construction rather than by a special case.
+    #
+    # For any earlier segment it has to stay *strictly* before the next
+    # segment's `start_col`. Segments tile a row exactly, so the
+    # position one past this segment's last character *is* the next
+    # segment's first, and `#visual_index_of` -- which is what a
+    # renderer draws each caret from -- resolves that shared column to
+    # the later row. Landing there would draw the caret at the start of
+    # the row below, the one thing End must not look like, and it is
+    # also where Home on that row already puts it. Trailing spaces go
+    # too: the space a word wrap breaks after is drawn at the end of
+    # the row but is not text the user can see, so the caret belongs
+    # after the last visible glyph. A segment hard-broken mid-word has
+    # no such space, and the `size - 1` bound is what keeps it on its
+    # own row.
+    private def visual_end_col(wrapped : Array(WrappedLine), idx : Int32) : Int32
+      wl = wrapped[idx]
+      nxt = wrapped[idx + 1]?
+      return wl.start_col + wl.text.size if nxt.nil? || nxt.logical_row != wl.logical_row
+      stop = {wl.text.rstrip(' ').size, wl.text.size - 1}.min
+      wl.start_col + {stop, 0}.max
     end
 
     # ------------------------------------------------- multi-cursor

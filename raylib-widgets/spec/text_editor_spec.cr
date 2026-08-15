@@ -41,9 +41,9 @@ describe RaylibWidgets::TextEditor do
       ed = RaylibWidgets::TextEditor.new("hello")
       ed.move_right
       ed.move_right
-      ed.move_end
+      ed.move_end(80)
       ed.cursor.should eq(Pos.new(0, 5))
-      ed.move_home
+      ed.move_home(80)
       ed.cursor.should eq(Pos.new(0, 0))
     end
 
@@ -158,7 +158,7 @@ describe RaylibWidgets::TextEditor do
 
     it "deletes forward, joining lines at a line end" do
       ed = RaylibWidgets::TextEditor.new("ab\ncd")
-      ed.move_end
+      ed.move_end(80)
       ed.delete_forward
       ed.text.should eq("abcd")
       ed.cursor.should eq(Pos.new(0, 2))
@@ -260,6 +260,129 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  # Ticket #9. "one two three" at width 8 wraps to ["one two ",
+  # "three"], so the logical line's ends (0 and 13) and the first
+  # visual row's ends are genuinely different places -- which is the
+  # whole bug.
+  describe "wrap-aware home/end" do
+    it "leaves an unwrapped line exactly where logical Home/End did" do
+      ed = RaylibWidgets::TextEditor.new("hello\nworld")
+      ed.move_to(Pos.new(1, 2))
+      ed.move_end(80)
+      ed.cursor.should eq(Pos.new(1, 5))
+      ed.move_home(80)
+      ed.cursor.should eq(Pos.new(1, 0))
+    end
+
+    it "goes to the ends of the caret's own visual row, not the line's" do
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      ed.move_to(Pos.new(0, 2))
+      ed.move_end(8)
+      # After "two", not after "three" -- and before the space the wrap
+      # broke after, which is drawn on this row but is not text.
+      ed.cursor.should eq(Pos.new(0, 7))
+      ed.move_home(8)
+      ed.cursor.should eq(Pos.new(0, 0))
+    end
+
+    it "uses the second visual row's ends when the caret is on it" do
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      ed.move_to(Pos.new(0, 10))
+      ed.move_home(8)
+      ed.cursor.should eq(Pos.new(0, 8))
+      ed.move_end(8)
+      ed.cursor.should eq(Pos.new(0, 13))
+    end
+
+    it "keeps End's landing spot on the row it was pressed on" do
+      # The column one past a wrapped segment's last character is also
+      # the next segment's first, and `visual_index_of` resolves that
+      # shared column to the *later* row -- so an End that landed there
+      # would draw the caret at the start of the row below. This is the
+      # assertion that the caret stays put visually, in the same terms
+      # a renderer asks the question.
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      wrapped = ed.wrapped_lines(8)
+      ed.move_to(Pos.new(0, 2))
+      ed.move_end(8)
+      ed.visual_index_of(ed.cursor, wrapped).should eq(0)
+    end
+
+    it "keeps a hard-broken segment's End on its own row too" do
+      # No space to break after, so there is no trailing space to drop
+      # -- only the "strictly before the next segment" bound keeps this
+      # caret on its row.
+      ed = RaylibWidgets::TextEditor.new("supercalifragilistic")
+      wrapped = ed.wrapped_lines(6)
+      wrapped.map(&.text).should eq(["superc", "alifra", "gilist", "ic"])
+      ed.move_to(Pos.new(0, 2))
+      ed.move_end(6)
+      ed.cursor.should eq(Pos.new(0, 5))
+      ed.visual_index_of(ed.cursor, wrapped).should eq(0)
+      ed.move_home(6)
+      ed.cursor.should eq(Pos.new(0, 0))
+    end
+
+    it "drops every trailing space a word wrap absorbed, not just one" do
+      ed = RaylibWidgets::TextEditor.new("a    bbbbbb")
+      ed.wrapped_lines(6).map(&.text).should eq(["a    ", "bbbbbb"])
+      ed.move_to(Pos.new(0, 3))
+      ed.move_end(6)
+      ed.cursor.should eq(Pos.new(0, 1)) # just after the "a"
+    end
+
+    it "is a no-op at a visual row boundary the caret already sits on" do
+      # Col 8 is both "one past the first segment" and "the start of
+      # the second"; the caret renders on the second, so Home must
+      # leave it alone rather than pulling it back to col 0.
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      ed.move_to(Pos.new(0, 8))
+      ed.move_home(8)
+      ed.cursor.should eq(Pos.new(0, 8))
+      ed.move_end(8)
+      ed.move_end(8)
+      ed.cursor.should eq(Pos.new(0, 13))
+    end
+
+    it "wraps the right logical line when there are several" do
+      ed = RaylibWidgets::TextEditor.new("short\none two three\nalso short")
+      ed.move_to(Pos.new(1, 10))
+      ed.move_home(8)
+      ed.cursor.should eq(Pos.new(1, 8))
+      ed.move_end(8)
+      ed.cursor.should eq(Pos.new(1, 13))
+    end
+
+    it "extends the selection to the visual row's end" do
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      ed.move_to(Pos.new(0, 4))
+      ed.move_end(8, extending: true)
+      ed.selection_range.should eq({Pos.new(0, 4), Pos.new(0, 7)})
+      ed.selected_text.should eq("two")
+      ed.move_home(8, extending: true)
+      ed.selection_range.should eq({Pos.new(0, 0), Pos.new(0, 4)})
+    end
+
+    it "forgets the sticky column, like every other horizontal move" do
+      ed = RaylibWidgets::TextEditor.new("aaaaa\nx\naaaaa")
+      ed.move_to(Pos.new(0, 4))
+      ed.move_down(80) # clamped onto the short line, remembering col 4
+      ed.move_home(80)
+      ed.move_down(80) # ...which Home must have dropped
+      ed.cursor.should eq(Pos.new(2, 0))
+    end
+
+    it "moves every cursor to its own visual row's ends" do
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      ed.move_to(Pos.new(0, 2))
+      ed.add_cursor_at(Pos.new(0, 10))
+      ed.move_end(8)
+      ed.cursors.map(&.cursor).should eq([Pos.new(0, 7), Pos.new(0, 13)])
+      ed.move_home(8)
+      ed.cursors.map(&.cursor).should eq([Pos.new(0, 0), Pos.new(0, 8)])
+    end
+  end
+
   describe "clipboard" do
     # Every editor shares one `Clipboard`, so a spec that leaves text
     # in it would leak into the next one.
@@ -283,7 +406,7 @@ describe RaylibWidgets::TextEditor do
       5.times { ed.move_right(extending: true) }
       ed.cut
       ed.text.should eq("hello ")
-      ed.move_home
+      ed.move_home(80)
       ed.paste
       ed.text.should eq("worldhello ")
     end
@@ -297,7 +420,7 @@ describe RaylibWidgets::TextEditor do
       src.copy
 
       dst = RaylibWidgets::TextEditor.new("say ")
-      dst.move_end
+      dst.move_end(80)
       dst.paste
       dst.text.should eq("say world")
     end
