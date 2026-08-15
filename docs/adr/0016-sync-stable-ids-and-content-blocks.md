@@ -254,6 +254,24 @@ Independent of all of it, and worth doing first: **make `#save` atomic to
 an outside observer** (write-and-rename, or a tail-first ordering). That
 alone makes plain `rsync` and a Drive folder dramatically less dangerous.
 
+> **Corrected by [0017](0017-atomic-publication-not-an-atomic-save.md)**
+> (2026-08-15, ticket #50), which set out to build exactly that and found
+> the premise wrong twice over. Neither named ordering works: a ZIP is
+> located by scanning *backward* from the end, so every save has to
+> rewrite the last bytes and no ordering leaves every intermediate state
+> readable. And write-and-rename swaps the inode under a live SQLite
+> handle whose `-wal`/`-shm` are named from the path, leaving the writer
+> on an unlinked inode and the next opener recovering a WAL for a
+> database that is gone.
+>
+> The deeper error is "atomic `#save`" itself. An observer copying tens
+> of megabytes issues thousands of reads, so a file that changes
+> *between* them yields a torn copy assembled entirely from untorn
+> writes. What a whole-file reader needs is not an atomic write but a
+> file that stops changing — a fresh inode. That is
+> `Database#publish_copy_to`, and a sync transport is pointed at a
+> published path, never at the live `.burl`.
+
 SQLite's **session extension** is available in the linked library —
 `nixpkgs#sqlite` 3.53.3 reports `ENABLE_SESSION` and
 `ENABLE_PREUPDATE_HOOK`, and `backend/flake-module.nix` links `pkgs.sqlite`
