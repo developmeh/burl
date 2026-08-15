@@ -25,10 +25,34 @@
         rev = "271a1314a6c64e6c3d98942a39bf1b3e8326b190"; # v0.23.0
         hash = "sha256-Tg3E99bFKI3dgBfWdz2x6rGgyweB9KE/bGGVnAJvrqk=";
       };
+      # Crystal bindings to GitHub's cmark-gfm, for `Burl::HtmlExport`
+      # (D8, ticket #6 — markdown note bodies rendered to HTML). Pinned
+      # to the same v0.1.3 commit ui/flake-module.nix uses, because it
+      # is the same shard: `ui/` depends on it for the on-screen
+      # structural view and `backend/` for the export, and
+      # src/burl/html_export.cr's header explains why that is a shared
+      # *library* rather than a shared burl module.
+      #
+      # Same two-step as over in ui/: the shard's `postinstall` git-
+      # clones and cmake-builds cmark-gfm, which a nix sandbox cannot
+      # do, and the binding's `@[Link(ldflags: ".../ext/libcmark-gfm*.a")]`
+      # wants exactly those archives to exist — so nixpkgs' prebuilt
+      # ones are dropped into the path the binding names.
+      cmark-gfm-src = pkgs.fetchFromGitHub {
+        owner = "amauryt";
+        repo = "cr-cmark-gfm";
+        rev = "a1dddcf35252c82b2fe55239ab198ad8239e8a33"; # v0.1.3
+        hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
+      };
       vendorShards = ''
-        mkdir -p lib/db lib/sqlite3
+        mkdir -p lib/db lib/sqlite3 lib/cmark
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
+        cp -r ${cmark-gfm-src}/. lib/cmark/
+        chmod -R u+w lib/cmark
+        mkdir -p lib/cmark/ext
+        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/
+        cp ${pkgs.cmark-gfm}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
       '';
     in
     {
@@ -37,7 +61,7 @@
       # against anything here that links against a nix-built .so — the same
       # bug found and fixed in ui/flake-module.nix earlier.
       devShells.backend = pkgs.mkShell {
-        packages = with pkgs; [ crystal shards sqlite ];
+        packages = with pkgs; [ crystal shards sqlite cmark-gfm ];
       };
 
       packages.burl-backend = pkgs.stdenv.mkDerivation {
@@ -45,7 +69,7 @@
         version = burlVersion;
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
-        buildInputs = [ pkgs.sqlite ];
+        buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           ${vendorShards}
           crystal build src/backend.cr -o burl-backend --release

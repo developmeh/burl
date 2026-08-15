@@ -1,0 +1,305 @@
+require "./spec_helper"
+
+# What this file has to prove is narrower and more specific than
+# "HTML came out": an exported page is only useful if its links go
+# somewhere real, so most of the assertions below are about `href`s and
+# about the cases where there deliberately is no `href` at all.
+#
+# There is no HTML parser here on purpose. The export's whole promise is
+# that the bytes on disk are a self-contained page a browser opens, so
+# the assertions read those bytes -- a spec that parsed the output into
+# a DOM and asked it questions would be proving something about the
+# parser's tolerance rather than about the file.
+
+# A note as it comes out of `Notes`, without needing a database for the
+# cases that are purely about rendering.
+private def note(id : Int64, title : String, body : String = "",
+                 parent_id : Int64? = nil, format : String = "markdown",
+                 sort_key : Float64 = 1.0) : Burl::Note
+  Burl::Note.new(id: id, parent_id: parent_id, sort_key: sort_key, title: title,
+    body: body, icon: nil, created_at: "2026-08-11T00:00:00Z",
+    updated_at: "2026-08-11T00:00:00Z", format: format)
+end
+
+private def export(notes : Array(Burl::Note), &)
+  with_scratch_path(".html-export") do |directory|
+    Burl::HtmlExport.write(notes, directory, "spec.burl")
+    yield directory
+  end
+end
+
+private def read_page(directory : String, filename : String) : String
+  File.read(File.join(directory, "notes", filename))
+end
+
+describe Burl::HtmlExport do
+  describe "the pages it writes" do
+    it "writes an index plus one page per note" do
+      export([note(1_i64, "Root"), note(2_i64, "Child", parent_id: 1_i64)]) do |dir|
+        File.exists?(File.join(dir, "index.html")).should be_true
+        Dir.children(File.join(dir, "notes")).sort.should eq(["1-Root.html", "2-Child.html"])
+      end
+    end
+
+    it "nests the index by parent, and treats an unexported parent as a root" do
+      notes = [
+        note(1_i64, "Root"),
+        note(2_i64, "Child", parent_id: 1_i64),
+        # Parent 99 is not in the export -- the shape a subtree export
+        # has at its own top.
+        note(3_i64, "Orphan", parent_id: 99_i64),
+      ]
+      export(notes) do |dir|
+        index = File.read(File.join(dir, "index.html"))
+        index.should contain(%(<a href="notes/1-Root.html">Root</a>))
+        index.should contain(%(<a href="notes/3-Orphan.html">Orphan</a>))
+        # The child is one list deeper than its parent, which is the
+        # only structural claim the index makes.
+        root_at = index.index(%(<a href="notes/1-Root.html">Root</a>)).not_nil!
+        child_at = index.index(%(<a href="notes/2-Child.html">Child</a>)).not_nil!
+        index[root_at...child_at].should contain("<ul class=\"burl-tree\">")
+      end
+    end
+
+    it "inlines the stylesheet in every page and links no external asset" do
+      export([note(1_i64, "Root")]) do |dir|
+        [File.read(File.join(dir, "index.html")), read_page(dir, "1-Root.html")].each do |page|
+          page.should contain("<style>")
+          page.should contain("--code-bg")
+          # The two ways a page could reach off-disk. Neither may appear.
+          page.should_not contain("<link")
+          page.should_not contain("http://")
+          page.should_not contain("https://")
+        end
+      end
+    end
+  end
+
+  describe "wikilinks" do
+    it "turns a resolved [[link]] into an anchor at the target's own page" do
+      notes = [note(1_i64, "Root", "see [[Storage engine]] for more"),
+               note(7_i64, "Storage engine", "the engine")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain(%(<a href="7-Storage%20engine.html">Storage engine</a>))
+        File.exists?(File.join(dir, "notes", "7-Storage engine.html")).should be_true
+      end
+    end
+
+    it "uses the label, not the target, as the link text" do
+      notes = [note(1_i64, "Root", "see [[Storage engine|the notes]]"),
+               note(7_i64, "Storage engine")]
+      export(notes) do |dir|
+        read_page(dir, "1-Root.html")
+          .should contain(%(<a href="7-Storage%20engine.html">the notes</a>))
+      end
+    end
+
+    it "leaves a dangling [[link]] as plain text" do
+      export([note(1_i64, "Root", "a typo: [[Stroage engine]]")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[Stroage engine]]")
+        # The real assertion: nothing anchored. A dangling link that
+        # rendered as an `<a href>` would point at a file that does not
+        # exist, which is worse than plain text.
+        page.should_not contain("<a href=\"1-Stroage")
+        page.should_not contain("Stroage engine.html")
+      end
+    end
+
+    it "leaves a link to a note outside the export as plain text" do
+      # Both notes exist in the database; only one is in this export.
+      # Same output as a dangling link, because from the export's point
+      # of view they are the same thing.
+      export([note(1_i64, "Root", "see [[Storage engine]]")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[Storage engine]]")
+        page.should_not contain("Storage%20engine.html")
+      end
+    end
+
+    it "resolves case-insensitively, oldest note wins" do
+      notes = [note(1_i64, "Root", "[[storage ENGINE]]"),
+               note(7_i64, "Storage engine"),
+               note(9_i64, "STORAGE ENGINE")]
+      export(notes) do |dir|
+        read_page(dir, "1-Root.html").should contain(%(href="7-Storage%20engine.html"))
+      end
+    end
+
+    it "links from a plain-format body too, with the source escaped" do
+      notes = [note(1_i64, "Root", "1 < 2 & see [[Target]]", format: "plain"),
+               note(4_i64, "Target")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("<pre class=\"burl-source\">")
+        page.should contain("1 &lt; 2 &amp; see ")
+        page.should contain(%(<a href="4-Target.html">Target</a>))
+      end
+    end
+
+    it "escapes a dangling link's own text in a non-markdown body" do
+      export([note(1_i64, "Root", "[[a<b>c]]", format: "todotxt")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[a&lt;b&gt;c]]")
+        page.should_not contain("<b>")
+      end
+    end
+  end
+
+  describe "markdown rendering" do
+    it "renders GFM, extensions included" do
+      body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+      export([note(1_i64, "Root", body)]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("<h1>Heading</h1>")
+        page.should contain("<table>")
+        page.should contain("type=\"checkbox\"")
+      end
+    end
+
+    it "does not pass raw HTML from a note body through" do
+      # cmark's default safe mode. A note body is user text, and an
+      # export is a file someone opens in a browser.
+      export([note(1_i64, "Root", "<script>alert(1)</script>\n")]) do |dir|
+        read_page(dir, "1-Root.html").should_not contain("<script>")
+      end
+    end
+
+    it "renders a non-markdown body as source rather than markdown" do
+      export([note(1_i64, "Root", "# not a heading", format: "todotxt")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("# not a heading")
+        page.should_not contain("<h1># not a heading</h1>")
+      end
+    end
+  end
+
+  describe "filenames" do
+    it "keeps a title with directory separators inside one component" do
+      # `../../etc` is a legal note title and a directory escape as a
+      # path -- the same guard `Database#export_markdown` needs.
+      Burl::HtmlExport.filename_for(note(7_i64, "../../etc")).should eq("7-..-..-etc.html")
+      Burl::HtmlExport.filename_for(note(7_i64, "a/b")).should eq("7-a-b.html")
+      Burl::HtmlExport.filename_for(note(7_i64, "a\\b")).should eq("7-a-b.html")
+    end
+
+    it "replaces characters a filesystem reserves, and control characters" do
+      Burl::HtmlExport.filename_for(note(1_i64, %(a:b*c?d"e<f>g|h))).should eq("1-a-b-c-d-e-f-g-h.html")
+      Burl::HtmlExport.filename_for(note(1_i64, "two\nlines")).should eq("1-two-lines.html")
+    end
+
+    it "truncates a very long title and drops trailing dots and spaces" do
+      Burl::HtmlExport.filename_for(note(1_i64, "x" * 500)).size.should be < 100
+      Burl::HtmlExport.filename_for(note(1_i64, "trailing. ")).should eq("1-trailing.html")
+    end
+
+    it "falls back to the id alone when nothing survives sanitising" do
+      Burl::HtmlExport.filename_for(note(1_i64, "///")).should eq("1----.html")
+      Burl::HtmlExport.filename_for(note(1_i64, "")).should eq("1.html")
+    end
+
+    it "writes a traversing title inside the export directory, not above it" do
+      export([note(1_i64, "../../etc"), note(2_i64, "ok")]) do |dir|
+        Dir.children(File.join(dir, "notes")).sort.should eq(["1-..-..-etc.html", "2-ok.html"])
+        # Nothing landed beside the export directory.
+        Dir.children(dir).sort.should eq(["index.html", "notes"])
+      end
+    end
+
+    it "percent-encodes a filename into its href" do
+      notes = [note(1_i64, "Root", "[[Q & A #2]]"), note(3_i64, "Q & A #2")]
+      export(notes) do |dir|
+        read_page(dir, "1-Root.html").should contain(%(href="3-Q%20%26%20A%20%232.html"))
+        File.exists?(File.join(dir, "notes", "3-Q & A #2.html")).should be_true
+      end
+    end
+
+    it "escapes a title into the page text" do
+      export([note(1_i64, "a <b> & \"c\"")]) do |dir|
+        page = read_page(dir, "1-a -b- & -c-.html")
+        page.should contain("<h1>a &lt;b&gt; &amp; &quot;c&quot;</h1>")
+      end
+    end
+  end
+
+  describe "an empty export" do
+    it "still writes a readable index" do
+      export([] of Burl::Note) do |dir|
+        index = File.read(File.join(dir, "index.html"))
+        index.should contain("This export contains no notes.")
+        Dir.children(File.join(dir, "notes")).should be_empty
+      end
+    end
+  end
+end
+
+describe "Burl::Database#export_html" do
+  it "exports the whole tree, with links resolved across it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root", body: "see [[Child]] and [[Nowhere]]")
+      notes.create(root.id, "Child", body: "back to [[Root]]")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir)
+        index = File.read(File.join(dir, "index.html"))
+        index.should contain("<title>")
+        root_page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
+        root_page.should contain("Child.html\">Child</a>")
+        root_page.should contain("[[Nowhere]]")
+      end
+    end
+  end
+
+  it "exports one subtree, and drops links that leave it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      keep = notes.create(nil, "Keep", body: "to [[Kid]] and to [[Elsewhere]]")
+      kid = notes.create(keep.id, "Kid", body: "hi")
+      notes.create(nil, "Elsewhere", body: "not in the export")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir, root_id: keep.id)
+        Dir.children(File.join(dir, "notes")).sort
+          .should eq(["#{keep.id}-Keep.html", "#{kid.id}-Kid.html"].sort)
+        page = File.read(File.join(dir, "notes", "#{keep.id}-Keep.html"))
+        page.should contain("Kid.html\">Kid</a>")
+        # In the tree, resolvable; in this export, not a page.
+        page.should contain("[[Elsewhere]]")
+      end
+    end
+  end
+
+  it "honours the subtree depth limit" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      child = notes.create(root.id, "Child")
+      notes.create(child.id, "Grandchild")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir, root_id: root.id, depth: 1)
+        Dir.children(File.join(dir, "notes")).size.should eq(2)
+      end
+    end
+  end
+
+  it "refuses to overwrite an existing directory" do
+    with_test_db do |db|
+      with_scratch_path(".html-export") do |dir|
+        Dir.mkdir_p(dir)
+        expect_raises(Burl::Database::AlreadyExistsError) { db.export_html(dir) }
+      end
+    end
+  end
+
+  it "raises rather than writing an empty export for a note that is not there" do
+    with_test_db do |db|
+      with_scratch_path(".html-export") do |dir|
+        expect_raises(ArgumentError) { db.export_html(dir, root_id: 9999_i64) }
+        File.exists?(dir).should be_false
+      end
+    end
+  end
+end

@@ -58,6 +58,13 @@ module Burl
         SaveCopy
         ExportSql
         ExportMarkdown
+
+        # D8 (ticket #6): the whole tree as a small linked static site
+        # (`Burl::HtmlExport`). A destination purpose like the two
+        # exports above it, and for the same reason -- it writes a
+        # directory burl names rather than a file the list can point
+        # at.
+        ExportHtml
         # D5: pick a file anywhere on the filesystem and attach it to the
         # selected note (`app_attachments.cr`). Extending this enum
         # rather than building a second browser-opening mechanism is the
@@ -82,7 +89,7 @@ module Burl
           case self
           in OpenDatabase then FileBrowser::Listing::Databases
           in AttachFile   then FileBrowser::Listing::AnyFile
-          in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown
+          in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown, ExportHtml
             FileBrowser::Listing::Directories
           end
         end
@@ -186,6 +193,7 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
+          RaylibWidgets::PopupMenu::Entry.new("Export HTML...", "export-html"),
           RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
         ]
       end
@@ -259,6 +267,7 @@ module Burl
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
+        in BrowsePurpose::ExportHtml     then "Export HTML"
         in BrowsePurpose::AttachFile     then "Attach file"
         end
       end
@@ -274,6 +283,7 @@ module Burl
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
+        in BrowsePurpose::ExportHtml     then "Export"
         in BrowsePurpose::AttachFile     then "Attach"
         end
       end
@@ -303,6 +313,10 @@ module Burl
         # per note (`Database#export_markdown`), so the thing being
         # named here is the folder they go in.
         in BrowsePurpose::ExportMarkdown then {"#{base}-markdown", ""}
+        # Also a directory, for the same reason: "Export HTML" writes
+        # an `index.html` plus one page per note
+        # (`Database#export_html`).
+        in BrowsePurpose::ExportHtml     then {"#{base}-html", ""}
         end
       end
 
@@ -386,7 +400,8 @@ module Burl
             @mode = Mode::Tree
           in BrowsePurpose::NewDatabase, BrowsePurpose::SaveCopy,
              BrowsePurpose::SaveAs,
-             BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown
+             BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
+             BrowsePurpose::ExportHtml
             return
           end
         rescue ex
@@ -425,6 +440,12 @@ module Burl
           in BrowsePurpose::SaveAs         then save_as!(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
+          # Whole tree. `Database#export_html` also takes a `root_id`
+          # for a subtree, which nothing in the UI reaches yet -- the
+          # system menu has no note under the pointer to mean, and the
+          # place that does (the tree's right-click menu) is a
+          # different file and a different item.
+          in BrowsePurpose::ExportHtml     then @db.export_html(path)
           # Guarded out by the `destination?` check above; spelled here
           # so the `in` stays exhaustive.
           in BrowsePurpose::AttachFile     then return

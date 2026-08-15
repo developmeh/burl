@@ -1,0 +1,16 @@
+# "Export HTML...", confirmed. Same frame as `export-sql-written`, and
+# the same reasoning behind it: the panel closed because the write
+# succeeded, and a failure would have left `Mode::FileBrowser` up with
+# the message in its hint line -- so `mode Tree` is a real assertion
+# about the export having run, not a restatement of the script.
+#
+# The open `.burl` is untouched -- same file, same six notes, same
+# selection -- because `Database#export_html` reads the notes and writes
+# somewhere else entirely. The row and footer expectations below are
+# what say so.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+footer_file scenario.burl - 102.1 KB - 6 notes
+footer_chip nav

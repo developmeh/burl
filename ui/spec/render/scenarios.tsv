@@ -304,6 +304,15 @@ new-database-created	new-database,browse-confirm,create-sibling
 # `Database.open`; this only proves the menu entry reaches it.)
 export-sql-written	export-sql,browse-confirm
 
+# "Export HTML...", end to end (D8, ticket #6) -- the same claim as the
+# SQL export above, for the same reason: a write that raised would leave
+# the panel up with its error, so an ordinary tree here is the assertion
+# that `Database#export_html` ran and returned. What the pages contain
+# (resolved `[[wikilinks]]`, a dangling one left as text, the inline
+# stylesheet) is `backend/spec/html_export_spec.cr`'s job; this proves
+# the menu entry reaches it.
+export-html-written	export-html,browse-confirm
+
 # Alt+Down: reorder within siblings (mockup rev 2, frame 7), the one new
 # tree mutation in this item. `down` selects "Getting started" (row 1
 # after expand-all) and `reorder-down` swaps it past "Examples" -- past

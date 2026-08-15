@@ -1309,6 +1309,13 @@ module Burl
             open_file_browser!(BrowsePurpose::ExportMarkdown)
             nil
           },
+          # D8 (ticket #6): the same browser again, writing a directory
+          # of linked HTML pages instead of one of markdown files.
+          "export-html" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportHtml)
+            nil
+          },
           # D5's `+ add file` row in the CONTEXT column
           # (`app_attachments.cr`), which is the mockup's own affordance
           # for this and the only one it draws. A sixth

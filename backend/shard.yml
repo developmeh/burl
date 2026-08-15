@@ -8,6 +8,15 @@ dependencies:
   sqlite3:
     github: crystal-lang/crystal-sqlite3
     version: ~> 0.23.0
+  # Markdown -> HTML for `Burl::HtmlExport` (D8, ticket #6). The same
+  # shard `ui/` already depends on for the read-only structural view;
+  # see the "why this library lives in two shard.yml files" section at
+  # the top of src/burl/html_export.cr, which is where that decision is
+  # written down. The dependency key must be `cmark`, not `cmark-gfm`
+  # (shards matches the key against the shard's own `name:`) -- the same
+  # trap ui/shard.yml documents.
+  cmark:
+    github: amauryt/cr-cmark-gfm
 
 targets:
   burl-backend:

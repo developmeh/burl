@@ -3,6 +3,11 @@ require "db"
 require "uri"
 require "./zip_writer"
 require "./sql_export"
+require "./html_export"
+# `Notes` only for `#export_html`'s subtree selection: tree traversal is
+# a recursive CTE that ADR-0006 put in exactly one place, and a second
+# copy of it here to avoid one `require` would be the wrong trade.
+require "./notes"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -314,6 +319,51 @@ module Burl
       parts = name.split('/')
       return parts[0] if parts.size == 1
       File.join(parts[0], parts[1..].join('-'))
+    end
+
+    # "Every level", for `#export_html`'s subtree depth. A number rather
+    # than a nullable parameter threaded into `Notes#subtree`'s
+    # `WHERE s.depth < :depth`, because burl's tree is hand-built by a
+    # person one note at a time -- a thousand levels of nesting is not a
+    # tree anyone has, and a query that says "less than 1000" is easier
+    # to read than one with two shapes.
+    HTML_EXPORT_MAX_DEPTH = 1000
+
+    # Every note as a linked HTML page under `directory` -- the
+    # "Export HTML..." menu entry (D8, ticket #6). With `root_id`, only
+    # that note and its descendants: the same export, over fewer notes.
+    #
+    # The whole document decision lives in `Burl::HtmlExport` (what a
+    # page looks like, how a `[[wikilink]]` becomes an `<a href>`, why
+    # PDF is not here); this method's entire job is *which* notes go in,
+    # which is the one question that needs the database. That split is
+    # deliberate and it is why `HtmlExport.write` takes an
+    # `Array(Note)`: "export this subtree" and "export everything" are
+    # then the same code path with a different list, and neither the
+    # exporter nor its specs need SQLite to prove anything.
+    #
+    # Unlike `#export_markdown`, this does *not* go through the ZIP
+    # tail's `#notes_as_markdown`. It cannot: that hash is keyed by a
+    # tail entry name and carries only title and body, and this needs
+    # `parent_id` (for the index tree), `format` (markdown renders,
+    # todo.txt does not) and `id` (for link targets). The one thing they
+    # must not disagree about -- what a note *is* -- comes from the same
+    # `notes` rows either way.
+    #
+    # Refuses to overwrite, the same call `#export_markdown` makes.
+    def export_html(directory : String, root_id : Int64? = nil,
+                    depth : Int32 = HTML_EXPORT_MAX_DEPTH) : Nil
+      raise AlreadyExistsError.new(directory) if File.exists?(directory)
+      notes = Notes.new(@db)
+      selected =
+        if root_id
+          root = notes.find(root_id)
+          raise ArgumentError.new("no note #{root_id} to export") unless root
+          [root] + notes.subtree(root_id, depth)
+        else
+          notes.all
+        end
+      HtmlExport.write(selected, directory, title: File.basename(@path))
     end
 
     # The whole SQL text of this database (schema + rows) at `path` --
