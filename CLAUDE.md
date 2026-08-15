@@ -19,23 +19,34 @@ Use the `hut` CLI — it is on `PATH` and already authenticated:
 Conventions:
 
 - One ticket per landable unit of work.
-- **Close the ticket with a commit trailer, not by hand.** sourcehut
-  reads four keys — `References`, `Implements`, `Fixes`, `Closes` — and
-  the value must be the **full ticket URL**; a `#17` shorthand is
-  silently ignored, which looks exactly like the feature not working:
+- **Close the ticket in the same step that lands it.** Today that means
+  `hut todo ticket update-status` right after the push, and it is a
+  manual second step — if a session ends between the push and the close,
+  a merged fix sits under an open ticket. Name the ticket number in the
+  commit message regardless.
+
+  Commit trailers are the intended replacement and **do not work yet**
+  (ticket #23). sourcehut reads four keys — `References`, `Implements`,
+  `Fixes`, `Closes` — with the **full ticket URL** as the value (a `#17`
+  shorthand is silently ignored, which looks exactly like the feature
+  being broken):
 
       Implements: https://todo.sr.ht/~ninjapanzer/burl/17
 
-  It fires on **push**, and the person pushing needs triage access on the
-  tracker (for this repo, its owner). That timing is what makes it fit
-  the worktree/agent workflow: an agent commits in its own worktree and
-  never pushes, so a trailer it writes only takes effect when a verified
-  merge actually reaches `master`. Still name the ticket in the message
-  prose too — the trailer is for the tracker, the prose is for whoever
-  reads `git log` without one.
-  `hut todo ticket update-status` stays for the cases a commit cannot
-  express: won't-fix, duplicates, and closing something a *previous*
-  commit already landed.
+  Tried and measured, not assumed: a commit carrying that trailer was
+  pushed to `master` and #23 stayed open. The missing piece is a
+  **hub.sr.ht project** grouping this repo with the tracker —
+  `https://sr.ht/~ninjapanzer/burl` is a 404 today while
+  `~ninjapanzer/Kwike` is a real project, and the integration is a
+  hub.sr.ht feature that resolves a commit against the project its repo
+  belongs to. `hut` has no hub API, so that grouping has to be created in
+  the web UI; once it exists, re-test before trusting it.
+
+  Worth keeping in mind for when it does work: it fires on **push**, and
+  the pusher needs triage access. That timing suits the worktree/agent
+  workflow — an agent commits in its own worktree and never pushes, so a
+  trailer it writes takes effect only when a verified merge reaches
+  `master`.
 - File a ticket for anything found-but-not-fixed rather than leaving it in
   a comment or a handoff paragraph.
 - Do **not** file tickets for work that is deliberately out of scope — an
