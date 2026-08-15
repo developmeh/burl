@@ -29,7 +29,8 @@ common-case query it needs to be — see [0001](0001-ui-overview.md) §2:
 
     id            integer primary key
     parent_id     integer references notes(id), null = root item
-    sort_key      real, ordering among siblings
+    sort_key      text, fractional index ordering among siblings (was
+                  real until #44 — see the addendum below)
     title         text
     body          text, markdown source (0001 §4: plain text/Markdown, not RTF)
     icon          text, null
@@ -55,6 +56,20 @@ exhaust floating-point precision *sooner* than they would have under
 Postgres. Same known fix as before (a periodic renumber-siblings pass), just
 a shorter runway before it's needed; still not implemented, and still not
 needed before real usage would hit it.
+
+> **Superseded, 2026-08-15 (ticket #44, [ADR-0016](../adr/0016-sync-stable-ids-and-content-blocks.md)
+> part 4).** `sort_key` is now `TEXT`: a base-62 fractional index with a
+> six-character device suffix, ordered by plain `ORDER BY sort_key` under
+> BINARY collation and written only by `Burl::SortKey`. The renumber pass
+> this paragraph schedules **no longer exists to schedule** — a string can
+> always spend one more character, so there is no precision to exhaust.
+>
+> The reason it changed is sync rather than precision. Two devices offline
+> both computing `(before + after) / 2` for the same slot get the same
+> real, or two with no rule saying which comes first, so sibling order
+> never converges — and unlike a text conflict there is nothing sensible
+> to show a person. The device suffix makes two such inserts distinct and
+> deterministically ordered with nothing exchanged.
 
 Not enforced at the database level: uniqueness of `(parent_id, sort_key)`,
 for the same reason as the original Postgres design — a naive
@@ -208,7 +223,10 @@ reading documentation:
   substring-search variant (`LIKE`, the SQLite analogue of the old `~*`
   regex flag — a real regex needs the app to register a `REGEXP` scalar
   function, since SQLite ships none).
-- **Migrations** — `schema.sql` is applied directly for now. No migration
-  tool picked; revisit once the schema needs to change under real data.
-- **The `sort_key` precision runway** — noted above; not a problem yet,
-  worth a renumber pass once it is.
+- **Migrations** — ~~`schema.sql` is applied directly for now. No
+  migration tool picked~~. Closed by #48/#44: `Burl::Migrate` keys on
+  `PRAGMA user_version` and runs from `Database.open`. `schema.sql` is
+  still applied directly to *new* databases; the migration is what an
+  existing file gets.
+- ~~**The `sort_key` precision runway**~~ — gone with the REAL column;
+  see the addendum above. A fractional index has no runway to run out.

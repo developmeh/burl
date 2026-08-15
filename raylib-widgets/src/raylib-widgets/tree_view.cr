@@ -6,7 +6,12 @@ module RaylibWidgets
   # tested without a GPU (see `spec/tree_view_spec.cr`).
   #
   # Generic over `T`, any type with `id : Int64`, `parent_id : Int64?`,
-  # and `sort_key : Float64` -- Crystal checks this structurally at the
+  # and a `sort_key` that is comparable -- burl's is a `String` since
+  # ticket #44 made it a fractional index, and was a `Float64` before
+  # that. Nothing here needed changing when it moved: `sort_by!` and the
+  # tuple compares work on either, which is structural typing earning
+  # its keep rather than a coincidence.
+  # Crystal checks this structurally at the
   # point `TreeView(T)` is actually instantiated, not declared here as a
   # formal interface. Originally hardcoded to a specific application's
   # note type; genericized once it became clear nothing in this class

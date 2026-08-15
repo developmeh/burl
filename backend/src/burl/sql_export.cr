@@ -168,9 +168,11 @@ module Burl
           value > 0 ? "9e999" : "-9e999"
         else
           # Crystal's `Float64#to_s` is the shortest representation that
-          # round-trips, so this is exact rather than merely close --
-          # which matters for `notes.sort_key`, where the whole sibling
-          # order is carried in these digits.
+          # round-trips, so this is exact rather than merely close.
+          # `notes.sort_key` used to be the reason this mattered; ticket
+          # #44 made it TEXT, and no column in the schema is a REAL any
+          # more. Kept because the exporter is generic over whatever a
+          # query hands it, not because something needs it today.
           value.to_s
         end
       else
