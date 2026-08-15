@@ -178,6 +178,12 @@ module Burl
     # `File.open(@path, "r+")` two statements below — after the WAL
     # checkpoint had already run — which named neither the cause nor the
     # file.
+    #
+    # This rewrites the live file in place and is **not** atomic to
+    # anything reading that file without the lock. `#rebuild_lean_tail`
+    # documents the window and what has been done about it;
+    # `#publish_copy_to` is where a sync client or a backup daemon is
+    # pointed instead (ADR-0017).
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file { |file| rebuild_lean_tail(file) }
@@ -220,18 +226,51 @@ module Burl
     # `wal_autocheckpoint=0` exists to prevent, arriving by a different
     # road. `flock` is not reentrant, so the pair must never both take
     # it — hence one taker, one worker.
+    #
+    # ## The window this leaves open, and why it is ordered this way
+    #
+    # An outside observer — `rsync`, a Drive client, `cp` — holds neither
+    # the `flock` nor any SQLite lock, and reads the file in its own time.
+    # From the checkpoint below to the last byte of the append, the file
+    # on disk is *not* a valid polyglot: the checkpoint pushes fresh pages
+    # over the front of the old tail, the truncate removes what is left of
+    # it, and the write puts a new one back. Measured with a real `cp`
+    # racing a save loop (ADR-0017): about a third of the copies taken
+    # during that loop came back torn before the reordering below, about
+    # a fifth after it.
+    #
+    # That window cannot be closed in place — the ZIP's End Of Central
+    # Directory record lives at the very end of the file, so *any* update
+    # has to rewrite the last bytes, and no ordering makes every
+    # intermediate state readable. What can be done is to make it as
+    # short and as rare as possible, which is what the two departures from
+    # the naive sequence below are for; `#publish_copy_to` is where an
+    # observer that needs a genuinely atomic file is sent instead.
+    #
+    # **The tail is built before the checkpoint**, not between the
+    # `page_count` read and the truncate where it used to sit.
+    # `tail_entries` reads every note body and is by far the slowest part
+    # of this method, and it was inside the window for no reason: it reads
+    # committed data through the connection, which a checkpoint does not
+    # change.
+    #
+    # **`page_count` is still read after the checkpoint**, and that order
+    # is load-bearing in the other direction. Reading it first would let a
+    # commit from the other writer land in between, be flushed by our own
+    # `TRUNCATE` checkpoint (which resets the WAL), and then be cut off
+    # the end of the file by a truncate sized before it existed — the
+    # `.burl` would keep a header claiming pages the file no longer holds.
+    # Read after, the worst a late commit costs is a tail sitting past the
+    # size the file's own header declares, which every ZIP reader rebases
+    # around and SQLite never looks at.
     private def rebuild_lean_tail(file : File) : Nil
+      tail = ZipWriter.build(tail_entries, at: tail_timestamp)
+      return if lean_tail_current?(file, tail)
+
       @db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size
-
-      # Built before the truncate, not after. Either order is correct,
-      # but this one keeps the window in which the file on disk is a bare
-      # SQLite database rather than a polyglot down to a single write —
-      # and `tail_entries` reads every note body, which is by far the
-      # slowest part of this method.
-      tail = ZipWriter.build(tail_entries)
 
       file.truncate(true_size)
       # `truncate` does not move the file position, and the handle is
@@ -239,6 +278,78 @@ module Burl
       # would land at offset zero — on top of the database header.
       file.seek(true_size)
       file.write(tail)
+    end
+
+    # Is the file already, byte for byte, what the sequence above would
+    # write? Then writing it again would open the torn window for nothing.
+    #
+    # Three conditions, all of them necessary:
+    #
+    # - **The WAL is empty**, so every committed page is already in the
+    #   main file. This is the one that keeps ADR-0015's promise that a
+    #   `.burl` on its own is complete the moment a save returns: an
+    #   attachment written since the last save changes no tail bytes and
+    #   no page count, and skipping *that* would leave the file behind its
+    #   own WAL. SQLite exposes no read-only frame count, so this asks the
+    #   filesystem about `<path>-wal` — the same name SQLite derives.
+    # - **The file is exactly `true_size + tail.size` long**, with no
+    #   slack either side.
+    # - **The bytes past `true_size` are the tail we just built.**
+    #
+    # With all three true, running the full sequence is provably a no-op:
+    # a checkpoint of an empty WAL writes nothing, `page_count` cannot
+    # have moved, and the truncate-and-append would put back the bytes
+    # already there. This only ever fires because `#tail_timestamp` makes
+    # the tail a function of the database's content rather than of the
+    # clock; with a wall-clock timestamp in it, every save produced
+    # different bytes for identical notes.
+    #
+    # The other writer can commit between the WAL check and the return,
+    # and the answer stays safe: the file is left a complete, valid
+    # polyglot that is stale by those frames, which is the ordinary
+    # mid-session state ADR-0011 already designs for — and that writer
+    # saves for itself.
+    private def lean_tail_current?(file : File, tail : Bytes) : Bool
+      wal = "#{@path}-wal"
+      return false if File.exists?(wal) && !File.size(wal).zero?
+
+      true_size = @db.scalar("PRAGMA page_count").as(Int64) *
+                  @db.scalar("PRAGMA page_size").as(Int64)
+      return false unless file.size == true_size + tail.size
+
+      on_disk = Bytes.new(tail.size)
+      file.seek(true_size)
+      file.read_fully(on_disk)
+      on_disk == tail
+    end
+
+    # ZIP stores DOS timestamps, which start in 1980 and run out in 2107.
+    # Outside that range the packed fields are nonsense rather than
+    # wrong-but-readable, so the clamp below is not defensive tidying.
+    ZIP_EPOCH    = Time.utc(1980, 1, 1)
+    ZIP_LAST_DAY = Time.utc(2107, 12, 31)
+
+    # The timestamp every tail entry carries: the newest `updated_at` in
+    # the database, not the wall clock.
+    #
+    # It has to be derived from content for `#lean_tail_current?` to ever
+    # be able to say yes, and that is the point — but it is also the more
+    # honest answer of the two. The tail is a snapshot of the notes, and
+    # "when were these notes last touched" is what a person unzipping a
+    # `.burl` years later actually wants from a file date; "when did some
+    # autosave tick happen" is not.
+    private def tail_timestamp : Time
+      newest = @db.scalar("SELECT MAX(updated_at) FROM notes").as(String?)
+      return ZIP_EPOCH unless newest
+      parsed = begin
+        Time.parse_rfc3339(newest)
+      rescue
+        # schema.sql writes these itself, so a value this cannot parse
+        # means somebody wrote the row by hand. Not worth failing a save
+        # over.
+        ZIP_EPOCH
+      end
+      parsed.clamp(ZIP_EPOCH, ZIP_LAST_DAY)
     end
 
     # Below this much reclaimable space, compaction is not worth a
@@ -358,11 +469,86 @@ module Burl
     # existing file with one is the single worst thing this method could
     # do, and `VACUUM INTO` itself refuses too (the explicit check is
     # what turns that into burl's own error rather than a raw SQLite
-    # one).
+    # one). `#publish_copy_to` is the sibling that *does* replace, for
+    # the one case where repeatedly overwriting one path is the point.
     def save_copy_to(path : String) : Nil
       raise AlreadyExistsError.new(path) if File.exists?(path)
+      write_polyglot_copy(path)
+    end
+
+    # The same complete copy, published *over* whatever is at `path`, and
+    # atomically: an outside observer sees the whole old file or the whole
+    # new one and never anything in between (ADR-0017, ticket #50).
+    #
+    # This is the answer to the question `#save` cannot answer. A sync
+    # client — `rsync`, a Drive folder, a backup daemon — holds neither
+    # the `flock` nor a SQLite lock, reads a file over many syscalls, and
+    # will happily ship whatever it saw. `#save` rewrites the live
+    # `.burl` in place, which means a window (see `#rebuild_lean_tail`)
+    # where the file is not a valid polyglot; and even with that window
+    # closed, a file being rewritten under a reader that takes many reads
+    # is not a snapshot of anything. Point the sync client at a path only
+    # this method writes and both problems go away at once, because every
+    # publication is a *new inode*: a reader that opened the old one keeps
+    # reading a file whose bytes nobody will touch again.
+    #
+    # Mechanism: `VACUUM INTO` a hidden sibling temporary, append the same
+    # lean tail `#save` would, `fsync`, then `rename(2)` into place —
+    # rename being the only POSIX primitive that swaps a path's contents
+    # in one step. The temporary is a sibling so the rename stays within
+    # one filesystem (across filesystems it is a copy, and not atomic),
+    # and dot-prefixed because the directory this writes into is by
+    # assumption one something else is watching.
+    #
+    # What it deliberately does not do is touch `@path`. `VACUUM INTO`
+    # reads through a read transaction on the live connection (see
+    # `#save_copy_to`), so the pool, the WAL and the running app are
+    # unaffected, and this stays safe to call while the *other* writer of
+    # ADR-0015 is mid-edit. That is also why renaming the live `.burl`
+    # itself is not on offer here: it would swap the inode under an open
+    # SQLite handle whose `-wal`/`-shm` are named from the path, leaving
+    # every writer addressing a file nobody else can see — the trap
+    # ADR-0017 rejects write-and-rename over.
+    #
+    # One-way, and only as far as the bytes: this publishes a copy for
+    # something else to carry. Copying a `.burl` *back* over a live one is
+    # not sync and is not made safe by any of this (ADR-0016).
+    def publish_copy_to(path : String) : Nil
+      if File.expand_path(path) == File.expand_path(@path)
+        raise ArgumentError.new("#{path} is this database; publish elsewhere")
+      end
+
+      temp = File.join(File.dirname(path),
+        ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
+      begin
+        write_polyglot_copy(temp)
+        File.rename(temp, path)
+      rescue ex
+        File.delete(temp) if File.exists?(temp)
+        raise ex
+      end
+    end
+
+    # A whole `.burl` at `path`, built from the live connection: the
+    # database by `VACUUM INTO`, then the same lean tail `#save` writes.
+    # Shared by `#save_copy_to` and `#publish_copy_to` so a backup and a
+    # published snapshot cannot drift into being two different documents.
+    #
+    # `fsync` before returning because `#publish_copy_to` renames this
+    # into a name something else reads: without it the rename can reach
+    # the directory before the data reaches the disk, and a crash in
+    # between publishes an empty file under a name that promises a
+    # complete one. (The directory entry itself is not fsynced — Crystal
+    # has no handle to fsync a directory with — so a crash can still lose
+    # the *rename*. Losing a publication is not the failure mode this
+    # guards against; publishing a truncated file is.)
+    private def write_polyglot_copy(path : String) : Nil
       @db.exec "VACUUM INTO :path", path
-      File.open(path, "a") { |f| f.write(ZipWriter.build(tail_entries)) }
+      File.open(path, "a") do |f|
+        f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
+        f.flush
+        f.fsync
+      end
     end
 
     # Every note as a markdown file under `directory`, mirroring the note

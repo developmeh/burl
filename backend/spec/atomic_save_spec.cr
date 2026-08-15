@@ -1,0 +1,295 @@
+require "./spec_helper"
+require "compress/zip"
+
+# A `.burl` seen by something that holds no locks (ADR-0017, ticket #50).
+#
+# ADR-0015's `flock` and `wal_autocheckpoint=0` make two *writers* safe on
+# one file. Neither reaches the third party this file is about: `rsync`, a
+# Drive client, a backup daemon, `cp` — a process that opens the file, reads
+# it over many syscalls, and ships whatever it saw. Nothing tells it a save
+# is in progress and nothing waits for it.
+#
+# The observer here is a real `cp` subprocess rather than a fiber reading
+# the file, and that is the point: Crystal's file IO does not yield mid-
+# write, so an in-process reader cannot land inside the window the way an
+# unrelated process can. Crystal *does* yield while waiting on a
+# subprocess, so `cp` runs concurrently with real work on the main fiber.
+#
+# Run against `#save` these specs would fail: measured with this exact
+# mechanism, about one copy in five taken during a save loop comes back
+# torn (the numbers are in ADR-0017). That is not a bug to fix in place —
+# a ZIP's End Of Central Directory record lives at the end of the file, so
+# any in-place update must rewrite the last bytes — it is the reason
+# `#publish_copy_to` exists.
+
+# Everything an outside observer can work out from the bytes of a file it
+# copied: is this a valid polyglot, and if so what is in its tail?
+#
+# `unzip`'s job, done by hand, because the question is precisely whether
+# the file is readable at all — handing it to a reader that raises tells us
+# far less than knowing *which* half failed. The tail is sliced off at
+# `page_count * page_size` first: a ZIP's offsets are relative to the start
+# of the archive, and Crystal's `Compress::Zip::File` (unlike `unzip`) does
+# not rebase them, so it would seek straight into the SQLite image.
+private def polyglot_verdict(path : String) : {Symbol, Array(String)}
+  return {:missing, [] of String} unless File.exists?(path)
+  bytes = File.read(path).to_slice
+  return {:not_sqlite, [] of String} if bytes.size < 100
+  return {:not_sqlite, [] of String} unless String.new(bytes[0, 15]) == "SQLite format 3"
+
+  # Page size at offset 16 (big-endian, 1 means 65536) and page count at
+  # offset 28 — the SQLite header fields that define where the database
+  # ends and the tail is allowed to begin.
+  page_size = (bytes[16].to_u32 << 8) | bytes[17].to_u32
+  page_size = 65536_u32 if page_size == 1
+  page_count = (bytes[28].to_u32 << 24) | (bytes[29].to_u32 << 16) |
+               (bytes[30].to_u32 << 8) | bytes[31].to_u32
+  true_size = page_size.to_i64 * page_count.to_i64
+  return {:no_tail, [] of String} if bytes.size < true_size + 22
+
+  names = [] of String
+  begin
+    Compress::Zip::File.open(IO::Memory.new(bytes[true_size..])) do |zip|
+      zip.entries.each { |entry| names << entry.filename }
+    end
+  rescue
+    return {:broken_tail, [] of String}
+  end
+  {:valid, names}
+end
+
+private def tail_entry_names(path : String) : Array(String)
+  verdict, names = polyglot_verdict(path)
+  verdict.should eq(:valid)
+  names
+end
+
+describe "a .burl seen from outside" do
+  describe "#publish_copy_to" do
+    it "is never caught half-written by a process copying it" do
+      with_test_db do |db|
+        with_scratch_path do |published|
+          notes = Burl::Notes.new(db.db)
+          root = notes.create(nil, "Generation 0")
+          200.times { |i| notes.create(root.id, "Note #{i}", body: "body #{i}. " * 40) }
+          # Incompressible, so the file is genuinely a couple of megabytes
+          # and the observer's `cp` takes long enough to overlap the
+          # publications it is racing.
+          Burl::Attachments.new(db.db).add(root.id, "blob.bin", Random.new(50).random_bytes(2_000_000))
+          db.save
+          db.publish_copy_to(published)
+
+          copy = File.tempname("burl-spec-observer", ".burl")
+          verdicts = [] of Symbol
+          generations = Set(String).new
+          inconsistent = [] of String
+          done = false
+
+          spawn do
+            until done
+              Process.run("cp", [published, copy])
+              verdict, names = polyglot_verdict(copy)
+              verdicts << verdict
+              if verdict == :valid
+                seen = names.select(&.includes?("Generation"))
+                # A copy that is *some* whole generation and not a
+                # mixture: one generation marker, and the same entry
+                # count every complete tail has.
+                inconsistent << "#{seen} of #{names.size}" unless seen.size == 1 && names.size == 202
+                generations.concat(seen)
+              end
+              File.delete(copy) if File.exists?(copy)
+            end
+          end
+
+          40.times do |i|
+            notes.rename(root.id, "Generation #{i + 1}")
+            db.publish_copy_to(published)
+            Fiber.yield
+          end
+          done = true
+          10.times { sleep 20.milliseconds }
+
+          # The observer really did race: it looked more than once, and
+          # saw more than one publication go by. Without this the
+          # assertions below could pass by never overlapping anything.
+          #
+          # This is a probabilistic guard on top of a structural
+          # argument, and the honest strength of it was measured rather
+          # than hoped for: the same harness pointed at `#save` instead,
+          # on this database and this iteration count, caught a torn file
+          # within a single run.
+          verdicts.size.should be >= 3
+          generations.size.should be >= 2
+          inconsistent.should be_empty
+          verdicts.reject(&.==(:valid)).should be_empty
+        ensure
+          File.delete(copy) if copy && File.exists?(copy)
+        end
+      end
+    end
+
+    it "replaces what is already there and leaves no temporary behind" do
+      with_test_db do |db|
+        with_scratch_path do |published|
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "First")
+          db.publish_copy_to(published)
+          tail_entry_names(published).should contain("notes/1-First.md")
+
+          notes.create(nil, "Second")
+          db.publish_copy_to(published)
+          names = tail_entry_names(published)
+          names.should contain("notes/1-First.md")
+          names.should contain("notes/2-Second.md")
+
+          # The temporary this writes through is a sibling of the target
+          # (a rename across filesystems is a copy, and not atomic), so
+          # it lands in a directory something else is watching. It has to
+          # be gone by the time this returns.
+          leftovers = Dir.children(File.dirname(published)).select(&.includes?(".publish-"))
+          leftovers.should be_empty
+        end
+      end
+    end
+
+    it "refuses to publish over its own database" do
+      with_test_db do |db|
+        # Renaming a fresh file over `@path` is exactly the write-and-
+        # rename trap ADR-0017 rejects: the live connection would keep
+        # writing to an unlinked inode while its `-wal` stayed at the
+        # path, and the next process to open the file would recover that
+        # WAL onto pages it does not describe.
+        expect_raises(ArgumentError, db.path) { db.publish_copy_to(db.path) }
+      end
+    end
+
+    it "leaves the live file and the live connection alone" do
+      with_test_db do |db|
+        with_scratch_path do |published|
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "Still open")
+          db.save
+          before = File.read(db.path)
+          before_page_count = db.db.scalar("PRAGMA page_count").as(Int64)
+
+          db.publish_copy_to(published)
+
+          # No checkpoint, no truncate, no tail rewrite: publishing reads
+          # through a read transaction on the live connection and touches
+          # `@path` not at all.
+          File.read(db.path).should eq(before)
+          db.db.scalar("PRAGMA page_count").as(Int64).should eq(before_page_count)
+
+          notes.create(nil, "Written afterwards")
+          db.save
+          tail_entry_names(db.path).should contain("notes/2-Written afterwards.md")
+        end
+      end
+    end
+
+    it "publishes a database that has never been on disk" do
+      with_scratch_path(".burl") do |would_be|
+        with_scratch_path(".burl") do |published|
+          db = Burl::Database.in_memory(would_be)
+          begin
+            Burl::Notes.new(db.db).create(nil, "Never written")
+            db.publish_copy_to(published)
+            tail_entry_names(published).should contain("notes/1-Never written.md")
+            File.exists?(would_be).should be_false
+          ensure
+            db.close
+          end
+        end
+      end
+    end
+  end
+
+  describe "#save" do
+    it "rewrites nothing when the database has not changed since the last save" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Only note")
+        db.save
+
+        bytes = File.read(db.path)
+        modified = File.info(db.path).modification_time
+        sleep 10.milliseconds
+        db.save
+
+        # Every rewrite is another window for an outside reader to fall
+        # into, so a save with nothing to say must not take one. This can
+        # only hold because `#tail_timestamp` derives the tail's dates
+        # from the notes rather than the clock — with a wall-clock
+        # timestamp the bytes differed on every call.
+        File.read(db.path).should eq(bytes)
+        File.info(db.path).modification_time.should eq(modified)
+      end
+    end
+
+    it "still rewrites when a note changed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Before")
+        db.save
+
+        notes.rename(note.id, "After")
+        db.save
+        tail_entry_names(db.path).should contain("notes/#{note.id}-After.md")
+      end
+    end
+
+    it "does not skip a save whose only change the tail cannot see" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Holds a file")
+        db.save
+
+        # An attachment changes no tail bytes and no page the tail is
+        # compared against, so a "has the tail changed?" test on its own
+        # would skip this save and leave the committed blob in the WAL —
+        # breaking ADR-0015's promise that the `.burl` alone is complete
+        # the moment a save returns. Asserted the only way that means
+        # anything: against a copy of the file *without* its sidecars.
+        Burl::Attachments.new(db.db).add(note.id, "blob.bin", Bytes.new(4096, 9_u8))
+        db.save
+
+        with_scratch_path do |alone|
+          File.copy(db.path, alone)
+          copy = Burl::Database.open(alone)
+          begin
+            copy.db.scalar("SELECT COUNT(*) FROM sqlar").as(Int64).should eq(1)
+          ensure
+            copy.close
+          end
+        end
+      end
+    end
+
+    it "dates the tail from the notes, not from the clock" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Dated")
+        db.save
+
+        updated = db.db.scalar("SELECT updated_at FROM notes WHERE id = ?", note.id).as(String)
+        newest = Time.parse_rfc3339(updated)
+
+        Compress::Zip::File.open(IO::Memory.new(tail_bytes(db))) do |zip|
+          entry = zip.entries.find { |e| e.filename.includes?("Dated") }.not_nil!
+          # DOS timestamps have two-second resolution, which is the whole
+          # of the slack here.
+          (entry.time - newest).abs.should be <= 2.seconds
+        end
+      end
+    end
+  end
+end
+
+# The ZIP half of a `.burl`, sliced at the offset its SQLite header
+# declares — see `polyglot_verdict` for why it cannot be handed to
+# Crystal's reader whole.
+private def tail_bytes(db : Burl::Database) : Bytes
+  true_size = db.db.scalar("PRAGMA page_count").as(Int64) *
+              db.db.scalar("PRAGMA page_size").as(Int64)
+  File.read(db.path).to_slice[true_size..]
+end
