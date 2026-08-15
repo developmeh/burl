@@ -18,6 +18,7 @@
 | [0014](0014-reclaiming-space-with-a-measured-vacuum.md) | Reclaiming freed space with a measured full VACUUM | **Accepted** |
 | [0015](0015-mcp-server-and-two-writer-burl.md) | An MCP server, and a `.burl` two processes may write | **Accepted** |
 | [0016](0016-sync-stable-ids-and-content-blocks.md) | Sync: content-addressed blocks and stable ids, not operational transformation | **Accepted** — nothing implemented yet |
+| [0017](0017-atomic-publication-not-an-atomic-save.md) | An atomic publication, because `#save` cannot be one | **Accepted** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
