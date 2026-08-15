@@ -1,5 +1,7 @@
-# F2 swaps the selected row's label for a raygui text box. It occupies
-# the same band but is a different widget, which the manifest records so
-# the "looks like text" ink rule does not misjudge it.
+# F2 swaps the selected row's label for an editable field -- hand-drawn
+# (`#draw_rename_field`), not raygui, since double-click rename needed
+# the title to arrive selected. It occupies the same band but is a
+# different widget, which the manifest records so the "looks like text"
+# ink rule does not misjudge it.
 rows 6
 selected 1

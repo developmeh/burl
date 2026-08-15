@@ -279,10 +279,13 @@ module Burl
       # single destination, and that is why it earns being one method:
       # `"type:hello"` now reaches the query field for the same reason a
       # keyboard does, with no second script primitive and no second
-      # place that has to remember what mode it is in. Modes with
-      # nothing listening for characters (Tree, Rename -- which is a
-      # raygui text box reading raylib's input itself) still fall
-      # through to nothing, exactly as before.
+      # place that has to remember what mode it is in. `Mode::Rename`
+      # joined it once the rename row stopped being a raygui text box
+      # (double-click rename needed the title to arrive *selected*,
+      # which raygui's box cannot express) -- all three destinations are
+      # now hand-drawn buffers this method owns the routing for, which is
+      # what let ticket #16 give the same treatment to Ctrl+V. Modes with
+      # nothing listening for characters still fall through to nothing.
       def type_char(ch : Char) : Nil
         case @mode
         when Mode::EditBody then @body_editor.insert_char(ch)
@@ -424,7 +427,12 @@ module Burl
           elsif Raylib::KeyboardKey::X.pressed?
             @body_editor.cut
           elsif Raylib::KeyboardKey::V.pressed?
-            @body_editor.paste
+            # Through the table, like the other two fields' Ctrl+V
+            # (ticket #16): `#paste_from_clipboard!` routes on the mode
+            # and lands right back on `TextEditor#paste` for this one,
+            # so the behaviour is identical and there is now exactly one
+            # `"paste"` a scenario or a future keybinding can name.
+            @actions["paste"].call
           elsif Raylib::KeyboardKey::Enter.pressed?
             # D7's follow-the-link (ticket #1). Bound in the editor and
             # not in tree mode, deliberately: this follows the link the

@@ -155,6 +155,67 @@ next frame dragged the caret one line above it. Fixed by never moving the
 layout; the row is reserved for any richtext note in either mode, and only
 the strip's *contents* toggle with edit mode.
 
+**A second three-agent batch landed the same day** (tickets #17, #16,
+#11), same discipline — own worktree each, merged one at a time, every
+merge re-verified by the orchestrating context including its own live
+`xdotool` pass.
+
+- **#17 — clicking a `[[link]]` follows it**, under one rule both
+  renderers obey: **a click follows in the read-only body pane and
+  places the caret in the editable one.** Not a modifier, because that
+  is the same condition `#draw_body_pane` already branches on
+  (`@mode != Mode::EditBody`) — the frame that draws a body you cannot
+  type into is exactly the frame where blue text is a button, and the
+  caret already tells the user which rule applies. A dangling link is
+  deliberately *not* consumed: the click falls through and lands the
+  caret in the typo. `WikiLinks` gained `#covers?`/`.on` — half-open,
+  the click-shaped counterpart to `#contains?`/`.at`'s caret-shaped
+  inclusiveness — because `visual_column_for_pixel` clamps every pixel
+  past a line's end to its last column, so a line *ending* in a link
+  would otherwise answer "yes, this link" for a click anywhere in the
+  blank half of the pane beside it.
+- **#17 also found a real pre-existing bug**: `run_script` dispatched
+  every step against layout numbers **no frame ever had** —
+  `@visible_rows` (0) and `@body_wrap_columns` (48) sat at their
+  declaration defaults until the first `#update`, so a scripted body
+  click resolved against a one-row pane wrapped at 48 columns while the
+  frame it photographed drew nineteen rows wrapped at twenty-seven.
+  Every earlier scripted body click was placing its caret on the wrong
+  character, silently, because nothing asserted which character.
+  `#recompute_layout!` is extracted and now runs per script step too.
+- **#16 — Ctrl+V reaches the rename and find fields.** The ticket's
+  premise was stale and the agent said so: the rename row stopped being
+  a raygui text box when double-click rename landed, so both fields were
+  already hand-drawn buffers and this was one branch each. Multi-line
+  clipboard text pastes **its first line only** into a one-line field —
+  a trailing newline is the dominant real case, and both "join with
+  spaces" and "strip newlines" mangle exactly that. The `clipboard:text`
+  script step writes through the *real* clipboard rather than installing
+  a fake provider, so a scenario still exercises the `Char*`→`UInt8*`
+  cast #8 recorded as its own bug.
+- **#11 — "Open recent"**, a bounded list on `Settings` (per-person, not
+  per-document — the same rule that decides what lives in the `.burl`),
+  recorded at the single choke point `#reset_to!` that every open/create
+  path already funnels through. Missing paths are **filtered on read and
+  pruned only on a confirmed failure to open**, because a `.burl` on an
+  unmounted volume is missing, not gone. That work exposed a second
+  latent bug: `db_on_disk?` reads `@db_file_size`, refreshed once per
+  frame, and every `reset_to!` runs *between* frames — so it was
+  answering about the database just closed.
+
+**The merge of #17 is the one to learn from.** It split `#update` into
+`#recompute_layout!` + `#update_after_layout`, and #11 had added the
+footer refresh at exactly the line the split falls on. Git produced one
+conflict there — and *also* auto-merged, with no marker at all, a stale
+copy of the old inline footer-refresh into `#update` itself, so the
+merged file would have refreshed the footer twice per frame and bypassed
+#11's extracted `#refresh_db_file_size` on one of them. It compiled.
+This is the third time in this repo that a clean-looking auto-merge has
+produced a stale duplicate next to a structural extraction (see the two
+above), and it was caught the same way each time: **read the whole
+merged method after the markers are gone, not just far enough to make
+the diff look plausible.**
+
 **A three-agent parallel batch landed 2026-08-14** (tickets #9, #6, #2),
 each in its own git worktree, merged one at a time with a full re-verify
 by the orchestrating context at every merge — specs, `nix build`,
@@ -774,12 +835,10 @@ The backlog, roughly in priority order — ticket numbers are stable, the
 order isn't. Since burl is meant to be *used* now, the ordering is what
 blocks daily driving, not what is architecturally interesting:
 
-- **#11 "Open recent"**, **#16 paste into the rename/find fields** (#8
-  wired the clipboard into `TextEditor` only), **#17 click a `[[link]]`
-  in the body to follow it** (#1 wired every other way to follow one),
-  **#18 Up/Down can land the caret a row low** (#9 fixed the same
-  off-by-one for End) — small friction anyone using this hits in the
-  first week.
+- **#18 Up/Down can land the caret a row low** (#9 fixed the same
+  off-by-one for End) and **#22 two same-named databases draw identical
+  "Open recent" rows** — small friction, both left by the batch that
+  fixed their neighbours.
 - **#12 raygui → Nuklear for the settings form**, then the surfaces that
   build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
   **#5 a theme system**.
