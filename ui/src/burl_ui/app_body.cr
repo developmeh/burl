@@ -1,5 +1,7 @@
 require "raylib-cr"
 require "./app"
+require "./body_memo"
+require "./body_tokens"
 
 module Burl
   module UI
@@ -117,6 +119,62 @@ module Burl
       # the answer *changes* rather than sixty times a second.
       @body_link_cursor = false
 
+      # --- the frame budget (tickets #33, #34) ------------------------
+      #
+      # Three memos over the body buffer, all keyed on its *content*
+      # (see `BodyMemo` for why not a revision counter). Declared here
+      # with defaults rather than in `app.cr`'s `initialize`, on the
+      # same standing precedent `@drawn_body_links` above sets.
+      #
+      # Nothing anywhere invalidates these. That is deliberate and it is
+      # the property to preserve: every one of them re-derives its own
+      # validity from the buffer and from the key beside its
+      # computation, so a new way to change a note body -- a block-level
+      # edit, a sync merge, a second writer's reload -- is correct here
+      # without knowing this file exists.
+      #
+      # `@body_text_memo` is the one that looks least like a cache and
+      # pays for itself first: `TextEditor#text` is `@lines.join('\n')`,
+      # and `#update_edit_body` alone asked for it twice per frame to
+      # decide whether an edit happened. On a 60 KB note that is two
+      # whole-buffer allocations per frame at idle, which is a large
+      # part of the 30.4% of cycles ticket #33 measured inside `libgc`.
+
+      # The joined body buffer. `K` is `Nil`: it depends on nothing but
+      # the characters.
+      @body_text_memo = BodyMemo(String, Nil).new
+
+      # `#body_line_tokens`' whole-buffer tokenise (ticket #34). Also
+      # keyless -- `SyntaxHighlighter` and `Burl::WikiLinks` are pure
+      # functions of the line text, with no font, colour or pane width
+      # anywhere in them.
+      @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), Nil).new
+
+      # `#structured_body_lines`' laid-out read-only view (ticket #33).
+      #
+      # The key is everything that pass reads *other than* the buffer,
+      # and each field is there because dropping it renders a stale
+      # frame rather than a slow one:
+      #
+      #   - `@body_format` picks the renderer outright.
+      #   - `@body_note_id` because two notes can hold byte-identical
+      #     bodies (two empty ones, most obviously) and only the spans
+      #     below would otherwise tell them apart.
+      #   - `@settings.font_size` sizes headings and every measurement.
+      #   - `@body_pane_width` is the word wrap's `max_width`, so a
+      #     splitter drag or a window resize relays every line.
+      #   - `@rich_spans` is the whole of a richtext note's colouring,
+      #     and it is remapped by `RichText.shift` on edits that leave
+      #     the buffer's *lines* alone (a toolbar press changes no
+      #     characters at all).
+      #
+      # Compared with `==` rather than by identity: `RichText.apply`/
+      # `.shift` hand back fresh arrays, so identity would miss on every
+      # keystroke in a richtext note for no reason, and the arrays are
+      # a handful of runs.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span)}
+      @body_structured_memo = BodyMemo(Array(StyledLine)?, StructuredKey).new
+
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no
       # body pane at all, and a click in that empty space must not put
@@ -167,7 +225,21 @@ module Burl
       # is asked a half-open question and a caret an inclusive one.
       private def source_link_at(px : Int32, py : Int32) : String?
         return nil unless pos = body_position_at(px, py)
-        Burl::WikiLinks.on(@body_editor.text, body_offset_of(pos)).try(&.target)
+        Burl::WikiLinks.on(body_text, body_offset_of(pos)).try(&.target)
+      end
+
+      # The body buffer as one string, joined at most once per change
+      # rather than once per caller per frame.
+      #
+      # `TextEditor#text` is `@lines.join('\n')` and this file used to
+      # call it four times a frame between `#update_edit_body`'s
+      # before/after compare, the structural dispatch and this hit test
+      # -- four whole-buffer allocations per frame, at idle, on a note
+      # that had not changed. Everything in here that wants the buffer
+      # goes through this now; `@body_editor.text` is still the truth
+      # and this is still it, one `String` later.
+      private def body_text : String
+        @body_text_memo.get(@body_editor, nil) { |lines| lines.join('\n') }
       end
 
       # Follows the link under (`px`, `py`), and says whether it did.
@@ -352,7 +424,7 @@ module Burl
           return
         end
 
-        text_before = @body_editor.text
+        text_before = body_text
         extending = @shift_down.call
         # Alt+Left is "go back through followed links" everywhere, not
         # only in the tree (D7, ticket #1) -- following a link from the
@@ -480,7 +552,12 @@ module Burl
         # through every one of the dozen call sites above, including
         # undo/redo, which change the text without going through any
         # single "this is an edit" chokepoint.
-        text_after = @body_editor.text
+        # Through the memo as well, which makes the compare below cost a
+        # join only on the frames an edit actually landed: an idle frame
+        # hits, gets back the very `String` `text_before` is holding, and
+        # `!=` answers on identity. A frame that typed misses once, and
+        # that one join is the same one this line always did.
+        text_after = body_text
         if text_after != text_before
           # The same before/after compare, used a second time: the
           # rich-text spans are offsets into this buffer, so every edit
@@ -729,78 +806,75 @@ module Burl
       # `== Mode::Tree` bug this pane already produced once, in the
       # shape it would take next.
       #
-      # Cheap enough to ask twice a frame at worst (once to draw, once
-      # for a click), and the alternative -- caching it on an ivar --
-      # would be one more thing that has to be invalidated whenever the
-      # buffer changes, which is the same trade `#refresh_backlinks`
-      # and friends already make in the other direction.
+      # **Memoised (ticket #33).** This method used to carry a comment
+      # saying it was "cheap enough to ask twice a frame at worst", and
+      # that the alternative -- caching it on an ivar -- "would be one
+      # more thing that has to be invalidated whenever the buffer
+      # changes". The first half stopped being true well before a note
+      # gets large: measured at 89.2% of one core on a headless display
+      # with a single 60 KB markdown note selected and *nothing moving*,
+      # against 34.7% for the same idle frame with the demo seed, with
+      # the frame pacer's idle time gone entirely. The whole buffer went
+      # through `cmark_parse_inlines` sixty times a second so that
+      # `#place_structured` could virtualise it down to twenty rows.
+      #
+      # The second half is answered rather than ignored: there is no
+      # invalidation obligation here, because `BodyMemo` decides its own
+      # validity from the buffer's line objects and from the key beside
+      # this computation. Nothing has to remember to call anything. See
+      # `@body_structured_memo`'s declaration at the top of this file
+      # for why each key field is in it, and `body_memo.cr` for why the
+      # key is content rather than a revision counter.
+      #
+      # The two callers -- the draw and ticket #17's hit test -- now get
+      # back the *same array object* within a frame instead of two runs
+      # of the same layout, which makes "the view you are looking at is
+      # the view being hit-tested" true by identity rather than by
+      # determinism.
       private def structured_body_lines : Array(StyledLine)?
         return nil if @mode == Mode::EditBody
         return nil unless @body_note_id
-        lines = case @body_format
-                when "markdown" then markdown_lines(@body_editor.text)
-                when "todotxt"  then todotxt_lines(@body_editor.text)
-                when "richtext" then richtext_lines(@body_editor.text)
-                else                 nil
-                end
-        return nil if lines.nil? || lines.empty?
-        lines
+        key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width, @rich_spans}
+        @body_structured_memo.get(@body_editor, key) do
+          # `body_text`, not `@body_editor.text`: the three renderers
+          # want the joined buffer and the memo next door already has
+          # it. Deliberately *not* the `lines` the block is handed --
+          # `#richtext_lines` splits on `'\n'` again and `RichText`'s
+          # offsets count the newline the split consumed, so the
+          # joined string is the coordinate system the spans live in.
+          text = body_text
+          lines = case @body_format
+                  when "markdown" then markdown_lines(text)
+                  when "todotxt"  then todotxt_lines(text)
+                  when "richtext" then richtext_lines(text)
+                  else                 nil
+                  end
+          # Cached as nil, not left uncached: "this note has no
+          # structural rendering" is an answer worth keeping, and an
+          # empty body is exactly the case that would otherwise ask
+          # cmark to parse `""` sixty times a second forever.
+          (lines.nil? || lines.empty?) ? nil : lines
+        end
       end
 
-      # Tokens for every *logical* body line, in order.
+      # Tokens for every *logical* body line, in order -- memoised
+      # (ticket #34), computed by `BodyTokens.for_lines`.
       #
-      # Computed for the whole buffer rather than only the visible rows,
-      # and per logical line rather than per wrapped segment, because
-      # both shortcuts are wrong for the same reason: a fenced code
-      # block's state is carried between lines, so a run starting above
-      # the scroll window still decides how the visible lines are
-      # coloured, and a token that straddles a soft-wrap boundary only
-      # exists if the tokenizer sees the unbroken line.
+      # The tokenising itself moved to `body_tokens.cr` unchanged, along
+      # with the comment explaining why it covers the *whole* buffer and
+      # must keep doing so. What is here is the part that is about this
+      # pane: the buffer it reads and the fact that a frame which
+      # changed nothing pays nothing.
+      #
+      # Ticket #34's own evidence for it being real work rather than
+      # noise was PCRE2 -- 3.3% of cycles with the demo file, 9.0% with
+      # the sljit JIT on a 60 KB note, with `_pcre2_valid_utf_8`
+      # re-validating the same subject strings as UTF-8 on every match.
+      # That is per-call overhead which disappears entirely when the
+      # call does not happen, which is the only optimisation available
+      # for it short of rewriting the highlighter.
       private def body_line_tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
-        in_code_block = false
-        (0...@body_editor.line_count).map do |row|
-          line = @body_editor.line(row)
-          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block)
-          in_code_block = result.in_code_block
-          with_link_tokens(line, result.tokens)
-        end
-      end
-
-      # D7's `[[...]]`, merged into the markdown tokens as a `:link`
-      # kind (ticket #1).
-      #
-      # Merged rather than tokenized by `SyntaxHighlighter` itself, and
-      # that placement is the whole point: `Burl::WikiLinks` is the one
-      # scanner that decides where a link starts and ends, and it is
-      # already what writes the `links` rows and what Ctrl+Enter
-      # follows. A second implementation of the same rule inside the
-      # widget shard -- which cannot depend on `burl-backend` -- is
-      # exactly the drift this avoids: a highlighter that disagreed
-      # would colour text that never became a link, or leave a real one
-      # black.
-      #
-      # Per line is safe precisely because `WikiLinks` refuses to let a
-      # link span a newline; the two agree by construction rather than
-      # by coincidence.
-      #
-      # A link overlapping an existing token is dropped rather than
-      # splitting it. That keeps `token_runs`' contract (non-overlapping,
-      # ascending) trivially true, and gives the right answer for every
-      # case that actually produces an overlap -- and they are all
-      # whole-line or whole-span tokens: a fenced line and a line inside
-      # a fence are one `:code` token each, a heading is one `:heading`,
-      # and a code span is one `:code`. In all four the brackets are
-      # part of something whose colour says more than the link's would.
-      private def with_link_tokens(line : String,
-                                   tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array(RaylibWidgets::SyntaxHighlighter::Token)
-        return tokens unless line.includes?(Burl::WikiLinks::OPEN)
-        merged = tokens.dup
-        Burl::WikiLinks.extract(line).each do |ref|
-          overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
-          next if overlaps
-          merged << RaylibWidgets::SyntaxHighlighter::Token.new(ref.start, ref.end_index, :link)
-        end
-        merged.sort_by!(&.start_col)
+        @body_tokens_memo.get(@body_editor, nil) { |lines| BodyTokens.for_lines(lines) }
       end
 
       # `{from, to, kind}` runs covering one wrapped segment completely,

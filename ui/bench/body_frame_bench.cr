@@ -1,0 +1,230 @@
+# Tickets #33 and #34, answered by running it rather than by reading
+# the code -- the same instruction `backend/db/save_perf_bench.cr` and
+# `compact_perf_bench.cr` carry, and the same reason: a number in a
+# commit message that nobody can reproduce is worth less than no number.
+#
+#     nix run .#body-frame-bench
+#
+# (or, in a shell that already has the vendored `ui/lib`:
+# `cd ui && crystal run bench/body_frame_bench.cr --release`)
+#
+# ## What this measures, and what it deliberately does not
+#
+# Both tickets are about *per-frame work proportional to buffer size*.
+# The body pane did four whole-buffer passes on every frame:
+#
+#   1. `TextEditor#text` -- `@lines.join('\n')`, asked for twice per
+#      frame by `#update_edit_body`'s before/after compare alone, plus
+#      once by the structural dispatch and once by the link hit test.
+#   2. `BodyTokens.for_lines` -- `SyntaxHighlighter` + `WikiLinks` over
+#      every logical line (#34).
+#   3. cmark's parse of the whole buffer, feeding a virtualised draw of
+#      about twenty rows (#33).
+#   4. the AST walk that turns that parse into spans (#33).
+#
+# ...against what the memo pays instead: one pointer comparison per
+# line, no allocation.
+#
+# Everything above is raylib-free, which is why this benchmark is too --
+# it links no GL, opens no window, and can run on a build machine. The
+# consequence is that it **under**states #33: the real
+# `App#markdown_lines` also runs the word-wrap pass, which calls
+# `App#measure_text` (`Raylib.measure_text_ex`) once per word, and
+# ticket #33's profile put `GetGlyphIndex + MeasureTextEx` at 22.7% of
+# cycles. The cache removes that too, on the same frames, and none of it
+# is counted here. Treat the structural numbers below as a floor.
+#
+# The end-to-end number the ticket itself used -- idle CPU on one core,
+# sampled from `/proc/<pid>/stat` against the real binary on Xvfb -- is
+# the other half, and is in the commit message.
+
+require "raylib-widgets/text_editor"
+require "raylib-widgets/syntax_highlighter"
+require "burl-backend/burl"
+require "../src/burl_ui/body_memo"
+require "../src/burl_ui/body_tokens"
+require "../src/burl_ui/markdown"
+
+# A frame at 60fps. Every number below is worth reading as a share of
+# this: the body pane is one of several things a frame has to do.
+FRAME_BUDGET_MS = 1000.0 / 60.0
+
+# Every document this benchmark parses, kept alive until it exits.
+#
+# **This is not tidiness and it is not a leak: it is a workaround for
+# ticket #37**, and removing it makes this program crash roughly one run
+# in ten with "Invalid memory access (signal 11)" inside
+# `GC_invoke_finalizers`.
+#
+# `Cmark::Node#finalize` (cr-cmark-gfm's `src/cmark/node.cr`) starts with
+# `LibCmark.cmark_node_parent(@node_p)` -- it dereferences the C node to
+# decide whether it owns it. A *child* wrapper (everything
+# `Markdown.blocks`, `Node#children` and `EventIterator` hand back) is a
+# separate Crystal object with its own finalizer, and Boehm's finalizers
+# are unordered: the document's can run first, `cmark_node_free` the
+# whole tree, and leave every child wrapper still queued with a dangling
+# `@node_p`. The next finalizer to run then reads freed memory.
+#
+# `App#markdown_lines`' `raise if document.type.none?` guard is not the
+# same problem and does not cover this one: it keeps the tree alive
+# across the *walk*, and this fires afterwards, whenever the GC gets
+# round to the wrappers the walk produced.
+#
+# Holding the documents means nothing is ever freed and no child wrapper
+# can ever dangle. It costs this process some memory and buys a
+# benchmark that reports a number instead of a stack trace.
+DOCUMENTS = [] of Cmark::Node
+
+def parse_kept(source : String) : Cmark::Node
+  doc = Burl::UI::Markdown.parse(source)
+  DOCUMENTS << doc
+  doc
+end
+
+# Two sizes, both from ticket #33's own measurements: the demo-seeded
+# file it called 34.7% of a core headless, and the single 60 KB markdown
+# note it called 89.2%.
+SIZES = {
+  "demo-sized note (~1 KB)" =>  1_000,
+  "large note (~60 KB)"     => 60_000,
+}
+
+# A note body that looks like prose somebody wrote, not like a fuzzer's
+# output: headings, paragraphs with `**strong**`/`*emphasis*`/`code`,
+# bullet lists, fenced code blocks, and `[[wikilinks]]`. All four of
+# those are separate costs -- the fence carries tokenizer state between
+# lines, the wikilinks are what `#with_link_tokens` scans for, and the
+# inline emphasis is what `cmark_parse_inlines` (17.3% of cycles in the
+# ticket's profile) spends its time on.
+def synthetic_body(target_bytes : Int32) : String
+  io = IO::Memory.new
+  section = 0
+  while io.bytesize < target_bytes
+    section += 1
+    io << "## Section " << section << "\n\n"
+    io << "Some ordinary prose with **strong** and *emphasis* and a `code span` "
+    io << "in it, plus a [[Storage engine]] link and a [[Section " << section << "|self]] one. "
+    io << "It runs long enough to wrap in a real pane, which is the case that matters.\n\n"
+    io << "- first item with a [[Getting started]] link\n"
+    io << "- second item\n"
+    io << "- third item, longer, so the wrap pass has something to chew on\n\n"
+    io << "```crystal\n"
+    io << "def thing_" << section << "(x : Int32) : Int32\n"
+    io << "  x * 2 # not a heading, not a link: [[inside a fence]]\n"
+    io << "end\n"
+    io << "```\n\n"
+    io << "> A quoted paragraph, because block quotes recurse.\n\n"
+  end
+  io.to_s
+end
+
+# `Time.monotonic` around `n` repetitions, reported as milliseconds per
+# repetition. `n` is chosen per call so the fastest thing here still
+# runs long enough to be measured against the clock's resolution.
+def bench(n : Int32, & : -> _) : Float64
+  # One untimed run so a first-call allocation or a lazily-built PCRE2
+  # JIT is not charged to the measurement.
+  yield
+  started = Time.instant
+  n.times { yield }
+  (Time.instant - started).total_milliseconds / n
+end
+
+def fmt(ms : Float64) : String
+  "#{"%8.3f" % ms} ms  (#{"%5.1f" % (100.0 * ms / FRAME_BUDGET_MS)}% of a 60fps frame)"
+end
+
+puts "burl body-pane frame budget -- tickets #33 (structural re-parse) and #34 (re-tokenise)"
+puts "frame budget at 60fps: #{"%.2f" % FRAME_BUDGET_MS} ms"
+
+SIZES.each do |label, target|
+  source = synthetic_body(target)
+  editor = RaylibWidgets::TextEditor.new(source)
+  lines = Array(String).new(editor.line_count) { |i| editor.line(i) }
+
+  puts
+  puts "=== #{label} -- #{source.bytesize} bytes, #{editor.line_count} lines ==="
+  puts
+
+  # --- what a frame used to pay, whether or not anything changed ------
+
+  join_ms = bench(200) { editor.text }
+  tokens_ms = bench(50) { Burl::UI::BodyTokens.for_lines(lines) }
+
+  # #33's two halves, separated because they fail differently: the parse
+  # is cmark and libc malloc, the walk is Crystal allocation and GC.
+  parse_ms = bench(50) { parse_kept(source) }
+  walk_ms = bench(50) do
+    doc = parse_kept(source)
+    total = 0
+    Burl::UI::Markdown.blocks(doc).each { |b| total += Burl::UI::Markdown.text(b).size }
+    total
+  end
+
+  puts "  BEFORE, per frame, with nothing changed:"
+  puts "    TextEditor#text        x4  #{fmt(join_ms * 4)}"
+  puts "    BodyTokens.for_lines   x1  #{fmt(tokens_ms)}          (#34)"
+  puts "    cmark parse            x1  #{fmt(parse_ms)}          (#33)"
+  puts "    AST walk -> spans      x1  #{fmt(walk_ms - parse_ms)}          (#33, floor: no measure_text)"
+
+  # The two panes are alternatives, not additive: a markdown note in
+  # Tree mode pays the structural path, and the same note with the caret
+  # in it pays the tokenise. Reported both ways rather than summed into
+  # one misleading total.
+  editing_before = join_ms * 4 + tokens_ms
+  viewing_before = join_ms * 4 + walk_ms
+
+  # --- what a frame pays now ------------------------------------------
+
+  text_memo = Burl::UI::BodyMemo(String, Nil).new
+  tokens_memo = Burl::UI::BodyMemo(Array(Array(Burl::UI::BodyTokens::Token)), Nil).new
+  struct_memo = Burl::UI::BodyMemo(Int32, Int32).new
+
+  hit_ms = bench(2000) do
+    text_memo.get(editor, nil) { |ls| ls.join('\n') }
+    tokens_memo.get(editor, nil) { |ls| Burl::UI::BodyTokens.for_lines(ls) }
+    struct_memo.get(editor, 0) do
+      parse_kept(source)
+      0
+    end
+  end
+  raise "bench bug: the memos missed" unless text_memo.misses == 1
+
+  puts
+  puts "  AFTER, per frame, with nothing changed:"
+  puts "    all three memo validations #{fmt(hit_ms)}"
+  puts
+  puts "  editing a note (plain path, #34):  #{"%.3f" % editing_before} ms -> #{"%.3f" % hit_ms} ms" \
+       "  (#{"%.1f" % (editing_before / hit_ms)}x)"
+  puts "  viewing a note (#33, floor):      #{"%.3f" % viewing_before} ms -> #{"%.3f" % hit_ms} ms" \
+       "  (#{"%.1f" % (viewing_before / hit_ms)}x)"
+
+  # --- and what a frame that *did* change pays ------------------------
+  #
+  # The cost the memo cannot remove, and the honest other side of the
+  # trade: typing a character recomputes everything, plus the validation
+  # that decided to. Reported so a reader can see that the worst case is
+  # the old case and not worse than it.
+  typed = 0
+  edit_ms = bench(50) do
+    editor.insert_char('x')
+    typed += 1
+    text_memo.get(editor, nil) { |ls| ls.join('\n') }
+    tokens_memo.get(editor, nil) { |ls| Burl::UI::BodyTokens.for_lines(ls) }
+  end
+  puts "  a frame that typed a character:   #{fmt(edit_ms)}"
+
+  # --- what these caches do NOT remove --------------------------------
+  #
+  # Measured and printed because the live pass raises the question and a
+  # reader deserves the answer rather than a guess: with the caches in,
+  # a 60 KB note in *edit* mode costs almost exactly what it cost
+  # before, and this is why. `TextEditor#wrapped_lines` is a third
+  # whole-buffer pass per frame -- `#draw_body_pane` runs it to lay the
+  # pane out and `#body_position_at` runs it again to resolve a click --
+  # and it is neither #33 nor #34. It is left alone here deliberately:
+  # it is somebody's ticket, not a third thing to smuggle into these
+  # two.
+  wrap_ms = bench(50) { editor.wrapped_lines(48) }
+  puts "  not cached: TextEditor#wrapped_lines x1 #{fmt(wrap_ms)}"
+end
