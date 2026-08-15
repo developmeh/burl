@@ -2,6 +2,14 @@ require "./spec_helper"
 
 private alias Pos = RaylibWidgets::TextEditor::Pos
 
+# An editor whose every line already carries an id -- `id0`, `id1`, ...
+# in line order -- which is the state an owner that has stored this text
+# hands back. Ids the *owner* invented: the editor never mints one.
+private def ided(text : String) : RaylibWidgets::TextEditor
+  ids = text.split('\n').map_with_index { |_, i| "id#{i}".as(String?) }
+  RaylibWidgets::TextEditor.new(text, ids)
+end
+
 describe RaylibWidgets::TextEditor do
   it "round-trips text through lines" do
     ed = RaylibWidgets::TextEditor.new("first\nsecond\nthird")
@@ -873,6 +881,389 @@ describe RaylibWidgets::TextEditor do
         ed = RaylibWidgets::TextEditor.new("abc")
         ed.delete_backward
         ed.can_undo?.should be_false
+      end
+    end
+  end
+
+  # A parallel array of ids, one per logical line, carried through every
+  # operation that touches `@lines` so that an owner can tell which line
+  # is which after an arbitrary editing session without matching text.
+  #
+  # Two rules do all the work and both are decisions rather than
+  # deductions, so they are specced at every column they can be reached
+  # from: **a split keeps the id on the upper half**, and **a join keeps
+  # the upper line's id**.
+  describe "line identity" do
+    describe "the owner's side of it" do
+      it "starts every line with no id at all" do
+        # A line with no id is a line the owner has never seen. Nothing
+        # here invents one -- this shard has no dependencies and gains
+        # none for this feature.
+        RaylibWidgets::TextEditor.new("a\nb\nc").line_ids.should eq([nil, nil, nil])
+      end
+
+      it "gives even an empty document its one line's slot" do
+        RaylibWidgets::TextEditor.new("").line_ids.should eq([nil])
+      end
+
+      it "takes ids from its owner and reports them back" do
+        ed = ided("alpha\nbeta")
+        ed.line_ids.should eq(["id0", "id1"])
+        ed.line_id(1).should eq("id1")
+      end
+
+      it "refuses a constructor id list that does not match the line count" do
+        expect_raises(ArgumentError, /2 entries for 3 lines/) do
+          RaylibWidgets::TextEditor.new("a\nb\nc", ["x".as(String?), "y".as(String?)])
+        end
+      end
+
+      it "refuses a write-back that does not match the line count" do
+        # The case this exists for: the owner read the ids, went away to
+        # save, and the user pressed Enter in the meantime. Writing the
+        # short array back would attach every id below the split to the
+        # wrong line, permanently and in silence.
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        expect_raises(ArgumentError, /2 entries for 3 lines/) do
+          ed.line_ids = ["id0".as(String?), "id1".as(String?)]
+        end
+      end
+
+      it "hands out a copy an owner cannot desynchronise it with" do
+        ed = ided("alpha\nbeta")
+        stolen = ed.line_ids
+        stolen << "not-a-line"
+        stolen[0] = "clobbered"
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "sets one line's id without disturbing the others" do
+        ed = RaylibWidgets::TextEditor.new("a\nb\nc")
+        ed.set_line_id(1, "fresh")
+        ed.line_ids.should eq([nil, "fresh", nil])
+      end
+    end
+
+    describe "editing a line's text" do
+      it "keeps the id when a character is typed into it" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_char('X')
+        ed.text.should eq("alXpha\nbeta")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "keeps the id when a character is deleted from it" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(1, 2))
+        ed.delete_backward
+        ed.delete_forward
+        ed.text.should eq("alpha\nba")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "keeps the id when a single-line paste rewrites most of it" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(0, 5), extending: true)
+        ed.insert_text("something else entirely")
+        ed.text.should eq("something else entirely\nbeta")
+        # Identity is not the text: not one character survived and it is
+        # still the same line.
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+    end
+
+    describe "splitting a line" do
+      it "keeps the id on the upper half and gives the lower half none" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        ed.text.should eq("al\npha\nbeta")
+        ed.line_ids.should eq(["id0", nil, "id1"])
+      end
+
+      it "keeps the id on the finished line when Enter ends a line" do
+        # The overwhelmingly common keystroke -- "this block is done,
+        # start the next" -- and the case the rule is chosen for. The
+        # upper half is the entire original text and keeps its id; the
+        # new empty line below is new.
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 5))
+        ed.insert_newline
+        ed.text.should eq("alpha\n\nbeta")
+        ed.line_ids.should eq(["id0", nil, "id1"])
+      end
+
+      it "still keeps the id above when Enter is pressed at column 0" do
+        # The mirror case, and the accepted cost of a rule that does not
+        # switch on the column: all the text moves to a new unidentified
+        # line and the id stays on the empty one above it. Specced so
+        # that it is a decision on record rather than a surprise.
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 0))
+        ed.insert_newline
+        ed.text.should eq("\nalpha\nbeta")
+        ed.line_ids.should eq(["id0", nil, "id1"])
+      end
+
+      it "gives every line a multi-line paste creates no id" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_text("1\n2\n3")
+        ed.text.should eq("al1\n2\n3pha\nbeta")
+        # The last inserted line carries the original line's tail and is
+        # still a new line: a paste is a split with lines dropped in.
+        ed.line_ids.should eq(["id0", nil, nil, "id1"])
+      end
+    end
+
+    describe "joining two lines" do
+      it "keeps the upper line's id when Backspace joins at column 0" do
+        ed = ided("ab\ncd")
+        ed.move_to(Pos.new(1, 0))
+        ed.delete_backward
+        ed.text.should eq("abcd")
+        ed.line_ids.should eq(["id0"])
+      end
+
+      it "keeps the upper line's id when Delete joins at end of line" do
+        # The same join reached by the other key, and the rule is about
+        # which line survives rather than which key was pressed.
+        ed = ided("ab\ncd")
+        ed.move_to(Pos.new(0, 2))
+        ed.delete_forward
+        ed.text.should eq("abcd")
+        ed.line_ids.should eq(["id0"])
+      end
+
+      it "keeps the first line's id when a multi-line selection is deleted" do
+        ed = ided("alpha\nbeta\ngamma\ndelta")
+        ed.move_to(Pos.new(0, 2))
+        ed.move_to(Pos.new(2, 3), extending: true)
+        ed.delete_selection
+        ed.text.should eq("alma\ndelta")
+        ed.line_ids.should eq(["id0", "id3"])
+      end
+
+      it "survives a selection that deletes every character of its own line" do
+        # `id0`'s text is gone entirely and the surviving line is made of
+        # `id2`'s tail -- and `id0` still wins, because "the upper line
+        # keeps its id" is deliberately not conditional on how much of
+        # each line the join consumed.
+        ed = ided("alpha\nbeta\ngamma")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(2, 2), extending: true)
+        ed.delete_selection
+        ed.text.should eq("mma")
+        ed.line_ids.should eq(["id0"])
+      end
+    end
+
+    describe "split and join as inverses" do
+      it "returns the original id after Enter then Backspace" do
+        # The single most common accident there is, and the reason the
+        # split and the join rules have to agree on *which* half: Enter
+        # leaves the id above and `nil` below, Backspace keeps what is
+        # above and drops what is below, so the pair mints nothing and
+        # loses nothing.
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        ed.delete_backward
+        ed.text.should eq("alpha\nbeta")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "never duplicates an id across a split" do
+        ed = ided("alpha\nbeta\ngamma")
+        [Pos.new(0, 1), Pos.new(2, 2), Pos.new(1, 0)].each do |p|
+          ed.move_to(p)
+          ed.insert_newline
+        end
+        real = ed.line_ids.compact
+        real.uniq.size.should eq(real.size)
+      end
+    end
+
+    describe "undo and redo" do
+      it "restores the ids a join dropped" do
+        # Without ids in the snapshot, undoing this would give the text
+        # back as two lines and leave the second with no identity -- so
+        # the owner would mint a second id for a line it had already
+        # stored, and to anything comparing two versions the line would
+        # look deleted and recreated.
+        ed = ided("ab\ncd")
+        ed.move_to(Pos.new(1, 0))
+        ed.delete_backward
+        ed.line_ids.should eq(["id0"])
+        ed.undo
+        ed.text.should eq("ab\ncd")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "removes the slot a split added" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        ed.undo
+        ed.text.should eq("alpha\nbeta")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "redoes to the ids the owner assigned, not to fresh nils" do
+        # Split, let the owner name the new line the way a save would,
+        # then undo and redo. Redo restores the state as it was when
+        # undo left it -- ids included -- so the owner's assignment is
+        # not quietly thrown away.
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        ed.set_line_id(1, "id-saved")
+        ed.undo
+        ed.line_ids.should eq(["id0", "id1"])
+        ed.redo
+        ed.text.should eq("al\npha\nbeta")
+        ed.line_ids.should eq(["id0", "id-saved", "id1"])
+      end
+    end
+
+    describe "multi-cursor" do
+      # Ids need no equivalent of `#shift_pos`: they live *inside* the
+      # array and are re-indexed by the same `insert`/`delete_at` that
+      # re-indexes the text, where a cursor is a position stored outside
+      # it. What they do need is for both arrays to be touched by the
+      # same operation at the same index, which is what these check.
+      it "splits at every cursor keeping each upper half's id" do
+        ed = ided("aa\nbb\ncc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.add_cursor_at(Pos.new(2, 1))
+        ed.insert_newline
+        ed.text.should eq("a\na\nb\nb\nc\nc")
+        ed.line_ids.should eq(["id0", nil, "id1", nil, "id2", nil])
+      end
+
+      it "joins at every cursor back to exactly the original ids" do
+        ed = ided("aa\nbb\ncc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.add_cursor_at(Pos.new(2, 1))
+        ed.insert_newline
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 0), Pos.new(3, 0), Pos.new(5, 0)])
+        ed.delete_backward
+        ed.text.should eq("aa\nbb\ncc")
+        ed.line_ids.should eq(["id0", "id1", "id2"])
+      end
+
+      it "joins forward at every cursor keeping each upper line's id" do
+        # Delete-at-end-of-line reaches the join through the other
+        # branch, so it gets its own multi-cursor case rather than
+        # relying on Backspace's: two joins in one sweep, far enough
+        # apart that a rule keeping the *lower* id would leave two
+        # visibly wrong ones rather than one.
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(2, 1))
+        ed.delete_forward
+        ed.text.should eq("ab\ncd")
+        ed.line_ids.should eq(["id0", "id2"])
+      end
+
+      it "types at every cursor without disturbing an id" do
+        ed = ided("aa\nbb\ncc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.add_cursor_at(Pos.new(2, 1))
+        "XY".each_char { |c| ed.insert_char(c) }
+        ed.text.should eq("aXYa\nbXYb\ncXYc")
+        ed.line_ids.should eq(["id0", "id1", "id2"])
+      end
+
+      it "deletes a multi-line selection at every cursor keeping each first line's id" do
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(0, 0))
+        ed.add_cursor_at(Pos.new(2, 0))
+        ed.move_down(80, extending: true)
+        ed.delete_selection
+        ed.text.should eq("b\nd")
+        ed.line_ids.should eq(["id0", "id2"])
+      end
+
+      it "undoes a multi-cursor split back to the original ids" do
+        ed = ided("aa\nbb\ncc")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.add_cursor_at(Pos.new(2, 1))
+        ed.insert_newline
+        ed.undo
+        ed.text.should eq("aa\nbb\ncc")
+        ed.line_ids.should eq(["id0", "id1", "id2"])
+      end
+
+      it "keeps a paste at several cursors aligned" do
+        ed = ided("aa\nbb")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(1, 1))
+        ed.insert_text("1\n2")
+        ed.text.should eq("a1\n2a\nb1\n2b")
+        ed.line_ids.should eq(["id0", nil, "id1", nil])
+      end
+    end
+
+    describe "the invariant, over a long session" do
+      # The property everything above is a named case of: after every
+      # single operation there is exactly one id slot per line, and the
+      # editor has invented no id of its own.
+      it "keeps one id slot per line through an arbitrary edit session" do
+        ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma\ndelta")
+        steps = [
+          -> { ed.move_to(Pos.new(1, 2)) },
+          -> { ed.insert_newline },
+          -> { ed.insert_char('X') },
+          -> { ed.add_cursor_at(Pos.new(3, 1)) },
+          -> { ed.insert_char('Y') },
+          -> { ed.insert_text("one\ntwo\nthree") },
+          -> { ed.collapse_to_primary },
+          -> { ed.move_to(Pos.new(0, 0)) },
+          -> { ed.move_to(Pos.new(4, 2), extending: true) },
+          -> { ed.delete_selection },
+          -> { ed.delete_forward },
+          -> { ed.delete_backward },
+          -> { ed.move_to(Pos.new(0, 0)) },
+          -> { ed.insert_newline },
+          -> { ed.undo },
+          -> { ed.undo },
+          -> { ed.redo },
+          -> { ed.move_to(Pos.new(0, 0)) },
+          -> { ed.insert_text("p\nq\nr") },
+          -> { ed.undo },
+        ]
+        steps.each_with_index do |step, i|
+          step.call
+          # `#line_ids` is the owner's only view, and an owner zipping it
+          # against the lines is the thing that breaks if it drifts.
+          ed.line_ids.size.should eq(ed.line_count), "drifted at step #{i}"
+          ed.line_ids.all?(&.nil?).should be_true, "invented an id at step #{i}"
+        end
+      end
+
+      it "keeps supplied ids attached to their own text through the same session" do
+        # The same walk with real ids, checked against what an owner
+        # actually cares about: the line an id names still holds the text
+        # that line held, or the id is gone. Never a different line's.
+        ed = ided("alpha\nbeta\ngamma\ndelta")
+        ed.move_to(Pos.new(2, 2))
+        ed.insert_newline   # gamma splits: ga / mma, id2 stays above
+        ed.insert_char('Z') # types into the new lower half
+        ed.line_ids.should eq(["id0", "id1", "id2", nil, "id3"])
+        ed.line(2).should eq("ga")
+        ed.move_to(Pos.new(1, 0))
+        ed.delete_backward # joins beta up into alpha; id1 goes
+        ed.text.should eq("alphabeta\nga\nZmma\ndelta")
+        ed.line_ids.should eq(["id0", "id2", nil, "id3"])
       end
     end
   end
