@@ -155,6 +155,57 @@ next frame dragged the caret one line above it. Fixed by never moving the
 layout; the row is reserved for any richtext note in either mode, and only
 the strip's *contents* toggle with edit mode.
 
+**A three-agent parallel batch landed 2026-08-14** (tickets #9, #6, #2),
+each in its own git worktree, merged one at a time with a full re-verify
+by the orchestrating context at every merge — specs, `nix build`,
+`nix flake check`, and an independent live `xdotool` pass for the two
+input-facing ones, not trusted from the agents' own reports.
+
+- **#9 — Home/End follow the visual row.** The subtlety worth keeping:
+  wrapped segments *tile* a logical row exactly, so the column one past
+  a segment's last character **is** the next segment's first, and
+  `#visual_index_of` resolves that shared column to the *later* row. A
+  naive End would therefore draw the caret at the start of the row
+  below — indistinguishable from Home. `#visual_end_col` clamps strictly
+  below the next `start_col` and drops the space the wrap absorbed. An
+  unwrapped line keeps its old behaviour *by construction* (its only
+  segment is its last), which is why no golden moved. **The same
+  off-by-one still exists in `#move_visual` (Up/Down) — ticket #18.**
+- **#6 — HTML export** (`backend/src/burl/html_export.cr`): `index.html`
+  plus `notes/<id>-<title>.html`, stylesheet inlined per *file*, and
+  D7's `[[wikilinks]]` rewritten into real `<a href>`s **in the markdown
+  source before parsing**, not by editing the cmark AST — which is also
+  how it structurally avoids the `Cmark::Node` GC hazard: no node ever
+  crosses the module boundary. An unmatched `[[Target]]` is left as
+  literal text by CommonMark for free, which is exactly the
+  dangling-stays-plain requirement. Link resolution is *within the
+  export*, so a subtree export does not emit `href`s to pages it did not
+  write. **PDF is a deliberate non-goal** (ticket #19): it means either a
+  font-embedding pagination engine or shelling out to
+  wkhtmltopdf/weasyprint — a runtime dependency on the far side of a
+  `Process.run`, the one dependency shape this project has never taken.
+  Subtree export works in the backend but has no UI yet (ticket #20).
+- **#2 — format switching** in the Nuklear right-click menu (`Format:`
+  then `[x] todotxt` / `[ ] plain` / ...), four zero-argument actions in
+  `@actions`, no new raygui call site — which is what made it unblocked
+  rather than waiting on #12. `rich_spans` is **kept in both
+  directions**: spans are offsets over `body`, a format switch rewrites
+  no body text, so the styling still describes the note exactly and
+  "switch to plain to read the source, switch back" is lossless. That
+  forced a real latent fix: `flush_body!` wrote `rich_spans` only under
+  `"richtext"`, but `#sync_rich_spans!` re-maps offsets on *every* edit
+  regardless of format — so dormant spans were being shifted in memory
+  and never persisted, and a note edited as markdown and switched back
+  would have come back styled over the wrong words.
+
+Two things the batch taught about running agents in parallel here, both
+worth carrying forward: **the session scratchpad is not private between
+agents** (one agent deleted and recreated a path another was mid-way
+through using; it re-ran its whole live pass in a privately-named
+directory), and **`git add -A` during a merge stages the agents'
+worktrees as embedded git repos** — which also silently changes what the
+nix flake sees. `.claude/worktrees/` is in `.gitignore` now.
+
 **D7 landed: `[[wikilinks]]` are real** (tickets #1 and #10, closed
 2026-08-11). `links` rows of kind `ref` are **derived from body text**,
 not stored independently — that one sentence is the design, and every
@@ -709,16 +760,17 @@ The backlog, roughly in priority order — ticket numbers are stable, the
 order isn't. Since burl is meant to be *used* now, the ordering is what
 blocks daily driving, not what is architecturally interesting:
 
-- **#2 format-switching UI**, **#11 "Open recent"**, **#9 soft-wrap-aware
-  Home/End**, **#16 paste into the rename/find fields** (#8 wired the
-  clipboard into `TextEditor` only), **#17 click a `[[link]]` in the body
-  to follow it** (#1 wired every other way to follow one) — small
-  friction anyone using this hits in the first week.
+- **#11 "Open recent"**, **#16 paste into the rename/find fields** (#8
+  wired the clipboard into `TextEditor` only), **#17 click a `[[link]]`
+  in the body to follow it** (#1 wired every other way to follow one),
+  **#18 Up/Down can land the caret a row low** (#9 fixed the same
+  off-by-one for End) — small friction anyone using this hits in the
+  first week.
 - **#12 raygui → Nuklear for the settings form**, then the surfaces that
   build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
   **#5 a theme system**.
-- **#6 D8 export (PDF/HTML)**. Was sequenced after D7 so exported bodies
-  could carry resolved links; D7 has landed, so this is unblocked.
+- **#19 PDF export** and **#20 an "Export subtree..." surface** — both
+  fell out of #6 (HTML export) rather than being part of it.
 
 **D5 — attachments is done** (merged 2026-08-11, commits `40e1055`
 through `d5e18f1`): `Burl::Attachments` over all three storage shapes,
