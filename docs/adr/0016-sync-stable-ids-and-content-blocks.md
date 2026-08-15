@@ -358,7 +358,31 @@ is still no migration tool: `Note.from_result_set` and
 `Notes::RETURNING_NOTE` read `notes` positionally, so new columns append at
 the end, per schema.sql's own comments.
 
-**What stays open.** Whether `::` is the right delimiter — titles are free
+> **Addendum, 2026-08-15 — the delimiter question below is settled**
+> (ticket #43). `::` stays, and the ambiguity is resolved by **parsing
+> from the right against a fixed shape** rather than by escaping: a link
+> is bound only when its target half ends in `::` followed by exactly 32
+> lowercase hex characters. Everything else is text.
+>
+> That makes `[[C++::the basics]]`, `[[Thing::deadbeef]]` (too short) and
+> `[[Thing::<32 uppercase hex>]]` all ordinary unbound links whose titles
+> happen to contain `::`, while `[[C++::the basics::<32 hex>]]` binds with
+> the target `C++::the basics`. A future block-properties feature can use
+> `::` freely for the same reason.
+>
+> One accepted collision, recorded rather than defended: a title that
+> genuinely ends in `::` plus 32 lowercase hex characters parses as bound.
+> Nothing distinguishes it, and nothing plausibly produces it.
+>
+> `[[::<32 hex>]]` is **not a link at all** — the text half is required, or
+> ADR-0011's recovery ladder shows a reader meaningless identifiers, which
+> is the whole reason both halves are stored.
+>
+> `Burl::WikiLinks` is the only implementation of this rule, as it already
+> was for the link rule itself.
+
+**What stays open.** ~~Whether `::` is the right delimiter~~ — settled
+above. Titles are free
 text and may contain it, so the id parses from the right or gets escaped,
 and Logseq's use of `::` for properties would collide with any future
 block-properties feature. Whether the session extension earns its bindings
