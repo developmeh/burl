@@ -106,6 +106,58 @@ module Burl
       MIN_ATTACHMENT_LINK_THRESHOLD_MB     =  1
       MAX_ATTACHMENT_LINK_THRESHOLD_MB     = 64
 
+      # How many recently-opened databases are remembered (ticket #11).
+      #
+      # Bounded on *both* sides of the file, deliberately.
+      # `#record_recent!` trims on write, which is what keeps the list
+      # from growing without limit across a long life of the config
+      # file; `#existing_recent_paths` trims again on read, which is
+      # what keeps a hand-edited (or future-version) `settings.json`
+      # holding fifty entries from producing menu rows whose
+      # `open-recent:n` action does not exist -- `app_file_menu.cr`'s
+      # dispatch *raises* on an entry naming an unknown action, and a
+      # preferences file must never be able to reach that.
+      #
+      # 8 rather than a rounder 10 or 20: the menu it feeds opens
+      # *upward* from the footer (`FILE_MENU_ROW_H` = 22px per row) and
+      # the window's minimum height is 300px, of which 280 is content --
+      # so twelve rows is the hard ceiling and eight leaves the panel
+      # comfortably inside it at the smallest size burl can be. It is
+      # also about as many databases as anyone actually cycles between;
+      # past that the list stops being "recent" and starts being a
+      # filesystem the file browser already does better.
+      MAX_RECENT_PATHS = 8
+
+      # Longest recent-database label a `FILE_MENU_WIDTH` (160px) row
+      # can hold at `MENU_FONT_SIZE` (16px) -- "Export Markdown..." is
+      # 18 characters and is the widest label the system menu already
+      # draws, so it is the measured budget rather than a guess.
+      # `draw_popup_entries` (app_draw.cr) does not clip, so a longer
+      # name would paint straight out of the menu's own box.
+      RECENT_LABEL_MAX_CHARS = 18
+
+      # Databases this burl has had open, most recent first, absolute,
+      # deduplicated, and capped at `MAX_RECENT_PATHS`.
+      #
+      # ## Why it is a field here rather than a file of its own
+      #
+      # It is not a preference, and that was the argument for keeping it
+      # separate. Everything else about it says otherwise: it is
+      # per-person rather than per-document (which is the *whole* rule
+      # deciding what lives beside the `.burl` and what lives in XDG
+      # config -- see this class's own header), it wants exactly the
+      # path resolution this class already does, exactly the
+      # `BURL_UI_SETTINGS` override every test hook here already uses,
+      # and exactly the "a corrupt file costs the setting, not the app"
+      # tolerance `.load` already extends. A second file would have had
+      # to reproduce all four, and the only thing it would have bought
+      # is that the word "settings" stays literally true.
+      #
+      # Absolute paths, expanded on the way in: the same database
+      # reached as `./notes.burl` and as `~/notes.burl` is one entry,
+      # and a relative path recorded from one working directory is a
+      # different (probably nonexistent) file from another.
+
       # Defaults live on the declarations, not only in `#initialize`, and
       # that is load-bearing for more than brevity: `JSON::Serializable`
       # falls back to an instance variable's default when the key is
@@ -119,6 +171,15 @@ module Burl
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      # See the long note above `MAX_RECENT_PATHS` for why this rides
+      # here. Deliberately *not* a constructor parameter, unlike every
+      # other property on this class: those are values a caller might
+      # reasonably want to build a `Settings` with, and this is a log
+      # the app appends to, never something anyone constructs. The
+      # declaration default is what `JSON::Serializable` falls back to
+      # for a `settings.json` written before this field existed, which
+      # is every one on disk today.
+      property recent_paths : Array(String) = [] of String
 
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
@@ -213,6 +274,88 @@ module Burl
       # "window", matching what `#wrap_columns` does with it.
       def wrap_at_index : Int32
         WRAP_AT_OPTIONS.index(@wrap_at) || 0
+      end
+
+      # Remembers `path` as the most recently opened database (ticket
+      # #11). Idempotent: opening the same file twice leaves one entry,
+      # moved back to the front.
+      #
+      # Deletes before it unshifts rather than checking first, which is
+      # what makes "already in the list" and "not in it yet" one code
+      # path instead of two that have to agree about ordering.
+      def record_recent!(path : String) : Nil
+        absolute = File.expand_path(path)
+        @recent_paths.delete(absolute)
+        @recent_paths.unshift(absolute)
+        @recent_paths = @recent_paths.first(MAX_RECENT_PATHS) if @recent_paths.size > MAX_RECENT_PATHS
+      end
+
+      # Drops `path` from the list.
+      #
+      # Called on a *confirmed* failure to open, never merely because a
+      # file is missing right now -- see `#existing_recent_paths` for
+      # why those are different questions.
+      def forget_recent!(path : String) : Nil
+        @recent_paths.delete(File.expand_path(path))
+      end
+
+      # The remembered databases that are actually there, most recent
+      # first -- what the menu is built from and what `open-recent:n`
+      # indexes.
+      #
+      # ## Filtered on read, not pruned on write
+      #
+      # A recent list that offers a deleted file and then raises is
+      # worse than no list at all, so something has to happen about
+      # paths that have stopped existing. The three candidates were
+      # pruning them at save time, marking them in the menu, and this.
+      #
+      # Pruning on write throws away a fact the app cannot recover: a
+      # `.burl` on a USB stick, an unmounted NFS share or an encrypted
+      # volume that is simply not open yet is *missing* and *not gone*,
+      # and one launch while it happened to be unmounted would forget it
+      # permanently. Marking them (a greyed row) is the same policy this
+      # menu already rejected for "Import myBase .nyf..." -- a row that
+      # cannot do what it says is a claim the build cannot keep -- and
+      # it costs a `PopupMenu::Entry` that is not clickable, which is a
+      # change to a widget with three consumers.
+      #
+      # Filtering here keeps the memory across a temporary absence and
+      # still never draws a row that cannot be opened. The list stays
+      # bounded regardless, because `#record_recent!` bounds it on the
+      # way in, so dead entries can never accumulate past
+      # `MAX_RECENT_PATHS`.
+      #
+      # `File.exists?` is deliberately the whole test: "is this openable"
+      # is a question only `Database.open` can really answer, and asking
+      # it here would mean opening every remembered database to draw a
+      # menu. `App#open_recent!` rescues the difference, and *that* is
+      # where a path earns `#forget_recent!`.
+      def existing_recent_paths : Array(String)
+        @recent_paths.select { |path| File.exists?(path) }.first(MAX_RECENT_PATHS)
+      end
+
+      # How a recent database is named in the menu: its file name,
+      # truncated to fit the row.
+      #
+      # The basename and not the path, matching the footer's own file
+      # zone (`app_footer.cr` draws `File.basename(@db.path)`) -- one
+      # answer to "what is this database called", given in both places.
+      # A full path does not fit a 160px row at any length worth having,
+      # and it is the *tail* of a path that identifies it, which is
+      # exactly the half that would be cut.
+      #
+      # Truncation keeps the head for the opposite reason: file names
+      # differ at the front (`notes-2025.burl` / `notes-2026.burl` are
+      # the pathological case, and are also why this is documented as a
+      # known limit rather than claimed to be unambiguous). ASCII "..."
+      # rather than a real ellipsis -- `Fonts.load` rasterises raylib's
+      # 95-glyph default set and nothing else, so a `…` would draw as
+      # tofu (HANDOFF.md).
+      def self.recent_label(path : String) : String
+        name = File.basename(path)
+        return name if name.size <= RECENT_LABEL_MAX_CHARS
+        "#{name[0, RECENT_LABEL_MAX_CHARS - 3]}..."
       end
 
       # Cycles rather than clamps: this is what the panel's keyboard/

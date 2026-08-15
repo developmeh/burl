@@ -296,6 +296,32 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 # were drawn, then a panel was drawn on top of them.
 file-menu-open	file-menu
 
+# "Open recent >" (ticket #11): the same dropdown, with the remembered
+# databases in it instead of the fixed entries. This scenario is only
+# possible because the harness hands every run a fresh
+# BURL_UI_SETTINGS path -- the list starts empty, `App#reset_to!`
+# records the scenario's own `.burl` at launch, and so by the time the
+# menu opens there is exactly one row and it names `scenario.burl`. A
+# populated list nobody had to pre-seed.
+#
+# The row is labelled with the *basename*, which is also the only
+# reason this is recordable: the `.burl` lives in a fresh mktemp
+# directory whose name differs on every run, so a row drawing the full
+# path would be a golden that could never match twice -- the same
+# constraint `open-database-browser` below documents for the browser's
+# own (absent) path display.
+file-menu-recent	file-menu,open-recent
+
+# ...and following one through, which is the whole point of the feature.
+# `open-recent:0` is what the first row dispatches when clicked. It
+# reopens the very database this scenario is already in, so what comes
+# back is an ordinary tree -- and that *is* the assertion, because the
+# alternatives look nothing like it: a raise would have left the menu up
+# with the row pruned, and a mis-indexed action would have opened
+# something else or nothing at all. The footer naming `scenario.burl`
+# with its six notes is what says a real `Database.open` came back.
+recent-opened	file-menu,open-recent,open-recent:0
+
 # The browser lists the directory the current .burl lives in, which for a
 # scenario is a fresh mktemp dir holding exactly `scenario.burl` -- the
 # reason this golden is reproducible at all. Note what the panel does NOT

@@ -1,0 +1,23 @@
+# "Open recent >" (ticket #11): the system menu, drilled down into the
+# remembered databases. Still `Mode::FileMenu` and still the same
+# `@file_menu` panel -- that is the design, not an accident of the
+# script (see `App#open_recent_menu!`).
+mode FileMenu
+
+# The assertion no golden can make: the row names the user's own
+# database. The harness gives every scenario a fresh settings file, so
+# the only thing that can be in this list is the `.burl` this run
+# opened -- and it is there because `App#reset_to!` recorded it at
+# launch, which is the single choke point every way of opening a
+# database goes through.
+#
+# Exactly one row, which is also the proof that an in-memory session is
+# not in here: nothing else has been opened.
+menu scenario.burl
+
+# The tree is still underneath, unchanged -- this is a dropdown, not a
+# screen of its own, the same claim `file-menu-open` makes.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note

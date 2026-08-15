@@ -177,16 +177,31 @@ module Burl
       #     Same reason -- `PopupMenu::Entry` is a label and an action,
       #     and a second column is a widget change. The bindings are all
       #     real (see `#update_tree`); only the reminder is missing.
-      #   * **"Open recent".** Needs a persisted recent-paths list that
-      #     does not exist yet.
       #   * **"Import myBase .nyf..."**, deliberately absent rather than
       #     present and disabled: it is a proprietary binary format
       #     parser and its own initiative, and a greyed row promising it
       #     would be a claim this build cannot keep.
+      #
+      # "Open recent >" (ticket #11) is here now that there is a
+      # persisted list behind it (`Settings#recent_paths`), and it is
+      # drawn *only* when that list has something openable in it -- the
+      # same policy that keeps the `.nyf` import out entirely rather than
+      # in and greyed: a row that leads nowhere is a claim this build
+      # cannot keep. That makes it the one entry whose presence depends
+      # on state, which is why it is appended rather than sitting in the
+      # literal.
       private def file_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
-        [
+        entries = [
           RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
+        ]
+        # `>` rather than `...`: every `...` in this menu opens the file
+        # browser, and this one replaces the menu with a list of its
+        # own. The difference is worth one character.
+        unless @settings.existing_recent_paths.empty?
+          entries << RaylibWidgets::PopupMenu::Entry.new("Open recent >", "open-recent")
+        end
+        entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
           RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
           RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
@@ -195,7 +210,136 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
           RaylibWidgets::PopupMenu::Entry.new("Export HTML...", "export-html"),
           RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
-        ]
+        ])
+      end
+
+      # --- "Open recent" (ticket #11) ----------------------------------
+      #
+      # ## Why this is the same panel, with different rows in it
+      #
+      # Three shapes were possible: the recent paths inlined into the
+      # system menu, a second `PopupMenu` floating beside it, or this --
+      # `"open-recent"` reopens the *same* `@file_menu` with the recent
+      # list as its entries, the way a drill-down menu works on a small
+      # screen.
+      #
+      # Inlining loses on arithmetic before taste gets a say: the menu
+      # opens *upward* from the footer, so its top edge is
+      # `footer_y - entries.size * 22`, and ten fixed entries plus eight
+      # recents is 396px in a window whose minimum height is 300.
+      #
+      # A second panel loses on everything it drags in behind it. A new
+      # `Mode` for its input (and every `case @mode` that would then have
+      # to learn about it -- the exact trap HANDOFF.md records twice), a
+      # second `update_*`/`draw_*` pair, a second entry in
+      # `#modal_overlay_bounds`' occlusion switch, and a second surface
+      # for the footer's `☰` toggle to reason about. This shape needs
+      # none of it: the mode is still `FileMenu`, the panel is still
+      # `@file_menu`, the drawing is still `#draw_file_menu`, Escape and
+      # click-away still leave by the one `"escape"` action, and the
+      # footer's trigger still closes it. The whole feature is entries.
+      #
+      # What it costs is a "back" gesture -- Escape leaves the menu
+      # entirely rather than returning to the first page. That is the
+      # same "exactly one way back from every state"
+      # (docs/design/0003-ui-patterns.md) every other overlay here
+      # offers, and F10 is one keystroke.
+      private def open_menu_with(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Nil
+        @mode = Mode::FileMenu
+        # Opening upward: the menu's *bottom* edge is the footer's top
+        # edge, so the y it opens at is that minus its own height. Both
+        # pages of the menu land here, so there is still exactly one
+        # place that decides where this menu appears.
+        @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
+      end
+
+      # The recent list as menu rows. Row *n* is `open-recent:n`, with
+      # nothing else in the list -- no "Back" row, no header -- so that
+      # the index a user clicks and the index the action opens are the
+      # same number by construction rather than by an offset somebody
+      # has to remember.
+      #
+      # Bounded by `Settings#existing_recent_paths`, which trims to
+      # `MAX_RECENT_PATHS` on read as well as on write: `#update_file_menu`
+      # *raises* on an entry naming an action `@actions` does not have,
+      # and `build_actions` registers exactly `MAX_RECENT_PATHS` of these.
+      private def recent_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        @settings.existing_recent_paths.map_with_index do |path, i|
+          RaylibWidgets::PopupMenu::Entry.new(Settings.recent_label(path), "open-recent:#{i}")
+        end
+      end
+
+      # Turns the system menu into the recent list.
+      #
+      # An empty list dismisses the menu rather than showing an empty
+      # panel: `PopupMenu#menu_bounds` is sized from `entries.size`, so
+      # zero rows is a zero-height box that would still own every
+      # keystroke until Escape -- a mode with nothing in it. Only a
+      # script or the failure path in `#open_recent!` can get here with
+      # nothing to show (the entry that leads here is not drawn
+      # otherwise), and for both of those "the list is empty, so there
+      # is no list" is the honest outcome.
+      private def open_recent_menu! : Nil
+        entries = recent_menu_entries
+        if entries.empty?
+          # Closed by hand rather than through `@actions["escape"]`,
+          # which is the router every other exit in this file uses.
+          # This method is reachable from a proc `#build_actions`
+          # constructs, and Crystal type-checks a proc literal's body --
+          # and every method it calls -- at the point the literal is
+          # created, which for that table is *while* `@actions` is
+          # still being assigned: one `@actions` reference down this
+          # path makes the field itself nilable and the compiler says
+          # so ("used before it was initialized"). Nothing is lost by
+          # it. Escape's remaining work here (flushing the body,
+          # cancelling a drag, disarming a queued removal) is all
+          # no-op with a menu on screen.
+          @file_menu.close
+          @mode = Mode::Tree
+          return
+        end
+        open_menu_with(entries)
+      end
+
+      # Opens the `index`th *existing* recent database -- the row drawn
+      # at that position by `#recent_menu_entries`.
+      #
+      # The list is recomputed here rather than snapshotted when the menu
+      # opened, so there is one definition of "the recent databases" and
+      # one place it is filtered. The window that leaves open is a file
+      # deleted between the frame that drew the row and the click that
+      # chose it, in which case the indexes shift by one and the wrong
+      # (or no) database opens; the `rescue` below is what keeps even
+      # that from being worse than an error message.
+      #
+      # A failed open is the one thing that earns `#forget_recent!` --
+      # see `Settings#existing_recent_paths` for why a merely *missing*
+      # path does not. `Database.open` raising here means the path is
+      # there and is not a database burl can open, which no amount of
+      # waiting for a volume to be mounted will fix. The list is then
+      # shown again, minus the row that failed, which is also the
+      # feedback: the row the user clicked is visibly gone.
+      private def open_recent!(index : Int32) : Nil
+        return unless path = @settings.existing_recent_paths[index]?
+        @file_menu.close
+        begin
+          open_database!(path)
+        rescue ex
+          # The exception's class as well as its message: what comes back
+          # from pointing `Database.open` at a file that is not one is a
+          # `SQLite3::Exception` whose `message` is empty, and "could not
+          # open X: " with nothing after the colon reads like burl lost
+          # the reason rather than like there wasn't one. Verified by
+          # doing it, not assumed.
+          STDERR.puts "burl: could not open recent database #{path}: #{ex.class}: #{ex.message}"
+          @settings.forget_recent!(path)
+          begin
+            @settings.save
+          rescue save_ex : File::Error
+            STDERR.puts "burl: could not update recent list: #{save_ex.message}"
+          end
+          open_recent_menu!
+        end
       end
 
       # Keyboard and mouse both dispatch through `@actions`, the same

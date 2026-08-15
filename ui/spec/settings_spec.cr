@@ -241,6 +241,116 @@ describe Burl::UI::Settings do
       .should be >= Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB
   end
 
+  # --- the recent-databases list (ticket #11) -------------------------
+
+  it "records recent databases most-recent-first, absolute" do
+    settings = Burl::UI::Settings.new
+    settings.recent_paths.should be_empty
+    settings.record_recent!("/tmp/one.burl")
+    settings.record_recent!("/tmp/two.burl")
+    settings.recent_paths.should eq(["/tmp/two.burl", "/tmp/one.burl"])
+  end
+
+  # A relative path recorded from one working directory names a
+  # different file from another, and `./notes.burl` and the absolute
+  # path to the same database must be one entry, not two.
+  it "expands a relative path before recording it" do
+    settings = Burl::UI::Settings.new
+    settings.record_recent!("relative.burl")
+    settings.recent_paths.first.should eq(File.expand_path("relative.burl"))
+    settings.record_recent!(File.expand_path("relative.burl"))
+    settings.recent_paths.size.should eq(1)
+  end
+
+  it "deduplicates, moving a re-opened database back to the front" do
+    settings = Burl::UI::Settings.new
+    settings.record_recent!("/tmp/a.burl")
+    settings.record_recent!("/tmp/b.burl")
+    settings.record_recent!("/tmp/c.burl")
+    settings.record_recent!("/tmp/a.burl")
+    settings.recent_paths.should eq(["/tmp/a.burl", "/tmp/c.burl", "/tmp/b.burl"])
+  end
+
+  # Bounded on write: the file is appended to for the life of a
+  # config directory, and nothing else ever trims it.
+  it "bounds the list at MAX_RECENT_PATHS, dropping the oldest" do
+    settings = Burl::UI::Settings.new
+    max = Burl::UI::Settings::MAX_RECENT_PATHS
+    (max + 3).times { |i| settings.record_recent!("/tmp/db-#{i}.burl") }
+    settings.recent_paths.size.should eq(max)
+    settings.recent_paths.first.should eq("/tmp/db-#{max + 2}.burl")
+    settings.recent_paths.should_not contain("/tmp/db-0.burl")
+  end
+
+  # The menu is built from what is actually there, so a database that
+  # has been deleted (or sits on an unmounted volume) is never offered
+  # -- and is *not* forgotten, so it comes back when it does.
+  it "filters missing paths out of the menu list without forgetting them" do
+    with_temp_path do |path|
+      File.write(path, "not really a database, but it exists")
+      settings = Burl::UI::Settings.new
+      settings.record_recent!("/nonexistent/gone.burl")
+      settings.record_recent!(path)
+      settings.existing_recent_paths.should eq([path])
+      settings.recent_paths.size.should eq(2)
+    end
+  end
+
+  # Bounded on read as well as on write: `app_file_menu.cr` raises on a
+  # menu entry naming an action `@actions` has no key for, and only
+  # `MAX_RECENT_PATHS` `open-recent:n` actions exist -- so a hand-edited
+  # settings.json holding fifty paths must not be able to produce a
+  # fifty-row menu.
+  it "bounds the menu list even when the file on disk holds more" do
+    settings = Burl::UI::Settings.new
+    settings.recent_paths = (0...50).map { |i| "/tmp/hand-edited-#{i}.burl" }
+    settings.existing_recent_paths.size
+      .should be <= Burl::UI::Settings::MAX_RECENT_PATHS
+  end
+
+  it "forgets a path that failed to open" do
+    settings = Burl::UI::Settings.new
+    settings.record_recent!("/tmp/bad.burl")
+    settings.record_recent!("/tmp/good.burl")
+    settings.forget_recent!("/tmp/bad.burl")
+    settings.recent_paths.should eq(["/tmp/good.burl"])
+  end
+
+  it "round-trips the recent list through the settings file" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.new
+      settings.record_recent!("/tmp/kept.burl")
+      settings.save(path)
+      Burl::UI::Settings.load(path).recent_paths.should eq(["/tmp/kept.burl"])
+    end
+  end
+
+  # The same upgrade path every other field here guards: every
+  # settings.json written before this item has no `recent_paths` key,
+  # and `JSON::Serializable` raises on a missing key unless the
+  # instance variable carries a default.
+  it "loads a settings file written before the recent list existed" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.recent_paths.should be_empty
+    end
+  end
+
+  # The label is what a 160px menu row can hold at 16px -- see
+  # `RECENT_LABEL_MAX_CHARS`. The head is kept because file names differ
+  # at the front; the "..." is ASCII because the font atlas holds
+  # raylib's 95 default glyphs and nothing else.
+  it "labels a recent database by file name, truncated to fit the row" do
+    Burl::UI::Settings.recent_label("/home/someone/notes/work.burl").should eq("work.burl")
+    max = Burl::UI::Settings::RECENT_LABEL_MAX_CHARS
+    long = Burl::UI::Settings.recent_label("/tmp/a-very-long-database-name-indeed.burl")
+    long.size.should eq(max)
+    long.should eq("a-very-long-dat...")
+    long.each_char { |c| c.ord.should be < 128 }
+  end
+
   it "BURL_UI_SETTINGS overrides the default path" do
     with_temp_path do |path|
       ENV["BURL_UI_SETTINGS"] = path

@@ -222,6 +222,24 @@ module Burl
                 j.field "error", @find_results.error
               end
             end
+            # The system menu's rows, as it is currently open, in drawn
+            # order -- empty when it is closed, which is every frame
+            # outside `Mode::FileMenu`.
+            #
+            # Ticket #11 is what needed this: "Open recent >" turns the
+            # dropdown into a list of remembered databases, and a golden
+            # can prove that *some* rows are drawn there while having
+            # nothing to say about which files they name. This is the
+            # model-side ground truth for that, the same contract the
+            # footer's zones and the CONTEXT column's three lists keep --
+            # and it is the labels as the menu holds them, so an
+            # expectation asserts what the user can read rather than the
+            # paths behind them (`Settings.recent_label` truncates, and a
+            # rule that asserted the untruncated name would pass against
+            # a menu drawing something nobody could read).
+            j.field "menu" do
+              j.array { @file_menu.entries.each { |e| j.string e.label } }
+            end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's
             # buffer) rather than measured off the pixels, same as

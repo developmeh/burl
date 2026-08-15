@@ -171,6 +171,9 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # The system menu's rows, as drawn -- empty on every frame where it
+  # is closed, and for any manifest that predates ticket #11.
+  getter menu : Array(String)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -205,6 +208,7 @@ class Manifest
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -568,6 +572,7 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
+  #   menu Open database..., Quit
   #   find_query one
   #   find_scope .re
   #   find_results 2
@@ -745,6 +750,26 @@ class Rules
         expected_attachments = want_attachments.split(',').map(&.strip).reject(&.empty?)
         check "attachments: expected #{expected_attachments.inspect}, got #{@manifest.attachments.inspect}" do
           @manifest.attachments == expected_attachments
+        end
+      when "menu"
+        # The system menu's rows, comma-separated and in drawn order --
+        # `menu New database..., Open database..., Open recent >, ...`,
+        # or `menu none` for a frame with the menu closed.
+        #
+        # The assertion a golden cannot make (ticket #11): "Open recent"
+        # replaces the dropdown's rows with the *names of the user's own
+        # databases*, and a pixel diff can only say that a panel of about
+        # the right size changed. This says the list held `scenario.burl`
+        # and nothing else.
+        #
+        # Split on comma rather than on the whole line, like `backlinks`
+        # and `attachments` above: a menu label contains spaces
+        # (`New database...`) and never a comma.
+        want_menu = line.split(' ', 2)[1]? || ""
+        want_menu = "" if want_menu == "none"
+        expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
+        check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
+          @manifest.menu == expected_menu
         end
       when "selected"
         want = parts[1].to_i

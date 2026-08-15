@@ -5,5 +5,13 @@
 rows 2
 selected 0
 mode FileMenu
+
+# The dropdown's rows, asserted in full exactly once (the same policy
+# `collapsed.rules` states for the footer's zones). "Open recent >" is
+# here because the harness's fresh settings file gained one entry the
+# moment this run opened its `.burl` -- the entry is drawn only when
+# there is something openable behind it (ticket #11), so this line is
+# also the assertion that the launch path records at all.
+menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
 row 0 title Welcome
 row 1 title Second root note

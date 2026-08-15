@@ -669,6 +669,55 @@ module Burl
         # opened, and a confirm gesture that survived a file swap would
         # delete whatever landed in that slot.
         disarm_attachment!
+        # `db_on_disk?` reads `@db_file_size`, which `#update` refreshes
+        # once per frame -- and every call to this method happens
+        # *between* frames, so without this the guard below would be
+        # answering about the database just closed (or, from
+        # `#initialize`, about nothing at all). Refreshing here rather
+        # than asking `File.exists?` a second way keeps one definition of
+        # "is this database on disk", the one the footer shows the user.
+        #
+        # It also closes a small latent hole this method already had:
+        # `save_now!` routes Ctrl+S to "Save as..." when `db_on_disk?` is
+        # false, and a scripted `open-database,save` ran both before the
+        # first `#update` ever set the size.
+        refresh_db_file_size
+        record_recent_database!
+      end
+
+      # Ticket #11's one recording point.
+      #
+      # Deliberately here and nowhere else: `#open_database!`,
+      # `#new_database!`, `"new-empty-database"` and `#initialize` (the
+      # launch path, via `ui.cr`) all end in `#reset_to!`, and
+      # `#save_as!` gets there through `#open_database!` -- so this is
+      # the single choke point every way of coming to be looking at a
+      # database passes through. Five call sites each remembering to
+      # call a `record_recent!` themselves is precisely the "the one
+      # call site nobody remembered" shape of bug this codebase keeps
+      # finding by hand.
+      #
+      # `db_on_disk?` is what keeps an in-memory session out of the
+      # list: `Database.in_memory`'s `path` names where it *would* be
+      # saved (`App.untitled_path`), and offering "Open recent >
+      # untitled.burl" for a file nothing has written is exactly the
+      # dead row this list is filtered to avoid. It is the app's own
+      # existing question rather than a second one asked here, which
+      # means this and the footer's `no file - in-memory` can never
+      # disagree about what counts.
+      #
+      # The write is rescued, unlike `app_settings.cr`'s: those save in
+      # response to the user changing a setting, where a failure is
+      # worth hearing about at the moment it happens, and this one runs
+      # on every launch and every database swap for something nobody
+      # asked for. A read-only or full config directory must not be able
+      # to stop burl opening a file.
+      private def record_recent_database! : Nil
+        return unless db_on_disk?
+        @settings.record_recent!(@db.path)
+        @settings.save
+      rescue ex : File::Error
+        STDERR.puts "burl: could not record #{@db.path} as recent: #{ex.message}"
       end
 
       # Opens a different `.burl` in place, the File menu's "Open
@@ -909,6 +958,21 @@ module Burl
         !@db_file_size.nil?
       end
 
+      # The `stat` behind `#db_on_disk?` and the footer's file zone.
+      #
+      # A missing file leaves the size nil rather than raising: the path
+      # can legitimately stop existing under a running app, and that is
+      # exactly the "nothing is on disk" state the footer has a reading
+      # for.
+      #
+      # Its own method rather than a line inside `#update` because
+      # `#reset_to!` needs it too (ticket #11) -- a database swap changes
+      # the answer, and the next frame is too late for the two callers
+      # that ask between frames.
+      private def refresh_db_file_size : Nil
+        @db_file_size = File.exists?(@db.path) ? File.size(@db.path) : nil
+      end
+
       def flush_body! : Nil
         return unless id = @body_note_id
         @notes.set_body(id, @body_editor.text)
@@ -1007,7 +1071,7 @@ module Burl
       # Anything added to the keyboard model belongs here, and a render
       # scenario naming it belongs in ui/spec/render/scenarios.tsv.
       private def build_actions : Hash(String, Proc(Nil))
-        {
+        actions = {
           "up"    => ->{ @tree.move_selection(-1); nil },
           "down"  => ->{ @tree.move_selection(1); nil },
           "left"  => ->{ @tree.move_left; nil },
@@ -1251,17 +1315,12 @@ module Burl
           # as the settings panel's entries do, so "click File > Quit"
           # and the scripted `"quit"` step are the same code path rather
           # than two that have to be kept agreeing.
-          "file-menu" => ->{
-            @mode = Mode::FileMenu
-            entries = file_menu_entries
-            # Opening upward: the menu's *bottom* edge is the footer's
-            # top edge, so the y it opens at is that minus its own
-            # height. F10 and a click on the footer's trigger both land
-            # here, so there is still exactly one place that decides
-            # where this menu appears.
-            @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
-            nil
-          },
+          "file-menu" => ->{ open_menu_with(file_menu_entries) },
+          # "Open recent >" -- replaces the dropdown's contents with the
+          # remembered databases (ticket #11). See `open_recent_menu!`
+          # (`app_file_menu.cr`) for why that is the same panel rather
+          # than a second one.
+          "open-recent" => ->{ open_recent_menu! },
           # The five entries that lead to the file browser. Each closes
           # the dropdown and opens the one panel with a different purpose
           # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about
@@ -1451,6 +1510,37 @@ module Burl
             nil
           },
         }
+
+        # "Open recent" (ticket #11), one entry per row the recent menu
+        # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up
+        # front whether or not that many databases have been opened
+        # yet -- the table is built once in `#initialize` and the list
+        # grows while the app runs.
+        #
+        # ## Why these are named actions and `open-attachment:n` is not
+        #
+        # Both are "do the thing at index n" and the table holds only
+        # zero-argument entries, so both faced the same choice.
+        # `open-attachment:n` answered it by staying *out* of `@actions`
+        # and living in `#run_script`, and it was right to: the CONTEXT
+        # column's rows are hit-tested by pixel, so nothing but a script
+        # ever names one, and n is bounded by however many files a note
+        # happens to have.
+        #
+        # A menu entry cannot take that route. `PopupMenu::Entry` carries
+        # an action *string* and `#update_file_menu` raises if `@actions`
+        # has no such key -- the index has to be in the name for a click
+        # to reach anything at all. What makes that affordable here and
+        # not there is the bound: this list is capped at
+        # `MAX_RECENT_PATHS` on both write and read, so "N named actions"
+        # is a fixed, small, statically known set rather than one that
+        # grows with the database. A script step reaches them for free,
+        # which is what makes the whole feature photographable.
+        Settings::MAX_RECENT_PATHS.times do |i|
+          actions["open-recent:#{i}"] = ->{ open_recent!(i); nil }
+        end
+
+        actions
       end
 
       # Keeps the body pane showing whatever the tree has selected, and
@@ -2137,11 +2227,10 @@ module Burl
         # finding by hand. If a database ever gets big enough for the
         # count to matter, `Notes#count` is the one place to fix it.
         #
-        # A missing file leaves the size nil rather than raising: the
-        # path can legitimately stop existing under a running app, and
-        # that is exactly the "nothing is on disk" state the footer has a
-        # reading for.
-        @db_file_size = File.exists?(@db.path) ? File.size(@db.path) : nil
+        # The size itself is `#refresh_db_file_size`, which `#reset_to!`
+        # calls too -- a database swap changes the answer and cannot wait
+        # for this line to come round again.
+        refresh_db_file_size
         @note_count = @notes.count
 
         # Once per frame, before any input is dispatched: whatever the
