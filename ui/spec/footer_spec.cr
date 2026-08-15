@@ -99,6 +99,18 @@ describe Burl::UI::Footer do
     end
   end
 
+  describe ".linked_notes" do
+    it "names how many notes were just linked, and to what" do
+      Burl::UI::Footer.linked_notes(3, "Ideas")
+        .should eq(%(linked 3 notes to "Ideas"))
+    end
+
+    it "says 'note' for one, the same way the file details do" do
+      Burl::UI::Footer.linked_notes(1, "Ideas")
+        .should eq(%(linked 1 note to "Ideas"))
+    end
+  end
+
   describe ".chips" do
     it "lights the tree chip and shows src beside it" do
       Burl::UI::Footer.chips(Burl::UI::Footer::NAV)

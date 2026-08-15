@@ -91,6 +91,20 @@ module Burl
       # is the mockup's own `1fr` on the middle column: the two side
       # columns hold lists of short titles and gain nothing from more
       # room, and the editor gains everything.
+      # One link that points at nothing: its stable id (nil when the
+      # link is unbound) and its text half.
+      #
+      # A pair rather than the bare target string it was before ticket
+      # #42, and the same pair `Notes#sync_links!` dedupes on -- after
+      # `[[Text::id]]` two links that *read* the same can point at
+      # different notes, and two that read differently (a stale text
+      # half beside a fresh one) can point at the same. Position would
+      # have been the other candidate key and is the wrong one: this
+      # list is refreshed on selection change and body flush, so an
+      # offset in it is stale for as long as the user is typing, while a
+      # pair keeps naming the same link no matter what moves around it.
+      alias DanglingLink = {String?, String}
+
       CONTEXT_PANE_W = 170
 
       # Chrome, so a fixed size rather than `@settings.font_size` -- the
@@ -252,12 +266,95 @@ module Burl
       # already has: `[[Nope]]` shows up in the column when the 1.5s
       # body autosave lands, which is exactly when `Notes#sync_links!`
       # would have made it a row if it resolved. Two lists, one clock.
+      # `#resolve_ref`, not `#resolve_title` (ticket #42): a bound link
+      # resolves by its id and has no title fall-back, so asking by
+      # title would call a perfectly good link dangling the moment its
+      # target was renamed -- the identical link that `Notes#links_out`
+      # resolves correctly on the row above. It would also miss the
+      # opposite case, a link whose id names a note this database does
+      # not have (deleted, or written on a device that has not synced),
+      # which reads as linked and goes nowhere.
+      #
+      # Keyed on `{id, target}`, the pair `Notes#sync_links!` dedupes
+      # on: after `[[Text::id]]`, two links that read the same can point
+      # at different notes.
+      #
+      # Deduped before the query, so a note mentioning `[[Ideas]]` eight
+      # times asks once -- what `WikiLinks.targets` used to do for free
+      # and a pair cannot.
+      #
+      # Assigned rather than cleared-and-refilled, and that is
+      # load-bearing rather than style: this array is part of
+      # `@body_structured_memo`'s key (app_body.cr), which compares keys
+      # with `==` -- mutating the very array the memo is holding would
+      # make every comparison trivially true and leave a link's colour
+      # one flush behind for as long as the note stayed selected.
       def refresh_dangling_links! : Nil
-        @dangling_links.clear
-        return unless @body_note_id
-        Burl::WikiLinks.targets(@body_editor.text).each do |target|
-          @dangling_links << target unless @notes.resolve_title(target)
+        unless @body_note_id
+          @dangling_links = [] of DanglingLink
+          return
         end
+        found = [] of DanglingLink
+        seen = Set(DanglingLink).new
+        Burl::WikiLinks.extract(body_text).each do |ref|
+          key = {ref.id, ref.target}
+          next unless seen.add?(key)
+          found << key unless @notes.resolve_ref(ref)
+        end
+        @dangling_links = found
+      end
+
+      # --- ticket #42: saying what just got linked ----------------------
+      #
+      # Creating or renaming a note runs `Notes#resync_referrers!`, which
+      # binds an id into every note that was already writing
+      # `[[that title]]` and turns each of them into a real link. That is
+      # the *most* useful thing burl does on its own and it happened
+      # entirely silently: the notes that changed are other notes, and
+      # the user is looking at this one.
+      #
+      # The footer's file zone is where it goes -- its own comment calls
+      # that "the transient status line for things happening *to* the
+      # database", which is exactly what this is, and `Footer.drag_status`
+      # is the standing precedent for borrowing it.
+      #
+      # ## Counting them without a new backend return value
+      #
+      # `#resync_referrers!` returns nothing, and giving it a count is a
+      # backend change this ticket does not need: the number of notes it
+      # just linked *is* the number of backlinks the note now has.
+      # Before a create there were none (nothing can link to a note that
+      # does not exist -- a link to its title resolved to nothing, which
+      # is the whole reason this event happens at all), and for a rename
+      # the difference across the call is the same number. One indexed
+      # query, on the same `links_dst_id_kind_idx` this column already
+      # reads every frame.
+      #
+      # ## Why there is no "see what linked" panel behind it
+      #
+      # The ticket floats a clickable message focusing the new note's
+      # backlinks. It would be redundant: both paths leave that note
+      # *selected* (`EditController#create_*` calls `select_item`;
+      # rename never moves the selection), so BACKLINKS in this very
+      # column is already listing precisely the notes the message is
+      # counting, one row each, clickable, on the same frame. The
+      # cheapest honest version of "see what linked" turned out to be
+      # already on screen.
+
+      # How many notes point at the selected one right now -- the
+      # "before" half of the rename measurement.
+      def selected_backlink_count : Int32
+        id = @tree.selected_row.try(&.item.id)
+        id ? @notes.backlinks(id).size : 0
+      end
+
+      # Say so in the footer, if anything was linked.
+      def announce_new_links!(note : Note?, before : Int32 = 0) : Nil
+        return unless note
+        gained = @notes.backlinks(note.id).size - before
+        return if gained <= 0
+        @link_status = Footer.linked_notes(gained, note.title)
+        @link_status_frame = @frame
       end
 
       # --- drawing ------------------------------------------------------
@@ -339,11 +436,22 @@ module Burl
       # and resolves now -- because a note called Ideas was created in
       # the meantime, in this app, by this user -- would otherwise be
       # drawn twice, once as a link and once as a ghost of itself.
+      # The filter is narrowed to *unbound* links since ticket #42, and
+      # the narrowing is the point rather than an optimisation: a bound
+      # link resolves by id, and a note created since carries a fresh
+      # stable id, so a bound dangling link cannot start resolving
+      # because something was created with its text. Filtering it on its
+      # text would hide a real dangling link whose stale words happen to
+      # match a working link's title -- which is exactly the pair
+      # `[[Ideas]]` beside `[[Ideas::<dead id>]]`.
       def links_out_rows : Array(String)
-        dangling = @dangling_links.reject do |target|
-          @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
+        dangling = @dangling_links.reject do |(id, target)|
+          id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
         end
-        @links_out.map(&.title) + dangling.map { |target| "#{target} (new)" }
+        # The text half, which is all a dangling link has: its id names
+        # nothing here by definition, and `Ref#display` has never
+        # included it.
+        @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" }
       end
 
       # The column header and the rule under it (the mockup's `.hdr`,

@@ -312,7 +312,10 @@ module Burl
       # truth of what was drawn" contract every other recorded list
       # keeps).
       getter links_out : Array(Note)
-      getter dangling_links : Array(String)
+      # `{id, target}` pairs, not bare target text, since ticket #42 --
+      # see `App#refresh_dangling_links!` (app_context_pane.cr) for why
+      # two links that read the same are not the same link.
+      getter dangling_links : Array(DanglingLink)
       getter drawn_links_out : Array(String)
 
       # The selected note's attachments, and the rows the CONTEXT column
@@ -573,7 +576,7 @@ module Burl
         # since an unresolved link has no row to be. Both are refreshed
         # per frame beside `@backlinks`.
         @links_out = [] of Note
-        @dangling_links = [] of String
+        @dangling_links = [] of DanglingLink
         @drawn_links_out = [] of String
         # What `#navigate_back!` unwinds: note ids, pushed by every
         # link follow. Not a general undo of the selection -- arrowing
@@ -668,7 +671,11 @@ module Burl
         @backlinks.clear
         @drawn_backlinks.clear
         @links_out.clear
-        @dangling_links.clear
+        # Replaced rather than cleared: `@body_structured_memo` holds
+        # this array in its key and compares keys with `==`, so mutating
+        # it in place would leave the memo unable to notice (see
+        # `#refresh_dangling_links!`).
+        @dangling_links = [] of DanglingLink
         @drawn_links_out.clear
         # ...and the link-follow history, which is a list of note ids
         # from the file being closed. Not clearing it would make Alt+Left
@@ -1232,7 +1239,12 @@ module Burl
           # rather than at the binding sites, so a scripted run and a
           # real keypress leave exactly the same state behind, autosave
           # timers included.
-          "create-sibling" => ->{ @ctl.create_sibling_after_selected; @tail_autosaver.edited },
+          # `#announce_new_links!` (app_context_pane.cr) is ticket #42's
+          # half: creating a note is what makes every `[[that title]]`
+          # elsewhere resolve, and the footer says how many. Here rather
+          # than inside `EditController` for the same reason the
+          # autosaver tick is -- one path, scripted and real alike.
+          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited },
           # myBase's `[Outline - New child item]`. No keyboard binding
           # yet -- the right-click menu
           # (`burl_ui/app_context_menu.cr`) is its first and only
@@ -1245,7 +1257,7 @@ module Burl
           # with no key at all before that, reachable only from the
           # right-click menu -- which is exactly why it was one line away
           # from having one.
-          "create-child"   => ->{ @ctl.create_child_of_selected; @tail_autosaver.edited },
+          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited },
           # Alt+Up / Alt+Down: reorder within the sibling list, leaving
           # the parent alone. Two entries rather than one taking a
           # direction, like `font-increase`/`font-decrease` above and for
@@ -1797,7 +1809,13 @@ module Burl
         return unless @body_note_id
         ref = Burl::WikiLinks.at(@body_editor.text, body_caret_offset)
         return unless ref
-        return unless id = @notes.resolve_title(ref.target)
+        # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
+        # authoritative and the text half is presentation, so once the
+        # target has been renamed this is the whole difference between
+        # following the link and doing nothing at all -- while
+        # `Notes#links_out` went on resolving that same link correctly
+        # in the CONTEXT column beside it.
+        return unless id = @notes.resolve_ref(ref)
         navigate_to!(id)
       end
 
@@ -2719,7 +2737,18 @@ module Burl
           # title", not as in an error: there is nothing to tell the user
           # that the row still showing its name does not already say.
           title = @rename_text.strip
-          @ctl.rename_selected(title) unless title.empty?
+          unless title.empty?
+            # Measured across the rename (ticket #42): a title that
+            # starts existing is what makes every `[[that title]]`
+            # elsewhere resolve and get bound, and the difference in
+            # backlinks is exactly how many notes that was. See
+            # `#announce_new_links!` (app_context_pane.cr) for why the
+            # count is measured here rather than returned from the
+            # backend.
+            before = selected_backlink_count
+            @ctl.rename_selected(title)
+            announce_new_links!(@tree.selected_row.try(&.item), before)
+          end
           @tail_autosaver.edited
           @mode = Mode::Tree
           return

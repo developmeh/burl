@@ -862,3 +862,34 @@ link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
 # absence -- it says the click really was on the link, so "nothing
 # happened" is the rule holding rather than the click missing.
 link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175
+
+# Ticket #42: the id is in the file and never on screen.
+#
+# The link is *typed*, id and all, because that is the only way a
+# scenario can produce a bound link at all: a real `notes.stable_id` is
+# random per database, so no fixture can name one and no script step can
+# read one back. `0123456789abcdef0123456789abcdef` is a legal id (32
+# lowercase hex, ADR-0016 part 1's one rendering) that no note carries,
+# which makes these two frames assert the second half of the ticket as
+# well as the first -- a bound link whose id names nothing is dangling,
+# whatever its text half happens to say, and that is the one state
+# `#resolve_title` could never have reported.
+#
+# The editing view. What is drawn is `[[Getting started]]`, in the
+# ordinary link blue: `@dangling_links` is refreshed on selection change
+# and body flush and this text has not been flushed yet, which is the
+# same latency the CONTEXT column has always had (see
+# `App#refresh_dangling_links!` -- "two lists, one clock"). The caret
+# sits after the link because the id is 34 characters that are not on
+# screen, so its position is the whole assertion: draw the raw buffer
+# and it would be four columns off the right edge of the pane.
+bound-link-id-hidden	edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]]
+
+# ...and the same body after `escape` flushes it: the read-only
+# structural view, the id gone from there too, the link now drawn in
+# `LINK_DANGLING` because its id resolves to nothing, and LINKS OUT
+# saying `Getting started (new)` beside it -- a row that is *right*
+# even though a note called "Getting started" exists two rows up in the
+# tree, because a bound link resolves by id and deliberately has no
+# title fall-back.
+bound-link-id-hidden-in-view	edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],escape
