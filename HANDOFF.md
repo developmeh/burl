@@ -1,5 +1,123 @@
 # Handoff — 2026-08-15
 
+## The sync design is decided; none of it is built
+
+**This session produced a decision and a tracker, not code.** Do not go
+looking for an implementation of any of it — there is none, deliberately.
+`v0.3.0` is tagged at the MCP work below plus
+[ADR-0016](docs/adr/0016-sync-stable-ids-and-content-blocks.md).
+
+Read the ADR before touching tickets #38–#49; this section is only the
+orientation around it.
+
+### Start at #48, and understand why
+
+**#48 (a stable note identity that is not the rowid) blocks everything
+else.** `notes.id` is a rowid, so two offline devices both create a note
+and both get id 42. Three tickets embed that value where it cannot be
+quietly changed later: #43 writes it into **body text** as
+`[[Text::id]]`, #44 needs a device identity for its ordering tiebreaker,
+and #45 hashes it. Getting this wrong does not fail loudly — it puts wrong
+identifiers inside durable user prose, discovered on the first sync.
+
+Then #44 (fractional sibling ordering, small and self-contained, fixes a
+problem that exists today), then #45 (the Merkle store, buildable and
+testable with **no networking at all**).
+
+### The decision in one paragraph
+
+Palm Pilot, not Dropbox: devices usable offline, meeting on the LAN,
+with Box/Drive/rsync as *transports* rather than substitutes. Links carry
+a stable id in both halves (`[[Text::id]]`) so renames stop breaking them.
+Blocks become the source of truth with `notes.body` materialised from them
+by trigger. Change tracking is a content-addressed Merkle tree. Merge is
+three-way over blocks with a resolver for genuine overlaps. **No OT** —
+Google Docs' is the Jupiter model and assumes a server serialising one
+linear history, which a serverless topology with week-long divergence does
+not have. A text CRDT stays deferred, and blocks make adopting one cheaper
+later rather than harder.
+
+### Two positions were reversed mid-design
+
+Both are kept in the ADR rather than deleted, because they are what the
+decision was chosen against, and a future reader will otherwise re-propose
+them:
+
+1. **Per-device counters + per-peer watermarks + a tombstone table → a
+   Merkle tree.** A counter fails *silently* when one write path forgets to
+   bump it, and that invariant is spread across every mutation site; a
+   hash is derived from content, so it lives only on the save path. The
+   tombstone table went too: with a fork point, "present in base, absent in
+   mine" already means deleted.
+2. **Blocks derived from `body` → blocks as truth.** The objection was
+   ADR-0011's recovery ladder, and it was answerable: a trigger-maintained
+   `notes.body` keeps stock `sqlite3`, `notes_fts` (external-content over
+   `notes(title, body)`) and every exporter working untouched. That removes
+   heuristic block-matching, which was the design's worst fragility.
+
+### Verified this session — do not re-derive
+
+- **`nix flake check` passes** at `v0.3.0` (exit 0, all three suites).
+- **`Notes#rename` does not rewrite bodies**, by explicit design — so
+  renaming currently leaves every inbound `[[Old Title]]` dangling. That
+  is the gap #43 closes.
+- **`resolve_title`** is `WHERE title = :title COLLATE NOCASE ORDER BY id
+  LIMIT 1` — an unindexed scan (schema.sql has only `notes_parent_id_idx`)
+  that resolves duplicate titles to the lowest rowid, silently.
+- **`WikiLinks.extract` requires a closing `]]` on the same line** and
+  skips unclosed openers, so `.at`/`.on` see complete links only.
+  Detecting an *open* `[[` for #41's dropdown is new parsing, not reuse.
+- **`WikiLinks::Ref` already carries `start`/`size`.** Link position is
+  computed and then discarded, because `links`' PK is
+  `(src_id, dst_id, kind)`.
+- **`#backlinks`/`#links_out` are plain `SELECT n.*`** relying on that PK
+  for uniqueness — they need `DISTINCT` once links gain block granularity.
+- **Two kinds of blue already ship.** `@dangling_links`, `dangling_link?`
+  and the hand-cursor affordance in `app_body.cr` are the mechanism #42
+  extends; it is a change of predicate, not new machinery.
+- **Thirteen call sites consume body offsets, ~8 that matter** (two
+  hit-tests, six `body_offset_of`, two caret; one is `demo_seed.cr`).
+  Hiding the id is fiddly, not large — an earlier draft overstated it.
+- **`footer.cr` already owns a transient status line** for database
+  events (`Footer.drag_status`), which is where #42's "linked 3 notes"
+  message belongs.
+- **`settings.cr` deliberately keeps preferences out of the `.burl`** —
+  "a setting should follow the person". #49 does not overturn that; it
+  adds a per-key precedence chain (file > `settings.json` > default).
+- **Neither attachment tier will hold an unowned blob.** `sqlar` requires
+  a `note_id` and a CHECK-enforced `notes/<id>/<filename>` name;
+  `files` rows are GC'd by `note_files_gc_delete` when nothing references
+  them. #49's embedded fonts need their own table.
+- **SQLite's session extension is available**: `nixpkgs#sqlite` 3.53.3
+  reports `ENABLE_SESSION` and `ENABLE_PREUPDATE_HOOK`, and
+  `backend/flake-module.nix` links `pkgs.sqlite`. `crystal-sqlite3` binds
+  none of it (#47 spikes that).
+- **Commit trailers now genuinely close tickets.** #28/#29/#30 closed on
+  the push of `2abc476`, verified with `git log -1 --format='%(trailers)'`
+  before pushing and by their disappearance from `hut todo ticket list`
+  after. The hub project existing is what changed.
+
+### Assumed, not verified — check before relying on
+
+- **Android's `DocumentsProvider` refusing random-access writes.** This
+  came from general platform knowledge and drives part of #38's argument.
+  Confirm against current Android docs before building on it.
+- **That per-block editing (#46) is tractable in the current body pane.**
+  It is the largest item in ADR-0016 and the one that decides whether
+  blocks-as-truth happens at all. Nobody has attempted it.
+- **That Merkle object GC composes with ADR-0014's `#compact!`.** Named as
+  a requirement, not designed.
+- **That #33/#34 fall out of per-dirty-block re-parsing.** Plausible,
+  unmeasured.
+
+### A tooling note
+
+`hut todo ticket edit <id>` opens `$EDITOR` on a "subject line, blank line,
+markdown body" buffer — the same format `create` reads from stdin. To edit
+a ticket non-interactively, point `EDITOR` at a script that overwrites
+`"$1"`. Exiting non-zero aborts cleanly, which is how to inspect the
+prefill without saving.
+
 ## An assistant can edit the notes now, while you are looking at them
 
 Landed 2026-08-15 (tickets #28, #29, #30; ADR-0015). `burl-mcp` is a
