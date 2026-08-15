@@ -27,7 +27,11 @@ private def with_v0_db(&)
     # (id 4) under it. A migration that assigned new keys by rowid would
     # look perfectly fine on a fixture whose two orders agreed.
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (1, NULL, 2.0, 'Welcome', 'Start here, see [[Sooner]].')"
-    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (5, NULL, 1.0, 'Preface', 'Read me first.')"
+    # `Preface`'s link resolves to nothing, and that is its job in this
+    # fixture: the v2 pass binds an id into every link it can resolve
+    # and must leave this one exactly as typed, because inventing an id
+    # for a dangling link would be inventing a target.
+    db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (5, NULL, 1.0, 'Preface', 'Read me first, then [[No such note]].')"
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body) VALUES (3, 1, 2.0, 'Later', 'A note about pelicans.')"
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format) VALUES (4, 1, 1.0, 'Sooner', 'A note about herons.', 'plain')"
     db.exec "INSERT INTO notes (id, parent_id, sort_key, title, body, format, rich_spans) VALUES (2, 4, 1.0, 'Styled', 'Bold words here.', 'richtext', '[{\"from\":0,\"to\":4,\"bold\":true}]')"
@@ -207,8 +211,8 @@ describe Burl::Migrate do
             # literal copy is exactly the kind of thing that rots. If the
             # two ever disagree, this fails instead of a user's file.
             schema_of(migrated.db).should eq(schema_of(fresh.db))
-            scalar_i(migrated.db, "PRAGMA user_version").should eq(1)
-            scalar_i(fresh.db, "PRAGMA user_version").should eq(1)
+            scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+            scalar_i(fresh.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
           ensure
             fresh.close
           end
@@ -222,16 +226,20 @@ describe Burl::Migrate do
   it "is a no-op the second time, and on a database created current" do
     with_v0_db do |path|
       first = Burl::Database.open(path)
-      before = Burl::Notes.new(first.db).all.map { |n| {n.id, n.stable_id, n.sort_key} }.sort_by(&.[0])
+      before = Burl::Notes.new(first.db).all.map { |n| {n.id, n.stable_id, n.sort_key, n.body, n.updated_at} }.sort_by(&.[0])
       first.close
 
       second = Burl::Database.open(path)
       begin
-        after = Burl::Notes.new(second.db).all.map { |n| {n.id, n.stable_id, n.sort_key} }.sort_by(&.[0])
+        after = Burl::Notes.new(second.db).all.map { |n| {n.id, n.stable_id, n.sort_key, n.body, n.updated_at} }.sort_by(&.[0])
         # Stable ids are generated, so a second migration pass would be
         # visible here as new ones — which is the failure that matters,
         # since every `[[Text::id]]` link written between the two opens
         # would have been silently orphaned.
+        #
+        # Bodies are compared for the v2 half of the same question: a
+        # second pass that appended a second id would show up here as a
+        # link with two of them, which is text nothing can parse back.
         after.should eq(before)
         Burl::Migrate.run(second.db).should be_false
       ensure
@@ -241,6 +249,74 @@ describe Burl::Migrate do
 
     with_test_db do |db|
       Burl::Migrate.run(db.db).should be_false
+    end
+  end
+
+  it "binds a stable id into every wikilink that resolves (v2)" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        sooner = notes.find(4_i64).not_nil!
+
+        # `Welcome`'s body said `[[Sooner]]` and now carries the id as
+        # well. This is the last time a title is what binds a link.
+        notes.find(1_i64).not_nil!.body
+          .should eq("Start here, see [[Sooner::#{sooner.stable_id}]].")
+
+        # And the link still means the same thing: a bound id resolves
+        # to the note its title resolved to, by construction, so the
+        # migration deliberately does not re-sync `links` and the row
+        # that was already there is still right.
+        notes.links_out(1_i64).map(&.id).should eq([4_i64])
+
+        # A rename now leaves that link alone, which is the whole point
+        # of having run the pass.
+        notes.rename(4_i64, "Much later")
+        notes.links_out(1_i64).map(&.id).should eq([4_i64])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "leaves an unresolvable link, and a body with none, exactly as they were" do
+    with_v0_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        notes.find(5_i64).not_nil!.body
+          .should eq("Read me first, then [[No such note]].")
+        # And a body with no links in it at all is not rewritten either.
+        notes.find(3_i64).not_nil!.body.should eq("A note about pelicans.")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "does not restamp updated_at on the notes it rewrites" do
+    with_v0_db do |path|
+      before = nil.as(String?)
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        before = raw.scalar("SELECT updated_at FROM notes WHERE id = 1").as(String)
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        # The v1 rebuild copied timestamps across because its triggers
+        # were dropped with the table; v2 rewrites bodies with
+        # `notes_set_updated_at` live, so it has to put them back
+        # itself. A migration that made every note in somebody's file
+        # report itself as modified today would be a visible change
+        # made by an invisible one.
+        Burl::Notes.new(db.db).find(1_i64).not_nil!.updated_at.should eq(before)
+      ensure
+        db.close
+      end
     end
   end
 

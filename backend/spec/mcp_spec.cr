@@ -471,7 +471,13 @@ describe Burl::MCP::Tools do
         restored["restored"].should eq(3)
 
         # Ids, structure, bodies and styling all survive...
-        notes.find(root.id).not_nil!.body.should eq("down to [[Leaf]]")
+        #
+        # The body comes back bound: creating `Leaf` wrote its stable id
+        # into the link that had been waiting for it (ticket #43), and
+        # `#restore` reinserts the note with the *same* stable id, so
+        # this is a link that re-resolves exactly rather than by finding
+        # something called Leaf again.
+        notes.find(root.id).not_nil!.body.should eq("down to [[Leaf::#{leaf.stable_id}]]")
         notes.find(child.id).not_nil!.parent_id.should eq(root.id)
         notes.find(child.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":6,"bold":true}]))
         notes.find(leaf.id).not_nil!.parent_id.should eq(child.id)

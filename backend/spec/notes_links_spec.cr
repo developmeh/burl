@@ -76,10 +76,22 @@ describe Burl::Notes do
 
         notes.rename(target.id, "New name")
 
-        # The text still says both; only one of them names a note now,
-        # and it is not the one it was.
+        # Before ticket #43 this left `[[Old name]]` dangling and
+        # `[[New name]]` newly resolved -- the text said both and only
+        # the second named anything. Both now point at the same note,
+        # and for two different reasons: the first was bound on the way
+        # *into* the rename, while the old title still resolved, and the
+        # second on the way out of it, the moment the new one did.
         notes.links_out(source.id).map(&.title).should eq(["New name"])
-        notes.find(source.id).not_nil!.body.should eq("[[Old name]] and [[New name]]")
+        # Every visible character is where it was -- the ` and ` between
+        # them included. The only difference is 34 characters per link
+        # that nothing displays, which is the whole argument that this
+        # does not break `#rename`'s promise about prose.
+        body = notes.find(source.id).not_nil!.body
+        body.should eq("[[Old name::#{target.stable_id}]] " \
+                       "and [[New name::#{target.stable_id}]]")
+        body.gsub("::#{target.stable_id}", "")
+          .should eq("[[Old name]] and [[New name]]")
       end
     end
 
@@ -166,6 +178,208 @@ describe Burl::Notes do
         notes.restore(captured)
         notes.links_out(hub.id).map(&.title).should eq(["Spoke"])
         notes.backlinks(hub.id).map(&.title).should eq(["Spoke"])
+      end
+    end
+  end
+
+  # --- ticket #43: `[[Text::id]]`, bound on resolve ---------------------
+
+  describe "binding a stable id into a link" do
+    it "writes the id in when the title finally resolves" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "see [[Ideas]] and [[Nope]]")
+        # Nothing to bind to yet, so nothing is written.
+        notes.find(source.id).not_nil!.body.should eq("see [[Ideas]] and [[Nope]]")
+
+        ideas = notes.create(nil, "Ideas")
+        notes.find(source.id).not_nil!.body
+          .should eq("see [[Ideas::#{ideas.stable_id}]] and [[Nope]]")
+      end
+    end
+
+    it "survives a rename of its target, which is the whole point" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        target = notes.create(nil, "Ideas")
+        source = notes.create(nil, "Source", body: "see [[Ideas]]")
+        notes.links_out(source.id).map(&.title).should eq(["Ideas"])
+
+        notes.rename(target.id, "Thoughts")
+
+        # `#rename` still rewrites nobody's prose -- the text half says
+        # "Ideas" and no note is called that any more -- and the link
+        # still resolves, because it stopped being resolved by name.
+        body = notes.find(source.id).not_nil!.body
+        body.should eq("see [[Ideas::#{target.stable_id}]]")
+        notes.links_out(source.id).map(&.title).should eq(["Thoughts"])
+      end
+    end
+
+    it "changes no visible character, spacing and labels included" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source",
+          body: "a [[ Ideas ]] and a [[Ideas|the good ones]]\nand a tail")
+        ideas = notes.create(nil, "Ideas")
+
+        body = notes.find(source.id).not_nil!.body
+        body.should eq("a [[ Ideas::#{ideas.stable_id} ]] and a " \
+                       "[[Ideas::#{ideas.stable_id}|the good ones]]\nand a tail")
+        # The argument that this does not break `#rename`'s promise,
+        # made as an assertion: take the invisible half back out and the
+        # prose is character-for-character what the person typed.
+        body.gsub("::#{ideas.stable_id}", "")
+          .should eq("a [[ Ideas ]] and a [[Ideas|the good ones]]\nand a tail")
+      end
+    end
+
+    it "is idempotent -- a second sweep writes nothing at all" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "see [[Ideas]]")
+        notes.create(nil, "Ideas")
+        bound = notes.find(source.id).not_nil!.body
+
+        # Directly, and through the sweep that fires on create/rename.
+        notes.bind_link_ids!(source.id, bound).should be_nil
+        notes.resync_referrers!("Ideas")
+        notes.find(source.id).not_nil!.body.should eq(bound)
+      end
+    end
+
+    it "leaves updated_at alone, because nothing visible changed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "see [[Ideas]]")
+        # A timestamp far enough in the past that the assertion cannot
+        # pass by two writes landing in the same millisecond. Writing
+        # only `updated_at` does not fire `notes_set_updated_at`, which
+        # is the same property the binder relies on.
+        before = "2020-01-01T00:00:00.000Z"
+        db.db.exec "UPDATE notes SET updated_at = :ts WHERE id = :id", before, source.id
+
+        notes.create(nil, "Ideas")
+
+        after = notes.find(source.id).not_nil!
+        after.body.should_not eq("see [[Ideas]]")
+        # `notes_set_updated_at` fired on the body write and was put
+        # back by a second UPDATE of a column it does not watch. An
+        # invisible rewrite must not make a dozen unrelated notes report
+        # themselves as just-modified because somebody renamed one.
+        after.updated_at.should eq(before)
+      end
+    end
+
+    it "shifts rich_spans, so styling still describes the same words" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        #             0         1         2
+        #             0123456789012345678901
+        body = "Bold [[Ideas]] plain"
+        source = notes.create(nil, "Source", body: body, format: "richtext")
+        # "Bold" [0,4), and " plain" [14,20) -- one run either side of
+        # the link, which is what proves the insertion moved the right
+        # one and only the right one.
+        notes.set_rich_spans(source.id, %([{"from":0,"to":4,"bold":true},{"from":14,"to":20}]))
+
+        ideas = notes.create(nil, "Ideas")
+
+        note = notes.find(source.id).not_nil!
+        note.body.should eq("Bold [[Ideas::#{ideas.stable_id}]] plain")
+        note.rich_spans.should eq(%([{"from":0,"to":4,"bold":true},{"from":48,"to":54}]))
+        # The proof that matters is not the numbers but what they now
+        # cover: the same two words.
+        note.body[0, 4].should eq("Bold")
+        note.body[48, 6].should eq(" plain")
+      end
+    end
+
+    it "does not bind on a body flush, which runs under a live caret" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Ideas")
+        source = notes.create(nil, "Source")
+        notes.set_body(source.id, "typing [[Ideas]] right now")
+
+        # `#set_body` is the autosave path: the person still has the
+        # unbound text in an editor, and a row rewritten underneath them
+        # would just be flushed back over on the next keystroke. The
+        # *edge* is resolved immediately, which is what the UI shows.
+        notes.find(source.id).not_nil!.body.should eq("typing [[Ideas]] right now")
+        notes.links_out(source.id).map(&.title).should eq(["Ideas"])
+      end
+    end
+  end
+
+  describe "following a bound link" do
+    it "resolves by id and never falls back to the title" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        target = notes.create(nil, "Ideas")
+        decoy = notes.create(nil, "Ideas")
+        source = notes.create(nil, "Source", body: "[[Ideas::#{decoy.stable_id}]]")
+
+        # The decoy is the *second* note called Ideas, so a title match
+        # would have answered `target` -- lowest rowid wins. The id says
+        # otherwise, and the id is authoritative.
+        notes.links_out(source.id).map(&.id).should eq([decoy.id])
+        notes.resolve_title("Ideas").should eq(target.id)
+      end
+    end
+
+    it "dangles rather than re-guessing when its id names nothing here" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Ideas")
+        source = notes.create(nil, "Source",
+          body: "[[Ideas::00000000000000000000000000000000]]")
+
+        # There *is* a note called Ideas. A title fall-back would find
+        # it, and would be wrong: this link names a note that is not in
+        # this database -- deleted, or written on a device that has not
+        # synced yet.
+        notes.links_out(source.id).should be_empty
+      end
+    end
+
+    it "re-resolves exactly on restore, rather than by title match" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        hub = notes.create(nil, "Hub", body: "points at [[Spoke]]")
+        spoke = notes.create(nil, "Spoke")
+        # A third note, so that deleting `spoke` does not leave its
+        # rowid as the next one SQLite hands out -- the impostor below
+        # has to be a *different* note, not the same row under a new
+        # name, or this spec proves nothing.
+        notes.create(nil, "Filler")
+        captured = notes.find(spoke.id).not_nil!
+        notes.find(hub.id).not_nil!.body
+          .should eq("points at [[Spoke::#{spoke.stable_id}]]")
+
+        notes.delete(spoke.id)
+        notes.links_out(hub.id).should be_empty
+        # An impostor takes the name while the real one is gone. This is
+        # what "restore re-resolves exactly" is worth: the link comes
+        # back pointing at the note it always pointed at, not at
+        # whatever is called Spoke by then.
+        impostor = notes.create(nil, "Spoke")
+        notes.links_out(hub.id).should be_empty
+
+        notes.restore(captured)
+        notes.links_out(hub.id).map(&.id).should eq([spoke.id])
+        notes.links_out(hub.id).map(&.id).should_not eq([impostor.id])
+      end
+    end
+
+    it "counts two links reading the same but pointing differently" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        first = notes.create(nil, "Ideas")
+        second = notes.create(nil, "Ideas")
+        source = notes.create(nil, "Source",
+          body: "[[Ideas::#{first.stable_id}]] and [[Ideas::#{second.stable_id}]]")
+        notes.links_out(source.id).map(&.id).sort.should eq([first.id, second.id].sort)
       end
     end
   end

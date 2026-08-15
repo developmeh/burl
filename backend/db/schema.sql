@@ -315,4 +315,4 @@ CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

@@ -397,7 +397,11 @@ module Burl
         if page
           "[#{escape_markdown(ref.display)}](<#{page.href}>)"
         else
-          body[ref.start, ref.size]
+          # `#literal`, not the raw slice: a link this export cannot
+          # honour is left as plain text, and a `[[Text::id]]` bound by
+          # ticket #43 would otherwise put a 32-hex id on an exported
+          # page. The id is machinery and is never displayed.
+          ref.literal(body)
         end
       end
     end
@@ -409,7 +413,8 @@ module Burl
         if page
           "<a href=\"#{page.href}\">#{HTML.escape(ref.display)}</a>"
         else
-          HTML.escape(body[ref.start, ref.size])
+          # See `#markdown_with_links` on why this is `#literal`.
+          HTML.escape(ref.literal(body))
         end
       end
     end

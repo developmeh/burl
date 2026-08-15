@@ -1,6 +1,8 @@
 require "db"
 require "./sort_key"
 require "./device_id"
+require "./wiki_links"
+require "./rich_spans"
 require "./notes"
 
 module Burl
@@ -33,7 +35,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 1
+    CURRENT_VERSION = 2
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -69,6 +71,10 @@ module Burl
               to_v1(conn, device)
               migrated = true
             end
+            # After v1, not instead of it: v2 writes `stable_id`s into
+            # body text, so it needs the column v1 adds. A 0.x file gets
+            # both in one pass, in that order.
+            migrated = true if version < 2 && to_v2(conn)
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
             # Step 10 of SQLite's procedure, and it earns its place here
             # rather than being ceremony: foreign keys were off for the
@@ -233,6 +239,75 @@ module Burl
       # table that was dropped and recreated underneath it. One rebuild
       # costs a scan of a few hundred rows.
       conn.exec "INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"
+    end
+
+    # 1 -> 2: every `[[Title]]` that resolves gains its target's stable
+    # id, becoming `[[Title::<32 hex>]]` (ticket #43).
+    #
+    # This is the last time title resolution is the *binding* mechanism.
+    # From here on a link carries the answer, and `Notes#resolve_title`'s
+    # "lowest rowid wins among duplicate titles" is a choice made once
+    # and written down rather than re-guessed on every save -- so this
+    # pass is where that choice gets made for everything already on
+    # disk. Links that resolve to nothing are left exactly as they are:
+    # a dangling link is still a dangling link, and inventing an id for
+    # one would be inventing a target.
+    #
+    # No table rebuild, no schema change: bodies and `rich_spans` only.
+    # Three things follow from that and are handled where they bite.
+    #
+    #   - `notes_set_updated_at` is live here (it was not during v1's
+    #     rebuild, which dropped it with the table), so every rewritten
+    #     row would come back reporting itself as modified today. It is
+    #     put back explicitly, by an UPDATE of a column the trigger does
+    #     not watch -- the same thing `Notes#bind_link_ids!` does, and
+    #     for the same reason.
+    #   - `links` needs no re-sync. A bound id resolves to the note its
+    #     title resolved to a moment ago, by construction, so every edge
+    #     in the table is still exactly right.
+    #   - `notes_fts` reindexes itself through `notes_fts_au` on each
+    #     UPDATE, which is how the embedded ids become searchable
+    #     tokens. Cosmetic and accepted (ADR-0016 part 2): the index is
+    #     external-content over the raw `body`, and the alternative is
+    #     teaching FTS about a grammar it has never heard of.
+    private def self.to_v2(conn : DB::Connection) : Bool
+      rows = [] of {Int64, String, String?, String}
+      # Buffered before anything is written, for the reason
+      # `read_v0_notes` gives: one connection, one transaction, and a
+      # cursor left open across writes is the sort of thing that works
+      # until it does not.
+      conn.query("SELECT id, body, rich_spans, updated_at FROM notes ORDER BY id") do |rs|
+        rs.each { rows << {rs.read(Int64), rs.read(String), rs.read(String?), rs.read(String)} }
+      end
+
+      # Resolution memoised per distinct target text, and done in SQL
+      # rather than by folding titles in Crystal: `Notes#resolve_title`
+      # is `= :title COLLATE NOCASE ORDER BY id LIMIT 1`, and SQLite's
+      # NOCASE folds ASCII only. A Crystal `#downcase` would agree with
+      # it on every title anybody has, and disagree on the ones with
+      # accents -- which is the wrong place to be approximately right,
+      # because the answer is about to be written into prose.
+      resolved = {} of String => String?
+      updates = [] of {Int64, String, String?, String}
+      rows.each do |(id, body, spans, updated_at)|
+        bound, insertions = WikiLinks.bind(body) do |ref|
+          resolved.fetch(ref.target) do
+            resolved[ref.target] = conn.query_one?(<<-SQL, ref.target, as: String)
+              SELECT stable_id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
+              SQL
+          end
+        end
+        next if insertions.empty?
+        updates << {id, bound, RichSpans.shift(spans, insertions), updated_at}
+      end
+      return false if updates.empty?
+
+      updates.each do |(id, body, spans, updated_at)|
+        conn.exec "UPDATE notes SET body = :body, rich_spans = :spans WHERE id = :id",
+          body, spans, id
+        conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
+      end
+      true
     end
 
     # One row of the pre-migration `notes` table.
