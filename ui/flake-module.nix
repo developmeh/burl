@@ -441,6 +441,41 @@
         '';
       };
 
+      # `nix run .#body-frame-bench` — tickets #33/#34's committed
+      # measurement of the body pane's per-frame work (see
+      # bench/body_frame_bench.cr for what it does and does not cover).
+      #
+      # An app rather than a check: it is a measurement, not an
+      # assertion, and timing numbers do not belong in a gate that has
+      # to be green on a loaded builder. Vendored exactly like
+      # `checks.burl-ui-spec` below and for the same reason — the
+      # benchmark links no raylib, because everything it times is
+      # raylib-free.
+      packages.burl-body-frame-bench = pkgs.stdenv.mkDerivation {
+        pname = "burl-body-frame-bench";
+        version = burlVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
+          cp -r ${../backend}/. lib/burl-backend/
+          cp -r ${../raylib-widgets}/. lib/raylib-widgets/
+          cp -r ${crystal-db-src}/. lib/db/
+          cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
+          cp -r ${cmark-gfm-src}/. lib/cmark/
+          ${vendorCmarkArchives}
+          crystal build bench/body_frame_bench.cr -o body-frame-bench --release
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp body-frame-bench $out/bin/
+        '';
+        meta.mainProgram = "body-frame-bench";
+      };
+      apps.body-frame-bench.program =
+        lib.getExe config.packages.burl-body-frame-bench;
+
       # `nix run .#verify-render` — the whole scenario harness, run
       # against whatever display this machine has. The burl-ui-render
       # check below runs the identical harness hermetically, but only on
