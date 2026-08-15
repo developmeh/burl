@@ -1,0 +1,12 @@
+# The right-click menu as it opens, before anything is chosen.
+#
+# Added with ticket #2's format entries: the menu now shows which format
+# the note under the pointer is in, so the frame carries a claim worth
+# asserting rather than only a picture. `format todotxt` is the fixture's
+# own value here, which is what makes `context-menu-format-switched`'s
+# `format plain` a difference rather than a coincidence.
+rows 2
+selected 1
+mode ContextMenu
+format todotxt
+row 1 title Second root note

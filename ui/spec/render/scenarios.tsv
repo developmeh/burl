@@ -122,6 +122,46 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # input bugs were found.
 context-menu-open	right-click:120:35
 
+# Format switching (ticket #2). The menu grew a `Format:` header and one
+# entry per `notes.format` value, with the selected note's own format
+# marked `[x]` -- so `context-menu-open` above is now also the "the
+# entries are there, and Second root note is todotxt" picture, and its
+# golden moved for that reason and no other.
+#
+# This one is the marker *following the note* rather than being a
+# constant: same right-click, one format action, then the same
+# right-click again. The reopened menu reads `[x] plain`, and the body
+# pane behind it has dropped from the todo.txt structural view to raw
+# source -- the same buffer, drawn by the plain path, which is the whole
+# of what switching a format does. A marker hardcoded to the fixture's
+# format renders `[x] todotxt` here and fails on sight.
+#
+# Two right-clicks rather than one: the second is what re-opens the menu
+# after `set-format-plain` closed nothing (a scripted action never went
+# through the menu at all) but *did* change what the menu should say.
+context-menu-format-switched	right-click:120:35,set-format-plain,right-click:120:35
+
+# The switch with no menu in front of it, so the golden is nothing but
+# the rendering change: `Welcome` is seeded as markdown with the body
+# `Start here.`, and as todo.txt that same line becomes an unfinished
+# task with an ASCII `[ ]` checkbox in front of it. `body_text` is
+# asserted unchanged in the expectations, which is the claim that this
+# feature switches how a body is *read* and never rewrites it.
+format-switched-to-todotxt	set-format-todotxt
+
+# The rich-text round trip, which is the decision in `#set_selected_format!`
+# made visible: `Another one` (row 4) is the richtext fixture, whose four
+# coloured/bold/italic runs live in `rich_spans` as offsets over its
+# body. Switched to plain -- where nothing draws spans -- and straight
+# back, and the runs are still there.
+#
+# That is only true because the switch deliberately leaves the column
+# alone in both directions. An implementation that cleared `rich_spans`
+# on the way out (the tempting "it isn't a richtext note any more") would
+# render this frame in flat dark grey with every span silently gone, and
+# would look completely correct in isolation.
+format-richtext-round-trip	expand-all,down,down,down,down,set-format-plain,set-format-richtext
+
 # Settings/fonts (this session). "settings" opens the panel at its fixed
 # spot inside the tree pane; "font-increase"/"font-decrease" are also
 # directly scriptable, same "no back door" reasoning as every other

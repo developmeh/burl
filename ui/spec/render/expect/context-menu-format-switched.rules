@@ -1,0 +1,24 @@
+# The right-click menu reopened on a note whose format was just changed
+# (ticket #2). Two independent claims, neither of which the golden makes
+# on its own:
+#
+#   `format plain`   -- the model really switched. A menu that drew a
+#                       different marker without writing the column, or
+#                       wrote the column without the body pane noticing,
+#                       both render a plausible frame and fail here.
+#   `body_text ...`  -- and nothing rewrote the note. The todo.txt source
+#                       is byte-identical to what todotxt-view.rules
+#                       asserts for the same note, which is the whole
+#                       point: a format is how a body is read.
+rows 2
+selected 1
+mode ContextMenu
+format plain
+row 1 title Second root note
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The fixture's attachments, asserted here for the same reason
+# todotxt-view.rules asserts them: this is the note demo_seed.cr hangs
+# them on, and a fixture that silently stopped being attached should
+# fail more than one scenario.
+attachments outline.md (1.2 KB), talk.pdf (link)

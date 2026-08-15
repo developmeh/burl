@@ -149,6 +149,10 @@ class Manifest
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
+  # Which `notes.format` the body pane drew under (ticket #2). Empty for
+  # a manifest that predates format switching, and for any frame with no
+  # note selected -- which is what those frames meant.
+  getter format : String
   # The footer bar's three text zones, as drawn. Empty strings for a
   # manifest that predates the footer, which is what those frames meant.
   getter footer_file : String
@@ -193,6 +197,7 @@ class Manifest
     # Older manifests predate this field; a missing one reads as "no
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
+    @format = j["format"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
@@ -556,6 +561,7 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   format todotxt
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
@@ -626,6 +632,21 @@ class Rules
         body_want = body_want.gsub("\\n", "\n")
         check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
           @manifest.body_text == body_want
+        end
+      when "format"
+        # The body pane's `notes.format` (ticket #2). One token, no
+        # spaces to worry about -- the four values are a closed set
+        # schema.sql's CHECK owns. `format none` spells "no note
+        # selected", the same convention `body_text` and `row N marker`
+        # use for their empty value.
+        #
+        # This is the assertion a golden cannot make on its own: a
+        # switched note is the same text in the same place drawn by a
+        # different renderer, so the pixels change but nothing about them
+        # says *which* format was asked for.
+        want_format = parts[1] == "none" ? "" : parts[1]
+        check "expected format #{want_format.inspect}, got #{@manifest.format.inspect}" do
+          @manifest.format == want_format
         end
       when "find_results"
         # The hit count, which is deliberately *not* the drawn-row count

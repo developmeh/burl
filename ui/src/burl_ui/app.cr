@@ -920,11 +920,24 @@ module Burl
         # `Notes#set_rich_spans` for why they are not one setter), but
         # one caller, with no path between them that can fail.
         #
-        # Skipped entirely for every other format: a plain or markdown
-        # note has no spans, and writing `"[]"` over its NULL would
-        # touch `updated_at` on every note the user so much as looked
-        # at, via schema.sql's `notes_set_updated_at` trigger.
-        @notes.set_rich_spans(id, RichText.serialize(@rich_spans)) if @body_format == "richtext"
+        # Skipped entirely for every other format *that has no spans*: a
+        # plain or markdown note has none, and writing `"[]"` over its
+        # NULL would touch `updated_at` on every note the user so much as
+        # looked at, via schema.sql's `notes_set_updated_at` trigger.
+        #
+        # The second half of that condition is ticket #2's:
+        # `#set_selected_format!` keeps a richtext note's spans when it is
+        # switched to another format, and `#update_edit_body` keeps
+        # re-mapping them through `#sync_rich_spans!`, which is not gated
+        # on the format either. Writing only under `"richtext"` would
+        # leave the *shifted* offsets in memory and the *original* ones
+        # on disk, so a note edited as markdown and switched back to
+        # richtext would come back styled over whatever words now sit at
+        # the old offsets -- the exact silent-corruption failure keeping
+        # the column was supposed to avoid. A note that has never been
+        # styled still writes nothing, which is what preserves the
+        # `updated_at` reasoning above.
+        @notes.set_rich_spans(id, RichText.serialize(@rich_spans)) if @body_format == "richtext" || !@rich_spans.empty?
         @body_autosaver.saved
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
@@ -1371,6 +1384,25 @@ module Burl
           "rich-italic"     => ->{ rich_apply_to_selection(italic: true) },
           "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
           "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
+
+          # Format switching (ticket #2). One entry per format for the
+          # same reason the four above are one per button: every entry
+          # here is zero-argument, so "make this note todo.txt" and
+          # "make this note plain" are two verbs, not one verb with a
+          # parameter. The names are `App.format_action`'s, which is what
+          # the right-click menu's entries build too, so the menu cannot
+          # name an action this table doesn't have.
+          #
+          # No keyboard bindings: the context menu is this feature's
+          # stated surface, and four more chords would need four free
+          # keys and a decision about what they mean while the caret is
+          # in the body. Being in this table is what makes adding one
+          # later a one-line change -- and what makes the switch
+          # scriptable, and therefore photographable, today.
+          "set-format-plain"    => ->{ set_selected_format!("plain") },
+          "set-format-markdown" => ->{ set_selected_format!("markdown") },
+          "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
+          "set-format-richtext" => ->{ set_selected_format!("richtext") },
 
           # The file browser's own verbs. Keyboard (arrows/Enter in
           # `update_file_browser`), the Nuklear buttons, and a scripted

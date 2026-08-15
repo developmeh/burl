@@ -232,6 +232,22 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
+            # Which of `notes.format`'s four values the body pane is
+            # drawing under (ticket #2). `@body_format`, which is what
+            # `#draw_body_pane` actually branches on -- not the selected
+            # row's column, which is the same thing for all but the
+            # length of a flush and is therefore the wrong one to
+            # photograph.
+            #
+            # Worth a field of its own for the reason `body_text` is:
+            # a format switch rewrites no text and moves no row, so the
+            # *only* thing a golden can see is that the same body is now
+            # drawn with checkboxes instead of headings -- and a rule
+            # that can say "and the model agrees it is todotxt now" is
+            # what separates that from a renderer that changed its mind.
+            # Empty string when no note is selected, rather than omitted,
+            # so a rule naming it in the empty state fails on the value.
+            j.field "format", @body_format || ""
             # The rename field's model-side state. Both fields matter and
             # neither is visible to a golden with any confidence:
             # `rename_text` is what will be committed on Enter (the row's

@@ -1,0 +1,15 @@
+# The richtext fixture switched to plain and back (ticket #2).
+#
+# The claim is the golden's: `Another one`'s bold/italic/red/blue runs
+# are still drawn after the round trip, because `#set_selected_format!`
+# leaves `rich_spans` alone in both directions. Clearing it on the way
+# out renders this same text in flat dark grey and passes every rule
+# below, which is why the image is the assertion and these are only the
+# scaffolding for it.
+rows 6
+selected 4
+mode Tree
+format richtext
+row 4 title Another one
+row 4 depth 2
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

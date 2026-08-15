@@ -83,6 +83,38 @@ module Burl
         {label: "Delete", action: "delete"},
       ]
 
+      # `notes.format`'s four values (ticket #2), in the order they are
+      # offered. schema.sql's `CHECK (format IN (...))` is the authority
+      # on the *set* -- `Notes#set_format` deliberately does no
+      # validation of its own for exactly that reason -- and this list is
+      # only an order to show them in, which is a UI decision.
+      #
+      # Four flat entries rather than a nested submenu: nuklear's
+      # `nk_menu_*` family would be a new binding for a menu that is
+      # itself four rows tall, and the submenu would hide the one thing
+      # this feature exists to show (which format a note is in) behind a
+      # hover. A cycling "Format: markdown >" entry was the other
+      # candidate and loses the same way -- it shows the current value
+      # but never the choices, so switching to `todotxt` from `plain`
+      # means clicking a menu entry twice and reading it in between.
+      CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext"]
+
+      # The header those four sit under, drawn with `nk_label` -- not a
+      # button, so nuklear will not hover or click it, which is what a
+      # section header should do. Without it, `[ ] plain` sitting
+      # directly under `Delete` reads as a fifth verb.
+      CONTEXT_MENU_FORMAT_HEADER = "Format:"
+
+      # How the note's current format is marked. ASCII, and deliberately
+      # the same `[x]`/`[ ]` pair the todo.txt structural view already
+      # draws (`app_structured_view.cr`): nuklear measures and rasterises
+      # this menu through raylib's *default* font (see `#nuklear_ctx`),
+      # which is the same ~95-glyph ASCII set `Fonts.load` bakes, so a
+      # U+2713 checkmark or a bullet would draw as the atlas's fallback
+      # box. Checked by rendering, per HANDOFF.md's own note about it.
+      CONTEXT_MENU_FORMAT_ON  = "[x] "
+      CONTEXT_MENU_FORMAT_OFF = "[ ] "
+
       CONTEXT_MENU_WIDTH = 170
       # Row height, and the two numbers nuklear adds around each row --
       # `style.window.spacing.y` (4) per row, plus
@@ -161,8 +193,40 @@ module Burl
       # looks deliberate forever once a golden is recorded with it.
       private def context_menu_height : Int32
         CONTEXT_MENU_CHROME +
-          CONTEXT_MENU_ENTRIES.size * (CONTEXT_MENU_ROW_H + CONTEXT_MENU_SPACING) -
+          context_menu_rows * (CONTEXT_MENU_ROW_H + CONTEXT_MENU_SPACING) -
           CONTEXT_MENU_SPACING
+      end
+
+      # Every row `#update_context_menu` lays out, counted in one place
+      # rather than spelled as a number here: the four verbs, the
+      # `Format:` header, and one entry per format. `NK_WINDOW_NO_SCROLLBAR`
+      # means a window sized short of its contents silently clips the last
+      # rows instead of growing a scrollbar, so this count and that method
+      # have to agree -- and a header row that was easy to forget when the
+      # format entries landed is exactly what would have clipped
+      # `[ ] richtext` off the bottom.
+      private def context_menu_rows : Int32
+        CONTEXT_MENU_ENTRIES.size + 1 + CONTEXT_MENU_FORMATS.size
+      end
+
+      # The action name for "make the selected note `format`". One
+      # function rather than two spellings, so the entry the menu builds
+      # and the entry `#build_actions` registers cannot drift apart --
+      # and if they ever do, `#update_context_menu`'s existing
+      # `@actions[action]?` guard raises by name instead of silently
+      # doing nothing.
+      def self.format_action(format : String) : String
+        "set-format-#{format}"
+      end
+
+      # `[x] markdown` for the selected note's own format, `[ ] plain`
+      # for the rest. The marker is what makes this a *state* display and
+      # not just four buttons -- a menu that offered four formats without
+      # saying which one is live would leave the user's only way of
+      # finding out being to look at how the body pane renders.
+      def context_menu_format_label(format : String) : String
+        current = @tree.selected_row.try(&.item.format)
+        (format == current ? CONTEXT_MENU_FORMAT_ON : CONTEXT_MENU_FORMAT_OFF) + format
       end
 
       # One frame of the open menu: feed nuklear this frame's input,
@@ -200,6 +264,17 @@ module Burl
           CONTEXT_MENU_ENTRIES.each do |entry|
             clicked = entry[:action] if Nuklear.nk_button_label(ctx, entry[:label])
           end
+          # Ticket #2. The label is a plain `nk_label`, so nuklear never
+          # reports it hovered or clicked; the four below it are ordinary
+          # buttons dispatching through `@actions` like every other entry
+          # here, which is what makes them reachable from
+          # `BURL_UI_SCRIPT` and therefore photographable at all.
+          Nuklear.nk_label(ctx, CONTEXT_MENU_FORMAT_HEADER, Nuklear::TEXT_LEFT.value)
+          CONTEXT_MENU_FORMATS.each do |format|
+            if Nuklear.nk_button_label(ctx, context_menu_format_label(format))
+              clicked = App.format_action(format)
+            end
+          end
         end
         # Paired unconditionally, including when nk_begin returned false
         # -- nuklear's panel stack requires it (see burl_ui/nuklear.cr).
@@ -226,6 +301,86 @@ module Burl
         if Raylib::MouseButton::Left.pressed? && !Nuklear.nk_window_is_any_hovered(ctx)
           close_context_menu
         end
+      end
+
+      # Ticket #2: switch the selected note's format.
+      #
+      # The only caller is the four `"set-format-*"` entries in
+      # `#build_actions`, which the menu entries above and a scripted
+      # step both dispatch through -- this method is deliberately not
+      # called from the click handler directly, the same "no back door"
+      # rule every other entry in that table follows.
+      #
+      # Nothing here rewrites `body`. A format is how the same text is
+      # *interpreted* -- markdown source is legal todo.txt and legal
+      # plain text -- so switching is a change to one column and to
+      # nothing else, and switching back gets the note the user had.
+      # Anything that converted the text on the way (adding `- ` markers,
+      # stripping `#`) would make the round trip lossy and would be a
+      # much bigger promise than a menu entry should make.
+      def set_selected_format!(format : String) : Nil
+        return unless row = @tree.selected_row
+        id = row.item.id
+        # A no-op on the format the note already has, so clicking the
+        # `[x]` row costs nothing -- notably not an `updated_at` bump via
+        # schema.sql's `notes_set_updated_at`, which an unconditional
+        # UPDATE would hand every note whose menu was opened and closed.
+        return if row.item.format == format
+
+        # Land any unsaved body edits *before* the column changes, under
+        # the format they were typed in: `#flush_body!` decides what to
+        # write from `@body_format`, so flushing afterwards would apply
+        # the new format's rules to the old format's edit. Gated on
+        # `dirty?` rather than on the mode for the reason
+        # `#open_database!` had to be fixed to -- a flush that is not
+        # needed still rewrites `body`, re-derives its links and touches
+        # `updated_at`.
+        flush_body! if id == @body_note_id && @body_autosaver.dirty?
+
+        @notes.set_format(id, format)
+
+        # `rich_spans` is deliberately left exactly as it is, in both
+        # directions, and this is the decision this feature had to make
+        # rather than fall into:
+        #
+        #   richtext -> anything else keeps the column. Spans are
+        #   character offsets over `body`, and `body` is not being
+        #   rewritten, so the styling still describes this note exactly
+        #   -- it is simply not being drawn. Clearing it would make
+        #   "switch to plain to see the raw text, switch back" an
+        #   unrecoverable loss of every bold run the user made, with no
+        #   warning and no undo (format changes are not on
+        #   `EditController`'s stack). Keeping it makes the switch
+        #   reversible, which is the only honest behaviour for a control
+        #   that looks like a toggle.
+        #
+        #   anything else -> richtext gets whatever the column already
+        #   held: NULL for every note that has never been styled, which
+        #   `RichText.parse` already reads as "no styling", and its own
+        #   previous runs for a note coming back. So switching to
+        #   richtext never invents formatting either.
+        #
+        # `#flush_body!` is what keeps that true rather than merely
+        # tidy while the styling is dormant -- see the note there. So
+        # there is deliberately no `Notes#set_rich_spans` call anywhere
+        # in this method, in either direction.
+
+        # `Note` is an immutable struct and the tree holds a snapshot of
+        # them, so the row this method was handed still says the old
+        # format -- and the next open of this menu reads its marker from
+        # exactly that row. Same re-snapshot `#flush_body!` does after a
+        # body write, and for the same reason.
+        @tree.replace_items(@notes.all)
+        # `#sync_body_to_selection!` will not fix `@body_format` for us:
+        # it returns early when the selected id has not changed, which is
+        # exactly this case. The body pane reads `@body_format` (not the
+        # row) to decide how to draw, deliberately, so this is the one
+        # piece of state a format switch has to correct by hand.
+        @body_format = format if id == @body_note_id
+        # The `.burl` on disk now disagrees with SQLite about this note,
+        # same as every other structural edit -- announce it to the
+        # tail autosaver rather than waiting for the next body edit.
+        @tail_autosaver.edited
       end
 
       # No flush, no save, nothing else: this menu never touches body or
