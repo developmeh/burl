@@ -19,8 +19,23 @@ Use the `hut` CLI — it is on `PATH` and already authenticated:
 Conventions:
 
 - One ticket per landable unit of work.
-- Close the ticket in the commit that lands it; name the ticket number in
-  the commit message.
+- **Close the ticket with a commit trailer, not by hand.** sourcehut
+  reads four keys — `References`, `Implements`, `Fixes`, `Closes` — and
+  the value must be the **full ticket URL**; a `#17` shorthand is
+  silently ignored, which looks exactly like the feature not working:
+
+      Implements: https://todo.sr.ht/~ninjapanzer/burl/17
+
+  It fires on **push**, and the person pushing needs triage access on the
+  tracker (for this repo, its owner). That timing is what makes it fit
+  the worktree/agent workflow: an agent commits in its own worktree and
+  never pushes, so a trailer it writes only takes effect when a verified
+  merge actually reaches `master`. Still name the ticket in the message
+  prose too — the trailer is for the tracker, the prose is for whoever
+  reads `git log` without one.
+  `hut todo ticket update-status` stays for the cases a commit cannot
+  express: won't-fix, duplicates, and closing something a *previous*
+  commit already landed.
 - File a ticket for anything found-but-not-fixed rather than leaving it in
   a comment or a handoff paragraph.
 - Do **not** file tickets for work that is deliberately out of scope — an
