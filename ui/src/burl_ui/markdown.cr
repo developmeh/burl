@@ -17,15 +17,63 @@ module Burl
     # This module's only dependency is `cmark` — no raylib, no raylib-cr, no
     # GPU, no display — so `ui/spec/markdown_spec.cr` runs under a bare
     # `crystal spec`. That is a deliberate constraint, not an accident: the
-    # renderer that will consume this (D8) is the part that needs pixels,
-    # and keeping the parse/inspect half separable means the AST logic stays
-    # testable without any of that. Keep it that way — anything here that
-    # starts wanting a font metric or a colour belongs in the renderer.
+    # renderer that consumes this is the part that needs pixels, and keeping
+    # the parse/inspect half separable means the AST logic stays testable
+    # without any of that. Keep it that way — anything here that starts
+    # wanting a font metric or a colour belongs in the renderer.
     #
-    # The `Cmark::Node` values handed back are thin wrappers over C pointers
-    # owned by the document node `parse` returns. Keep that document alive
-    # for as long as any node reached through it is in use; dropping it frees
-    # the whole tree.
+    # ## No cmark memory outlives `.parse` — ticket #37
+    #
+    # `.parse` hands back a `Burl::UI::Markdown::Node`: an ordinary Crystal
+    # object tree holding Crystal `String`s, with **no pointer into cmark's
+    # heap anywhere in it**. The C AST is built, copied, and freed inside
+    # one method, under an `ensure`.
+    #
+    # That shape is a bug fix, not a preference. It used to hand back
+    # `Cmark::Node`, the shard's thin wrapper over a `cmark_node*`, and the
+    # shard decides whether a wrapper owns its node by *dereferencing it*:
+    #
+    #     def finalize
+    #       if LibCmark.cmark_node_parent(@node_p).null?   # <- the deref
+    #         ... cmark_node_free(@node_p) ...
+    #
+    # A document wrapper owns the whole tree and frees all of it. Every
+    # *child* wrapper — everything `Cmark::Node#children` and
+    # `Cmark::EventIterator` hand back — is a separate Crystal object with
+    # its own finalizer over a pointer it does not own. Boehm's finalizers
+    # are **unordered**, so when a walk's wrappers all become garbage
+    # together the document's finalizer can run first, `cmark_node_free` the
+    # tree, and leave every child finalizer still queued over freed memory.
+    # The next one to run reads it. That is ticket #37: an intermittent
+    # `Invalid memory access (signal 11)` inside `GC_invoke_finalizers`,
+    # with a large note open.
+    #
+    # Two things that look like they would fix it and do not:
+    #
+    # - **Keeping the document alive across the walk.** The old
+    #   `App#markdown_lines` did exactly that (a `raise if
+    #   document.type.none?` after the last use) and it was necessary for a
+    #   *different* bug — the tree really was being freed mid-walk. It does
+    #   nothing here, because this fires *after* the walk, whenever the
+    #   collector gets round to the wrappers the walk produced.
+    # - **Not letting a `Cmark::Node` escape the walk.** Also already true,
+    #   here and in `backend/src/burl/html_export.cr`. It bounds *where* the
+    #   wrappers can be used, not *when* they are collected; at the end of
+    #   the walk the document and its children become unreachable in the
+    #   same instant, which is precisely the unordered case.
+    #
+    # What does fix it is never constructing the wrapper: the parse below
+    # goes at `Cmark::LibCmark` — the shard's own public bindings — so not
+    # one `Cmark::Node` is created, not one finalizer is registered, and the
+    # tree's lifetime is a lexical `begin`/`ensure` instead of a collector's
+    # decision. It also frees a 60 KB note's C-side AST at the end of the
+    # parse rather than at the next collection.
+    #
+    # The cost is that `.parse` no longer routes through
+    # `Cmark.parse_document`, so the twenty lines below duplicate its parser
+    # setup. That is deliberate and is the *whole* extent of the coupling —
+    # nothing in the vendored shard is patched, and everything called here
+    # is public API.
     module Markdown
       # Every GFM extension. burl renders whole note bodies, not user-
       # supplied HTML from the internet, so there is no reason to enable
@@ -33,23 +81,174 @@ module Burl
       # table.
       EXTENSIONS = Cmark::Extension::All
 
+      # One node of a parsed document, owned by burl.
+      #
+      # The enums are `Cmark`'s (`Cmark::NodeType`, `Cmark::ListType`)
+      # because they are plain integers with good predicate names — nothing
+      # in them points at anything. Everything else is a Crystal `String`
+      # copied out of cmark before the tree was freed.
+      #
+      # Fields that do not apply to a node's type hold their zero value, the
+      # same convention cmark's own accessors use: a paragraph's
+      # `heading_level` is 0, a text node's `children` is empty. `Markdown`'s
+      # module-level predicates are what a caller should reach for instead of
+      # reading those directly — `heading_level` next door returns nil rather
+      # than 0 for a non-heading, for exactly that reason.
+      class Node
+        getter type : Cmark::NodeType
+        getter literal : String
+        getter heading_level : Int32
+        getter list_type : Cmark::ListType
+        getter list_start : Int32
+        getter fence_info : String
+        getter? tasklist_item : Bool
+        getter? tasklist_item_checked : Bool
+        getter children : Array(Node)
+
+        def initialize(@type : Cmark::NodeType,
+                       @literal : String,
+                       @heading_level : Int32,
+                       @list_type : Cmark::ListType,
+                       @list_start : Int32,
+                       @fence_info : String,
+                       @tasklist_item : Bool,
+                       @tasklist_item_checked : Bool,
+                       @children : Array(Node))
+        end
+      end
+
+      # Shared by every leaf, because a note body is mostly leaves and a
+      # fresh empty `Array` each would be thousands of allocations per
+      # parse. Never mutated — `Node#children` is read-only by construction,
+      # there is no API here that appends to one.
+      private EMPTY_CHILDREN = [] of Node
+
       # Parses `source` as GitHub Flavored Markdown, returning the root
       # document node.
-      def self.parse(source : String) : Cmark::Node
-        Cmark.parse_document(source, Cmark::Option::None, EXTENSIONS)
+      #
+      # The C tree exists only for the duration of this call; see the module
+      # comment for why that is load-bearing rather than tidy.
+      def self.parse(source : String) : Node
+        root = parse_to_c(source)
+        begin
+          snapshot(root)
+        ensure
+          Cmark::LibCmark.cmark_node_free(root)
+        end
+      end
+
+      # `Cmark.parse_document`'s body, inlined so the `cmark_node*` stays a
+      # raw pointer instead of becoming a finalizable `Cmark::Node`.
+      private def self.parse_to_c(source : String) : Cmark::LibCmark::CmarkNode*
+        allocator = Cmark::LibCmark.cmark_get_default_mem_allocator
+        parser = Cmark::LibCmark.cmark_parser_new_with_mem(Cmark::Option::None.value, allocator)
+        raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
+        begin
+          EXTENSIONS.each do |extension|
+            name = extension.to_s.downcase
+            extension_p = Cmark::LibCmark.cmark_find_syntax_extension(name)
+            raise Cmark::Error.new("Invalid syntax extension `#{name}`.") if extension_p.null?
+            if Cmark::LibCmark.cmark_parser_attach_syntax_extension(parser, extension_p).zero?
+              raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
+            end
+          end
+          Cmark::LibCmark.cmark_parser_feed(parser, source, LibC::SizeT.new(source.bytesize))
+          root = Cmark::LibCmark.cmark_parser_finish(parser)
+          raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
+          root
+        ensure
+          # Freeing the parser does not free the document it produced;
+          # `cmark_parser_finish` hands ownership of that to the caller.
+          Cmark::LibCmark.cmark_parser_free(parser)
+        end
+      end
+
+      # One C node and everything under it, copied into burl's own tree.
+      #
+      # Recursive over *nesting depth*, not node count — a note body would
+      # have to nest thousands of block quotes deep to trouble the stack,
+      # and the renderer that consumes this recurses over the same shape.
+      #
+      # Only the accessors a node's type can answer are called: cmark
+      # returns a benign zero for the rest, but this is once per node on a
+      # tree with tens of thousands of them, and `cmark_node_get_fence_info`
+      # in particular returns NULL off a non-code-block.
+      private def self.snapshot(p : Cmark::LibCmark::CmarkNode*) : Node
+        children = EMPTY_CHILDREN
+        child_p = Cmark::LibCmark.cmark_node_first_child(p)
+        until child_p.null?
+          children = [] of Node if children.same?(EMPTY_CHILDREN)
+          children << snapshot(child_p)
+          child_p = Cmark::LibCmark.cmark_node_next(child_p)
+        end
+
+        type = node_type(p)
+        literal = ""
+        heading_level = 0
+        list_type = Cmark::ListType::None
+        list_start = 0
+        fence_info = ""
+        tasklist_item = false
+        tasklist_item_checked = false
+
+        case type
+        when .heading?
+          heading_level = Cmark::LibCmark.cmark_node_get_heading_level(p).to_i
+        when .list?
+          list_type = Cmark::ListType.new(Cmark::LibCmark.cmark_node_get_list_type(p).value)
+          list_start = Cmark::LibCmark.cmark_node_get_list_start(p).to_i
+        when .item?
+          # A tasklist item is an ordinary `Item` carrying the tasklist
+          # syntax extension — GFM adds no node type for it.
+          extension_p = Cmark::LibCmark.cmark_node_get_syntax_extension(p)
+          tasklist_item = !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
+          if tasklist_item
+            tasklist_item_checked =
+              Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+          end
+        when .code_block?
+          literal = literal_of(p)
+          info_p = Cmark::LibCmark.cmark_node_get_fence_info(p)
+          fence_info = info_p.null? ? "" : String.new(info_p)
+        when .text?, .code?, .html_block?, .html_inline?
+          literal = literal_of(p)
+        end
+
+        Node.new(type, literal, heading_level, list_type, list_start,
+          fence_info, tasklist_item, tasklist_item_checked, children)
+      end
+
+      private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String
+        result = Cmark::LibCmark.cmark_node_get_literal(p)
+        result.null? ? "" : String.new(result)
+      end
+
+      # `Cmark::Node#type`'s logic, which is not a plain enum cast: the GFM
+      # extension types are registered at runtime, so their C values are not
+      # the constants `Cmark::NodeType` holds and have to be recovered from
+      # cmark's own type *string*. `table_header` is cmark's name for what
+      # the enum calls `TableRow`.
+      private def self.node_type(p : Cmark::LibCmark::CmarkNode*) : Cmark::NodeType
+        value = Cmark::LibCmark.cmark_node_get_type(p).value
+        if type = Cmark::NodeType.from_value?(value)
+          return type
+        end
+        name = String.new(Cmark::LibCmark.cmark_node_get_type_string(p))
+        name = "table_row" if name == "table_header"
+        Cmark::NodeType.parse?(name) || Cmark::NodeType::None
       end
 
       # The top-level block nodes of a parsed document, in document order —
       # the list a renderer walks to lay a note body out.
-      def self.blocks(node : Cmark::Node) : Array(Cmark::Node)
+      def self.blocks(node : Node) : Array(Node)
         node.children
       end
 
-      def self.document?(node : Cmark::Node) : Bool
+      def self.document?(node : Node) : Bool
         node.type.document?
       end
 
-      def self.heading?(node : Cmark::Node) : Bool
+      def self.heading?(node : Node) : Bool
         node.type.heading?
       end
 
@@ -57,53 +256,53 @@ module Burl
       # cmark reports 0 rather than raising for a non-heading, which is
       # exactly the kind of in-band sentinel that reads as a real level at
       # the call site; nil forces the caller to say what it means.
-      def self.heading_level(node : Cmark::Node) : Int32?
+      def self.heading_level(node : Node) : Int32?
         return nil unless heading?(node)
         node.heading_level
       end
 
       # A list container (`Item` children hang off this, not off the
       # paragraph).
-      def self.list?(node : Cmark::Node) : Bool
+      def self.list?(node : Node) : Bool
         node.type.list?
       end
 
-      def self.list_item?(node : Cmark::Node) : Bool
+      def self.list_item?(node : Node) : Bool
         node.type.item?
       end
 
       # True for a bulleted list; false for an ordered one *and* for
       # anything that is not a list at all, so pair it with `list?`.
-      def self.bullet_list?(node : Cmark::Node) : Bool
+      def self.bullet_list?(node : Node) : Bool
         list?(node) && node.list_type.bullet?
       end
 
-      def self.ordered_list?(node : Cmark::Node) : Bool
+      def self.ordered_list?(node : Node) : Bool
         list?(node) && node.list_type.ordered?
       end
 
       # `*one asterisk*` — italic. cmark calls it "emph"; the predicate is
       # named for what a reader of burl's renderer will be looking for.
-      def self.emphasis?(node : Cmark::Node) : Bool
+      def self.emphasis?(node : Node) : Bool
         node.type.emph?
       end
 
       # `**two asterisks**` — bold.
-      def self.strong?(node : Cmark::Node) : Bool
+      def self.strong?(node : Node) : Bool
         node.type.strong?
       end
 
       # A fenced or indented code block (a whole block), as opposed to
       # `inline_code?`'s `` `backticks` `` inside a paragraph.
-      def self.code_block?(node : Cmark::Node) : Bool
+      def self.code_block?(node : Node) : Bool
         node.type.code_block?
       end
 
-      def self.inline_code?(node : Cmark::Node) : Bool
+      def self.inline_code?(node : Node) : Bool
         node.type.code?
       end
 
-      def self.paragraph?(node : Cmark::Node) : Bool
+      def self.paragraph?(node : Node) : Bool
         node.type.paragraph?
       end
 
@@ -112,7 +311,7 @@ module Burl
       # indented block. cmark keeps the whole info string, which may carry
       # more than the language (```` ```crystal linenos ````), so take the
       # first word — that is the part every highlighter agrees on.
-      def self.code_language(node : Cmark::Node) : String?
+      def self.code_language(node : Node) : String?
         return nil unless code_block?(node)
         info = node.fence_info.strip
         return nil if info.empty?
@@ -121,7 +320,7 @@ module Burl
 
       # The plain text of `node` and everything under it, markup stripped.
       #
-      # Walked by hand rather than via `Cmark::Node#render_plaintext`: that
+      # Walked by hand rather than via cmark's own plaintext renderer: that
       # goes back through the C renderer, which hard-wraps at a column width
       # and re-emits list bullets and code fences — a *rendering* of the
       # node as text, not the node's text. This is what a caller asking
@@ -130,23 +329,20 @@ module Burl
       # Softbreaks (a single newline inside a paragraph) become a space,
       # linebreaks (an explicit hard break) a newline, matching how the
       # source would read aloud.
-      def self.text(node : Cmark::Node) : String
-        String.build do |io|
-          Cmark::EventIterator.new(node).each do |event|
-            next unless event.enter?
-            current = event.node
-            case
-            when current.type.text?, current.type.code?
-              io << current.literal
-            when current.type.code_block?
-              io << current.literal
-            when current.type.softbreak?
-              io << ' '
-            when current.type.linebreak?
-              io << '\n'
-            end
-          end
+      def self.text(node : Node) : String
+        String.build { |io| append_text(io, node) }
+      end
+
+      private def self.append_text(io : IO, node : Node) : Nil
+        case node.type
+        when .text?, .code?, .code_block?
+          io << node.literal
+        when .softbreak?
+          io << ' '
+        when .linebreak?
+          io << '\n'
         end
+        node.children.each { |child| append_text(io, child) }
       end
     end
   end
