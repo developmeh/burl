@@ -185,6 +185,16 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The wikilink dropdown's model side (ticket #41): whether it owns the
+  # frame's keys, the query its rows were computed from (which the
+  # debounce lets lag what has been typed, and is therefore the honest
+  # thing to assert), which row is highlighted, and the rows themselves.
+  # A manifest that predates the picker reads as "closed, nothing", which
+  # is what those frames meant.
+  getter link_picker_open : Bool
+  getter link_picker_query : String
+  getter link_picker_selected : Int32
+  getter link_picker_rows : Array(String)
   # The rename field's model side: what it holds, and whether all of it
   # is still selected. Empty/false for a manifest that predates
   # double-click rename, and for every frame not in `Mode::Rename`.
@@ -221,6 +231,11 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    picker = j["link_picker"]?
+    @link_picker_open = picker.try(&.["open"].as_bool) || false
+    @link_picker_query = picker.try(&.["query"].as_s) || ""
+    @link_picker_selected = picker.try(&.["selected"].as_i) || 0
+    @link_picker_rows = picker.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
@@ -617,6 +632,10 @@ class Rules
   #   find_query one
   #   find_scope .re
   #   find_results 2
+  #   link_picker_open true
+  #   link_picker_query note
+  #   link_picker_selected 0
+  #   link_picker_rows A nested note - Welcome / Examples, Create note "note"
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -749,6 +768,44 @@ class Rules
         got = parts[0] == "find_query" ? @manifest.find_query : @manifest.find_scope
         check "#{parts[0]}: expected #{find_want.inspect}, got #{got.inspect}" do
           got == find_want
+        end
+      when "link_picker_open"
+        # The wikilink dropdown (ticket #41). Worth its own rule because
+        # this surface has no column of its own: its rows are not in
+        # `rows` (they are not outline rows), so without these four the
+        # *only* thing asserting that a dropdown appeared at all would be
+        # the golden.
+        picker_flag = parts[1] == "true"
+        check "expected link_picker_open #{picker_flag}, got #{@manifest.link_picker_open}" do
+          @manifest.link_picker_open == picker_flag
+        end
+      when "link_picker_query"
+        # What the *results* were computed from, which the 120ms debounce
+        # is allowed to leave one keystroke behind what has been typed --
+        # so this is the assertion that the query actually ran, not merely
+        # that characters arrived.
+        picker_want = line.split(' ', 2)[1]? || ""
+        picker_want = "" if picker_want == "none"
+        check "expected link_picker_query #{picker_want.inspect}, got #{@manifest.link_picker_query.inspect}" do
+          @manifest.link_picker_query == picker_want
+        end
+      when "link_picker_selected"
+        picker_index = parts[1].to_i
+        check "expected link_picker_selected #{picker_index}, got #{@manifest.link_picker_selected}" do
+          @manifest.link_picker_selected == picker_index
+        end
+      when "link_picker_rows"
+        # Comma-separated, in drawn order, each `Title - tree / path` for
+        # a candidate that has ancestors and bare for one that does not.
+        # The path half is the whole disambiguation story -- two notes
+        # called "Notes" differ *only* there -- and `Create note "X"` is
+        # the create-on-miss row, which is the one row here that is an
+        # offer rather than a match.
+        picker_rows_want = line.split(' ', 2)[1]? || ""
+        picker_rows_want = "" if picker_rows_want == "none"
+        expected_picker = picker_rows_want.split(',').map(&.strip).reject(&.empty?)
+        check "expected link picker rows #{expected_picker.inspect}, got #{@manifest.link_picker_rows.inspect}" do
+          @manifest.link_picker_rows == expected_picker
         end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings

@@ -1,0 +1,30 @@
+# Down, then Enter: the half-typed `[[note` is replaced by a whole link
+# bound to `Second root note`'s stable id.
+#
+# This is the assertion the ticket is actually about. `0de0...0006` is
+# the demo seed's hand-written id for note 6 (see `DEMO_STABLE_IDS`), and
+# nothing in the app types it -- the dropdown is the only thing that can
+# produce a correct one, which is why #41 is a prerequisite for #43
+# rather than polish on top of it.
+mode EditBody
+body_text see [[Second root note::0de00000000000000000000000000006]]Start here.
+
+# ...and the editor now reports it as a link, which is the round trip:
+# `WikiLinks` reads back what the picker wrote.
+#
+# Three times, not once, and that is a fact about the bound form rather
+# than a duplicate: a link recorded once per visual row it occupies, and
+# `[[Second root note::0de0...0006]]` is 51 characters, which wraps
+# across three rows of a pane this wide. It is also the clearest possible
+# argument for the id being elided in the editor -- which is #43's
+# follow-up, not this ticket's.
+body_links Second root note, Second root note, Second root note
+
+# Closed on accept, with nothing left to offer.
+link_picker_open false
+link_picker_query none
+link_picker_rows none
+
+footer_chip src
+rows 6
+selected 0

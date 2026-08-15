@@ -222,6 +222,37 @@ module Burl
                 j.field "error", @find_results.error
               end
             end
+            # The wikilink dropdown's model-side ground truth (ticket
+            # #41), on exactly the contract the `find` object above
+            # keeps, and needed more than that one is: this surface has
+            # no column of its own, so its rows are *not* in
+            # `@drawn_rows` -- the row rules cannot see it at all, and
+            # without this a golden would be the only thing asserting
+            # that a dropdown appeared, let alone which notes it offered.
+            #
+            # `query` is what the results were computed from rather than
+            # what has been typed, which is the distinction the debounce
+            # creates and therefore the one worth photographing.
+            #
+            # Row text is joined with `Find::SEPARATOR` (` - `) when a
+            # candidate has a tree path, because the path is the whole
+            # disambiguation story: two notes called "Notes" produce two
+            # rows that differ only there, and a rule that could not see
+            # it could not tell the feature was working.
+            j.field "link_picker" do
+              j.object do
+                j.field "open", link_picker_open?
+                j.field "query", @link_picker_query
+                j.field "selected", @link_picker_selected
+                j.field "rows" do
+                  j.array do
+                    @link_picker_results.rows.each do |row|
+                      j.string(row.detail.empty? ? row.text : "#{row.text}#{Find::SEPARATOR}#{row.detail}")
+                    end
+                  end
+                end
+              end
+            end
             # The system menu's rows, as it is currently open, in drawn
             # order -- empty when it is closed, which is every frame
             # outside `Mode::FileMenu`.

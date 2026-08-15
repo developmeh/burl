@@ -114,6 +114,12 @@ module Burl
         # pixels can be rather than an approximate one.
         Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
         draw_body_pane
+        # Inside the same scissor, and after the text it floats over
+        # (ticket #41). The scissor rectangle *is* the "body" region
+        # `app_manifest.cr` declares, so a dropdown anchored near the
+        # pane's edge is clipped rather than becoming ink outside a
+        # declared region -- which fails every render scenario at once.
+        draw_link_picker
         Raylib.end_scissor_mode
 
         # The third column, after the body pane it now bounds and before

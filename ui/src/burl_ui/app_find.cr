@@ -188,10 +188,62 @@ module Burl
       end
 
       private def move_find_selection(delta : Int32) : Nil
-        count = @find_results.hits.size
-        return if count.zero?
-        @find_selected = (@find_selected + delta).clamp(0, count - 1)
+        return if @find_results.hits.empty?
+        @find_selected = stepped_selection(@find_selected, delta, @find_results.hits.size)
         sync_find_selection!
+      end
+
+      # --- shared with the wikilink dropdown ---------------------------
+      #
+      # Ticket #41's picker is structurally this panel anchored to the
+      # caret rather than to the outline column's edge, and these two
+      # methods are the part that is genuinely the same rather than
+      # merely similar. They live here, in the file that had them first,
+      # because moving them somewhere neutral would leave `app_find.cr`
+      # reaching for a "shared list utilities" module that exists for two
+      # callers -- and because the *reason* they are shared is that the
+      # dropdown is a find panel, which is a fact about this file.
+      #
+      # What deliberately is not shared: what a row *says* and what
+      # selecting one *does*. A find hit reveals a note in the tree; a
+      # picker row rewrites the text under the caret. Extracting those
+      # into a common shape would have meant a callback per difference
+      # and no code saved.
+
+      # Clamping a selection step, so a list that cannot move past its
+      # ends does not have to say so twice. Deliberately not "wrap": Down
+      # at the bottom of a search result list should stay put, which is
+      # what every result list in this app does and the opposite of what
+      # the *chips* do (`Find.next_scope` wraps, because a cycling chip
+      # has no ends).
+      def stepped_selection(selected : Int32, delta : Int32, count : Int32) : Int32
+        return selected if count.zero?
+        (selected + delta).clamp(0, count - 1)
+      end
+
+      # The virtualised window of a scrolling row list: update the
+      # scrollbar for this frame's row count, keep row `keep` on screen,
+      # and yield every row that is actually visible with its index and
+      # its y.
+      #
+      # Generic over the row type on purpose -- `Find::Row` and
+      # `LinkPicker::Row` have different fields and neither should grow
+      # the other's. What is identical, and is the part worth having in
+      # one place, is the arithmetic: `update` before anything reads
+      # `offset` (a resize or an edit can have changed the row count
+      # since last frame), `ensure_visible` on the *selection* rather
+      # than on the top (which is what makes Down past the bottom edge
+      # work at all), and the half-open `offset ... offset + visible`
+      # window that decides which rows are drawn.
+      def each_visible_list_row(rows : Array(T), scroll : RaylibWidgets::Scrollbar,
+                                top : Int32, visible : Int32, keep : Int32?,
+                                & : T, Int32, Int32 -> Nil) : Nil forall T
+        scroll.update(rows.size, visible)
+        scroll.ensure_visible(keep) if keep
+        rows.each_with_index do |row, i|
+          next if i < scroll.offset || i >= scroll.offset + visible
+          yield row, i, (i - scroll.offset) * ROW_HEIGHT + top
+        end
       end
 
       # One typed character reaching the query -- called from
@@ -470,18 +522,13 @@ module Burl
           return
         end
 
-        visible = find_visible_rows
-        @find_scroll.update(rows.size, visible)
         # Follows the *selection*, not the caret: keeping the highlighted
         # result on screen is what makes Down past the bottom edge work
         # at all, and it is the same call the tree's own draw loop makes.
-        if selected_row = rows.index { |r| r.hit_index == @find_selected }
-          @find_scroll.ensure_visible(selected_row)
-        end
-
-        rows.each_with_index do |row, i|
-          next if i < @find_scroll.offset || i >= @find_scroll.offset + visible
-          y = (i - @find_scroll.offset) * ROW_HEIGHT + find_list_top
+        # `#each_visible_list_row` is the shared half (see its comment);
+        # everything inside the block is what a *find* row looks like.
+        keep = rows.index { |r| r.hit_index == @find_selected }
+        each_visible_list_row(rows, @find_scroll, find_list_top, find_visible_rows, keep) do |row, _i, y|
           unless index = row.hit_index
             # A section header, in the app's fixed chrome size rather
             # than the document font: it is a label about the list, not
