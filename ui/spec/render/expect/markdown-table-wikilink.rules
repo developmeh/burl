@@ -1,0 +1,36 @@
+# A `[[wikilink]]` inside a table cell, still a link (ticket #84).
+#
+# This is the scenario the layout model was chosen for. `StyledSpan`
+# gained an `x` rather than tables gaining a line kind of their own
+# precisely so that `#place_structured` stays one loop: a cell's spans
+# are placed by the same pen advance that places a word in a paragraph,
+# so the pixels the glyphs went to and the pixels
+# `#structured_link_at` resolves a click against cannot disagree. The
+# two rules below are that claim, from both ends.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text | Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n
+
+# Recorded twice because the link wraps inside its column -- one entry
+# per row it occupies, the convention `body_links`' own comment in
+# rules.cr describes. That it wraps at all is the second half of the
+# fixture: the column is narrower than `[[Getting started]]`, so this
+# also covers a cell being wrapped to its *column* width rather than
+# the pane's.
+body_links Getting started, Getting started
+
+# ...and drawn where it is recorded. (420, 60) is in the middle of
+# `started]]` on the link's second row -- inside column 0, well left of
+# the column rule, and nowhere near where a left-to-right flow with no
+# `x` would have put a second cell's content. A golden cannot say this:
+# it shows blue pixels, not whether a click on them follows anything.
+body_link_covers 420 60 Getting started
+
+# The other end of the same fact. `LINKS OUT` is populated from the
+# database (`Notes#links_out`), not from the draw, so this says the
+# paste round-tripped through `sync_links!` -- a cell's link is a real
+# link in the graph and not merely blue text.
+links_out Getting started

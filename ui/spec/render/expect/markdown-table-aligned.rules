@@ -1,0 +1,18 @@
+# The alignment markers, honoured (ticket #84).
+#
+# The one thing this rules file cannot assert and the golden can: which
+# edge each short cell is flush with. cmark consumes the delimiter row,
+# so `:---:` exists only inside the AST -- `Markdown::Alignment`, read
+# off the table node, since a cell carries no alignment of its own --
+# and the font is proportional, so honouring it is arithmetic in
+# `#append_table` and pixels in the golden, with nothing in between for
+# a rule to look at. What is here is the fixture: if `body_text` says
+# the delimiter row was pasted and the frame still shows three
+# left-flush columns, the AST is being read and ignored.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text | Left | Centre | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| longer left | middle | 3.50 |\n
+body_links none

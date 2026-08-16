@@ -1,0 +1,24 @@
+# A plain GFM table in the structural view (ticket #84). Before this it
+# fell through `#append_block`'s `else` and was drawn as `inline_spans`,
+# which recurses through every descendant collecting text -- and since
+# rows and cells hold no literal of their own, every cell concatenated
+# into one wrapped paragraph. This frame is the grid that replaced it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# `body_text` is the pasted source, unchanged: the structural view is
+# drawn from the editor's buffer and never rewrites it, the same
+# read-only claim `markdown-view.rules` makes with this line. It is also
+# what says the `clipboard:`/`paste`/`escape` fixture actually landed --
+# a table drawn from an empty body would be an empty pane, and an empty
+# pane passes any rule that only looks at the tree.
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n
+
+# No links in this one, which is worth saying rather than leaving
+# unsaid: `#append_table` builds its cells out of `#inline_spans`, the
+# same producer that gives a paragraph its `[[...]]` runs, so "a table
+# recorded a link nobody wrote" is a reachable way for this to go wrong.
+body_links none

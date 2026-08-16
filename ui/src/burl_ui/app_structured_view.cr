@@ -83,8 +83,38 @@ module Burl
       # everything below draws on the plain path's fixed 22px row grid.
       HEADING_BUMP = {1 => 2, 2 => 1}
 
+      # A GFM table's rules. The header separator is the darker of the
+      # two because it is the one a reader uses to find the head of the
+      # table; the column rules are chrome and should stay behind the
+      # text rather than compete with it.
+      MD_TABLE_RULE   = Raylib::GRAY
+      MD_TABLE_COLUMN = Raylib::LIGHTGRAY
+
       # Indent, in pixels, for a code block's or block quote's contents.
       STRUCT_INDENT_PX = 16
+
+      # The horizontal space between two table columns' text: the column
+      # rule sits in the middle of it, so each cell gets half of it as
+      # padding on each side.
+      TABLE_GUTTER_PX = 14
+
+      # The narrowest a column is squeezed to when a table does not fit.
+      # Roughly four or five characters of body text, which is about
+      # where word wrap inside a cell stops producing anything readable.
+      TABLE_MIN_COL_PX = 32
+
+      # A filled rectangle drawn where a span's glyphs would have gone,
+      # instead of them. `dy`, `w` and `h` are relative to the span's
+      # placed origin -- the top-left of the row it sits on -- so a rule
+      # can be put anywhere inside that row's `ROW_HEIGHT` band without
+      # the band itself having to change size.
+      #
+      # This is what a table's header separator and its column rules
+      # are (ticket #84), and it is *why* they are rectangles: `Fonts.load`
+      # rasterises raylib's default 95-glyph ASCII set, so U+2500 box
+      # drawing draws as the fallback glyph. Verified by rendering, not
+      # assumed -- the same trap `#append_list`'s marker comment records.
+      record SpanBox, dy : Int32, w : Int32, h : Int32
 
       # One run of same-styled text inside a laid-out line. Carries its
       # own size as well as its colour because a heading line is drawn
@@ -110,8 +140,58 @@ module Burl
       # which is the failure `[[Text::id]]` exists to remove. It is also
       # what lets the draw ask `#dangling_link?` per span without a
       # database query.
+      #
+      # ## `x` and `box`: the layout model, and why it lives here (#84)
+      #
+      # Tables were the first thing this view could not lay out. A
+      # `StyledLine` carries one `indent` and its spans flow strictly
+      # left to right, which is exactly right for prose and has no way
+      # to say "this cell starts at x" -- and the font is
+      # `DejaVuSans.ttf`, *proportional* (`ui/flake-module.nix`), so the
+      # monospace escape hatch of padding with spaces is not available
+      # either. Two shapes were on the table:
+      #
+      #   1. a table becomes its own line/block kind that
+      #      `#place_structured` and `#draw_structured` branch on, or
+      #   2. a span may pin its own horizontal origin and may paint
+      #      something other than glyphs.
+      #
+      # This is (2), and the reason is the sentence `#place_structured`
+      # is written under: layout and hit test must not become two
+      # computations. A second line kind forks that method into a text
+      # path and a table path, and `#structured_link_at` -- which walks
+      # its output -- would then be resolving clicks against whichever
+      # of the two branches it happened to agree with. With `x` there is
+      # still exactly one loop: the pen advances as it always did, and a
+      # span carrying an `x` simply moves it first. A `[[wikilink]]`
+      # inside a cell is placed by the same three lines that place a
+      # word in a paragraph, so it is clickable where it is drawn for
+      # free rather than by a second implementation kept in step by
+      # hand.
+      #
+      # It is also the cheaper base for the two tickets that build on
+      # this record:
+      #
+      #   - **#86, strikethrough.** Wants a flag alongside `color` and
+      #     `size`, on this record, unaffected either way -- except that
+      #     `SpanBox` also hands it the *drawing* primitive it needs,
+      #     since one font face cannot strike anything through and a
+      #     1px rectangle over the run is what a strike actually is.
+      #   - **#87, inline images.** Wants a block that is not a line of
+      #     text. `SpanBox` is that block minus a texture: same explicit
+      #     origin, same `dy`/`w`/`h` inside the row band, same
+      #     `#span_width` advance. An image is one more optional payload
+      #     here (and, being taller than one row, reserves the rows
+      #     under it as empty `StyledLine`s -- see `#place_structured`
+      #     on why the grid stays fixed).
+      #
+      # `x` is measured from the *line's* left edge (`@body_pane_x +
+      # line.indent`), not from the pane, so a table nested in a list or
+      # a block quote moves with its container for free.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
-        link : Burl::WikiLinks::Ref? = nil
+        link : Burl::WikiLinks::Ref? = nil,
+        x : Int32? = nil,
+        box : SpanBox? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -140,7 +220,17 @@ module Burl
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span
-          draw_text(span.text, placed.x, placed.y, span.size, span.color)
+          if box = span.box
+            # `placed.y` is the top of the row band, so `dy` is what
+            # decides whether a rule sits under a header (`ROW_HEIGHT - 2`)
+            # or runs the height of the band (a column rule). Nothing
+            # here is clipped by hand: `#draw`'s body-pane scissor
+            # (app_draw.cr) is the pane's edge, and a table wider than
+            # the pane meets it there -- see `#append_table` on overflow.
+            Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
+          else
+            draw_text(span.text, placed.x, placed.y, span.size, span.color)
+          end
           # Recorded at the moment it is drawn, from the same rectangle
           # the glyphs went into -- `DrawnAttachment`'s contract
           # (app_attachments.cr), for the same reason: the manifest
@@ -150,7 +240,20 @@ module Burl
           next unless ref = span.link
           @drawn_body_links << DrawnLink.new(
             target: ref.target, x: placed.x, y: placed.y,
-            w: measure_text(span.text, span.size), h: ROW_HEIGHT)
+            w: span_width(span), h: ROW_HEIGHT)
+        end
+      end
+
+      # How far the pen advances past `span` -- the one answer both the
+      # placement and the hit test use, exactly as `#measure_text` is
+      # the one answer the plain path's caret and glyphs use. A box
+      # declares its own width; text is measured at the size it will be
+      # drawn at.
+      private def span_width(span : StyledSpan) : Int32
+        if box = span.box
+          box.w
+        else
+          measure_text(span.text, span.size)
         end
       end
 
@@ -177,10 +280,23 @@ module Burl
         lines.each_with_index do |line, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
-          x = @body_pane_x + line.indent
+          left = @body_pane_x + line.indent
+          x = left
           line.spans.each do |span|
+            # The whole of the layout model ticket #84 added, in two
+            # lines: a span with an `x` moves the pen to it first, and
+            # everything after it flows from there as usual. The row
+            # grid is untouched -- row `i` is still `i * ROW_HEIGHT`
+            # from `body_text_top`, which is what keeps
+            # `#draw_structured`'s `DrawnLink h: ROW_HEIGHT` honest and
+            # keeps virtualisation a row count rather than a running
+            # sum of variable heights. A table's rows are grid rows; a
+            # cell that wraps takes as many of them as it needs.
+            if offset = span.x
+              x = left + offset
+            end
             placed << PlacedSpan.new(span, x, y)
-            x += measure_text(span.text, span.size)
+            x += span_width(span)
           end
         end
         placed
@@ -196,7 +312,7 @@ module Burl
       private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : Burl::WikiLinks::Ref?
         hit = place_structured(lines).find do |placed|
           next false unless placed.span.link
-          w = measure_text(placed.span.text, placed.span.size)
+          w = span_width(placed.span)
           px >= placed.x && px < placed.x + w &&
             py >= placed.y && py < placed.y + ROW_HEIGHT
         end
@@ -276,15 +392,22 @@ module Burl
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
             lines << StyledLine.new(code_spans(code, size), indent + STRUCT_INDENT_PX)
           end
+        when Markdown.table?(node)
+          append_table(lines, node, indent)
         when node.type.block_quote?
           node.children.each { |child| append_block(lines, child, indent + STRUCT_INDENT_PX) }
         when node.type.thematic_break?
           lines << StyledLine.new([StyledSpan.new("- - - - -", MD_MARKER, size)], indent)
         else
           # Paragraphs, and everything cmark-gfm can hand back that this
-          # has no dedicated treatment for (tables, HTML blocks,
-          # footnote definitions): drawn as their inline content, which
-          # degrades to readable text rather than to nothing.
+          # has no dedicated treatment for (HTML blocks, footnote
+          # definitions): drawn as their inline content, which degrades
+          # to readable text rather than to nothing. Tables used to land
+          # here too, and it is worth recording what that looked like,
+          # because "degrades to readable text" is not what it did:
+          # rows and cells hold no literal of their own, so every cell
+          # in the table concatenated into one wrapped paragraph with no
+          # grid, no alignment and no row boundaries (ticket #84).
           append_wrapped(lines, inline_spans(node, MD_TEXT, size), indent)
         end
       end
@@ -366,6 +489,217 @@ module Burl
             lines << StyledLine.new([marker_span], indent)
           end
         end
+      end
+
+      # A GFM table (ticket #84).
+      #
+      # ## It stays on the `ROW_HEIGHT` grid
+      #
+      # Every line this appends is an ordinary `StyledLine`, so row `i`
+      # is still `i * ROW_HEIGHT + body_text_top` and the scroll is
+      # still a row count. What varies is how many grid rows one *table*
+      # row takes: a cell that does not fit its column wraps, and the
+      # table row is as tall as its tallest cell. That is deliberately
+      # the opposite of teaching the grid variable heights -- the grid
+      # is what `#draw_structured` reports every `DrawnLink` with
+      # (`h: ROW_HEIGHT`), what `#structured_link_at` bands a click
+      # into, and what the plain path scrolls by, and a table is not
+      # worth making all three of those conditional.
+      #
+      # ## Overflow: shrink, then wrap, then clip -- in that order
+      #
+      # Columns are first measured at their natural width (the widest
+      # cell in each). If they fit, they are drawn at it. If they do
+      # not, every column is scaled down in proportion to what it asked
+      # for, with a `TABLE_MIN_COL_PX` floor, and the cells that no
+      # longer fit wrap onto further grid rows. Only when even the
+      # floors do not fit -- a genuinely narrow pane, or a table with
+      # many columns -- does the table run past the pane's right edge,
+      # where `#draw`'s body-pane scissor cuts it off.
+      #
+      # Chosen against the two alternatives on purpose. *Clipping
+      # first* would silently drop text, which is the one thing a
+      # read-only view exists not to do. *Horizontal scrolling* would be
+      # the only horizontal scroll anywhere in the body pane, needing a
+      # second offset that the plain path, the editor and the hit test
+      # would all have to learn -- a bigger change than the table it
+      # would serve, and one no other block type would use.
+      private def append_table(lines : Array(StyledLine), table : Markdown::Node, indent : Int32) : Nil
+        size = @settings.font_size
+        rows = table.children.select { |row| Markdown.table_row?(row) }
+        return if rows.empty?
+
+        # `max` of the two, because GFM tolerates a ragged body row: a
+        # row with more cells than the delimiter row declared keeps
+        # them, and cmark hands them over. Alignment is still only
+        # declared for the columns cmark counted, so the extras fall
+        # back to `None` below.
+        widest_row = rows.max_of { |row| row.children.count { |cell| Markdown.table_cell?(cell) } }
+        columns = {Markdown.table_columns(table), widest_row}.max
+        return if columns.zero?
+        alignments = Markdown.table_alignments(table)
+
+        # Cell contents laid out once, before any width is decided --
+        # measuring a cell means measuring its spans, and its spans are
+        # what get drawn, so this is the same "measure what you draw"
+        # rule `StyledSpan#size` exists for. A header cell inherits
+        # `MD_HEADING` the way a heading's plain words do; a `**bold**`
+        # or `[[wikilink]]` run inside it still comes out of
+        # `#inline_spans` with its own colour and its own `link`.
+        cells = rows.map do |row|
+          color = Markdown.table_header_row?(row) ? MD_HEADING : MD_TEXT
+          row.children.select { |cell| Markdown.table_cell?(cell) }
+            .map { |cell| inline_spans(cell, color, size) }
+        end
+
+        # Two widths per column, which is what stops a squeezed table
+        # from spilling one column's text across the next one's rule.
+        #
+        #   `natural` -- the widest cell drawn on one line. What the
+        #     column gets if the table fits.
+        #   `minimum`  -- the widest thing `#wrap_rows` cannot break,
+        #     i.e. the longest single word. A column narrower than this
+        #     does not wrap, it *overflows*: the wrapper leaves an
+        #     over-wide word alone rather than breaking mid-word (which
+        #     is the right answer for a URL and the reason it does).
+        #     In a paragraph that overflow runs into empty pane; in a
+        #     table it runs into the neighbouring column, which is what
+        #     the first recorded golden of this showed, with
+        #     `[[Getting` sitting on top of the next cell's text.
+        natural = Array.new(columns, 0)
+        minimum = Array.new(columns, 0)
+        cells.each do |row_cells|
+          row_cells.each_with_index do |spans, k|
+            next if k >= columns
+            width = spans.sum { |span| span_width(span) }
+            natural[k] = width if width > natural[k]
+            word = widest_word(spans)
+            minimum[k] = word if word > minimum[k]
+          end
+        end
+
+        gutters = TABLE_GUTTER_PX * (columns - 1)
+        avail = {@body_pane_width - indent - gutters, columns}.max
+        total_natural = natural.sum
+        total_minimum = minimum.sum
+        widths =
+          if total_natural <= avail || total_natural.zero?
+            natural.map { |w| {w, 1}.max }
+          elsif total_minimum <= avail
+            # Every column keeps enough to wrap without overflowing, and
+            # the space left over is shared out in proportion to how
+            # much each column still *wants* -- so a table of one long
+            # prose column and three short ones spends the slack on the
+            # prose rather than padding the short ones evenly.
+            slack = Array.new(columns) { |k| {natural[k] - minimum[k], 0}.max }
+            surplus = avail - total_minimum
+            slack_total = slack.sum
+            Array.new(columns) do |k|
+              share = slack_total.zero? ? 0 : (surplus.to_i64 * slack[k] // slack_total).to_i
+              minimum[k] + share
+            end
+          else
+            # Not even the unbreakable words fit: a very narrow pane, or
+            # a table with more columns than it has room for. Scaled
+            # down anyway, floored at `TABLE_MIN_COL_PX`, and whatever
+            # still does not fit meets the body pane's scissor. This is
+            # the one case where the table is knowingly cut off, and it
+            # is the last of the three, not the first.
+            minimum.map { |w| {(w.to_i64 * avail // {total_minimum, 1}.max).to_i, TABLE_MIN_COL_PX}.max }
+          end
+
+        col_x = Array.new(columns, 0)
+        pen = 0
+        columns.times do |k|
+          col_x[k] = pen
+          pen += widths[k] + TABLE_GUTTER_PX
+        end
+        table_width = pen - TABLE_GUTTER_PX
+
+        # One column rule per internal boundary, repeated on every grid
+        # row of the table, each `ROW_HEIGHT` tall -- so they tile into
+        # continuous vertical lines from the header to the last row
+        # without anything having to know how many rows there are.
+        # ASCII has no vertical line that is not a `|` glyph with its
+        # own leading and its own gaps; a 1px rectangle is the thing
+        # itself.
+        column_rules = (1...columns).map do |k|
+          StyledSpan.new("", MD_TABLE_COLUMN, size,
+            x: col_x[k] - TABLE_GUTTER_PX // 2,
+            box: SpanBox.new(dy: 0, w: 1, h: ROW_HEIGHT))
+        end
+
+        rows.each_with_index do |row, r|
+          row_cells = cells[r]
+          wrapped = Array.new(columns) do |k|
+            spans = row_cells[k]?
+            spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+          end
+          height = {wrapped.max_of(&.size), 1}.max
+          header = Markdown.table_header_row?(row)
+
+          height.times do |j|
+            spans = [] of StyledSpan
+            spans.concat(column_rules)
+            columns.times do |k|
+              cell_row = wrapped[k][j]?
+              next if cell_row.nil? || cell_row.empty?
+              # The alignment marker, honoured: `:---:` and `---:` are
+              # in the AST (`Markdown::Alignment`, read off the table
+              # node -- a cell carries no alignment of its own) and a
+              # proportional font means they can only be honoured by
+              # arithmetic. Per *wrapped* row rather than per cell, so
+              # a centred cell that wraps stays centred line by line.
+              align = alignments[k]? || Markdown::Alignment::None
+              used = cell_row.sum { |span| span_width(span) }
+              spare = {widths[k] - used, 0}.max
+              dx = case align
+                   when .right?  then spare
+                   when .center? then spare // 2
+                   else               0
+                   end
+              # Only the first span of the cell is pinned; the rest flow
+              # off it exactly as they do in a paragraph. That is what
+              # keeps this one computation with the hit test -- a
+              # wikilink in the middle of a cell is placed by
+              # `#place_structured`'s ordinary pen advance, not by a
+              # second copy of this arithmetic.
+              head = cell_row.first
+              spans << StyledSpan.new(head.text, head.color, head.size, head.link,
+                x: col_x[k] + dx, box: head.box)
+              spans.concat(cell_row[1..])
+            end
+            # The header separator, on the header's *last* grid row and
+            # at the bottom of that row's band -- so it costs no row of
+            # its own and lands between the header text and the first
+            # body row wherever the header happened to wrap to.
+            if header && j == height - 1
+              spans << StyledSpan.new("", MD_TABLE_RULE, size,
+                x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
+            end
+            lines << StyledLine.new(spans, indent)
+          end
+        end
+      end
+
+      # The widest run of non-whitespace in `spans` -- a cell's
+      # min-content width (ticket #84).
+      #
+      # Split on whitespace per span and measured at that span's size,
+      # which is exactly what `#wrap_rows` does when it decides whether
+      # a token fits, so the two agree on what a "word" is by
+      # construction. That includes agreeing on the odd case: a word
+      # that a `**bold**` run splits down the middle is two tokens to
+      # the wrapper and two tokens here, and neither will break it.
+      private def widest_word(spans : Array(StyledSpan)) : Int32
+        widest = 0
+        spans.each do |span|
+          span.text.scan(/\S+/) do |match|
+            width = measure_text(match[0], span.size)
+            widest = width if width > widest
+          end
+        end
+        widest
       end
 
       # The inline content of `node`, flattened into styled runs.
@@ -523,8 +857,22 @@ module Burl
       # framebuffer. Breaking inside a word is a worse answer for a URL,
       # which is what that case actually is.
       private def wrapped_spans(spans : Array(StyledSpan), indent : Int32) : Array(StyledLine)
-        max_width = {@body_pane_width - indent, 1}.max
-        lines = [] of StyledLine
+        wrap_rows(spans, @body_pane_width - indent).map { |row| StyledLine.new(row, indent) }
+      end
+
+      # `#wrapped_spans` without the `StyledLine`, and with the width
+      # named rather than derived from the pane.
+      #
+      # Split out for `#append_table` (ticket #84), which wraps a cell
+      # inside its *column* -- the one thing the pane-derived width
+      # cannot express. Kept as one method rather than two so a table
+      # cell breaks lines by exactly the rules a paragraph does,
+      # `#coalesce` included: a cell is prose in a narrower box, and a
+      # second wrapper would be a second set of answers to "does this
+      # word fit".
+      private def wrap_rows(spans : Array(StyledSpan), max_width : Int32) : Array(Array(StyledSpan))
+        max_width = {max_width, 1}.max
+        lines = [] of Array(StyledSpan)
         current = [] of StyledSpan
         x = 0
         pending = false
@@ -538,7 +886,7 @@ module Burl
             gap = pending ? measure_text(" ", span.size) : 0
             width = measure_text(token, span.size)
             if !current.empty? && x + gap + width > max_width
-              lines << StyledLine.new(coalesce(current), indent)
+              lines << coalesce(current)
               current = [] of StyledSpan
               x = 0
               pending = false
@@ -562,7 +910,7 @@ module Burl
             x += width
           end
         end
-        lines << StyledLine.new(coalesce(current), indent) unless current.empty?
+        lines << coalesce(current) unless current.empty?
         lines
       end
 
@@ -591,8 +939,17 @@ module Burl
           # that used to merge except that case: every other adjacent
           # pair sharing a colour shares a link (or shares nil), which
           # is why no golden moved.
-          if last && last.color == span.color && last.size == span.size && last.link == span.link
-            merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link)
+          # A span that pins its own origin or paints a box is never
+          # merged into the run before it (ticket #84): merging would
+          # either discard the `x` that put a table cell in its column
+          # or concatenate text onto a rectangle. Nothing produces such
+          # a span *before* this pass today -- `#append_table` sets `x`
+          # on already-coalesced runs -- so this splits nothing that
+          # used to merge; it is here so that it cannot start to.
+          if last && span.x.nil? && span.box.nil? && last.box.nil? &&
+             last.color == span.color && last.size == span.size && last.link == span.link
+            merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
+              x: last.x, box: last.box)
           else
             merged << span
           end

@@ -81,6 +81,22 @@ module Burl
       # table.
       EXTENSIONS = Cmark::Extension::All
 
+      # What a GFM table's delimiter row (`:---`, `:---:`, `---:`) says a
+      # column should do with a cell narrower than the column.
+      #
+      # burl's own enum rather than the raw `uint8_t` cmark stores,
+      # which is the ASCII byte `'l'`/`'c'`/`'r'` or 0 — an in-band
+      # sentinel of exactly the kind `.heading_level` already refuses to
+      # hand a caller (see below). `None` is a real answer, not a
+      # failure: GFM's default for an undecorated `---` is left, but the
+      # renderer is entitled to know the author did not say so.
+      enum Alignment
+        None
+        Left
+        Center
+        Right
+      end
+
       # One node of a parsed document, owned by burl.
       #
       # The enums are `Cmark`'s (`Cmark::NodeType`, `Cmark::ListType`)
@@ -104,6 +120,19 @@ module Burl
         getter? tasklist_item : Bool
         getter? tasklist_item_checked : Bool
         getter children : Array(Node)
+        # `Table` only: how many columns the delimiter row declared, and
+        # what each one's alignment marker was. Both come off the table
+        # node, not off its cells, because that is where cmark keeps
+        # them — a `TableCell` has no alignment of its own, only a
+        # position, so a renderer aligning a cell has to count its index
+        # within its row and index into here.
+        getter table_columns : Int32
+        getter table_alignments : Array(Alignment)
+        # `TableRow` only. Needed because `.node_type` below folds
+        # cmark's `table_header` into `TableRow` (the enum has no
+        # separate member), so the type alone can no longer tell a
+        # header row from a body row — this flag is what survives that.
+        getter? table_header_row : Bool
 
         def initialize(@type : Cmark::NodeType,
                        @literal : String,
@@ -113,7 +142,10 @@ module Burl
                        @fence_info : String,
                        @tasklist_item : Bool,
                        @tasklist_item_checked : Bool,
-                       @children : Array(Node))
+                       @children : Array(Node),
+                       @table_columns : Int32 = 0,
+                       @table_alignments : Array(Alignment) = EMPTY_ALIGNMENTS,
+                       @table_header_row : Bool = false)
         end
       end
 
@@ -122,6 +154,11 @@ module Burl
       # parse. Never mutated — `Node#children` is read-only by construction,
       # there is no API here that appends to one.
       private EMPTY_CHILDREN = [] of Node
+
+      # The same trick for `table_alignments`, which every node that is
+      # not a `Table` — i.e. essentially all of them — would otherwise
+      # allocate an empty array for.
+      private EMPTY_ALIGNMENTS = [] of Alignment
 
       # Parses `source` as GitHub Flavored Markdown, returning the root
       # document node.
@@ -190,6 +227,9 @@ module Burl
         fence_info = ""
         tasklist_item = false
         tasklist_item_checked = false
+        table_columns = 0
+        table_alignments = EMPTY_ALIGNMENTS
+        table_header_row = false
 
         case type
         when .heading?
@@ -212,10 +252,37 @@ module Burl
           fence_info = info_p.null? ? "" : String.new(info_p)
         when .text?, .code?, .html_block?, .html_inline?
           literal = literal_of(p)
+        when .table?
+          # The GFM table extension keeps the column count and the
+          # per-column alignment on the table node's `opaque` payload,
+          # reachable only through these two accessors — there is no
+          # node type, literal or attribute carrying them, and the
+          # delimiter row that declared them is consumed by the parser
+          # and never appears in the tree. So a renderer that wants to
+          # honour `:---:` has to read them *here*, while the C node is
+          # still alive; ticket #37's rule (nothing of cmark's outlives
+          # `.parse`) is why they are copied into a Crystal array rather
+          # than handed on as a pointer.
+          table_columns = Cmark::LibCmark.cmark_gfm_extensions_get_table_columns(p).to_i
+          alignments_p = Cmark::LibCmark.cmark_gfm_extensions_get_table_alignments(p)
+          if table_columns > 0 && !alignments_p.null?
+            table_alignments = Array(Alignment).new(table_columns) do |i|
+              case alignments_p[i]
+              when 'l'.ord then Alignment::Left
+              when 'c'.ord then Alignment::Center
+              when 'r'.ord then Alignment::Right
+              else              Alignment::None
+              end
+            end
+          end
+        when .table_row?
+          table_header_row =
+            Cmark::LibCmark.cmark_gfm_extensions_get_table_row_is_header(p) != 0
         end
 
         Node.new(type, literal, heading_level, list_type, list_start,
-          fence_info, tasklist_item, tasklist_item_checked, children)
+          fence_info, tasklist_item, tasklist_item_checked, children,
+          table_columns, table_alignments, table_header_row)
       end
 
       private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String
@@ -304,6 +371,45 @@ module Burl
 
       def self.paragraph?(node : Node) : Bool
         node.type.paragraph?
+      end
+
+      # A GFM table. Its children are `table_row?` nodes and theirs are
+      # `table_cell?` nodes — three levels, always, with no paragraph in
+      # between: a cell holds inlines directly.
+      def self.table?(node : Node) : Bool
+        node.type.table?
+      end
+
+      def self.table_row?(node : Node) : Bool
+        node.type.table_row?
+      end
+
+      def self.table_cell?(node : Node) : Bool
+        node.type.table_cell?
+      end
+
+      # The single header row GFM requires of every table. Always the
+      # first row in practice, but asked of the node rather than of its
+      # index because cmark is the one that knows.
+      def self.table_header_row?(node : Node) : Bool
+        table_row?(node) && node.table_header_row?
+      end
+
+      # One `Alignment` per column, in column order, or an empty array
+      # for anything that is not a table. Shorter than a given row's
+      # cell count when the source is ragged (GFM allows a body row with
+      # fewer or more cells than the header), so index into it with
+      # `[]?` and fall back to `None`.
+      def self.table_alignments(node : Node) : Array(Alignment)
+        return EMPTY_ALIGNMENTS unless table?(node)
+        node.table_alignments
+      end
+
+      # How many columns the delimiter row declared — the width of the
+      # grid, which a ragged body row does not change.
+      def self.table_columns(node : Node) : Int32
+        return 0 unless table?(node)
+        node.table_columns
       end
 
       # The language tag off a fenced code block's info string
