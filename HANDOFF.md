@@ -1,3 +1,53 @@
+# Handoff — 2026-08-16 (v1.2.1: four fixes landed)
+
+**Tip is `v1.2.1`, tree clean, pushed.** A four-ticket wave shipped after
+the markdown/desktop batch below, all merged and tagged:
+
+- **#54 — two processes can open a non-WAL `.burl` at once** without one
+  dying. Measured with a real forked second process: 23 deaths in 200
+  simultaneous opens before, 0 in 400 after. `journal_mode=WAL` left the
+  connect URI and became a retried pragma after `DB.open`, because the
+  driver turns any URI-pragma failure into `DB::ConnectionRefused` with
+  nothing to catch. Copies (`save_copy_to`/`publish_copy_to`) are made in
+  WAL too, on a raw handle whose `sqlite3_close` return is checked — a
+  silently-skipped close is the stranded `-wal`/`-shm` bug. The ticket's
+  own diagnosis was wrong and is corrected in the code: `busy_timeout`
+  is *not* uniformly bypassed; only the exclusive-lock upgrade inside the
+  WAL conversion returns `SQLITE_BUSY` with no handler, which is why the
+  failure is instantaneous and why an in-process lock-holder reproduces a
+  *different*, slower failure both old and new code survive.
+- **#18 — the visual-row clamp**, now shared by `#move_visual`,
+  `#add_cursor_visual` (added by #63) and `#position_at` through the one
+  bound `#visual_end_col` already computed. A committed golden was
+  **photographing the bug** — `richtext-bold-over-bound-link` had the
+  caret drawn on the row below where a drag ended; the rules caught it
+  only because a `rich_spans` assertion moved with it.
+- **#82 — the body pane draws its selection**, in every format. The only
+  surface where a selection was invisible. Column math is in a new
+  raylib-free `BodySelection` module (7 specs) because the risk is
+  off-by-one and a golden can only say the picture changed; the manifest
+  gained `body_selection` and the rules check each band is
+  `most_common == HIGHLIGHT`, which catches a band drawn *over* the text.
+- **#76 — the render harness** now prints each scenario's rules under its
+  own name, not the previous one's.
+
+Everything the sections below call "still open" that names **#54, #18,
+#76** predates this wave and is superseded — those three are closed.
+(#82 was inside #3's bullet list; still true that #3's *other* three
+rich-text gaps are open.) The audit that produced #79–#83 also stands:
+its findings on #65 (proposed fix would introduce a bug) and #68 (fix
+already in the tree since `831b5ec`) mean the **perf cluster needs
+re-scoping before anyone implements against those tickets.**
+
+The markdown thread is the natural next work and has a **strict order**:
+**#92 (split the renderers out of `app_structured_view.cr`) first**,
+then #86/#87/#93 — landing those three into that file before the split
+just makes the split harder. #87/#93 both inherit #84's `SpanBox` layout
+model (an optional origin + a box payload on `StyledSpan`); do not invent
+a second.
+
+---
+
 # Handoff — 2026-08-16 (markdown rendering, and a desktop entry)
 
 **The markdown view renders tables and highlights fenced code** (#84,
