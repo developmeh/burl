@@ -51,9 +51,44 @@ the *removal* direction. Neither was visible until burl owned the frame.
 - **The mouse wheel was dead the moment burl owned scrolling.**
   `Scrollbar#ensure_visible` runs in the *draw* pass and undoes the
   update pass's offset on the same frame, so the wheel scrolls to the
-  edge of the selected row and stops. Fixed in the browser with a follow
-  flag; **still live in the tree, find and link picker — ticket #75.**
-  The tree's is the one a user meets first.
+  edge of the selected row and stops. Fixed in the browser with a local
+  follow flag, then everywhere by **ticket #75**, which moved that flag
+  into `Scrollbar` — see the section below.
+
+## The wheel, everywhere (#75)
+
+`Scrollbar` owns the wheel-versus-selection fight now. `#follow(index)`
+replaced the per-frame `#ensure_visible(selection)` in the tree, the
+find panel, the wikilink picker, the file browser and the body pane;
+`#scroll` (the wheel) drops following, and following comes back the
+moment the followed index *changes* — so a key, a click, creating a
+note, an undo or a search re-running under the list all re-arm it with
+no call site remembering to. `#follow!` is the explicit re-arm, and it
+exists for the presses that leave the index alone: Right expanding a
+row in place, Down on the last row of a list, a character typed into
+the middle of a line. `@file_browser_follow` is gone; there is one
+mechanism, not four.
+
+Two things worth knowing:
+
+- **The body pane had it too**, in `Tree` and `EditBody` both, and no
+  ticket said so. `#draw_structured`'s comment had noticed half of it
+  ("the plain path re-pins the offset to the cursor's line, which is
+  always 0") and read it as a quirk of that path rather than the same
+  bug.
+- **The wikilink picker had no wheel handler at all**, so its half of
+  #75 was unobservable until one was added: the wheel over an open
+  dropdown was the *body's*, which scrolls the text and therefore drags
+  the dropdown across the screen, since the box is positioned from
+  `caret_y` every frame.
+
+Verified with `xdotool` on the real display, since no render scenario
+can turn a wheel: in the tree, the find panel, the picker and the
+browser the wheel now scrolls past the selection and stays there, and
+Down (or a click, or Enter creating a note, or Right expanding a row)
+snaps the view back to it. `nix flake check` green, no golden moved --
+which is exactly what a scripted harness *can* say about this and all
+it can say.
 
 ## Verified live, not inferred
 

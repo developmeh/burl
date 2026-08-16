@@ -624,7 +624,15 @@ module Burl
       # nothing listening for characters still fall through to nothing.
       def type_char(ch : Char) : Nil
         case @mode
-        when Mode::EditBody then @body_editor.insert_char(ch)
+        when Mode::EditBody
+          # Typing hands the body view back to the caret after a wheel
+          # scroll (ticket #75). `Scrollbar#follow` re-arms itself
+          # whenever the caret changes *visual line*, which is most
+          # keys -- but a character inserted into the middle of a line
+          # leaves that index alone, and text appearing off-screen while
+          # you type is exactly the failure this ticket is about.
+          @body_scroll.follow!
+          @body_editor.insert_char(ch)
         when Mode::Find     then find_type_char(ch)
         when Mode::Rename   then rename_type_char(ch)
         end
@@ -1151,7 +1159,16 @@ module Burl
         # real bug the moment a body actually grew past the window. Now
         # virtualised the same way the tree pane always was.
         @body_scroll.update(wrapped.size, body_visible_rows)
-        @body_scroll.ensure_visible(caret_rows[0])
+        # Follows the caret, and stops following the moment the wheel is
+        # turned -- the "wheel moves the view, arrows move the cursor"
+        # split this file's own wheel handler claims, which was not
+        # actually true before ticket #75: this line runs in the draw
+        # pass and pinned the offset back onto the caret's line on the
+        # same frame the wheel moved it. Worst in `Tree` mode, where the
+        # caret is always line 0 and so a plain body could not be
+        # scrolled past its first screen at all (`#draw_structured` has
+        # the comment that noticed it).
+        @body_scroll.follow(caret_rows[0])
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top

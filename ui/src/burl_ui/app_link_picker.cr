@@ -256,6 +256,11 @@ module Burl
 
       private def move_link_picker_selection(delta : Int32) : Nil
         return unless @link_picker_open
+        # An arrow hands the view back to the selection even when the
+        # selection is already at the end it is being pushed against
+        # (ticket #75); `Scrollbar#follow` re-arms itself for every case
+        # where the index does change.
+        @link_picker_scroll.follow!
         @link_picker_selected =
           stepped_selection(@link_picker_selected, delta, @link_picker_results.rows.size)
       end
@@ -315,16 +320,38 @@ module Burl
           end
         end
 
+        # The wheel, while the pointer is over the box: scroll *this*
+        # list and consume the frame. Without the hit test it would be
+        # the body's wheel (`#update_edit_body`), which is a strange
+        # thing for it to be -- scrolling the text under an open dropdown
+        # moves the caret's pixel and so drags the dropdown across the
+        # screen, since the box is positioned from `caret_y` every frame.
+        #
+        # Added with ticket #75 rather than before it because until that
+        # ticket the wheel could not have worked here anyway: the draw
+        # pass pinned the offset back to the selection on the same frame.
+        if (wheel = Raylib.get_mouse_wheel_move) != 0 &&
+           link_picker_hit?(Raylib.get_mouse_x, Raylib.get_mouse_y)
+          @link_picker_scroll.scroll(-(wheel * 3).to_i)
+          return
+        end
+
         update_edit_body
       end
 
+      # Is (`px`, `py`) inside the box at all -- the half of the hit test
+      # a wheel needs, which has no row to land on. Against the box as it
+      # was last *drawn*, see `@link_picker_x`.
+      private def link_picker_hit?(px : Int32, py : Int32) : Bool
+        return false if @link_picker_w.zero? || @link_picker_h.zero?
+        return false unless px >= @link_picker_x && px < @link_picker_x + @link_picker_w
+        py >= @link_picker_y && py < @link_picker_y + @link_picker_h
+      end
+
       # Which row is under (`px`, `py`), or nil for a pixel outside the
-      # box. Resolved against the box as it was last *drawn* -- see
-      # `@link_picker_x`.
+      # box.
       private def link_picker_row_at(px : Int32, py : Int32) : Int32?
-        return nil if @link_picker_w.zero? || @link_picker_h.zero?
-        return nil unless px >= @link_picker_x && px < @link_picker_x + @link_picker_w
-        return nil unless py >= @link_picker_y && py < @link_picker_y + @link_picker_h
+        return nil unless link_picker_hit?(px, py)
         index = @link_picker_scroll.offset + (py - @link_picker_y - LINK_PICKER_PAD) // ROW_HEIGHT
         return nil unless @link_picker_results.rows[index]?
         index

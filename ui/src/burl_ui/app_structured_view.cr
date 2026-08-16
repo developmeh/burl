@@ -123,11 +123,13 @@ module Burl
       # the plain path's terms: same `@body_scroll`, same
       # `update(total, @visible_rows)`, same `ROW_HEIGHT` grid, same
       # `TEXT_TOP` origin. The one thing deliberately absent is
-      # `ensure_visible` -- that call exists to keep the *caret* on
-      # screen, and this path only ever runs in `Tree` mode, where there
-      # is no caret. (It is also what makes the wheel actually scroll a
-      # read-only body: in `Tree` mode the plain path re-pins the offset
-      # to the cursor's line, which is always 0, every frame.)
+      # `follow` -- that call exists to keep the *caret* on screen, and
+      # this path only ever runs in `Tree` mode, where there is no
+      # caret. (It used to be what made the wheel scroll a read-only
+      # body at all: the plain path re-pinned the offset to the cursor's
+      # line, always 0 in `Tree` mode, every frame. That was the same
+      # bug ticket #75 fixed everywhere else, and the plain path no
+      # longer has it -- this path still wants no follow of its own.)
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
         @body_scroll.update(lines.size, body_visible_rows)

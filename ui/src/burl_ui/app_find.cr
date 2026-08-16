@@ -231,15 +231,24 @@ module Burl
       # the other's. What is identical, and is the part worth having in
       # one place, is the arithmetic: `update` before anything reads
       # `offset` (a resize or an edit can have changed the row count
-      # since last frame), `ensure_visible` on the *selection* rather
-      # than on the top (which is what makes Down past the bottom edge
-      # work at all), and the half-open `offset ... offset + visible`
-      # window that decides which rows are drawn.
+      # since last frame), `follow` on the *selection* rather than on the
+      # top (which is what makes Down past the bottom edge work at all),
+      # and the half-open `offset ... offset + visible` window that
+      # decides which rows are drawn.
+      #
+      # `keep` is what the list is following, and a caller passes it
+      # unconditionally: whether the view is *currently* chasing it or
+      # the wheel has taken over is `Scrollbar`'s own state, not
+      # something each panel threads a nullable through to say (ticket
+      # #75 -- the file browser had that flag locally first, and one
+      # mechanism beats three copies of it). `nil` is left meaning what
+      # it always did: a list with no selection at all, which the find
+      # panel has whenever the query matches nothing selectable.
       def each_visible_list_row(rows : Array(T), scroll : RaylibWidgets::Scrollbar,
                                 top : Int32, visible : Int32, keep : Int32?,
                                 & : T, Int32, Int32 -> Nil) : Nil forall T
         scroll.update(rows.size, visible)
-        scroll.ensure_visible(keep) if keep
+        scroll.follow(keep) if keep
         rows.each_with_index do |row, i|
           next if i < scroll.offset || i >= scroll.offset + visible
           yield row, i, (i - scroll.offset) * ROW_HEIGHT + top
@@ -323,6 +332,15 @@ module Burl
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
           @actions["find-open"].call
           return
+        end
+        # Either arrow hands the view back to the selection, whether or
+        # not the selection can actually move (ticket #75) --
+        # `Scrollbar#follow` re-arms on its own when the followed index
+        # changes, so this only matters at the two ends of the list,
+        # where Down on the last hit would otherwise look like a key
+        # that did nothing to a wheel-scrolled view.
+        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed?
+          @find_scroll.follow!
         end
         @actions["find-up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions["find-down"].call if Raylib::KeyboardKey::Down.pressed?
