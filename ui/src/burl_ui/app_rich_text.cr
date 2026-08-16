@@ -27,12 +27,11 @@ module Burl
     class App
       # --- the toolbar ------------------------------------------------
       #
-      # Hand-rolled rather than Nuklear (which the file browser uses) or
-      # `PopupMenu` (the settings and File panels): both of those are
-      # *floating* surfaces that take over input until dismissed, and
-      # this is the opposite -- a strip that is simply part of the body
-      # pane while a richtext note is being edited, with the caret
-      # staying in the text the whole time.
+      # Hand-rolled rather than a `PopupMenu` (the settings and File
+      # panels): that is a *floating* surface that takes over input until
+      # dismissed, and this is the opposite -- a strip that is simply
+      # part of the body pane while a richtext note is being edited, with
+      # the caret staying in the text the whole time.
 
       # A swatch's colour, as `RichText::Span` stores one: three bytes,
       # no alpha, no `Raylib::Color`. The same division `rich_text.cr`'s

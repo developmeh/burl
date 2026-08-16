@@ -131,5 +131,7 @@ Deliberately unresolved here, to be decided in that project's own ADRs:
 what the spec language is (data format vs. Crystal DSL), whether
 composition is compile-time (macro-generated app shell) or runtime
 (interpreted spec, which is what "dynamic as I request features" leans
-toward), and whether Nuklear's immediate-mode overlays are inside the
-spec or remain escape hatches.
+toward), and whether the modal overlays (context menu, file browser,
+settings) are inside the spec or remain escape hatches. ADR-0018 removed
+the third toolkit those two overlays used to be drawn by, so the question
+is now about burl's own drawing rather than about a library's.

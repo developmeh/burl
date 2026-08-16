@@ -146,10 +146,10 @@ module Burl
       FILE_BROWSER_BUTTON_GAP =  8
       # Title bar + the button row + the hint line, i.e. everything in the
       # panel that is not the scrolling list. *Summed* rather than stated
-      # as a number, which is what it used to be (104, chosen to match
-      # nuklear's own chrome): the list's height is `h - CHROME_H`, so a
-      # constant that drifted from the parts above it would silently
-      # overlap the buttons or leave a band of nothing above them.
+      # as a single number, which is what it used to be: the list's
+      # height is `h - CHROME_H`, so a constant that drifted from the
+      # parts above it would silently overlap the buttons or leave a band
+      # of nothing above them.
       FILE_BROWSER_CHROME_H = FILE_BROWSER_TITLE_H + FILE_BROWSER_HINT_H +
                               FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
 
@@ -186,18 +186,14 @@ module Burl
       # keep the selection on screen without this file owning a single
       # line of scroll arithmetic.
       #
-      # It replaces the "was a Nuklear frame built this pass, still owed
-      # a draw" boolean that used to live here, and that is worth a note
-      # because the bug that boolean existed to record was a nasty one:
-      # it was originally *named* the same thing `app_context_menu.cr`
-      # names its own (`@nk_frame_built`), and since both files reopen
-      # `App` the two were one shared field rather than two -- so
-      # `draw_context_menu` consumed the browser's flag before
-      # `#draw_file_browser` ever saw it, the browser's built-but-undrawn
-      # frame was silently dropped, and the next frame's `nk_begin` on
-      # the same window tripped nuklear's own
-      # `NK_ASSERT(win->seq != ctx->seq)`. Nothing here has a frame
-      # lifecycle to get wrong any more.
+      # It replaces a per-frame lifecycle flag that used to live here,
+      # and the replacement is worth naming: every file that reopens
+      # `App` shares one namespace of instance variables, so two of these
+      # files declaring the "same" private bookkeeping field got one
+      # field between them rather than two, and one overlay consumed the
+      # other's (HANDOFF.md records the crash that came of it). A
+      # `Scrollbar` is state that belongs to a widget, not bookkeeping
+      # anyone has to remember to reset.
       @file_browser_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
 
       # Whether the view is still chasing the selection, or the wheel has
@@ -472,11 +468,11 @@ module Burl
         @browse_error = nil
       end
 
-      # The panel's own title. It used to double as the Nuklear window id
-      # (five purposes, five windows, rather than one window whose title
-      # changed under nuklear's own bookkeeping); with the panel drawn by
-      # burl it is a string that gets drawn in a title bar and nothing
-      # else, which is one less invisible contract to keep.
+      # The panel's own title: a string that gets drawn in a title bar,
+      # and nothing else. It used to double as a toolkit window
+      # identifier, so the five purposes below were five windows rather
+      # than one panel with five titles (ADR-0018) -- an invisible
+      # contract this no longer has to keep.
       private def browse_title : String
         case @browse_purpose
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
@@ -751,12 +747,10 @@ module Burl
       #
       # Nothing here draws, and nothing here reads a widget's opinion of
       # what was clicked -- which is the whole difference from what this
-      # method was before ADR-0018. Nuklear had to *build* the panel to
-      # discover a click (an immediate-mode library only learns what was
-      # pressed by running its own layout), so the update pass and the
-      # layout pass were one thing and the panel's geometry lived inside
-      # a library. Now the geometry is `#file_browser_bounds` and the
-      # helpers above, the hit test is arithmetic over it, and
+      # method was before ADR-0018, when the update pass and the layout
+      # pass were one thing because only the toolkit knew where its own
+      # rows had ended up. Now the geometry is `#file_browser_bounds` and
+      # the helpers above, the hit test is arithmetic over it, and
       # `#draw_file_browser` paints from the same numbers.
       private def update_file_browser : Nil
         # No browser: refuse to sit in a mode that would render nothing
@@ -773,10 +767,10 @@ module Burl
         # editor on the first frame after the browser closed, minutes
         # later. `#open_find!` documents the same trap from the other
         # side (it drains on the way *in*, because the tree never reads
-        # the queue at all), and until this port `UpdateNuklear` was
-        # doing this incidentally -- draining `GetCharPressed` is
-        # documented behaviour of it, and is exactly why ADR-0018 counts
-        # Nuklear as a second input path.
+        # the queue at all). Until this port the drain happened by
+        # accident, inside a toolkit call that consumed the same queue
+        # without being asked to -- the second input path ADR-0018 is
+        # about. Written down here, it is one line anyone can see.
         while Raylib.get_char_pressed != 0
         end
 
@@ -845,10 +839,9 @@ module Burl
         # spot, and that is not tidiness. Activating navigates, which
         # replaces `browser.entries` wholesale -- so anything still
         # holding a position in the old listing (the selection just
-        # committed above, and under Nuklear the row loop that was
-        # mid-iteration when this ran) would be describing a directory
-        # that is no longer open. The loop is gone; the hazard is not,
-        # because `#activate_browser_selection` can also swap the whole
+        # committed above) would be describing a directory that is no
+        # longer open. The hazard survives the port, because
+        # `#activate_browser_selection` can also swap the whole
         # database out from under `browser` (`#reset_to!`) and clear
         # `@file_browser` behind this local. One statement, last, with
         # nothing after it to be invalidated.

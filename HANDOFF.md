@@ -652,6 +652,19 @@ coexist with everything else here by drawing last and consuming input
 first each frame -- the "consumed" boolean HANDOFF used to flag as an open
 question for a future context menu, now resolved and real.
 
+> **Superseded by ADR-0018 (2026-08-15): Nuklear is gone.** `nuklear.cr`,
+> the `nuklear-lib` derivation and both GitHub pins are deleted; the
+> context menu is a `RaylibWidgets::PopupMenu` (#70) and the file browser
+> is burl's own drawing over a `Scrollbar` (#71). The *surfaces* this
+> paragraph describes all still exist and still behave this way — what
+> went is the second renderer under them, and with it the whole
+> coexistence contract: the draw-last/consume-input-first sequencing, the
+> per-frame "still owed a draw" bookkeeping, and the `GetCharPressed`
+> drain that came free from `UpdateNuklear`. That drain is now an
+> explicit loop in `#update_file_browser`, which is the one behaviour a
+> reader of this paragraph would otherwise expect to have vanished with
+> it.
+
 **Notes have a `format`** (`plain`/`markdown`/`todotxt`/`richtext`, default
 `markdown` -- `backend/db/schema.sql`, `Note#format`). Markdown is real
 `cr-cmark-gfm` (Crystal bindings to GitHub's own `cmark-gfm` C library,
@@ -805,7 +818,7 @@ input-facing ones, not trusted from the agents' own reports.
   wkhtmltopdf/weasyprint — a runtime dependency on the far side of a
   `Process.run`, the one dependency shape this project has never taken.
   Subtree export works in the backend but has no UI yet (ticket #20).
-- **#2 — format switching** in the Nuklear right-click menu (`Format:`
+- **#2 — format switching** in the tree's right-click menu (`Format:`
   then `[x] todotxt` / `[ ] plain` / ...), four zero-argument actions in
   `@actions`, no new raygui call site — which is what made it unblocked
   rather than waiting on #12. `rich_spans` is **kept in both
@@ -976,6 +989,12 @@ display. `PopupMenu` now has two live consumers (Settings, the File menu);
 of these widgets onto Nuklear was explicitly scoped OUT of this session's
 work -- Nuklear is used only for the two *new* overlays above.
 
+> **Superseded by ADR-0018 (2026-08-15).** The migration went the other
+> way: both overlays came off Nuklear and Nuklear was removed. `PopupMenu`
+> now has three live consumers (Settings, the File menu, the context
+> menu). The half of this claim that held is that `raylib-widgets` stayed
+> as it was — nothing in it was rewritten to make either port land.
+
 **Storage and process model are settled and shipped.** ADR-0011 (SQLite +
 lean-tail ZIP polyglot) through ADR-0013 (GL vendor-path fix + headless
 render verification) are all written, accepted, and on `master`. `Burl::Database`
@@ -1077,15 +1096,15 @@ early on rather than assumed:
   `#update_find`, the query field/chips/results drawing. (Its
   raylib-free query model is `find.cr`.)
 - `app_manifest.cr` — `#write_manifest` (ADR-0013's `BURL_UI_MANIFEST`).
-- `app_context_menu.cr` / `app_file_menu.cr` — the two Nuklear overlays;
+- `app_context_menu.cr` / `app_file_menu.cr` — the two modal overlays;
   `app_file_menu.cr`'s system menu now has eight entries and its file
   browser serves five `BrowsePurpose`s, not just "open."
 - `app_rich_text.cr` — the rich-text toolbar and span <-> editor
   plumbing.
 - `settings.cr`, `fonts.cr`, `clipboard.cr`, `autosaver.cr`, `edit_controller.cr`,
   `markdown.cr`, `todotxt.cr`, `file_browser.cr`, `footer.cr`, `find.cr`,
-  `rich_text.cr`, `nuklear.cr` — each a self-contained concern `app.cr`
-  composes rather than owns directly.
+  `rich_text.cr` — each a self-contained concern `app.cr` composes rather
+  than owns directly.
 
 Backend gained one file this batch: `backend/src/burl/sql_export.cr`
 (`Burl::SqlExport`, the "Export SQL..." writer — a real `sqlite3 .dump`
@@ -1208,11 +1227,12 @@ new backend surface, not stubs:
   the neighbour it's passing — one `UPDATE`, no two-note swap that could
   half-fail.
 
-No filename field anywhere in the browser (nuklear's `nk_edit_string`
-isn't bound, and can't easily coexist with a raygui field drawn on a
-different pass) — the four write-somewhere purposes are directory
-pickers with a burl-derived, uniquified name (`untitled.burl`,
-`untitled-2.burl`, ...) shown in the hint line and written on confirm.
+No filename field anywhere in the browser (there is no text-input widget
+in burl's own kit yet, and a raygui field reads raylib's input from
+inside its own draw call, which makes it unscriptable) — the four
+write-somewhere purposes are directory pickers with a burl-derived,
+uniquified name (`untitled.burl`, `untitled-2.burl`, ...) shown in the
+hint line and written on confirm.
 
 Also fixed while wiring the menu, found by reading rather than by a
 crash: `#open_database!` and `#shutdown!` both gated `flush_body!` on
@@ -1301,6 +1321,12 @@ every time rather than trusting a green worktree at face value:
    copy to `@open_database_nk_frame_built` — **worth remembering for any
    future file that reopens `App`: an ivar name is class-wide, not file-
    scoped, and Crystal enforces nothing here.**
+
+   > **The machinery is gone, the rule is not** (ADR-0018, 2026-08-15).
+   > Neither overlay has a frame lifecycle any more, so neither flag
+   > exists. The shared-ivar trap that made this a bug is unchanged, and
+   > `app_file_menu.cr` carries the lesson at the field that replaced
+   > them.
 2. **A mode-gated `case` didn't know about modes added after it was
    written.** The markdown/todo.txt structural-view branch in
    `app_draw.cr#draw_body_pane` checked `@mode == Mode::Tree` — correct
@@ -1337,7 +1363,7 @@ means the result is correct:
    split.** Find-as-you-type's own branch did the extraction; the
    CONTEXT-column and system-menu branches had each been written against
    the older, unsplit `#draw` and both still ended with a full copy of
-   the tail (divider/overlays/body/footer/Nuklear draw calls). Git's
+   the tail (divider/overlays/body/footer/browser draw calls). Git's
    line-based merge auto-resolved the *textual* insertion cleanly both
    times, which produced a real bug silently: a stale, incomplete
    duplicate of the tail sitting inside `draw_tree_column` (missing
@@ -1401,6 +1427,13 @@ blocks daily driving, not what is architecturally interesting:
 - **#12 raygui → Nuklear for the settings form**, then the surfaces that
   build on it: **#3 rich-text polish**, **#4 a real menu-bar row**,
   **#5 a theme system**.
+
+  > **#12 is closed won't-fix** (ADR-0018, 2026-08-15). It asked for the
+  > same three-toolkits-is-two-too-many consolidation pointed the other
+  > way; the direction that landed removes Nuklear instead, so the
+  > settings form stays on raygui. #3, #4 and #5 are still open, and #5
+  > got easier for it — a theme no longer has to make two toolkits agree
+  > on a colour.
 - **#19 PDF export** and **#20 an "Export subtree..." surface** — both
   fell out of #6 (HTML export) rather than being part of it.
 
@@ -1429,6 +1462,15 @@ all stay as they are; Nuklear backs the context menu and the file browser
 only. Every Nuklear surface is still a modal overlay and every
 `raylib-widgets` one is still the persistent tree/body/chrome, so the
 boundary remains natural — revisit only if that stops being true.
+
+> **That is exactly the boundary ADR-0018 revisited** (2026-08-15), and it
+> is quoted there. It held architecturally and never held *visually*: two
+> renderers meant two fonts and two palettes, and every panel built after
+> Nuklear landed declined to use it. Nuklear is now removed and the
+> paragraph resolves the other way — there is no migration onto anything,
+> because there are two toolkits left and both were already in the build.
+> `raylib-widgets` still stays as it is, and ADR-0018 states the bar any
+> future C toolkit has to clear before this question is reopened.
 
 ## Verified facts to carry forward (don't re-derive)
 

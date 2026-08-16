@@ -6,7 +6,7 @@
 # harness-only one.
 #
 # The rows behind the panel are still the tree's own two (the panel is a
-# Nuklear overlay, and `app_draw.cr` marks the rows it covers
+# modal overlay, and `app_draw.cr` marks the rows it covers
 # `occluded` rather than dropping them), which is why the row count and
 # the selection are asserted here at all: a browser that had opened over
 # a *different* note's tree would be an add pointed at the wrong note.

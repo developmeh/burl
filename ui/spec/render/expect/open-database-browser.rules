@@ -1,4 +1,4 @@
-# File > Open database. The browser is a Nuklear panel centred over both
+# File > Open database. The browser is a modal panel centred over both
 # panes, so the interesting invariant is the one it could most easily
 # break: it declares a "file_browser" region, and the frame has ink in
 # places (the divider gap, the body pane) that belong to no other region

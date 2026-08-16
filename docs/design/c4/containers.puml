@@ -7,7 +7,7 @@ Person(owner, "Owner")
 System_Ext(assistant, "Assistant (MCP client)")
 
 System_Boundary(burl, "burl monorepo") {
-  Container(ui, "burl-ui", "Crystal + raylib/raygui/nuklear", "App shell. Owns drawing, input, and the single named-action table every key, menu and script dispatches through.")
+  Container(ui, "burl-ui", "Crystal + raylib/raygui", "App shell. Owns drawing, input, and the single named-action table every key, menu and script dispatches through.")
   Container(widgets, "raylib-widgets", "Crystal shard, zero dependencies", "Renderer-free widget logic: tree, text editor, splitter, scrollbar, popup menu, highlighter. Callers own drawing. Already extracted; the exemplar.")
   Container(backend, "burl-backend", "Crystal shard", "The data library, linked in-process (ADR-0012). Five internal contexts - see backend-components.puml.")
   Container(mcp, "burl-mcp", "Crystal binary", "Newline-framed JSON-RPC over stdio. Client launches it; the database is fixed at launch.")
@@ -15,7 +15,7 @@ System_Boundary(burl, "burl monorepo") {
 }
 
 System_Ext(cmark, "cmark-gfm", "C library, via cr-cmark-gfm in both ui and backend")
-System_Ext(gl, "raylib / raygui / nuklear", "C libraries, nix-built")
+System_Ext(gl, "raylib / raygui", "C libraries, nix-built")
 
 Rel(owner, ui, "Uses")
 Rel(assistant, mcp, "Speaks MCP to", "stdio, one JSON object per line")

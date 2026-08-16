@@ -8,13 +8,13 @@ module Burl
     # time; it now serves every purpose in `App::BrowsePurpose`, which is
     # what `Listing` below exists to express.
     #
-    # Deliberately free of every `Raylib`/`Nuklear` reference, the same
-    # rule `raylib-widgets`' five widgets follow (see HANDOFF.md): the
-    # whole point is that the interesting part -- listing, filtering,
+    # Deliberately free of every `Raylib` reference, the same rule
+    # `raylib-widgets`' five widgets follow (see HANDOFF.md): the whole
+    # point is that the interesting part -- listing, filtering,
     # navigating in and back out, and turning a selection into a path to
     # open -- is checkable with a bare `crystal spec`, no nix, no GPU and
-    # no display. `app_file_menu.cr` is the adapter that draws this with
-    # Nuklear and routes clicks into it; nothing in here knows that.
+    # no display. `app_file_menu.cr` is the adapter that draws this and
+    # routes clicks into it; nothing in here knows that.
     #
     # One deliberate simplification, stated rather than hidden: this lists
     # the filesystem eagerly on every navigation (`Dir.each_child` +
@@ -64,12 +64,11 @@ module Burl
         # the two exports), and the caller names the file itself.
         #
         # Hiding the files in that mode is not tidiness. With no text
-        # field anywhere in this app (nuklear's `nk_edit_string` is not
-        # among the bindings `burl_ui/nuklear.cr` declares, and adding one
-        # is its own piece of work), a destination is a directory plus a
-        # name burl derives -- so a listed file is a row that cannot be
-        # chosen, and a picker whose rows do nothing when you press Enter
-        # on them is worse than one that only lists what it can act on.
+        # field in this panel (adding one is its own piece of work), a
+        # destination is a directory plus a name burl derives -- so a
+        # listed file is a row that cannot be chosen, and a picker whose
+        # rows do nothing when you press Enter on them is worse than one
+        # that only lists what it can act on.
         # Enter therefore means exactly one thing there (go into this
         # directory) and the panel's button means the other (write it
         # here).

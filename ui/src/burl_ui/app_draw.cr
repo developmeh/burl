@@ -10,10 +10,10 @@ module Burl
     #
     # What is left here after the per-concern splits is the frame's
     # *composition*: `#draw`'s top-level dispatch (the tree pane, then
-    # each overlay, then the body pane, the footer, and Nuklear last),
-    # the tree rows themselves and their `DrawnRow` ground truth, the
-    # occlusion bookkeeping every overlay shares, and the `PopupMenu`
-    # drawing both menu consumers share. The per-concern drawing lives
+    # each overlay, then the body pane, the footer, and the file browser
+    # last), the tree rows themselves and their `DrawnRow` ground truth,
+    # the occlusion bookkeeping every overlay shares, and the `PopupMenu`
+    # drawing all three menu consumers share. The per-concern drawing lives
     # with its concern: `app_body.cr` (the body pane),
     # `app_structured_view.cr` (the read-only markdown/todo.txt views),
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
@@ -93,13 +93,9 @@ module Burl
 
         # All three overlays draw here, before the body pane, which costs
         # nothing in z-order: all live inside the tree pane, and the body
-        # pane starts on the far side of the divider.
-        #
-        # The context menu used to be the exception, drawn unconditionally
-        # because its Nuklear frame had to be consumed on the very frame an
-        # entry click closed the menu. Ticket #70 put it on
-        # `RaylibWidgets::PopupMenu`, which owes nothing to anyone between
-        # frames, so it is gated like its neighbours again.
+        # pane starts on the far side of the divider. Each is gated on
+        # its own mode: nothing here owes a toolkit a per-frame teardown
+        # that would force an unconditional draw (ADR-0018).
         draw_settings_panel if @mode == Mode::Settings
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
@@ -128,8 +124,8 @@ module Burl
         # the footer that bounds them both.
         draw_context_pane
 
-        # After both panes and all three raylib overlays, and before
-        # Nuklear: the footer owns pixels no other surface is allowed
+        # After both panes and all three overlays, and before the file
+        # browser: the footer owns pixels no other surface is allowed
         # into (every region above it now stops at `content_h`), so
         # z-order against them is moot -- but it contains a live
         # `Raygui.button`, and drawing that last is what keeps a menu
@@ -140,10 +136,9 @@ module Burl
         # one modal that crosses both panes, and it is the reason the body
         # pane moved into its own method: this used to end with an early
         # `return`, which would have left the browser drawing *underneath*
-        # the body text it overlaps. (It was also literally last because
-        # it was Nuklear, whose coexistence contract required it; since
-        # ticket #71 the panel is burl's own drawing and the ordering is
-        # plain z-order.)
+        # the body text it overlaps. Since ticket #71 the panel is burl's
+        # own drawing, so the ordering here is plain z-order and nothing
+        # else.
         draw_file_browser
       end
 

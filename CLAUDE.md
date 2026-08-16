@@ -90,8 +90,8 @@ only exist there. Use `nix shell nixpkgs#xdotool` against the real binary
 on the real display — that pass is what has found the showstoppers.
 
     crystal spec                  # raylib-widgets/ only, outside nix
-    nix build .#burl-ui           # links against raylib/raygui/nuklear
-    nix flake check               # all three spec suites + 77 golden renders
+    nix build .#burl-ui           # links against raylib/raygui
+    nix flake check               # all three spec suites + 91 golden renders
 
 ## The MCP server
 
