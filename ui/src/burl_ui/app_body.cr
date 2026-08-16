@@ -29,10 +29,12 @@ module Burl
     #     a click is a body click or a tree click, and the `"edit-body"`
     #     action in `build_actions` (the table stays whole -- the "no
     #     back door" dispatch point).
-    #   - `app_structured_view.cr` holds the markdown/todo.txt layout
-    #     passes `#draw_body_pane` dispatches to; `app_rich_text.cr`
-    #     holds richtext's (`#richtext_lines`, `#rich_segment_runs`, the
-    #     toolbar). This file only decides *which* of those runs.
+    #   - `app_markdown.cr` and `app_todotxt.cr` hold the layout passes
+    #     `#draw_body_pane` dispatches to; `app_rich_text.cr` holds
+    #     richtext's (`#richtext_lines`, `#rich_segment_runs`, the
+    #     toolbar); `app_structured_view.cr` is the engine all three of
+    #     them produce `StyledLine`s for. This file only decides *which*
+    #     of those runs.
     class App
       # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
       # in. The mapping lives *here*, on the raylib side, and not in the
@@ -57,8 +59,8 @@ module Burl
       # colour while you edit it and another set of colours while you
       # read it is exactly the drift a shared map makes impossible, and
       # the alternative is two lists nobody would remember to change
-      # together. `app_structured_view.cr`'s own header says which of
-      # its colours come from where.
+      # together. `app_markdown.cr`'s `#code_spans` says the same thing
+      # from the other end.
       #
       # `:string` and `:comment` are picked against `MD_CODE`
       # (`DARKGREEN`), the colour the *rest* of a fenced line is drawn

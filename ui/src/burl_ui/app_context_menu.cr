@@ -75,7 +75,7 @@ module Burl
 
       # How the note's current format is marked. ASCII, and deliberately
       # the same `[x]`/`[ ]` pair the todo.txt structural view already
-      # draws (`app_structured_view.cr`): the menu is drawn through
+      # draws (`app_todotxt.cr`): the menu is drawn through
       # `#draw_text` in the app's own DejaVu atlas, which `Fonts.load`
       # bakes over the ~95-glyph ASCII set, so a U+2713 checkmark or a
       # bullet would draw as the atlas's fallback box. Checked by

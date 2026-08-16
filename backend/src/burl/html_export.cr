@@ -60,7 +60,7 @@ module Burl
   #      renderer* -- `heading_level`, `bullet_list?`, `code_language`,
   #      a hand-walked `text` that exists because the C renderer's own
   #      plaintext output hard-wraps at a column. Every one of those is
-  #      a question `app_structured_view.cr` asks while laying out a
+  #      a question `app_markdown.cr` asks while laying out a
   #      line of glyphs, and none of them is a question this file has.
   #      Moving it would relocate a renderer's helper into the data
   #      layer to reach a library the data layer can simply depend on.
@@ -90,7 +90,7 @@ module Burl
   # not just convenience. `Cmark::Node`s are thin wrappers over C
   # pointers owned by the document node, which frees the entire tree
   # when it becomes collectable -- and HANDOFF.md records a real
-  # segfault from exactly that, in `app_structured_view.cr`, where a
+  # segfault from exactly that, in `#markdown_lines` (app_markdown.cr), where a
   # walk kept using nodes after the local holding the document had
   # stopped being read. There is no walk here and no node to keep
   # alive, so the whole class of bug is structurally absent rather than
