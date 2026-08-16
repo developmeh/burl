@@ -149,6 +149,56 @@ describe Burl::UI::Markdown do
     table.type.table?.should be_true
   end
 
+  it "carries a table's column count and alignment markers off the AST" do
+    # The delimiter row is *consumed* by the parser -- it is not a node,
+    # not a literal, and nothing in the tree spells `:---:`. cmark keeps
+    # what it meant on the table node's opaque payload, reachable only
+    # through `cmark_gfm_extensions_get_table_alignments`, so a renderer
+    # that wants to honour it has no source of truth but this (#84).
+    document = Burl::UI::Markdown.parse(
+      "| l | c | r | n |\n| :-- | :-: | --: | --- |\n| 1 | 2 | 3 | 4 |\n")
+    table = Burl::UI::Markdown.blocks(document).first
+    Burl::UI::Markdown.table_columns(table).should eq 4
+    Burl::UI::Markdown.table_alignments(table).should eq [
+      Burl::UI::Markdown::Alignment::Left,
+      Burl::UI::Markdown::Alignment::Center,
+      Burl::UI::Markdown::Alignment::Right,
+      # An undecorated `---` is `None`, not `Left`. GFM *renders* it
+      # left, but the renderer is entitled to know the author did not
+      # say so -- an in-band "left means unspecified" is exactly what
+      # `.heading_level` refuses to hand a caller.
+      Burl::UI::Markdown::Alignment::None,
+    ]
+  end
+
+  it "tells a table's header row from its body rows" do
+    # `.node_type` folds cmark's `table_header` into `TableRow` because
+    # `Cmark::NodeType` has no separate member for it, so after that
+    # remap the type alone can no longer answer this -- which is the
+    # whole reason the flag is copied out (#84).
+    document = Burl::UI::Markdown.parse("| a | b |\n| - | - |\n| 1 | 2 |\n")
+    table = Burl::UI::Markdown.blocks(document).first
+    rows = table.children.select { |row| Burl::UI::Markdown.table_row?(row) }
+    rows.size.should eq 2
+    Burl::UI::Markdown.table_header_row?(rows[0]).should be_true
+    Burl::UI::Markdown.table_header_row?(rows[1]).should be_false
+
+    # A cell holds its inlines directly -- no paragraph in between --
+    # which is what lets a renderer hand one straight to its inline
+    # walker.
+    cells = rows[1].children.select { |cell| Burl::UI::Markdown.table_cell?(cell) }
+    cells.size.should eq 2
+    Burl::UI::Markdown.text(cells[1]).should eq "2"
+  end
+
+  it "reports no columns or alignments for anything that is not a table" do
+    document = Burl::UI::Markdown.parse("Just a paragraph.\n")
+    paragraph = Burl::UI::Markdown.blocks(document).first
+    Burl::UI::Markdown.table_columns(paragraph).should eq 0
+    Burl::UI::Markdown.table_alignments(paragraph).should be_empty
+    Burl::UI::Markdown.table_header_row?(paragraph).should be_false
+  end
+
   it "returns an empty block list for empty source" do
     document = Burl::UI::Markdown.parse("")
     Burl::UI::Markdown.blocks(document).should be_empty

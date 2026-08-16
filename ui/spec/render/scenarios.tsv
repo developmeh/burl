@@ -456,6 +456,43 @@ reordered-down	expand-all,down,reorder-down
 # item: structure when you look at it, source when you edit it.
 markdown-view	expand-all,down,down,down
 
+# GFM tables in the structural view (ticket #84). Three shapes, because
+# a table is three separable claims and one golden per claim is what
+# says which of them broke: the grid itself, the alignment markers, and
+# a cell that is more than plain text.
+#
+# The fixture is `Examples` (row 2 after expand-all) -- the one seeded
+# note with an *empty* markdown body -- reached with `edit-body`, a
+# `clipboard:`/`paste` pair, and `escape` back to `Tree` so the
+# structural view is what gets photographed. Pasted rather than seeded
+# for the reason demo_seed.cr's own header gives about not adding rows:
+# giving `Examples` a permanent body would have re-recorded every
+# golden that draws it while some other note is selected. `type:` cannot
+# do it -- the script format is one comma-separated line and only
+# `clipboard:` has an escape for a newline -- and a table is nothing but
+# newlines.
+#
+# The columns here are deliberately narrower than their pane, so what
+# these photograph is the fits-naturally path. The shrink-and-wrap path
+# `#append_table` documents is exercised by the third one's second row.
+markdown-table	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape
+
+# `:---`/`:---:`/`---:`, which only exist in the AST -- cmark eats the
+# delimiter row, so nothing about this frame is checkable from the
+# source text. Proportional font, so the three columns can only differ
+# by arithmetic: read the golden by looking at which edge each column's
+# short cell is flush with.
+markdown-table-aligned	expand-all,down,down,edit-body,clipboard:| Left | Centre | Right |\n| :--- | :---: | ---: |\n| a | b | c |\n| longer left | middle | 3.50 |\n,paste,escape
+
+# A cell holding a `[[wikilink]]` and both kinds of emphasis -- the
+# case the layout model was chosen for. `body_links` in the
+# expectations says the link was recorded at all; `body_link_covers`
+# says it was recorded *where it is drawn*, inside its own column
+# rather than at the pen position a left-to-right flow would have put
+# it. The wrapping cell in row 2 is here for the same reason: a link on
+# a wrapped row is still one grid row tall.
+markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape
+
 # "Second root note" (row 5 after expand-all) is the todo.txt fixture,
 # and this pair does the same job for it. `click-selects-second-root`
 # further up also shows it now, from the collapsed tree -- a different
