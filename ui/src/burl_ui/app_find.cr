@@ -333,18 +333,36 @@ module Burl
           @actions["find-open"].call
           return
         end
-        # Either arrow hands the view back to the selection, whether or
-        # not the selection can actually move (ticket #75) --
-        # `Scrollbar#follow` re-arms on its own when the followed index
-        # changes, so this only matters at the two ends of the list,
-        # where Down on the last hit would otherwise look like a key
-        # that did nothing to a wheel-scrolled view.
-        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed?
-          @find_scroll.follow!
-        end
-        @actions["find-up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["find-down"].call if Raylib::KeyboardKey::Down.pressed?
-        @actions["find-backspace"].call if Raylib::KeyboardKey::Backspace.pressed?
+        # `#key_repeated?` (ticket #32), not `.pressed?`: a results list
+        # is the surface where a missing repeat is most obvious -- a held
+        # Down that moves one row and stops reads as the app having
+        # ignored the key, which is exactly what the wikilink dropdown
+        # already avoids (`#update_link_picker`).
+        #
+        # Read into locals, and re-asked of `follow!` on every repeat
+        # rather than only on the press, because the two features meet
+        # here: an arrow hands the view back to the selection whether or
+        # not the selection can actually move (ticket #75), and a *held*
+        # arrow has to keep handing it back or a wheel-scrolled list
+        # would re-arm once and then watch the selection walk off the
+        # bottom edge. `Scrollbar#follow` re-arms itself whenever the
+        # followed index changes, so this line is load-bearing only at
+        # the two ends of the list -- where a repeat is precisely what
+        # keeps arriving.
+        up = key_repeated?(Raylib::KeyboardKey::Up)
+        down = key_repeated?(Raylib::KeyboardKey::Down)
+        @find_scroll.follow! if up || down
+        @actions["find-up"].call if up
+        @actions["find-down"].call if down
+        # Backspace repeats too, the same gesture the rename field and
+        # the body editor already have: clearing a query one tap per
+        # character is the version of this box nobody would use. Each
+        # repeat re-runs the search under the list, and that is safe
+        # rather than a race because `#refresh_find_results!` resets the
+        # selection to the first hit and the view to the top on every
+        # change -- a shrinking query and a scrolling list never hold
+        # disagreeing indices into results that no longer exist.
+        @actions["find-backspace"].call if key_repeated?(Raylib::KeyboardKey::Backspace)
         # Tab cycles the chips. The tree pane's own Tab (indent) is not
         # reachable from here -- `#update` dispatches one mode's input
         # per frame -- and a list with no text fields to move between has

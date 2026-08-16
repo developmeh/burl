@@ -771,13 +771,23 @@ module Burl
         # leave it alone: Down on the last row, Up on the first. Without
         # it, an arrow at either end of a wheel-scrolled list would look
         # like a key that did nothing.
-        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
-           Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @file_browser_scroll.follow!
-        end
-        @actions["browse-up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["browse-down"].call if Raylib::KeyboardKey::Down.pressed?
-        if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+        # The arrows are `#key_repeated?` (ticket #32): a directory of
+        # thirty entries is a list you hold Down on, and one row per tap
+        # is the complaint that ticket is about. Enter deliberately stays
+        # `.pressed?` -- it walks *into* the selected folder, and a key
+        # that repeats would descend a whole path while it was held.
+        #
+        # Because the arrows repeat, `follow!` is re-asked on every
+        # repeat rather than once on the press: a held Down on a
+        # wheel-scrolled list would otherwise re-arm on frame one and
+        # then let the selection run past the bottom of the window.
+        up = key_repeated?(Raylib::KeyboardKey::Up)
+        down = key_repeated?(Raylib::KeyboardKey::Down)
+        entering = Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+        @file_browser_scroll.follow! if up || down || entering
+        @actions["browse-up"].call if up
+        @actions["browse-down"].call if down
+        if entering
           # Enter is navigation, always -- go into the selected folder,
           # or (for "Open database") open the selected file. Ctrl+Enter
           # is what commits a destination, because plain Enter cannot be
