@@ -10,6 +10,7 @@ require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
 require "./nuklear"
 require "./edit_controller"
+require "./body_blocks"
 require "./autosaver"
 require "./settings"
 require "./footer"
@@ -1007,7 +1008,18 @@ module Burl
 
       def flush_body! : Nil
         return unless id = @body_note_id
-        @notes.set_body(id, @body_editor.text)
+        # Per block, not per body (ticket #46). The editor has carried an
+        # id per line since the first half of that ticket landed, so this
+        # writes the lines that actually changed and leaves every other
+        # block's row -- and, more to the point, every other block's
+        # *identity* -- exactly where it was. `Notes#set_body` is still
+        # what the MCP server, an import and `demo_seed.cr` call, because
+        # they hand over a document and have no ids to hand over with it.
+        #
+        # The whole read-diff-write-assign cycle is inside this one call
+        # and finishes before it returns; see `BodyBlocks` for why that is
+        # load-bearing rather than incidental.
+        BodyBlocks.flush!(@notes, id, @body_editor)
         # Styling rides the *same* flush the text does rather than
         # getting a save path of its own, and that is the point: spans
         # are character offsets into the body, so a build that could
@@ -1169,7 +1181,13 @@ module Burl
       private def reload_body_from_tree! : Nil
         row = @tree.selected_row
         @body_note_id = row.try(&.item.id)
-        @body_editor = RaylibWidgets::TextEditor.new(row.try(&.item.body) || "")
+        # Seeded with the note's block ids, which is what makes the next
+        # flush a per-block write rather than a whole-buffer one -- and
+        # what stops a reload from writing *stale* ids over fresh blocks
+        # when the second writer of ADR-0015 is the reason we are here.
+        # This method is that reload as well as the selection load, so
+        # re-seeding in one place covers both.
+        @body_editor = BodyBlocks.editor_for(@notes, @body_note_id, row.try(&.item.body) || "")
         # Text and the offsets describing it, always out of the same row
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.

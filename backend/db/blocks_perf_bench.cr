@@ -128,7 +128,7 @@ puts
 puts "Identity is kept where the line at an index is textually unchanged."
 puts "Typing inside a line therefore touches one block; inserting a line"
 puts "at the top shifts every index below it and touches all of them --"
-puts "and re-mints their ids. That gap is the argument for #46."
+puts "and re-mints their ids. That gap was the argument for #46."
 puts
 [100, 1000].each do |size|
   note = notes.create(nil, "Shift #{size}", body: body_of(size))
@@ -147,6 +147,95 @@ puts
   puts "  #{size.to_s.rjust(4)} lines: one line retyped #{inside.round(2).to_s.rjust(7)} ms, " \
        "one line inserted at the top #{shifting.round(2).to_s.rjust(7)} ms"
 end
+
+puts
+puts "-- 3b. the same two edits through the editor's path (#46) --------"
+puts
+puts "`Notes#set_body_lines` is what `App#flush_body!` calls now: the"
+puts "buffer arrives as {block id, text} per line, so nothing is inferred"
+puts "and nothing is re-minted. Same two edits as section 3, on the same"
+puts "note sizes, plus the count of rows each one actually writes -- which"
+puts "is the number the ticket is about and the one that does not depend"
+puts "on this machine."
+puts
+[100, 1000].each do |size|
+  note = notes.create(nil, "Editor #{size}", body: body_of(size))
+  # What the editor holds: one id per line, seeded from the blocks. Kept
+  # in step by hand here exactly as `RaylibWidgets::TextEditor` keeps it
+  # in step for real -- a split keeps the id on the upper half and the
+  # lower half arrives as nil.
+  buffer = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+
+  inside = timed(5) do |i|
+    buffer[size - 1] = {buffer[size - 1][0], "#{size - 1}. edited in place #{i}"}
+    ids = notes.set_body_lines(note.id, buffer)
+    ids.each_with_index { |id, j| buffer[j] = {id.as(String?), buffer[j][1]} }
+  end
+
+  shifting = timed(5) do |i|
+    buffer.unshift({nil.as(String?), "inserted line #{i}"})
+    ids = notes.set_body_lines(note.id, buffer)
+    ids.each_with_index { |id, j| buffer[j] = {id.as(String?), buffer[j][1]} }
+  end
+
+  # Rows of `blocks` written, counted rather than timed -- the number the
+  # ticket is about, and the only one on this page that is a property of
+  # the code rather than of this machine.
+  #
+  # Counted by comparing the whole table before and after, not with
+  # `total_changes()`: that counter is cumulative over everything one call
+  # touches, and a note rehash writes an `object_edges` row per block, so
+  # it answers a different (and much larger) question than "how many
+  # blocks did this edit rewrite".
+  snapshot = ->{ notes.blocks.of(note.id).map { |b| {b.id, b.stable_id, b.ordinal, b.text} } }
+  # A row is "written" if it is not in the before-image byte for byte (so
+  # an insert and an update each count once, not twice), plus one for
+  # every rowid that stopped existing.
+  touched = ->(before : typeof(snapshot.call), after : typeof(snapshot.call)) do
+    (after - before).size + (before.map(&.[0]) - after.map(&.[0])).size
+  end
+
+  buffer = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+  buffer[size // 2] = {buffer[size // 2][0], "counted edit"}
+  before_rows = snapshot.call
+  notes.set_body_lines(note.id, buffer)
+  editor_rows = touched.call(before_rows, snapshot.call)
+
+  flat = Burl::Blocks.split(notes.find(note.id).not_nil!.body)
+  flat[size // 2] = "counted edit, again"
+  before_rows = snapshot.call
+  notes.set_body(note.id, Burl::Blocks.join(flat))
+  set_body_rows = touched.call(before_rows, snapshot.call)
+
+  flat.unshift("counted insertion")
+  before_rows = snapshot.call
+  notes.set_body(note.id, Burl::Blocks.join(flat))
+  set_body_shift_rows = touched.call(before_rows, snapshot.call)
+
+  buffer = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+  buffer.unshift({nil.as(String?), "counted insertion, editor"})
+  before_rows = snapshot.call
+  notes.set_body_lines(note.id, buffer)
+  editor_shift_rows = touched.call(before_rows, snapshot.call)
+
+  puts "  #{size.to_s.rjust(4)} lines: one line retyped #{inside.round(2).to_s.rjust(7)} ms, " \
+       "one line inserted at the top #{shifting.round(2).to_s.rjust(7)} ms"
+  puts "             block rows written, one line retyped:  " \
+       "set_body #{set_body_rows.to_s.rjust(5)}, set_body_lines #{editor_rows.to_s.rjust(5)}"
+  puts "             block rows written, insert at the top: " \
+       "set_body #{set_body_shift_rows.to_s.rjust(5)}, set_body_lines #{editor_shift_rows.to_s.rjust(5)}"
+end
+
+puts
+puts "The wall-clock columns barely move, and that is worth reading rather"
+puts "than glossing: what #46 removes is the *writes*, and what a flush"
+puts "still pays for is per-note work neither path avoids -- the whole-note"
+puts "`group_concat` materialisation, the `notes_fts` reindex behind it,"
+puts "and a Merkle rehash that writes an `object_edges` row per block. On a"
+puts "thousand-line note those are the whole of the 13 ms. The win here is"
+puts "block *identity*, which is what the sync design needs, plus the"
+puts "collapse from a thousand rewritten rows to one on the edit that used"
+puts "to be worst."
 
 puts
 puts "-- 4. what it does to the object store ---------------------------"

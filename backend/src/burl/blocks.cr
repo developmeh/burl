@@ -392,6 +392,143 @@ module Burl
       of(note_id)
     end
 
+    # Reconciles a note's blocks against a buffer that already **knows
+    # which block each of its lines is** -- ticket #46, and the reason
+    # `#set_text`'s comment says "after wave 3b the editor knows which
+    # block changed and says so".
+    #
+    # `lines` is the editor's whole buffer as `{stable_id?, text}` in line
+    # order: an id the owner was handed by a previous call, or `nil` for a
+    # line that has never been stored. The return is one stable id per
+    # line, in the same order, which the owner writes back into its
+    # buffer.
+    #
+    # ## Why this is not `#replace_all` with extra steps
+    #
+    # `#replace_all` has to *guess*, and it guesses the only honest way it
+    # can: identity survives where the line at an index is textually
+    # unchanged. Pressing Enter at the top of a thousand-line note shifts
+    # every index below the caret, so every one of those blocks is
+    # rewritten and re-minted -- a thousand `UPDATE`s and a thousand
+    # identities destroyed, for one keystroke that created one line.
+    #
+    # Here nothing is guessed, because the buffer carried the answer: the
+    # new line arrives with `nil` and every other line arrives with the id
+    # it has always had. One `INSERT`, no `UPDATE`s, no lost identity.
+    #
+    # ## What it writes
+    #
+    # The final state is *exactly* `lines`, which is the same promise
+    # `#replace_all` makes and the same one `Notes#set_body` made before
+    # it -- so a block in the table that the buffer does not name is
+    # deleted, which is what keeps a second writer's insertion (ADR-0015)
+    # from surviving as a duplicate line beside the buffer's own.
+    #
+    # Three shapes of line, and the third is the one worth reading twice:
+    #
+    # - **`nil` id** -- a new line. Inserted with a fresh id, its ordinal
+    #   from `SortKey` between its surviving neighbours', so two devices
+    #   splitting the same line while offline land in the same place.
+    # - **an id the table has** -- kept, with its ordinal and its id
+    #   untouched, and its text updated only if it differs.
+    # - **an id the table does *not* have** -- inserted *under that id*.
+    #   That is a resurrection, and it is exactly what an undo produces: a
+    #   line deleted and flushed, then undone, comes back out of the
+    #   editor's snapshot still carrying the id it had. Minting a fresh
+    #   one there would make an undo a delete-plus-create to every peer,
+    #   for text that never actually went anywhere.
+    #
+    # Everything runs inside one `#deferring`, so a flush that touched
+    # forty lines materialises the body once rather than forty times, and
+    # a crash in the middle leaves the note as it was.
+    def reconcile(note_id : Int64, lines : Array({String?, String})) : Array(String)
+      current = of(note_id)
+      by_id = {} of String => Block
+      current.each { |block| by_id[block.stable_id] = block }
+
+      # Which lines keep a block they already had. Walked forward with a
+      # running ordinal so the survivors are *increasing*: a buffer whose
+      # ids somehow arrive out of the table's order (nothing the editor
+      # can produce, but a merge or a second writer could) gets the
+      # offenders re-inserted at the right place rather than leaving the
+      # note's rows in an order its body no longer spells.
+      kept = Array(Block?).new(lines.size, nil)
+      last_ordinal = nil.as(String?)
+      lines.each_with_index do |line, i|
+        id = line[0]
+        next unless id
+        block = by_id[id]?
+        next unless block
+        next if (previous = last_ordinal) && block.ordinal <= previous
+        kept[i] = block
+        last_ordinal = block.ordinal
+      end
+
+      surviving = Set(String).new
+      kept.each { |block| surviving << block.stable_id if block }
+      doomed = current.reject { |block| surviving.includes?(block.stable_id) }
+      retexted = [] of {Block, String}
+      kept.each_with_index do |block, i|
+        retexted << {block, lines[i][1]} if block && block.text != lines[i][1]
+      end
+
+      if doomed.empty? && retexted.empty? && kept.none?(&.nil?)
+        return kept.map { |block| block.not_nil!.stable_id }
+      end
+
+      # The ordinal an inserted line has to land *before*: the next line
+      # that kept a block. One backward pass rather than a forward scan
+      # per new line, which on a paste of a thousand fresh lines is the
+      # difference between linear and quadratic.
+      next_kept = Array(String?).new(lines.size, nil)
+      following = nil.as(String?)
+      (lines.size - 1).downto(0) do |i|
+        next_kept[i] = following
+        following = kept[i].try(&.ordinal) || following
+      end
+
+      ids = Array(String?).new(lines.size, nil)
+      kept.each_with_index { |block, i| ids[i] = block.stable_id if block }
+
+      deferring(note_id) do |conn|
+        # Deletes first, and it matters: a line demoted by the ordering
+        # walk above is deleted here and re-inserted under the *same*
+        # `stable_id` below, which the UNIQUE index would refuse in the
+        # other order.
+        doomed.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+        retexted.each do |(block, text)|
+          conn.exec "UPDATE blocks SET text = :text WHERE id = :id", text, block.id
+        end
+
+        previous = nil.as(String?)
+        lines.each_with_index do |line, i|
+          if block = kept[i]
+            previous = block.ordinal
+            next
+          end
+          ordinal = SortKey.key_between(previous, next_kept[i], @device_id)
+          # A buffer naming one id on two lines is a bug on the owner's
+          # side, but a UNIQUE violation in the middle of a save is a
+          # worse answer than treating the second one as what it visibly
+          # is: another line.
+          stable = line[0]
+          stable = nil if stable && surviving.includes?(stable)
+          stable ||= Blocks.new_stable_id
+          surviving << stable
+          conn.exec(<<-SQL, note_id, ordinal, line[1], stable)
+            INSERT INTO blocks (note_id, ordinal, text, stable_id)
+            VALUES (:note_id, :ordinal, :text, :stable_id)
+            SQL
+          ids[i] = stable
+          previous = ordinal
+        end
+      end
+      # Outside the transaction, for the reason `#replace_all` spells out
+      # at the same point: `Merkle#touch!` opens its own.
+      @merkle.touch!(note_id)
+      ids.map(&.not_nil!)
+    end
+
     # Rewrites a note's blocks **in place**, one text per existing block,
     # keeping every id. The count has to match: this is for a rewrite that
     # is known not to change the line structure, and a caller that has

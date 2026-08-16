@@ -405,6 +405,171 @@ describe Burl::Blocks do
     end
   end
 
+  # Ticket #46's half of the API: the caller knows which block each of its
+  # lines is, so nothing has to be inferred from the text. Every claim
+  # here is about *identity*, because the text was never the hard part --
+  # `#replace_all` already gets the text right and gets the identity wrong
+  # in exactly the case the editor makes common.
+  describe "#reconcile" do
+    private_lines = ->(notes : Burl::Notes, id : Int64) do
+      notes.blocks.of(id).map { |block| {block.stable_id.as(String?), block.text} }
+    end
+
+    it "writes one row for one edited line, and moves no other identity" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Steady", body: "one\ntwo\nthree")
+        before = notes.blocks.of(note.id)
+
+        lines = private_lines.call(notes, note.id)
+        lines[1] = {lines[1][0], "two, edited"}
+        ids = notes.blocks.reconcile(note.id, lines)
+
+        ids.should eq(before.map(&.stable_id))
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo, edited\nthree")
+        # Not merely the same ids: the same *rows*, so nothing was deleted
+        # and reinserted behind an identical name.
+        notes.blocks.of(note.id).map(&.id).should eq(before.map(&.id))
+        notes.blocks.of(note.id).map(&.ordinal).should eq(before.map(&.ordinal))
+      end
+    end
+
+    it "inserts one block for a line split at the very top" do
+      # The whole argument for the ticket in one example. Through
+      # `Notes#set_body` this rewrites and re-mints every block below the
+      # caret, because index equality is all it has to match on.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Split", body: "first\nsecond\nthird")
+        before = notes.blocks.of(note.id)
+
+        # Enter pressed at the end of line one: the upper half keeps the
+        # id, the new lower half arrives with none.
+        lines = private_lines.call(notes, note.id)
+        lines.insert(1, {nil, "inserted"})
+        ids = notes.blocks.reconcile(note.id, lines)
+
+        ids[0].should eq(before[0].stable_id)
+        ids[2].should eq(before[1].stable_id)
+        ids[3].should eq(before[2].stable_id)
+        ids[1].should_not be_nil
+        before.map(&.stable_id).should_not contain(ids[1])
+        notes.find(note.id).not_nil!.body.should eq("first\ninserted\nsecond\nthird")
+        # And the note is still in ordinal order with the new key strictly
+        # between its neighbours' -- the fractional index doing its job
+        # rather than an ordinal rewrite of the rows below.
+        ordinals = notes.blocks.of(note.id).map(&.ordinal)
+        ordinals.should eq(ordinals.sort)
+        notes.blocks.of(note.id).map(&.id)[0].should eq(before[0].id)
+        notes.blocks.of(note.id).map(&.id)[3].should eq(before[2].id)
+      end
+    end
+
+    it "deletes the blocks the buffer no longer names" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Join", body: "a\nb\nc")
+        before = notes.blocks.of(note.id)
+
+        # Backspace at the head of line two: the two lines become one and
+        # the *upper* id is what survives, which is the editor's rule.
+        ids = notes.blocks.reconcile(note.id, [
+          {before[0].stable_id.as(String?), "ab"},
+          {before[2].stable_id.as(String?), "c"},
+        ])
+
+        ids.should eq([before[0].stable_id, before[2].stable_id])
+        notes.find(note.id).not_nil!.body.should eq("ab\nc")
+        notes.blocks.find(before[1].stable_id).should be_nil
+      end
+    end
+
+    it "brings a block back under its own id when an undo resurrects it" do
+      # A line deleted, flushed, and then undone comes out of
+      # `TextEditor`'s snapshot still carrying the id it had. Minting a
+      # fresh one would make an undo a delete-plus-create to every peer,
+      # for text that never went anywhere.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Undone", body: "keep\ngone")
+        before = notes.blocks.of(note.id)
+        gone = before[1]
+
+        notes.blocks.reconcile(note.id, [{before[0].stable_id.as(String?), "keep"}])
+        notes.blocks.find(gone.stable_id).should be_nil
+
+        ids = notes.blocks.reconcile(note.id, [
+          {before[0].stable_id.as(String?), "keep"},
+          {gone.stable_id.as(String?), "gone"},
+        ])
+        ids.should eq([before[0].stable_id, gone.stable_id])
+        notes.find(note.id).not_nil!.body.should eq("keep\ngone")
+      end
+    end
+
+    it "mints a second id rather than raising when a buffer names one twice" do
+      # An owner handing the same id to two lines has a bug, but a UNIQUE
+      # violation in the middle of somebody's autosave is a worse answer
+      # than treating the duplicate as what it visibly is: another line.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Doubled", body: "x")
+        original = notes.blocks.of(note.id).first.stable_id
+
+        ids = notes.blocks.reconcile(note.id, [
+          {original.as(String?), "x"},
+          {original.as(String?), "x"},
+        ])
+        ids[0].should eq(original)
+        ids[1].should_not eq(original)
+        ids.uniq.size.should eq(2)
+        notes.find(note.id).not_nil!.body.should eq("x\nx")
+      end
+    end
+
+    it "round-trips every awkward body through ids and back" do
+      # The same table the `.split`/`.join` identity is asserted over,
+      # because a per-line writer is a second chance to lose the empty
+      # trailing line -- and it would lose it silently.
+      AWKWARD_BODIES.each do |name, body|
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Round #{name}")
+          ids = notes.blocks.reconcile(note.id,
+            Burl::Blocks.split(body).map { |text| {nil.as(String?), text} })
+          notes.find(note.id).not_nil!.body.should eq(body)
+          ids.size.should eq(Burl::Blocks.split(body).size)
+          notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
+
+          # And re-flushing the identical buffer is a no-op, ids included
+          # -- an autosave on a note nobody changed must not churn.
+          again = notes.blocks.reconcile(note.id,
+            ids.zip(Burl::Blocks.split(body)).map { |(id, text)| {id.as(String?), text} })
+          again.should eq(ids)
+        end
+      end
+    end
+
+    it "puts a buffer whose ids arrive out of order back into its own order" do
+      # Nothing the editor can produce -- it never reorders lines -- but a
+      # merge or a second writer could, and rows left in an order the body
+      # no longer spells is the one failure `#desynchronised` cannot see
+      # coming.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Reversed", body: "a\nb\nc")
+        before = notes.blocks.of(note.id)
+
+        ids = notes.blocks.reconcile(note.id, before.reverse.map { |b| {b.stable_id.as(String?), b.text} })
+        ids.should eq(before.reverse.map(&.stable_id))
+        notes.find(note.id).not_nil!.body.should eq("c\nb\na")
+        ordinals = notes.blocks.of(note.id).map(&.ordinal)
+        ordinals.should eq(ordinals.sort)
+        notes.blocks.of(note.id).map(&.text).should eq(["c", "b", "a"])
+      end
+    end
+  end
+
   describe "every write path" do
     # The guard, and the reason this file exists. `#43` and `#45` each
     # passed alone and left every referring note holding a hash for a body
@@ -449,6 +614,26 @@ describe Burl::Blocks do
 
         notes.blocks.set_text(notes.blocks.of(child.id).first.stable_id, "one line changed")
         check.call("Blocks#set_text")
+
+        # Ticket #46's path, and it is here on the day it landed for the
+        # reason stated above: an invariant asserted over "every mutation"
+        # only ever covered the mutations that existed when it was
+        # written, and this is the one the body editor now takes on every
+        # keystroke flush. All four shapes of line it can produce, since
+        # each writes a different statement.
+        lines = notes.blocks.of(child.id).map { |b| {b.stable_id.as(String?), b.text} }
+        deleted = lines.pop
+        lines.insert(0, {nil.as(String?), "a line the buffer just made"})
+        lines << {nil.as(String?), "and one on the end"}
+        lines[1] = {lines[1][0], "an edit in place"}
+        notes.set_body_lines(child.id, lines)
+        check.call("Notes#set_body_lines")
+
+        notes.set_body_lines(child.id, lines + [{deleted[0], deleted[1]}])
+        check.call("Notes#set_body_lines resurrecting a deleted id")
+
+        notes.set_body_lines(child.id, [{nil.as(String?), "[[Renamed root]] again"}])
+        check.call("Notes#set_body_lines writing a link")
 
         notes.blocks.append(child.id, "appended")
         check.call("Blocks#append")
