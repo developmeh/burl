@@ -15,7 +15,8 @@ module Burl
     # the occlusion bookkeeping every overlay shares, and the `PopupMenu`
     # drawing all three menu consumers share. The per-concern drawing lives
     # with its concern: `app_body.cr` (the body pane),
-    # `app_structured_view.cr` (the read-only markdown/todo.txt views),
+    # `app_structured_view.cr` (the read-only views' layout engine, fed
+    # by `app_markdown.cr` and `app_todotxt.cr`),
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
     class App

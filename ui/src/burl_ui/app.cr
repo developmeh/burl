@@ -38,7 +38,8 @@ module Burl
     # mode dispatch, and the tree's own input handling; `app_draw.cr` is
     # `#draw`'s composition plus the tree rows; `app_body.cr` is the
     # body editor's input and drawing; `app_structured_view.cr` is the
-    # read-only markdown/todo.txt layout; `app_settings.cr` is the
+    # read-only views' layout engine, with `app_markdown.cr` and
+    # `app_todotxt.cr` the two producers feeding it; `app_settings.cr` is the
     # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
     # is find-as-you-type;
     # `app_context_pane.cr` is the CONTEXT column's frame and its two

@@ -1,0 +1,83 @@
+require "./app"
+require "./app_structured_view"
+require "./body_display"
+require "./todotxt"
+
+module Burl
+  module UI
+    # The todo.txt producer: one task per line, coloured by the parts
+    # `Todotxt.parse` picked out, handed to `app_structured_view.cr` as
+    # the same `Array(StyledLine)` markdown and rich text produce.
+    #
+    # Much the smallest of the three producers, and its own file since
+    # ticket #92 anyway -- the alternative was leaving it in with
+    # markdown, where its only relationship to the four hundred lines
+    # around it was having been written on the same afternoon.
+    # `todotxt.cr` beside it is the raylib-free parser, the pairing
+    # `app_rich_text.cr`/`rich_text.cr` set.
+    class App
+      TODO_TEXT     = Raylib::DARKGRAY
+      # A completed task stays legible but recedes -- the todo.txt
+      # equivalent of a strikethrough, which one font face cannot draw
+      # either. (Ticket #86 gives markdown a real one, out of `SpanBox`;
+      # whether this line then wants it too is a question for whoever
+      # lands that, and the answer is not automatically yes -- a whole
+      # dimmed line already reads as done.)
+      TODO_DONE     = Raylib::GRAY
+      TODO_BOX      = Raylib::DARKGRAY
+      TODO_PRIORITY = Raylib::MAROON
+      TODO_PROJECT  = Raylib::DARKGREEN
+      TODO_CONTEXT  = Raylib::DARKBLUE
+
+      # A todo.txt body: one line per task, `Todotxt.parse` having
+      # already dropped blank lines and stripped the structural prefixes.
+      private def todotxt_lines(source : String) : Array(StyledLine)
+        size = @settings.font_size
+        lines = [] of StyledLine
+        # Stripped on the way in (ticket #42). This view colours whole
+        # space-separated tokens and a two-word `[[...]]` is not one, so
+        # it has never coloured wikilinks -- a known cosmetic gap, and
+        # not one this ticket closes. What it *does* close is the id
+        # showing through: fixing it at the source is the whole of the
+        # change here, because `Todotxt.parse` indexes into the text it
+        # is given and nothing downstream needs an offset back into the
+        # body.
+        Todotxt.parse(BodyDisplay.strip(source)).each do |todo|
+          spans = [] of StyledSpan
+          # A completed task recedes *whole*: its priority and its tags
+          # dim along with its text rather than staying bright inside a
+          # greyed-out line. Looked at rather than reasoned about -- the
+          # first recorded golden kept "@errands" bright blue on a done
+          # line, and the finished task was the loudest thing in the
+          # pane.
+          done = todo.done
+          spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? TODO_DONE : TODO_BOX, size)
+          if priority = todo.priority
+            spans << StyledSpan.new("(#{priority}) ", done ? TODO_DONE : TODO_PRIORITY, size)
+          end
+          rest = done ? TODO_DONE : TODO_TEXT
+          # `TodoLine#text` keeps its +project/@context tokens in place
+          # (see todotxt.cr) and the parsed arrays are an index into it,
+          # so membership -- not a bare leading `+`/`@` -- is what makes
+          # a token a tag here. That is what keeps "C++" and an email
+          # address out of the highlighted set for free.
+          todo.text.split(' ').each_with_index do |token, i|
+            spans << StyledSpan.new(" ", rest, size) unless i.zero?
+            color = if done
+                      rest
+                    elsif token.starts_with?('+') && todo.projects.includes?(token[1..])
+                      TODO_PROJECT
+                    elsif token.starts_with?('@') && todo.contexts.includes?(token[1..])
+                      TODO_CONTEXT
+                    else
+                      rest
+                    end
+            spans << StyledSpan.new(token, color, size)
+          end
+          append_wrapped(lines, spans, 0)
+        end
+        lines
+      end
+    end
+  end
+end

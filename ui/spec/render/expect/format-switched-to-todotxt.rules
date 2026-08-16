@@ -4,7 +4,7 @@
 # `Start here.` is a markdown paragraph and an unfinished todo.txt task
 # at the same time, which is exactly why it is the right body to
 # photograph this with: the pixels differ only by the `[ ] ` checkbox
-# `app_structured_view.cr` draws in front of a task, so the golden is a
+# `app_todotxt.cr` draws in front of a task, so the golden is a
 # picture of the renderer changing and of nothing else.
 rows 2
 selected 0
