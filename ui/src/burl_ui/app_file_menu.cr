@@ -196,30 +196,14 @@ module Burl
       # anyone has to remember to reset.
       @file_browser_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
 
-      # Whether the view is still chasing the selection, or the wheel has
-      # taken it somewhere of its own.
-      #
-      # This exists because `#each_visible_list_row` calls
-      # `Scrollbar#ensure_visible` on whatever row it is handed as `keep`
-      # -- and that call runs in the *draw* pass, after the wheel has
-      # already moved `offset` in the update pass, so it silently undoes
-      # it on the same frame. A wheel that scrolls a list and is snapped
-      # back before anything is presented reads as a dead mouse, and it
-      # is dead in exactly the way nothing catches: the state changes,
-      # then changes back, and no assertion in between ever sees it.
-      # Verified with `xdotool` against the real binary, which is the
-      # only thing that could have (a `BURL_UI_SCRIPT` step cannot turn a
-      # wheel).
-      #
-      # So the wheel drops this to false and any key or click that moves
-      # the selection puts it back -- "the mouse looks, the arrows
-      # choose", which is what every list of this shape does. The three
-      # other `#each_visible_list_row` consumers pass `keep`
-      # unconditionally and have the same dead wheel -- the tree's is the
-      # one a user meets first, since it is the only list routinely
-      # longer than its pane. That is a bug in them rather than something
-      # this panel should copy, and it is ticket #75.
-      @file_browser_follow : Bool = true
+      # This panel used to carry a `@file_browser_follow` boolean beside
+      # that scrollbar -- "the wheel has taken the view, stop chasing the
+      # selection", the fix ticket #71 needed for a wheel to work here at
+      # all. It lives in `Scrollbar#follow` now (ticket #75), because the
+      # tree, the find panel and the wikilink dropdown all had the
+      # identical dead wheel and a fourth copy of one boolean is not a
+      # mechanism. Nothing in this file states the rule any more; it
+      # just passes `browser.selected` and the widget arbitrates.
 
       # The system menu's entries (docs/design/mockups.html rev 2,
       # frame 2). Every one is a key in `@actions` (`build_actions`,
@@ -459,7 +443,6 @@ module Burl
         # and reopening the picker somewhere else with a mid-list offset
         # would show a directory scrolled to a row nobody chose.
         @file_browser_scroll = RaylibWidgets::Scrollbar.new
-        @file_browser_follow = true
         @mode = Mode::FileBrowser
       end
 
@@ -779,12 +762,18 @@ module Burl
           return
         end
         # Every key below moves or activates the selection, so any of them
-        # hands the view back to it -- see `@file_browser_follow`. Read
-        # once, before the dispatches, because activating can replace the
+        # hands the view back to it (`Scrollbar#follow!`). Read once,
+        # before the dispatches, because activating can replace the
         # browser underneath them.
+        #
+        # `Scrollbar` re-arms itself whenever the followed index actually
+        # changes, so this is only load-bearing for the presses that
+        # leave it alone: Down on the last row, Up on the first. Without
+        # it, an arrow at either end of a wheel-scrolled list would look
+        # like a key that did nothing.
         if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
            Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          @file_browser_follow = true
+          @file_browser_scroll.follow!
         end
         @actions["browse-up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions["browse-down"].call if Raylib::KeyboardKey::Down.pressed?
@@ -809,14 +798,12 @@ module Burl
         # split every other scrolling surface here claims (`#update_find`,
         # `#update_tree`, the body pane): arrows choose, the wheel looks.
         # Unconditional on position because the panel is modal -- there
-        # is nothing else on screen a wheel event could belong to. The
-        # `@file_browser_follow` flip is what makes it actually stick;
-        # see that field for what eats it otherwise.
+        # is nothing else on screen a wheel event could belong to.
+        # `Scrollbar#scroll` is what makes it stick: turning the wheel is
+        # also what stops the draw pass pinning the view back onto the
+        # selection (ticket #75).
         wheel = Raylib.get_mouse_wheel_move
-        if wheel != 0
-          @file_browser_follow = false
-          @file_browser_scroll.scroll(-(wheel * 3).to_i)
-        end
+        @file_browser_scroll.scroll(-(wheel * 3).to_i) if wheel != 0
 
         # A click selects; a *double* click activates. Deliberately no
         # click-away dismissal, unlike the two `PopupMenu` surfaces: this
@@ -828,7 +815,6 @@ module Burl
         return unless Raylib::MouseButton::Left.pressed?
         return unless index = file_browser_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
         browser.select_index(index)
-        @file_browser_follow = true
         # Double-click does what Enter does -- enter the directory, or
         # act on the file. Keyboard-only activation was the gap: the list
         # looks exactly like every file dialog the user has ever
@@ -942,10 +928,9 @@ module Burl
       # The rows. Virtualised through the same `#each_visible_list_row`
       # the find panel and the wikilink dropdown use, following the
       # *selection* rather than the top of the list -- which is what
-      # makes Down past the bottom edge scroll at all, and is handed
-      # `nil` for the one case where it must not (`@file_browser_follow`:
-      # the wheel is driving, and chasing the selection would snap the
-      # view back on the same frame it moved).
+      # makes Down past the bottom edge scroll at all. Handed
+      # unconditionally: whether the wheel is currently driving instead
+      # is `Scrollbar`'s business, not this panel's (ticket #75).
       #
       # Note what is deliberately not drawn: the directory's own path.
       # It is a different temp directory on every render run, so drawing
@@ -962,8 +947,7 @@ module Burl
         end
         text_w = lw - 2 * FILE_BROWSER_PAD
         each_visible_list_row(browser.entries, @file_browser_scroll, ly + 2,
-          file_browser_visible_rows,
-          @file_browser_follow ? browser.selected : nil) do |entry, i, row_y|
+          file_browser_visible_rows, browser.selected) do |entry, i, row_y|
           Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, HIGHLIGHT) if i == browser.selected
           # Truncated rather than clipped: a long name cut mid-glyph by a
           # scissor would be ink running to the panel's own edge, and

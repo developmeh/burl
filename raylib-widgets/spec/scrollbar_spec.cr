@@ -62,6 +62,87 @@ describe RaylibWidgets::Scrollbar do
     sb.offset.should eq(5)
   end
 
+  # Ticket #75: the wheel-versus-selection arbitration. This is the one
+  # half of that bug that is testable at all without a real display --
+  # every consumer drives it from a frame loop whose update pass turns
+  # the wheel and whose draw pass asks for the selection, which is
+  # exactly the sequence each of these spells out.
+  describe "following" do
+    it "follows a selection into view like ensure_visible, by default" do
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.following?.should be_true
+      sb.follow(7)
+      sb.offset.should eq(3) # 7 - 5 + 1, same as ensure_visible
+    end
+
+    it "stops following once the wheel has moved the view" do
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.follow(0)
+      sb.scroll(20)
+      sb.following?.should be_false
+      # The frame the wheel turned on: update pass scrolled, draw pass
+      # asks for the (now off-screen) selection. Before #75 this line
+      # put the offset straight back and the wheel read as dead.
+      sb.follow(0)
+      sb.offset.should eq(20)
+    end
+
+    it "picks following back up when the selection actually moves" do
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.follow(0)
+      sb.scroll(20)
+      sb.follow(0)
+      sb.offset.should eq(20)
+      sb.follow(1) # Down: a different index, so the view is handed back
+      sb.following?.should be_true
+      sb.offset.should eq(1) # 1 is above the window, so scroll up to it
+    end
+
+    it "keeps following a selection that moves while the view is elsewhere" do
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.follow(2)
+      sb.scroll(50)
+      sb.follow(3)
+      sb.offset.should eq(3)
+      sb.follow(4) # and stays with it from there
+      sb.offset.should eq(3)
+    end
+
+    it "follow! hands the view back with the index unchanged" do
+      # A key that expands a row, or one that runs into the end of the
+      # list: the selection is the same index it was, and the view still
+      # has to come back to it.
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.follow(2)
+      sb.scroll(50)
+      sb.follow(2)
+      sb.offset.should eq(50)
+      sb.follow!
+      sb.follow(2)
+      sb.offset.should eq(2)
+    end
+
+    it "leaves following alone across scroll_to and update" do
+      # Both are "the list is showing something new" resets, not
+      # gestures -- a re-run search, a resize. A reset that dropped
+      # following would leave the list unable to chase its selection.
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.follow(2)
+      sb.scroll_to(40)
+      sb.update(100, 5)
+      sb.following?.should be_true
+      sb.follow(2)
+      sb.offset.should eq(2)
+    end
+
+    it "leaves ensure_visible unconditional" do
+      sb = RaylibWidgets::Scrollbar.new(total: 100, visible: 5, offset: 0)
+      sb.scroll(20)
+      sb.ensure_visible(0)
+      sb.offset.should eq(0)
+    end
+  end
+
   describe "thumb geometry" do
     it "fills the whole track when everything is already visible" do
       sb = RaylibWidgets::Scrollbar.new(total: 5, visible: 10)

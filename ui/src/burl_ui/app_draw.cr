@@ -157,12 +157,20 @@ module Burl
         # ink of their own. See `rendered_as` below.
         overlay = modal_overlay_bounds
         # Keep the selected row inside the visible window -- the
-        # "virtualised" half of D2, delegated to `Scrollbar#ensure_visible`
+        # "virtualised" half of D2, delegated to `Scrollbar#follow`
         # rather than hand-rolled. `update` first so a resize or an edit
         # that changed the row count re-clamps `tree_scroll.offset`
         # before anything reads it this frame.
+        #
+        # `follow` rather than `ensure_visible` since ticket #75: this
+        # runs in the *draw* pass, after `#handle_tree_mouse` has already
+        # turned the wheel in the update pass, so pinning the offset to
+        # the selection unconditionally undid the wheel on the same frame
+        # and the tree's mouse read as dead. `Scrollbar` owns that
+        # arbitration now (see `follow`), which is why nothing else here
+        # changed.
         @tree_scroll.update(rows.size, @visible_rows)
-        @tree_scroll.ensure_visible(selected)
+        @tree_scroll.follow(selected)
         scroll_offset = @tree_scroll.offset
 
         @drawn_rows.clear

@@ -2886,7 +2886,19 @@ module Burl
         # a note up through its siblings, which is the same "the hold is
         # the gesture" argument, and each step is a single undoable
         # reorder either way.
+        #
+        # An arrow also hands the view back to the selection, whether or
+        # not it moves one (ticket #75): `Scrollbar#follow` re-arms itself
+        # when the selected index changes, so this is what covers Left
+        # and Right expanding or collapsing a row in place, and Up on the
+        # first row or Down on the last. "The mouse looks, the arrows
+        # choose" -- after a wheel scroll, an arrow is the gesture that
+        # means "back to where I am".
         alt = @alt_down.call
+        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
+           Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
+          @tree_scroll.follow!
+        end
         @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
         @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
         if alt
