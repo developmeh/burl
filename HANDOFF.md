@@ -112,17 +112,40 @@ structurally blind to all of it:
   never prints `NUKLEAR: Initialized GUI` — the string this file
   originally used to confirm Nuklear was live.
 
-`xdotool click` and `key` send press+release too fast for raylib to
-latch. Everything above needed `mousedown` / `sleep` / `mouseup`.
+Two `xdotool` facts that cost time here, both worth knowing before
+concluding the app is broken:
+
+- **`click` and `key` send press+release too fast for raylib to latch.**
+  Use `mousedown` / `sleep 0.3` / `mouseup`; the wheel is button 4/5.
+- **`xdotool key --window <id>` is unreliable; plain `xdotool key` is
+  not.** The `--window` form sends a synthetic `XSendEvent`, and roughly
+  two thirds of them were dropped — 40 Return presses created 15 notes.
+  Without `--window` it goes through XTEST as real input and lands every
+  time. A dropped keystroke looks exactly like a feature that does not
+  work: a snap-back-to-selection check "failed" twice this way before
+  the input path was suspected rather than the code.
+
+Related, from the same debugging: `pgrep -f burl-ui-wrapped` finds
+nothing even while burl is running, because the nix wrapper `exec -a`s
+argv[0] to `result/bin/burl-ui` and `comm` truncates to the 15-character
+`.burl-ui-wrappe`. Match `result/bin/[b]url-ui` instead.
 
 ## Gotchas this batch added
 
-- **`nix run .#verify-render` and `.#update-render-golden` fail 91/91 on
-  a host with `DISPLAY` set.** `softwareGlPreamble` only starts its Xvfb
-  when `DISPLAY` is unset, so with a display present it renders through
-  hardware GL and inks pixels llvmpipe does not. Use
-  `env -u DISPLAY nix run .#update-render-golden`. Ticket #74 — and
-  worth knowing before concluding a change broke every scenario at once.
+- **All three render entry points pin software GL now (#74, fixed —
+  no workaround needed).** `softwareGlPreamble` used to start its Xvfb
+  only when `DISPLAY` was unset, so the hermetic check rasterised
+  through llvmpipe while both `nix run` apps used whatever GL the host
+  had. On this desktop that is **256 pixels of every frame**, one of
+  which landed in the undeclared gutter and failed a rule on all 91
+  scenarios. The false alarm was the mild half: `update-render-golden`
+  would have recorded 91 subtly different PNGs encoding one machine's
+  driver, silently. `verify-render` keeps `BURL_RENDER_HOST_GL=1` to ask
+  the host-driver question deliberately; `update-render-golden` has no
+  opt-out, because what it writes is compared byte-for-byte elsewhere.
+  **ADR-0013's "byte identical across drivers" claim was false** and is
+  corrected in place there — exact-pixel goldens are honest because the
+  rasteriser is pinned, not because hardware agrees with llvmpipe.
 - **Agent worktree base commits are not predictable.** In this session
   the two wave-1 worktrees were cut from current `master` and the wave-2
   worktree from the session-start HEAD, three commits stale — same tool,
@@ -134,14 +157,27 @@ latch. Everything above needed `mousedown` / `sleep` / `mouseup`.
 
 ## Still open from here
 
-- **#75 — the dead wheel** in the tree, find panel and link picker. The
-  honest fix is probably one change across all three, possibly inside
-  `Scrollbar` or `each_visible_list_row`'s `keep`.
-- **#73 — the context menu declares no modal overlay bounds**, so rows it
-  covers are never marked occluded and the pixel rules assert them as if
-  it were transparent. `context-menu-open` passes only because its
-  coordinates dodge the problem, which its own comment admits.
-- **#74 — the `DISPLAY` trap** above.
+All three tickets this batch created — #73, #74, #75 — are closed. What
+came out of closing them:
+
+- **#76 — the render harness prints each scenario's rules block under
+  the *previous* scenario's name**, because `$RENDER_RULES` writes its
+  verdict to stdout before the harness echoes `ok`/`FAIL`. With 92
+  scenarios and one failure this is actively misleading, and the wrong
+  reading looks perfectly self-consistent — `grep -A` makes it worse.
+  It cost one wrong diagnosis during #73.
+- **`Scrollbar#offset_for_thumb_position` still has no consumer** — no
+  thumb drag is wired anywhere. Not a ticket, because nothing is
+  pending; but whoever adds one should note that a drag wants `#scroll`'s
+  treatment (it stops the view following) and not `#scroll_to`'s, and
+  `#scroll_to`'s comment now says so.
+
+The three occlusion/manifest scenarios are worth understanding before
+touching the render rules: occlusion's effect is to **remove** checks,
+so a missing `modal_overlay_bounds` arm makes the rules go quiet rather
+than go red. That is how #73 survived unnoticed, and it is why
+`row N rendered_as occluded` now exists — it turns "these checks were
+skipped" into a claim that can be wrong.
 
 ---
 
