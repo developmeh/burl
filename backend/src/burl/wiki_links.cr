@@ -47,6 +47,38 @@ module Burl
   # required, and degrading to literal prose is better than a link
   # nothing but burl can read.
   #
+  # ## Two openers on one line: the last one wins
+  #
+  #     [[a [[b]]   -> one link to *b*, with `[[a ` left as prose
+  #
+  # A `]]` pairs with the **last** unclosed `[[` before it (ticket #61),
+  # and everything before that opener stays ordinary text. It read the
+  # other way round until #61: the *first* opener paired with the
+  # eventual `]]`, so the link's text half was every character from that
+  # first `[[` onwards.
+  #
+  # Nobody types `[[a [[b]]` on purpose, which is how the old reading
+  # lasted; #41's picker made it easy to produce by accident. Type
+  # `[[no and [[Sec`, accept a candidate, and the line becomes
+  # `[[no and [[Second root note::<id>]]` -- bound to exactly the right
+  # note and reading as garbage. That is the worse half to get wrong:
+  # the id is machinery nothing displays, while the text is what stock
+  # `sqlite3` and every text export show (ADR-0011's recovery ladder).
+  #
+  # The last opener is what the picker itself chose
+  # (`LinkPicker.opening` completes the innermost unclosed `[[`, the one
+  # the caret is in) and what a person reading the line sees, so this
+  # makes three readings agree that used to be two against one. The
+  # alternatives both lose. Refusing to complete while an earlier opener
+  # is on the line blocks a reasonable action, and leaves the identical
+  # text parsing wrong when it is typed by hand rather than completed.
+  # Closing the earlier opener rewrites characters the person can see
+  # and did not ask to change, which is the line `Notes#rename` and
+  # `.bind` are both built not to cross.
+  #
+  # Text after the `]]` is scanned as usual, so `[[a [[b]] c]]` is one
+  # link to *b* between two runs of prose.
+  #
   # A link never spans a newline. That is a real decision, not an
   # oversight: an unclosed `[[` is a normal thing to have in a document
   # being typed, and a scanner that let it run to the next `]]` anywhere
@@ -207,6 +239,14 @@ module Burl
         end
         # Scan for the closing pair, stopping at the end of the line --
         # see the class comment on why an unclosed `[[` must not run on.
+        #
+        # A further `[[` on the way *takes the closer over* (ticket #61):
+        # `open` follows the last opener seen, so the `]]` pairs with
+        # that one and the openers before it are abandoned as text. They
+        # cannot be picked up by a later pass and are not meant to be --
+        # the only `]]` that could have closed them is the one just
+        # consumed.
+        open = i
         j = i + 2
         close = nil.as(Int32?)
         while j < chars.size - 1
@@ -215,13 +255,14 @@ module Burl
             close = j
             break
           end
+          open = j if chars[j] == '[' && chars[j + 1] == '['
           j += 1
         end
         unless close
           i += 2
           next
         end
-        if ref = parse(chars[(i + 2)...close].join, i, close + 2 - i)
+        if ref = parse(chars[(open + 2)...close].join, open, close + 2 - open)
           refs << ref
         end
         # Past the closing brackets, so `[[a]]` cannot be re-entered

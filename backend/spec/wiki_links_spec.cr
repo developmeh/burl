@@ -70,6 +70,73 @@ describe Burl::WikiLinks do
       Burl::WikiLinks.extract("no links here [ or [x] or ]] alone").should be_empty
       Burl::WikiLinks.extract("").should be_empty
     end
+
+    # --- ticket #61: two openers on one line ---------------------------
+
+    it "pairs a closer with the last unclosed opener before it" do
+      refs = Burl::WikiLinks.extract("[[a [[b]]")
+      refs.size.should eq(1)
+      refs[0].target.should eq("b")
+      refs[0].start.should eq(4)
+      refs[0].size.should eq("[[b]]".size)
+    end
+
+    it "keeps two finished links on one line separate" do
+      # The far commoner shape, and the one the rule must not disturb:
+      # the first `]]` belongs to the first `[[`, because nothing opened
+      # in between.
+      refs = Burl::WikiLinks.extract("[[a]] [[b]]")
+      refs.map(&.target).should eq(["a", "b"])
+      refs.map(&.start).should eq([0, 6])
+    end
+
+    it "leaves the abandoned opener and the trailing text as prose" do
+      # `[[a ` and ` c]]` are text either side. Nothing tries to close
+      # the first opener with the second `]]`: the openers before the
+      # one that won are gone, not queued.
+      Burl::WikiLinks.extract("[[a [[b]] c]]").map(&.target).should eq(["b"])
+    end
+
+    it "reads doubled brackets as the innermost opener" do
+      refs = Burl::WikiLinks.extract("[[[[a]]")
+      refs.map(&.target).should eq(["a"])
+      refs.map(&.start).should eq([2])
+    end
+
+    it "still finds nothing when nothing closes" do
+      Burl::WikiLinks.extract("[[a [[b").should be_empty
+      Burl::WikiLinks.extract("[[a").should be_empty
+    end
+
+    it "does not let a later line's closer reach an earlier line's opener" do
+      # The takeover is line-local like everything else here. The `]]`
+      # on line two closes the opener on line two, and the two openers
+      # above it close nothing at all.
+      refs = Burl::WikiLinks.extract("[[a [[b\nand [[c]] here")
+      refs.map(&.target).should eq(["c"])
+      refs.map(&.start).should eq([12])
+    end
+
+    it "reads the line the picker produces as the link the picker offered" do
+      # Exactly the state #61 was found in: `[[no and [[Sec`, then a
+      # candidate accepted. The id half was right all along -- it was
+      # the readable half that came out as `no and [[Second root note`,
+      # which is the half a text export and stock `sqlite3` show.
+      body = "[[no and [[Second root note::#{ID}]]"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.target.should eq("Second root note")
+      ref.id.should eq(ID)
+      ref.literal(body).should eq("[[Second root note]]")
+    end
+
+    it "binds the link the last opener starts, not the first" do
+      # `.bind` and `#literal` both do arithmetic from `start`/`id_at`,
+      # so a takeover the offsets disagreed with would insert an id into
+      # the middle of somebody's prose.
+      bound, insertions = Burl::WikiLinks.bind("x [[a [[b]]") { ID }
+      bound.should eq("x [[a [[b::#{ID}]]")
+      insertions.should eq([{9, 34}])
+    end
   end
 
   describe ".distinct" do

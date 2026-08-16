@@ -105,13 +105,22 @@ module Burl
 
       # The unclosed `[[` at column `col` of `line`, or nil.
       #
-      # The scan is `WikiLinks.extract`'s, transcribed rather than
-      # approximated: a complete `[[...]]` is stepped over whole (so its
-      # own opener can never be reported, and a caret *inside* a finished
-      # link is not "an open `[[`" -- that link is already written, and
-      # re-offering the dropdown for it would fight the person editing its
-      # text), and an unclosed opener steps forward by two exactly as
-      # `extract` does, so `[[[[` is read the same way on both sides.
+      # The scan is `WikiLinks.extract`'s: a complete `[[...]]` is
+      # stepped over whole (so its own opener can never be reported, and
+      # a caret *inside* a finished link is not "an open `[[`" -- that
+      # link is already written, and re-offering the dropdown for it
+      # would fight the person editing its text), and an unclosed opener
+      # steps forward by two exactly as `extract` does.
+      #
+      # The two do not always agree about where a link *starts* -- since
+      # ticket #61 `extract` pairs a `]]` with the last unclosed opener
+      # before it, so it reads `[[a [[b]]` as a link at the second
+      # opener while this scan steps from the first straight past the
+      # `]]`. That costs nothing, because the property this module needs
+      # is narrower than agreement: an opener is only offered when there
+      # is *no* `]]` after it on the line, and with no closer `extract`
+      # cannot make a link there under either rule. So a `[[` the
+      # dropdown completes is never one `extract` considers spoken for.
       #
       # The *last* unclosed opener at or before the caret wins, which is
       # what makes two openers on one line behave: in
