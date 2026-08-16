@@ -85,6 +85,69 @@ is a SQLite database.
 **Flake trap that cost a build:** flakes copy only **git-tracked** files,
 so `ui/assets/*` failed as "no such file" until `git add`ed.
 
+## A window layer was proposed and rejected the same day
+
+[ADR-0019](docs/adr/0019-a-window-layer-inside-one-window.md) is
+**Rejected**, and worth reading anyway — the reason it was rejected is
+worth more than the design was.
+
+Inline images arrived with a viewer attached: click a thumbnail, several
+open at once, a footer list closes them. That is a window manager, and
+the ADR worked out what burl would have to grow to have one (z-order,
+focus, N manifest regions, a hit test before mode dispatch).
+
+**The better question was whether burl should show the image at all.**
+`App#open_attachment` (`app_attachments.cr:501`) has handed attachments
+to `xdg-open` since attachments landed — extracting a `sqlar` or chunked
+blob to a temp file, and launching a `shortcut` from its own path so the
+user edits the real file rather than a copy. The mechanism was already
+built and already documented; the ADR proposed a window manager beside
+it.
+
+So burl keeps the link, the storage and the optional inline placement,
+and the OS shows the picture. #88/#89/#90 are closed won't-fix, #87 keeps
+the thumbnail half, and #93 is the general case — a chip for any
+attachment.
+
+Two findings in that ADR outlast its rejection and are why it is kept:
+**raylib exports only `InitWindow`/`CloseWindow`**, so a second OS window
+means a second process (against ADR-0012 and ADR-0015's `flock`); and
+**burl's input model has no z-order on purpose** — every surface is a
+mode, `#modal_overlay_bounds` returns exactly one rectangle, and
+`nuklear.cr` said out loud that burl "has no event-propagation system and
+doesn't want one".
+
+## macOS and Android, measured rather than assumed
+
+Prompted by #94 (a platform seam). Both cross-compile targets **work
+today** on Crystal 1.18.2 — `crystal build --cross-compile --target
+aarch64-linux-android` succeeds and emits an Android-specific link line
+(`/system/lib64/libdl.so`), as does `aarch64-apple-darwin`. So the
+compiler is not the obstacle for either, which is the opposite of what
+was assumed before checking.
+
+What actually stands in the way:
+
+- **macOS** — two things. `xdg-open` is hardcoded with no fallback
+  (`app_attachments.cr:568`), and the config dir is
+  `${XDG_CONFIG_HOME:-~/.config}` where macOS wants
+  `~/Library/Application Support`. That is the whole of it; the clipboard
+  already goes through GLFW, and the desktop-entry work is `isLinux`-gated
+  so a darwin build simply skips it. Render verification would not work
+  (goldens are pinned to llvmpipe since #74) and that is accepted.
+- **Android** — not a seam problem. raylib there is NativeActivity with
+  Java glue and APK packaging, and burl's UI is keyboard-and-mouse
+  shaped: a tree pane, F10 menus, right-click menus, a multi-cursor
+  editor. A different application, not a port.
+
+**Sharing the data needs none of this.** A `.burl` is a SQLite database
+(ADR-0011), plus HTML/Markdown/SQL export — which is what
+one-database-one-file was for.
+
+`meta.platforms = lib.platforms.linux` stays until somebody has actually
+run it somewhere else. #94's stated policy: burl claims a platform when
+it has been run there, not when it compiles for it.
+
 ## Scenario counts in prose go stale
 
 `CLAUDE.md` said 91 and this README said "Twenty-one" while the real
