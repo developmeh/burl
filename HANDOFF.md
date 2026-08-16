@@ -1,4 +1,108 @@
-# Handoff — 2026-08-15 (later the same day)
+# Handoff — 2026-08-15 (wave 3: blocks)
+
+## A block is a line, and that is what made part 3 affordable
+
+ADR-0016 part 3 is built. `notes.body` is now **materialised by trigger**
+from a `blocks` table, the editor persists **per block**, and #40 and #46
+are both closed. Schema is at `PRAGMA user_version` **5**.
+
+### The reframing, because it is the whole reason this was tractable
+
+The ADR and #46 both sized per-block editing as the largest item in the
+design, assuming the Logseq/Notion model — a pane of separately-edited
+boxes with find, undo and selection rebuilt to span them.
+
+**The code said otherwise.** `TextEditor` already modelled its buffer as
+`@lines : Array(String)` with "no element ever contains a newline", every
+mutation a whole-line assign / `insert` / `delete_at`, and undo a snapshot
+of `@lines.dup`. So with **a block defined as a line**, the correspondence
+is *structural, not matched*: no heuristic, no diffing across versions, and
+none of #46's three hard requirements is affected, because the buffer stays
+one flat buffer. The editor carries a parallel array of ids through the
+same three operations it already performed.
+
+That is why the thing the ADR called "the item that decides whether part 3
+happens at all" took one agent and a day.
+
+### The rules, and where they are enforced
+
+- `body == blocks.map(&.text).join("\n")`, **losslessly**. A blank line is
+  a block with empty text, not an absence; `""` is exactly one empty
+  block. 15 awkward bodies are specced (trailing newlines, runs of blanks,
+  CRLF, text mimicking the hash framing).
+- Block ids are the **same generator as notes** (UUIDv7, 32 lowercase
+  hex). A per-note counter was rejected: two devices appending offline
+  would collide on precisely the merge blocks exist to enable.
+- Block ordinals are **`Burl::SortKey`**, the same fractional index
+  sibling order uses, so block order converges by the same mechanism.
+- **A split keeps the id on the upper half; a join keeps the upper line's
+  id.** The second is the first read backwards, so Enter-then-Backspace is
+  an exact identity on ids. Deliberately not a rule that switches on
+  `p.col` — a column-dependent rule is the heuristic this exists to
+  delete.
+- Two invariants are asserted after **every** mutation `Notes` offers:
+  `Blocks#desynchronised` (a hand-edited `notes.body` no longer moves the
+  hash, so it would otherwise be invisible) and `Merkle#consistent?`.
+
+### What stock `sqlite3` actually said, since the ADR flagged the hazard
+
+- `PRAGMA recursive_triggers` is `0`, **and it was never the load-bearing
+  part**: OFF blocks only a trigger re-entering *itself*. A different
+  trigger fires normally from inside one, which is why the materialising
+  trigger does fire `notes_set_updated_at` and `notes_fts_au`.
+- `notes_fts` stays in sync — verified with a real search after a block
+  edit plus an `integrity-check`, not by reading the trigger.
+- `COALESCE` is required: `group_concat` over zero rows is NULL and `body`
+  is `NOT NULL`, so deleting a note's last block raised without it.
+- The subquery form is used rather than `group_concat(x, y ORDER BY z)`,
+  which needs SQLite **3.44 to parse** — and ADR-0011's ladder found
+  Python shipping 3.37. Unparseable DDL means an unopenable `.burl`.
+
+### Costs, measured
+
+A one-line edit in a 1000-line note writes **one** block row, down from
+1006 through the old whole-note path. **Wall clock barely moved** (13.3 ms
+either way) and that is the finding: what a flush still pays is per-note
+work neither path avoids — the whole-note `group_concat`, the `notes_fts`
+reindex behind it (which #67 shows runs *twice*), and a Merkle rehash that
+writes an `object_edges` row per block (#68). Those three are the 13 ms.
+Materialisation itself took a one-line edit from 2.82 ms to 13.31 ms at
+1000 lines; it rides the debounced autosave, not a keystroke.
+
+`blocks_deferred` exists because SQLite has no statement-level trigger:
+rewriting 1000 blocks materialises per row at **1757 ms** versus **4.9 ms**
+inside a deferring window. Empty at rest is the safe state, so a stock
+`sqlite3` edit still materialises.
+
+### Two things that bit, worth not rediscovering
+
+- **A first-draft trigger materialised only `NEW.note_id`**, so moving a
+  line between notes left the source note's body still containing it.
+  Found by the sqlite3 probe, not by a spec.
+- **`EditController`'s undo had to capture blocks.** Without it a deleted
+  note came back textually perfect with a *different hash* — every peer
+  seeing every block deleted and recreated. `#restore` takes a `blocks:`
+  argument for this, and the spec asserts `Merkle#hash_of` is identical
+  across delete→undo, not just the text.
+
+### Still open here
+
+`rich_spans` are **still on `notes`**, whole-body. The `blocks` table has a
+block-local column and the UI does not use it; moving rich text onto blocks
+touches `RichText.shift`, `app_rich_text.cr` and the toolbar, and is its
+own ticket. `links` block granularity is likewise unbuilt — and when it
+lands, `#backlinks`/`#links_out` need `DISTINCT` or they return a note once
+per mention.
+
+### One more debugging note
+
+Reading a live `.burl` with `immutable=1` shows **stale** data:
+`wal_autocheckpoint=0` means committed pages sit in the `-wal`. Use
+`mode=ro`.
+
+---
+
+# Handoff — 2026-08-15 (waves 1 and 2)
 
 ## Most of ADR-0016 is built now — read this before the section below it
 
