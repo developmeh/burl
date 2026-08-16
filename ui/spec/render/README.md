@@ -14,9 +14,32 @@ rules.cr          the rule checker (no raylib, no GPU, no display)
 
 ```
 nix flake check                   # checks.burl-ui-render — hermetic, Linux
-nix run .#verify-render           # any platform, real display, auto-Xvfb
+nix run .#verify-render           # same harness, outside the sandbox; darwin's only path
 nix run .#update-render-golden    # re-record goldens, then review them
 ```
+
+**All three rasterise through the same software GL.** On Linux each one
+starts its own Xvfb with llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`) regardless
+of whether the machine has a display; on darwin there is no Xvfb and
+`verify-render` uses the real window server, which is the only way that
+platform gets covered at all.
+
+That is not incidental. Until #74 the two `nix run` entry points used the
+host's GL whenever `DISPLAY` was set, and only the hermetic check used
+llvmpipe. On an Intel Xe desktop that made 256 pixels of *every* frame
+differ from the goldens, and inked `{381, 429}` — the divider line's
+bottom endpoint, one pixel further right — which failed the
+"nothing is drawn outside the declared regions" rule on all 91
+scenarios at once. The false alarm was the mild half: `update-render-golden`
+on that machine would have recorded 91 subtly different PNGs and said
+nothing. Exact-pixel goldens are only honest if every entry point agrees
+on the rasteriser.
+
+`BURL_RENDER_HOST_GL=1 nix run .#verify-render` renders through this
+machine's `DISPLAY` and driver instead. That answers a real question —
+"does burl look the same here as it does in CI?" — but it is a question
+about the driver, so a difference it reports is not automatically a burl
+regression. `update-render-golden` has no equivalent flag on purpose.
 
 ## Why three layers
 
@@ -126,6 +149,16 @@ The divider region is 2px wide for a 1px line, because
 a coordinate a thin line lands on is a GL detail rather than something
 raylib pins down. The rule still fails outright if the divider vanishes.
 
+The `DIVIDER_GAP` on either side of the body pane (x 381..399 and the
+matching strip before the CONTEXT column, at the default split) is
+declared by no region at all. That is the model working, not a hole in
+it: the gaps are air, nothing is supposed to draw there, and the "outside
+the declared regions" rule is exactly what keeps them empty. They are
+also where the first stray pixel lands, which is why #74 reads as a
+region-model failure when it is a rasteriser difference — a line endpoint
+sliding one pixel right is out of bounds precisely because the bounds are
+tight.
+
 ## Notes
 
 - `rules.cr` deliberately shares nothing with the UI — no raylib, no
@@ -142,11 +175,15 @@ raylib pins down. The rule still fails outright if the divider vanishes.
   failure message printed the true value — a rule that fails while
   reporting numbers proving it should pass. Hence `row_ratio`,
   `body_ratio`, `divider_ratio`.
-- Goldens are exact by default (`MAX_DIFF_PIXELS=0`), which is only
-  reasonable because hardware and llvmpipe renders came out byte
-  identical. `FUZZ` and `MAX_DIFF_PIXELS` exist for when that stops being
-  true; on failure the harness prints the diff bounding box and PSNR, and
-  a frame-spanning box at high PSNR means drift, not a regression.
+- Goldens are exact by default (`MAX_DIFF_PIXELS=0`), which is
+  reasonable because every entry point pins the same software
+  rasteriser — not, as ADR-0013 originally recorded, because hardware
+  and llvmpipe agree. They did on the one GPU that was tried; #74 found
+  an Intel Xe that differs in 256 pixels per frame at 39 dB PSNR, which
+  is drift by every measure except the one that matters here. `FUZZ` and
+  `MAX_DIFF_PIXELS` remain for a nixpkgs mesa or font bump; on failure
+  the harness prints the diff bounding box and PSNR, and a frame-spanning
+  box at high PSNR means drift, not a regression.
 - `update-render-golden` refuses to record a frame the rules already
   reject, so a broken render cannot be blessed as the reference.
 - The harness has been verified to fail, not only to pass — see

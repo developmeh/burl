@@ -181,6 +181,23 @@ GLX is the only path it can offer, and Xorg has defaulted it off since
   fuzzy threshold. The harness still exposes `FUZZ` and
   `MAX_DIFF_PIXELS`, both tight by default, because a nixpkgs mesa or
   font bump is the plausible source of future drift.
+
+  **Corrected 2026-08-16 (ticket #74).** Byte-identical held for the one
+  GPU it was measured on and does not generalise. An Intel Xe here
+  renders 256 pixels of every frame differently (39 dB PSNR), among them
+  the divider line's bottom endpoint at `{381, 429}` — a pixel further
+  right, into the `DIVIDER_GAP` that belongs to no declared region — so
+  the "nothing is drawn outside the declared regions" rule failed all 91
+  scenarios. Because `softwareGlPreamble` started its Xvfb only when
+  `DISPLAY` was empty, this hit both `nix run` entry points while the
+  hermetic check stayed green, and a hand-recorded golden silently
+  depended on which driver answered. The conclusion above survives with
+  a different reason: exact-pixel goldens are viable because all three
+  entry points now **pin** llvmpipe (the preamble is unconditional on
+  Linux), not because hardware agrees with it.
+  `BURL_RENDER_HOST_GL=1 nix run .#verify-render` opts back into the
+  host's driver, which is how a divergence like this gets noticed rather
+  than merely suffered.
 - The harness was **verified to fail**, not just to pass, against three
   deliberately introduced regressions:
   - changing the collapsed-row marker from `>` to `+` failed exactly the

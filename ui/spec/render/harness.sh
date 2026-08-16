@@ -5,8 +5,12 @@
 # compares each result against a committed golden PNG. Used three ways:
 #
 #   checks.burl-ui-render        verify, hermetic, in the nix sandbox
-#   nix run .#verify-render      verify, against this machine's display
+#   nix run .#verify-render      verify, on this machine, outside the sandbox
 #   nix run .#update-render-golden   rewrite the goldens in the source tree
+#
+# All three hand this script the same software GL (its own Xvfb plus
+# llvmpipe on Linux), so a golden recorded by one is the golden the other
+# two compare against; see `softwareGlPreamble` in ui/flake-module.nix.
 #
 # Environment:
 #   BURL_UI          path to the burl-ui binary                (required)
