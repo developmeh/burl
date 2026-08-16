@@ -1,81 +1,46 @@
-require "./nuklear"
 require "./app"
 
 module Burl
   module UI
-    # The tree's right-click context menu -- the first real UI built on
-    # the vendored Nuklear (`burl_ui/nuklear.cr`), and the first thing
-    # that makes the D3 editing actions reachable without knowing a
-    # keyboard shortcut. Reopens `App` exactly the way `app_draw.cr` and
+    # The tree's right-click context menu -- the first thing that makes
+    # the D3 editing actions reachable without knowing a keyboard
+    # shortcut. Reopens `App` exactly the way `app_draw.cr` and
     # `app_manifest.cr` do, for the same reason: every value it needs
     # (`@mode`, `@tree`, `@actions`, the layout numbers) is `App` state,
     # and `HANDOFF.md` already named `app_context_menu.cr` as the next
     # file to split out rather than growing `app.cr` again.
     #
-    # ## Which Nuklear API this actually uses, and why not the obvious one
+    # ## Why this is drawn by burl and not by a toolkit
     #
-    # Nuklear has three things that look like the right call here. Two of
-    # them are wrong for this app, and that was read out of the vendored
-    # `nuklear.h` (the exact pinned copy `ui/flake-module.nix`'s
-    # `nuklear-src` builds), not guessed:
+    # It was built on the vendored Nuklear and ported off it in ticket
+    # #70, which is [ADR-0018](../../../docs/adr/0018-remove-nuklear-two-toolkits-not-three.md)'s
+    # first step. The reasoning worth keeping from that version is the
+    # part that was never about Nuklear:
     #
-    #   - `nk_contextual_begin(ctx, flags, size, trigger_bounds)` is
-    #     nuklear's own context menu, and it is the tempting one. But it
-    #     opens itself: its body is `is_clicked =
-    #     nk_input_mouse_clicked(&ctx->input, NK_BUTTON_RIGHT,
-    #     trigger_bounds)`, i.e. *nuklear* decides a right-click happened,
-    #     from its own input snapshot. That would be a second input path
-    #     into the same gesture, sitting next to `App#handle_tree_mouse`'s
-    #     -- and, worse, one `BURL_UI_SCRIPT` could never drive, since a
-    #     scripted step has no real X11 button press to offer it. Exactly
-    #     the back door `build_actions`' comment rules out. So the trigger
-    #     stays ours (`App#open_context_menu_at`), and nuklear is used
-    #     only for what it is genuinely better at: laying out and
-    #     hit-testing the entries.
-    #   - `nk_popup_begin` asserts a current window (`ctx->current`) and
-    #     is positioned relative to it, so it needs a *host* `nk_begin`
-    #     window to live inside. That host would paint its own background
-    #     across whatever bounds it declares, over the tree underneath.
+    #   - **The trigger stays ours.** Nuklear's own context menu
+    #     (`nk_contextual_begin`) opened *itself*, from its own input
+    #     snapshot -- a second input path into the same gesture, and one
+    #     `BURL_UI_SCRIPT` could never drive, since a scripted step has
+    #     no real X11 button press to offer it. `PopupMenu` has no
+    #     opinion about input at all: `#open_context_menu_at` decides
+    #     when it opens and `#update_context_menu` hands it the one
+    #     press per frame burl already polls.
+    #   - **An entry is a name, not a callback.** Every entry's `action`
+    #     is a key in `App#build_actions`' table -- the same table a
+    #     keypress and a scripted step look up -- so an entry here
+    #     cannot do anything a keyboard user can't, and nothing is
+    #     reimplemented.
     #
-    # What is left is the plain one, and it turns out to be the right
-    # one: a small `nk_begin` window sized to the entries, positioned at
-    # the click, with `nk_button_label` per entry. Nuklear owns the
-    # layout, the hover/press hit-testing and the drawing; burl owns when
-    # it opens and what an entry means. One detail makes that work at all
-    # -- `nk_begin` only honours the bounds it is passed on *later*
-    # frames when the window is neither `NK_WINDOW_MOVABLE` nor
-    # `NK_WINDOW_SCALABLE` (`if (!(win->flags & (NK_WINDOW_MOVABLE |
-    # NK_WINDOW_SCALABLE))) win->bounds = bounds;`), otherwise nuklear
-    # keeps the position it remembered from the first open and a menu
-    # opened at a second row would appear at the first row's coordinates.
-    # Hence the deliberately bare flag set below.
-    #
-    # ## Frame shape (the contract in `burl_ui/nuklear.cr`, made real)
-    #
-    # `UpdateNuklear` -> build the window -> `DrawNuklear`, in that
-    # order, and *only while the menu is open*. The "only while open"
-    # half is not laziness, it is required: `UpdateNuklear` calls
-    # `nk_raylib_input_keyboard`, which drains raylib's typed-character
-    # queue with `while ((code = GetCharPressed()))`. Called every frame
-    # it would silently eat every keystroke `App#update_edit_body`'s own
-    # `Raylib.get_char_pressed` loop is waiting for -- the body editor
-    # would stop accepting text entirely. Read out of `raylib-nuklear.h`;
-    # this is the kind of thing that would have shipped as "typing broke
-    # for no reason" a session later.
-    #
-    # Skipping frames that way is safe in the other direction too,
-    # because nuklear's default button behaviour triggers on *press*
-    # (`nk_input_is_mouse_pressed`, since `NK_BUTTON_TRIGGER_ON_RELEASE`
-    # is not defined), so the one stale transition a resumed input feed
-    # can manufacture -- a button that went down while nuklear was not
-    # looking and is up again by the time it is -- reads as `down ==
-    # false` and can never fire an entry.
+    # What the port bought, beyond the font finally matching (ADR-0018's
+    # actual complaint): the menu is now a plain state machine plus
+    # `#draw_popup_menu`, so its geometry is testable in
+    # `raylib-widgets/spec` with no GPU, and its frame is an ordinary
+    # mode-gated overlay like every other one rather than something that
+    # had to be drawn or explicitly discarded every single frame to keep
+    # `nk_begin`'s re-entrancy assert happy.
     class App
       # Entry order follows myBase's own outline menu: create above
-      # destroy, sibling before child. Each `action` is a key in
-      # `App#build_actions`' table -- the same table a keypress and a
-      # `BURL_UI_SCRIPT` step look up, so an entry here cannot do
-      # anything a keyboard user can't, and nothing is reimplemented.
+      # destroy, sibling before child.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
@@ -89,82 +54,59 @@ module Burl
       # validation of its own for exactly that reason -- and this list is
       # only an order to show them in, which is a UI decision.
       #
-      # Four flat entries rather than a nested submenu: nuklear's
-      # `nk_menu_*` family would be a new binding for a menu that is
-      # itself four rows tall, and the submenu would hide the one thing
-      # this feature exists to show (which format a note is in) behind a
-      # hover. A cycling "Format: markdown >" entry was the other
+      # Four flat entries rather than a nested submenu: a submenu would
+      # hide the one thing this feature exists to show (which format a
+      # note is in) behind a hover, and `PopupMenu` has no notion of one
+      # anyway. A cycling "Format: markdown >" entry was the other
       # candidate and loses the same way -- it shows the current value
       # but never the choices, so switching to `todotxt` from `plain`
       # means clicking a menu entry twice and reading it in between.
       CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext"]
 
-      # The header those four sit under, drawn with `nk_label` -- not a
-      # button, so nuklear will not hover or click it, which is what a
-      # section header should do. Without it, `[ ] plain` sitting
-      # directly under `Delete` reads as a fifth verb.
+      # The header those four sit under. A `PopupMenu::Entry.heading`,
+      # which is a row the menu draws and lays out but never hit-tests
+      # (see `RaylibWidgets::PopupMenu::Entry`) -- exactly what a section
+      # header should do, and the gap this port had to close in the
+      # shared widget first. Without it, `[ ] plain` sitting directly
+      # under `Delete` reads as a fifth verb.
       CONTEXT_MENU_FORMAT_HEADER = "Format:"
 
       # How the note's current format is marked. ASCII, and deliberately
       # the same `[x]`/`[ ]` pair the todo.txt structural view already
-      # draws (`app_structured_view.cr`): nuklear measures and rasterises
-      # this menu through raylib's *default* font (see `#nuklear_ctx`),
-      # which is the same ~95-glyph ASCII set `Fonts.load` bakes, so a
-      # U+2713 checkmark or a bullet would draw as the atlas's fallback
-      # box. Checked by rendering, per HANDOFF.md's own note about it.
+      # draws (`app_structured_view.cr`): the menu is drawn through
+      # `#draw_text` in the app's own DejaVu atlas, which `Fonts.load`
+      # bakes over the ~95-glyph ASCII set, so a U+2713 checkmark or a
+      # bullet would draw as the atlas's fallback box. Checked by
+      # rendering, per HANDOFF.md's own note about it.
       CONTEXT_MENU_FORMAT_ON  = "[x] "
       CONTEXT_MENU_FORMAT_OFF = "[ ] "
 
+      # Row height and width stated rather than defaulted, the same way
+      # the File menu states its own: `#open_context_menu_at` has to
+      # know how tall the menu will be before it can clamp where its top
+      # edge goes. Both are the menu's own fixed chrome rather than
+      # anything derived from `@settings.font_size` -- a menu is app
+      # chrome and shouldn't balloon with the document's font, which is
+      # the same call `MENU_FONT_SIZE` itself makes.
       CONTEXT_MENU_WIDTH = 170
-      # Row height, and the two numbers nuklear adds around each row --
-      # `style.window.spacing.y` (4) per row, plus
-      # `style.window.padding.y` (4) and `style.window.border` (2) at
-      # each end. Taken from `nk_style_default` in the vendored
-      # nuklear.h so the window is sized to exactly fit its entries:
-      # `NK_WINDOW_NO_SCROLLBAR` means an undersized window silently
-      # clips the last entry rather than growing a scrollbar.
-      CONTEXT_MENU_ROW_H   = 22
-      CONTEXT_MENU_SPACING =  4
-      CONTEXT_MENU_CHROME  = 12
+      CONTEXT_MENU_ROW_H =  22
 
-      # Nuklear identifies a window by its title's hash, so this string
-      # is an identity, not a label -- it is never drawn (no
-      # `NK_WINDOW_TITLE` flag) and must stay stable across opens for the
-      # bounds-update path above to find the same window.
-      CONTEXT_MENU_WINDOW = "burl-tree-context-menu"
-
-      # Where the open menu sits. Clamped into the tree pane at open time
-      # (see `#open_context_menu_at`), which is also what keeps its
-      # pixels inside the "tree" region `app_manifest.cr` declares -- ink
-      # outside a declared region fails every render scenario at once.
-      @context_menu_x : Int32 = 0
-      @context_menu_y : Int32 = 0
-
-      # Created on first use rather than in `App#initialize`:
-      # `InitNuklear` measures text through raylib's default font, which
-      # needs a live GL context, and `App.new` deliberately runs *before*
-      # `Raylib.init_window` (see `ui.cr`). Never unloaded -- the process
-      # is exiting by the time that would matter, and `UnloadNuklear`
-      # frees a GL texture, so calling it after `Raylib.close_window` (the
-      # only place `ui.cr` could) would be the unsafe option, not the
-      # tidy one.
-      @nk_ctx : Pointer(Nuklear::Context) = Pointer(Nuklear::Context).null
-
-      # True between "this frame's nuklear window was built" and "it was
-      # drawn or discarded". `nk_begin` asserts (`NK_ASSERT(win->seq !=
-      # ctx->seq)`) if a window is built twice without the `nk_clear`
-      # that `DrawNuklear` performs, so every built frame must be
-      # consumed exactly once -- including the frame an entry click
-      # closes the menu on, which is why `#draw_context_menu` is called
-      # unconditionally and decides for itself.
-      @nk_frame_built : Bool = false
+      # The menu itself. Declared here with its default rather than in
+      # `App#initialize` because it needs no other constructor argument
+      # -- Crystal applies an instance variable's default from whichever
+      # reopened body declares it, which is what `@context_menu_x` did
+      # before it and what keeps this file self-contained.
+      @context_menu : RaylibWidgets::PopupMenu =
+        RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_MENU_WIDTH)
 
       # Right-click on a tree row: select it, then open the menu at the
       # pointer. Selecting first is deliberate and matches every other
       # context menu -- the entries all act on "the selected note"
       # (`EditController` has no other notion), so a menu that acted on
       # the row under the pointer while the highlight stayed elsewhere
-      # would be lying about what Delete is about to delete.
+      # would be lying about what Delete is about to delete. It also has
+      # to happen before `#context_menu_entries`, which reads the
+      # selected row to decide which format gets the `[x]`.
       #
       # Off a row (empty space below the tree) opens nothing: there is no
       # note for the entries to act on, and a menu whose every item is a
@@ -177,36 +119,46 @@ module Burl
       def open_context_menu_at(px : Int32, py : Int32) : Nil
         return unless id = tree_item_at(px, py)
         @tree.select_item(id)
-        @context_menu_x = px.clamp(0, {@tree_pane_width - CONTEXT_MENU_WIDTH, 0}.max)
-        # `content_h`, not `@window_h`: clamped so the menu stops at the
-        # footer's top edge rather than over it, the same shrink every
-        # other surface took when the footer landed.
-        @context_menu_y = py.clamp(0, {content_h - context_menu_height, 0}.max)
+        entries = context_menu_entries
+        # Clamped into the tree pane and above the footer, which is what
+        # keeps the menu's pixels inside the "tree" region
+        # `app_manifest.cr` declares -- ink outside a declared region
+        # fails every render scenario at once.
+        #
+        # `content_h`, not `@window_h`: the menu stops at the footer's
+        # top edge rather than over it, the same shrink every other
+        # surface took when the footer landed.
+        #
+        # The height is `entries.size * CONTEXT_MENU_ROW_H` -- what
+        # `PopupMenu#menu_bounds` will independently compute from the
+        # same two numbers, since the widget is sized to exactly fit its
+        # rows. The Nuklear version needed a `#context_menu_height`
+        # here that added a window border, per-row spacing and end
+        # padding read out of `nk_style_default`, and a separate row
+        # count that had to be kept in agreement with the build loop by
+        # hand or the last entry was silently clipped. Nothing to keep
+        # in agreement any more: the entries are built once, and both
+        # the clamp and the widget count the same array.
+        x = px.clamp(0, {@tree_pane_width - CONTEXT_MENU_WIDTH, 0}.max)
+        y = py.clamp(0, {content_h - entries.size * CONTEXT_MENU_ROW_H, 0}.max)
+        @context_menu.open_at(x, y, entries)
         @mode = Mode::ContextMenu
       end
 
-      # The `- CONTEXT_MENU_SPACING` is not an off-by-one: nuklear puts
-      # its row spacing *after* each row and simply leaves the last one
-      # unconsumed, so counting it leaves the menu with 10px of padding
-      # below the bottom entry against 6px above the top one. Measured
-      # off the rendered frame, then corrected -- the sort of thing that
-      # looks deliberate forever once a golden is recorded with it.
-      private def context_menu_height : Int32
-        CONTEXT_MENU_CHROME +
-          context_menu_rows * (CONTEXT_MENU_ROW_H + CONTEXT_MENU_SPACING) -
-          CONTEXT_MENU_SPACING
-      end
-
-      # Every row `#update_context_menu` lays out, counted in one place
-      # rather than spelled as a number here: the four verbs, the
-      # `Format:` header, and one entry per format. `NK_WINDOW_NO_SCROLLBAR`
-      # means a window sized short of its contents silently clips the last
-      # rows instead of growing a scrollbar, so this count and that method
-      # have to agree -- and a header row that was easy to forget when the
-      # format entries landed is exactly what would have clipped
-      # `[ ] richtext` off the bottom.
-      private def context_menu_rows : Int32
-        CONTEXT_MENU_ENTRIES.size + 1 + CONTEXT_MENU_FORMATS.size
+      # The menu's rows, in drawn order, rebuilt at each open rather than
+      # held: the format markers are a read of the selected note, so a
+      # cached list would show whichever note was selected the first time
+      # the menu was ever opened.
+      private def context_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        entries = CONTEXT_MENU_ENTRIES.map do |entry|
+          RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
+        end
+        entries << RaylibWidgets::PopupMenu::Entry.heading(CONTEXT_MENU_FORMAT_HEADER)
+        CONTEXT_MENU_FORMATS.each do |format|
+          entries << RaylibWidgets::PopupMenu::Entry.new(
+            context_menu_format_label(format), App.format_action(format))
+        end
+        entries
       end
 
       # The action name for "make the selected note `format`". One
@@ -229,78 +181,44 @@ module Burl
         (format == current ? CONTEXT_MENU_FORMAT_ON : CONTEXT_MENU_FORMAT_OFF) + format
       end
 
-      # One frame of the open menu: feed nuklear this frame's input,
-      # build the window (which is also what hit-tests it), then act on
-      # whatever that produced.
+      # One frame of the open menu: escape, then this frame's press, in
+      # that order so escape costs no hit test at all.
       #
-      # Dismissal is checked either side of the build on purpose. Escape
-      # is checked first so it costs no frame at all. A click-away can
-      # only be checked afterwards, because "is the pointer over the
-      # menu" is a question only nuklear can answer once the window has
-      # been laid out -- `nk_window_is_any_hovered` is exactly the
-      # "consumed" boolean in z-order `burl_ui/nuklear.cr`'s coexistence
-      # contract calls for, rather than a second copy of the menu's
-      # geometry maintained here.
+      # The same shape `#update_settings` and `#update_file_menu` use,
+      # and deliberately so -- three overlays resolving a press through
+      # one widget and one action table is the reason `PopupMenu` exists
+      # as a shared thing. What the Nuklear version needed and this does
+      # not: a `nk_window_is_any_hovered` question asked *after* laying
+      # the window out, because only the toolkit knew where its own rows
+      # had ended up. `PopupMenu#click` answers both halves at once --
+      # the action, or `nil` for a press that hit nothing.
       def update_context_menu : Nil
-        ctx = nuklear_ctx
-        Nuklear.update_nuklear(ctx)
-
         if Raylib::KeyboardKey::Escape.pressed?
           close_context_menu
           return
         end
 
-        clicked : String? = nil
-        bounds = Nuklear::Rect.new(
-          x: @context_menu_x.to_f32, y: @context_menu_y.to_f32,
-          w: CONTEXT_MENU_WIDTH.to_f32, h: context_menu_height.to_f32)
-        # Border for a visible edge against RAYWHITE, no scrollbar
-        # because the window is sized to its entries -- and neither
-        # Movable nor Scalable, which is what lets a later open at a
-        # different row actually move the window (see the class comment).
-        flags = Nuklear::WindowFlags::Border | Nuklear::WindowFlags::NoScrollbar
-        if Nuklear.nk_begin(ctx, CONTEXT_MENU_WINDOW, bounds, flags.value)
-          Nuklear.nk_layout_row_dynamic(ctx, CONTEXT_MENU_ROW_H.to_f32, 1)
-          CONTEXT_MENU_ENTRIES.each do |entry|
-            clicked = entry[:action] if Nuklear.nk_button_label(ctx, entry[:label])
-          end
-          # Ticket #2. The label is a plain `nk_label`, so nuklear never
-          # reports it hovered or clicked; the four below it are ordinary
-          # buttons dispatching through `@actions` like every other entry
-          # here, which is what makes them reachable from
-          # `BURL_UI_SCRIPT` and therefore photographable at all.
-          Nuklear.nk_label(ctx, CONTEXT_MENU_FORMAT_HEADER, Nuklear::TEXT_LEFT.value)
-          CONTEXT_MENU_FORMATS.each do |format|
-            if Nuklear.nk_button_label(ctx, context_menu_format_label(format))
-              clicked = App.format_action(format)
-            end
-          end
-        end
-        # Paired unconditionally, including when nk_begin returned false
-        # -- nuklear's panel stack requires it (see burl_ui/nuklear.cr).
-        Nuklear.nk_end(ctx)
-        @nk_frame_built = true
+        return unless Raylib::MouseButton::Left.pressed?
+        action = @context_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
 
-        if action = clicked
-          # Close *before* dispatching: "rename" puts the app into
-          # `Mode::Rename`, and closing afterwards would stomp that back
-          # to `Mode::Tree` and silently swallow the rename.
-          close_context_menu
-          unless act = @actions[action]?
-            raise "burl: context menu entry #{action.inspect} has no matching action"
-          end
-          act.call
-          return
-        end
+        # Closed either way, and *before* dispatching: "rename" puts the
+        # app into `Mode::Rename`, and closing afterwards would stomp
+        # that back to `Mode::Tree` and silently swallow the rename.
+        #
+        # `nil` is a click-away -- or a press on the `Format:` header,
+        # which is indistinguishable from one and treated as one (see
+        # `PopupMenu#click`). Either dismisses with no side effect,
+        # deliberately not routed on to the tree the way
+        # `#update_edit_body`'s click-away is. Leaving a menu is its own
+        # gesture; a click that also reselected a row would make
+        # dismissing one destructive by accident.
+        close_context_menu
+        return unless action
 
-        # Click-away dismisses with no side effect -- deliberately not
-        # routed on to the tree the way `#update_edit_body`'s click-away
-        # is. Leaving a menu is its own gesture; a click that also
-        # reselected a row would make dismissing one destructive by
-        # accident.
-        if Raylib::MouseButton::Left.pressed? && !Nuklear.nk_window_is_any_hovered(ctx)
-          close_context_menu
+        unless act = @actions[action]?
+          raise "burl: context menu entry #{action.inspect} has no matching action"
         end
+        act.call
       end
 
       # Ticket #2: switch the selected note's format.
@@ -388,42 +306,26 @@ module Burl
       # `"escape"` out of `EditBody`, which has an unsaved buffer to
       # land). Kept off the `"escape"` action for that reason -- it would
       # otherwise have to grow a fourth mode's worth of special-casing.
+      #
+      # `#close` on the widget too, and unconditionally: `PopupMenu#click`
+      # has already closed it on the press path, but the escape path has
+      # not, and a menu left `open?` would keep answering hit tests for
+      # rows nothing is drawing any more.
       private def close_context_menu : Nil
+        @context_menu.close
         @mode = Mode::Tree
       end
 
-      # Called unconditionally from `App#draw`, not gated on the mode the
-      # way `draw_settings_menu` is: an entry click closes the menu
-      # *during* `#update_context_menu`, after that frame's nuklear
-      # window has already been built, and that frame still owes nuklear
-      # the `nk_clear` its next `nk_begin` asserts on. So this draws the
-      # menu when it is still open and quietly discards the frame when it
-      # is not, which also avoids the menu ghosting for one frame on top
-      # of whatever the action it dispatched just did.
+      # The same one call `#draw_file_menu` is, and gated on the mode by
+      # its caller like every other overlay. It was called
+      # unconditionally under Nuklear -- an entry click closed the menu
+      # *during* `#update_context_menu`, after that frame's window had
+      # been built, and that frame still owed nuklear the `nk_clear` its
+      # next `nk_begin` asserted on, so this had to run and decide for
+      # itself whether to draw or discard. With nothing owed to anyone,
+      # the mode is the whole answer.
       def draw_context_menu : Nil
-        return unless @nk_frame_built
-        @nk_frame_built = false
-        ctx = nuklear_ctx
-        if @mode == Mode::ContextMenu
-          Nuklear.draw_nuklear(ctx) # renders the frame, then nk_clear
-        else
-          Nuklear.nk_clear(ctx)
-        end
-      end
-
-      private def nuklear_ctx : Pointer(Nuklear::Context)
-        ctx = @nk_ctx
-        return ctx unless ctx.null?
-        # Sized to the menu's own chrome rather than `@settings.font_size`,
-        # the same call `SETTINGS_PANEL_X`/`MENU_FONT_SIZE` already make:
-        # a menu is app chrome, and shouldn't balloon with the document's
-        # font. Nuklear measures through raylib's *default* font here
-        # (`InitNuklear`), not the TTF `Fonts.load` gives the rest of the
-        # app -- `InitNuklearEx` takes a raylib `Font` by value, which
-        # would mean redeclaring that whole struct in `nuklear.cr`, and
-        # is the obvious follow-up if the menu's text ever needs to match
-        # the tree's.
-        @nk_ctx = Nuklear.init_nuklear(MENU_FONT_SIZE)
+        draw_popup_menu(@context_menu)
       end
     end
   end

@@ -91,15 +91,17 @@ module Burl
         # running through it would cut it in three.
         Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, content_h, Raylib::LIGHTGRAY)
 
+        # All three overlays draw here, before the body pane, which costs
+        # nothing in z-order: all live inside the tree pane, and the body
+        # pane starts on the far side of the divider.
+        #
+        # The context menu used to be the exception, drawn unconditionally
+        # because its Nuklear frame had to be consumed on the very frame an
+        # entry click closed the menu. Ticket #70 put it on
+        # `RaylibWidgets::PopupMenu`, which owes nothing to anyone between
+        # frames, so it is gated like its neighbours again.
         draw_settings_panel if @mode == Mode::Settings
-        # Deliberately *not* gated on the mode the way its neighbours are
-        # -- `App#draw_context_menu` (burl_ui/app_context_menu.cr) has
-        # its own reason to run on the frame the menu closes on, and
-        # explains it there. All three overlays draw here, before the
-        # body pane, which costs nothing in z-order: all live inside the
-        # tree pane, and the body pane starts on the far side of the
-        # divider.
-        draw_context_menu
+        draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
 
         # Clipped to its own pane, which it never was before there was
@@ -354,10 +356,19 @@ module Burl
       # because the settings panel draws one box for the form block and
       # the menu together, and would otherwise paint a second border
       # through the middle of itself.
+      #
+      # A non-clickable entry (`PopupMenu::Entry.heading` -- the context
+      # menu's `Format:`) is drawn in the border's grey rather than
+      # black. That is the only thing distinguishing it from the rows
+      # around it, because this menu gives an entry no chrome of its own
+      # to withhold: every row is text on the panel's one background.
+      # Without it a header would be indistinguishable from a verb that
+      # happens to do nothing when clicked.
       private def draw_popup_entries(menu : RaylibWidgets::PopupMenu) : Nil
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
-          draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, Raylib::BLACK)
+          colour = entry.clickable ? Raylib::BLACK : Raylib::DARKGRAY
+          draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, colour)
         end
       end
     end
