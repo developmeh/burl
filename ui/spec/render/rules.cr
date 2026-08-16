@@ -157,6 +157,10 @@ class Manifest
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
   getter format : String
+  # `notes.rich_spans` as the app would write it (ticket #62). Empty for
+  # a manifest that predates the field, and for every note that has
+  # never been styled -- which is what those frames meant.
+  getter rich_spans : String
   # The footer bar's three text zones, as drawn. Empty strings for a
   # manifest that predates the footer, which is what those frames meant.
   getter footer_file : String
@@ -219,6 +223,7 @@ class Manifest
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
+    @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
@@ -620,6 +625,7 @@ class Rules
   #   mode EditBody
   #   body_text Start here.
   #   format todotxt
+  #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
@@ -712,6 +718,27 @@ class Rules
         want_format = parts[1] == "none" ? "" : parts[1]
         check "expected format #{want_format.inspect}, got #{@manifest.format.inspect}" do
           @manifest.format == want_format
+        end
+      when "rich_spans"
+        # The rich-text spans the app is holding, as JSON, exactly as
+        # `#flush_body!` would store them -- rest of line, unquoted, and
+        # `none` for a note with none (the `body_text`/`format`
+        # convention).
+        #
+        # The assertion neither a golden nor a pixel rule can make, and
+        # ticket #62 is why it exists: a richtext note now draws with the
+        # id half of its bound links removed, which means every span has
+        # to be re-based onto text that is 34 characters shorter. Doing
+        # that to the *stored* list instead of to a derived copy looks
+        # perfect in every frame and corrupts the note. This is the rule
+        # that says the offsets still count the real body.
+        #
+        # A name used in no other branch, for the reason `body_want`
+        # gives four rules up.
+        spans_want = line.split(' ', 2)[1]? || ""
+        spans_want = "" if spans_want == "none"
+        check "expected rich_spans #{spans_want.inspect}, got #{@manifest.rich_spans.inspect}" do
+          @manifest.rich_spans == spans_want
         end
       when "body_links"
         # The `[[links]]` the body pane drew, comma-separated, in draw

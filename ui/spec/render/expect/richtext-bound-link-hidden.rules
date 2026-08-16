@@ -1,0 +1,26 @@
+# Ticket #62: the richtext editing view, with a bound link typed into
+# the fixture's body.
+#
+# Two claims, and neither is what the golden shows.
+#
+# `body_text` is the buffer *with* the id -- 34 characters that are in
+# the file, in the FTS index and in `links`, and nowhere on screen. The
+# picture is the other half of that: what is drawn is
+# `see [[Getting started]]Bold, ...`, and the caret sits between `]]`
+# and `B` rather than 34 columns further right.
+#
+# `rich_spans` is the claim this ticket is actually about. Hiding the id
+# means every span has to be re-based onto text that is 34 characters
+# shorter, and the cheap way to do that is to re-base the stored list --
+# which renders correctly, passes every pixel rule, matches the golden,
+# and walks the note's formatting left every time it is drawn. These
+# offsets are the ones that count the real body: `Bold` at 57, not 23.
+# 57 rather than the seeded 0 because the link was typed *in front of
+# it*, which is `RichText.shift` doing the other half of the same job.
+rows 6
+selected 4
+mode EditBody
+format richtext
+row 4 title Another one
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"bold":false,"italic":true},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

@@ -968,3 +968,48 @@ bound-link-id-hidden	edit-body,type:see [[Getting started::0123456789abcdef01234
 # tree, because a bound link resolves by id and deliberately has no
 # title fall-back.
 bound-link-id-hidden-in-view	edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],escape
+
+# Ticket #62: ...and the same, in the one format #42 exempted.
+#
+# Richtext was left showing the id on purpose: `rich_spans` are
+# character offsets into the body and both of this format's views lay
+# out *from* them, so hiding 34 characters means re-basing every span
+# as well as the text. `RichText.hide` is that re-basing and these
+# three frames are what says it happened.
+#
+# `expand-all,down,down,down,down` is `Another one` (row 4), the
+# richtext fixture with its four seeded runs; the link is typed for the
+# same reason it is typed above -- no fixture can name a real
+# `stable_id`, because they are random per database.
+#
+# Typed at the *start* of the body, which is where the caret lands on
+# `edit-body`, so every seeded span slides forward past it
+# (`RichText.shift`, the insert half) and then back again for display
+# (`RichText.hide`, the deletion half). "Bold" is still bold and
+# "coloured" is still red: get the projection's direction wrong and the
+# colours land 34 columns right of the words they belong to.
+#
+# The editing view. `rich_spans` in the expectations is the assertion
+# the pixels cannot make -- the stored offsets still count the id.
+richtext-bound-link-hidden	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]]
+
+# ...and `escape`, which flushes and hands the caret back to the tree,
+# so the same body is drawn by `App#richtext_lines` instead. Both of
+# the format's views, one deletion: the ticket's actual complaint was
+# that a reader who switched between them would meet the id in
+# whichever one was not fixed.
+richtext-bound-link-hidden-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],escape
+
+# A span applied *across* a bound link, which is the case worth a frame
+# of its own: the toolbar's B over a selection that contains one stores
+# a run whose offsets span the hidden 34 characters, so the drawn run
+# has to be the same words minus that gap rather than a run that runs
+# 34 columns long into the text after it.
+#
+# The selection is the same press-and-drag `richtext-bold-applied`
+# makes, and it goes through `App#atomic_pos` -- which is why a
+# selection made in the app can never *clip* an id, only contain it or
+# stop at its edge. The clipping cases (a stored span that starts or
+# ends inside a hidden run) are reachable only from hand-edited
+# `rich_spans`, and are specced directly in `ui/spec/rich_text_spec.cr`.
+richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:40:900:62,rich-bold

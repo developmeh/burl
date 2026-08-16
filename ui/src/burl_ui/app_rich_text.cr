@@ -1,5 +1,7 @@
 require "./app"
 require "./app_structured_view"
+require "./body_display"
+require "./body_memo"
 require "./rich_text"
 
 module Burl
@@ -43,6 +45,16 @@ module Burl
       # colour without the model having to import a palette.
       RICH_RED  = {230_u8, 41_u8, 55_u8}
       RICH_BLUE = {0_u8, 121_u8, 241_u8}
+
+      # `@rich_spans` projected onto the text as drawn -- ticket #62's
+      # half of the coordinate story, memoised on `body_memo.cr`'s terms
+      # (see `#rich_display_spans`, which is the whole of its use).
+      #
+      # Declared here rather than in `app.cr` beside `@rich_spans`
+      # because, unlike that one, it can be: an ivar with a class-body
+      # initializer needs no line in `initialize`, which is the only
+      # thing that forced the other two next door.
+      @rich_display_memo = BodyMemo(Array(RichText::Span), Array(RichText::Span)).new
 
       # One toolbar button. `swatch` non-nil means "draw this colour as
       # the button" instead of drawing `label` -- a colour button whose
@@ -241,14 +253,84 @@ module Burl
       # Computed here rather than added to `TextEditor` because the
       # widget has no use for it: its whole model is `{row, col}`, and a
       # flat offset is a thing only this consumer wants.
-      def body_offset_of(pos : RaylibWidgets::TextEditor::Pos) : Int32
+      #
+      # `editor` defaults to the real buffer, which is what every caller
+      # counting *stored* offsets wants (a selection about to be styled,
+      # a link about to be followed). The parameter exists for the one
+      # caller that is asking the other question -- `#rich_segment_runs`,
+      # whose wrapped line is a slice of the **drawn** buffer since
+      # ticket #62 and whose columns therefore count the text with the
+      # ids gone. Same arithmetic, different text; two copies of it is
+      # the shape of bug this file's neighbours keep recording.
+      def body_offset_of(pos : RaylibWidgets::TextEditor::Pos,
+                         editor : RaylibWidgets::TextEditor = @body_editor) : Int32
         offset = 0
         row = 0
-        while row < pos.row && row < @body_editor.line_count
-          offset += @body_editor.line(row).size + 1
+        while row < pos.row && row < editor.line_count
+          offset += editor.line(row).size + 1
           row += 1
         end
         offset + pos.col
+      end
+
+      # --- hiding the id in a richtext note (ticket #62) --------------
+      #
+      # #42 elides the `::<32 hex>` half of a bound link everywhere the
+      # body is drawn, and exempted richtext, because this format is the
+      # one whose colours are *offsets into the very text being
+      # remapped*. What follows is the missing half: the same deletion,
+      # applied to the spans as well as to the characters, for display
+      # only.
+      #
+      # **The stored spans never move.** `@rich_spans` is what
+      # `#flush_body!` serialises into `notes.rich_spans`, and it goes on
+      # counting the real body, id characters included, exactly as
+      # `body_offset_of` and `WikiLinks` do. Only `#rich_display_spans`
+      # -- a derived, memoised, throwaway list -- counts drawn columns,
+      # and only the two renderers ever see it. That is the same
+      # containment `body_display.cr` states for positions, one
+      # coordinate system further in.
+
+      # The hidden runs of the whole body, as `{at, size}` in body
+      # character offsets rather than per-line columns.
+      #
+      # Lifted from `#body_hidden_runs` (the memoised per-line answer)
+      # rather than re-scanned, so "what is hidden" has one source. The
+      # `+ 1` per line is the newline `TextEditor`'s line array does not
+      # hold and `RichText`'s offsets do -- the same accounting
+      # `#body_offset_of` above makes, for the same reason.
+      #
+      # Ascending and non-overlapping by construction: `BodyDisplay.runs`
+      # returns each line's runs in order, `WikiLinks` refuses to let a
+      # link span a newline, and the lines are walked in order.
+      private def rich_hidden_cuts : Array({Int32, Int32})
+        cuts = [] of {Int32, Int32}
+        base = 0
+        body_hidden_runs.each_with_index do |runs, row|
+          runs.each { |(at, size)| cuts << {base + at, size} }
+          base += @body_editor.line(row).size + 1
+        end
+        cuts
+      end
+
+      # `@rich_spans` re-based onto the drawn text, memoised.
+      #
+      # Memoised for the reason every other per-frame derivation in this
+      # pane is (tickets #33/#34): both renderers ask per *line*, and
+      # folding a deletion over the span list once per line of a note
+      # with several links is real work repeated sixty times a second
+      # for an answer that did not change.
+      #
+      # The key is `@rich_spans` itself, compared by value -- `Span` is
+      # a record and nothing in the app mutates the list in place, it is
+      # only ever replaced (`RichText.apply`, `RichText.shift`), so a
+      # value compare of a handful of records is both cheap and exact.
+      # The buffer half of the key is `BodyMemo`'s own line-identity
+      # check, which is what covers the cuts moving.
+      private def rich_display_spans : Array(RichText::Span)
+        @rich_display_memo.get(@body_editor, @rich_spans) do
+          RichText.hide(@rich_spans, rich_hidden_cuts)
+        end
       end
 
       # --- rendering --------------------------------------------------
@@ -289,9 +371,18 @@ module Burl
       # Complete coverage, gaps included, because the draw loop walks
       # these instead of the string -- the same contract `#token_runs`
       # next door keeps, and `RichText.runs` guarantees it.
+      #
+      # Both halves of this are *display* coordinates since ticket #62:
+      # `wl` is a wrapped segment of `#body_layout`, the buffer with the
+      # ids taken out, so the offset is counted in that same text and
+      # the spans are `#rich_display_spans` rather than the stored ones.
+      # Mixing the two -- real offsets against drawn columns -- would put
+      # every colour 34 characters to the right of the words it belongs
+      # to on any line after a bound link.
       def rich_segment_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color})
-        base = body_offset_of(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col))
-        line_spans = RichText.slice(@rich_spans, base, base + wl.text.size)
+        layout = body_layout
+        base = body_offset_of(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col), layout)
+        line_spans = RichText.slice(rich_display_spans, base, base + wl.text.size)
         RichText.runs(line_spans, wl.text.size).map do |(from, to, span)|
           {from, to, rich_color(span)}
         end
@@ -315,15 +406,33 @@ module Burl
       # thing `#markdown_lines` does with one, and for the same reason:
       # the render harness asserts every declared body region reports at
       # least one wrapped line.
+      #
+      # `source` is the note's real body, and every line of it is passed
+      # through `BodyDisplay.visible` on the way in (ticket #62) so that
+      # this view hides a bound link's id exactly as the editing view
+      # does. The runs come from `#body_hidden_runs`, the same memoised
+      # answer the editing view's layout is built from, and the spans
+      # from `#rich_display_spans`, which was folded across those very
+      # runs -- so the text, the columns and the colours are three views
+      # of one deletion rather than three chances to disagree.
       def richtext_lines(source : String) : Array(StyledLine)
         lines = [] of StyledLine
         return lines if source.empty?
         size = @settings.font_size
+        hidden = body_hidden_runs
+        # Not `spans`: that name is taken four lines down by the
+        # `StyledSpan` list, and Crystal unions a local across every
+        # assignment in a method -- the same trap `rules.cr` records
+        # having been caught by, and it would make this an
+        # `Array(RichText::Span) | Array(StyledSpan)` that stops
+        # compiling rather than silently misbehaving.
+        display_spans = rich_display_spans
         base = 0
-        source.split('\n').each do |line|
+        source.split('\n').each_with_index do |raw, row|
+          line = BodyDisplay.visible(raw, hidden[row]? || BodyDisplay::NONE)
           before_count = lines.size
           unless line.empty?
-            line_spans = RichText.slice(@rich_spans, base, base + line.size)
+            line_spans = RichText.slice(display_spans, base, base + line.size)
             spans = RichText.runs(line_spans, line.size).map do |(from, to, span)|
               StyledSpan.new(line[from...to], rich_color(span), size)
             end
@@ -335,8 +444,9 @@ module Burl
           # would collapse on the way from the editor to the view, and
           # the two would disagree about how long the note is.
           lines << StyledLine.new([] of StyledSpan, 0) if lines.size == before_count
-          # +1 for the newline `split` consumed: `RichText`'s offsets are
-          # into the body as stored, which still has it.
+          # `line`, not `raw`, and +1 for the newline `split` consumed:
+          # `display_spans` counts the *drawn* body, which is these
+          # visible lines joined by the newlines the deletion left alone.
           base += line.size + 1
         end
         lines

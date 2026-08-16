@@ -364,6 +364,93 @@ describe Burl::UI::RichText do
     end
   end
 
+  # Ticket #62's half of the coordinate story: the display projection of
+  # a span list for a body drawn with the `::<32 hex>` half of each bound
+  # link taken out of it.
+  #
+  # Enumerated here, and not left to a golden render, for the reason at
+  # the top of this file with one more turn on it: a colour that is 34
+  # columns off is *visible*, but a colour that is one column off is not,
+  # and the interesting cases -- a run that starts or ends inside a
+  # hidden id -- are ones the running app's atomic-token rule keeps a
+  # caret out of and only hand-edited `rich_spans` can produce.
+  describe ".hide" do
+    # "0123456789" with a four-character cut at 3, so the drawn text is
+    # "012" + "789" and every offset from 7 up moves back four.
+    cut = [{3, 4}]
+
+    it "leaves a span entirely before the cut alone" do
+      offsets(Burl::UI::RichText.hide([span(0, 2, bold: true)], cut)).should eq([{0, 2}])
+    end
+
+    it "slides a span entirely after the cut back by its size" do
+      offsets(Burl::UI::RichText.hide([span(7, 10, bold: true)], cut)).should eq([{3, 6}])
+    end
+
+    it "closes the gap in a span that contains the cut whole" do
+      # The ordinary case: a bold run over a whole `[[Text::id]]`. Three
+      # characters before the cut and three after, so the drawn run is
+      # six columns rather than ten.
+      offsets(Burl::UI::RichText.hide([span(0, 10, bold: true)], cut)).should eq([{0, 6}])
+    end
+
+    it "stops a span that ends inside the cut at the cut" do
+      offsets(Burl::UI::RichText.hide([span(0, 5, bold: true)], cut)).should eq([{0, 3}])
+    end
+
+    it "starts a span that begins inside the cut at the cut" do
+      offsets(Burl::UI::RichText.hide([span(5, 10, bold: true)], cut)).should eq([{3, 6}])
+    end
+
+    it "drops a span that lies wholly inside the cut" do
+      # It styles nothing that is drawn, so there is nothing to draw it
+      # over -- the same answer `.shift` gives a run a delete subsumed.
+      Burl::UI::RichText.hide([span(4, 6, bold: true)], cut).should be_empty
+    end
+
+    it "leaves a span that ends exactly where the cut begins alone" do
+      offsets(Burl::UI::RichText.hide([span(0, 3, bold: true)], cut)).should eq([{0, 3}])
+    end
+
+    it "leaves a span that begins exactly where the cut ends where it lands" do
+      offsets(Burl::UI::RichText.hide([span(7, 9, bold: true)], cut)).should eq([{3, 5}])
+    end
+
+    it "applies several cuts, each stated in the original body's offsets" do
+      # Two bound links, at 3 and at 20, four characters each. A run
+      # after both moves back eight; one between them moves back four.
+      # Getting the fold's direction wrong makes the second cut land
+      # four characters early and this is what says so.
+      cuts = [{3, 4}, {20, 4}]
+      offsets(Burl::UI::RichText.hide([span(10, 15, bold: true), span(30, 35, italic: true)], cuts))
+        .should eq([{6, 11}, {22, 27}])
+    end
+
+    it "keeps every run's styling" do
+      got = Burl::UI::RichText.hide([span(7, 10, bold: true, italic: true, color: {1_u8, 2_u8, 3_u8})], cut)
+      got[0].bold.should be_true
+      got[0].italic.should be_true
+      got[0].color.should eq({1_u8, 2_u8, 3_u8})
+    end
+
+    it "is the identity with nothing to hide" do
+      spans = [span(0, 4, bold: true)]
+      Burl::UI::RichText.hide(spans, [] of {Int32, Int32}).should be spans
+      Burl::UI::RichText.hide([] of Span, cut).should be_empty
+    end
+
+    # The invariant the whole feature rests on: this is a *view*, and a
+    # note whose stored offsets moved is a note whose formatting has
+    # been silently corrupted by having been looked at.
+    it "does not touch the list it was given" do
+      stored = [span(0, 10, bold: true), span(12, 14, italic: true)]
+      snapshot = offsets(stored)
+      Burl::UI::RichText.hide(stored, [{3, 4}])
+      offsets(stored).should eq(snapshot)
+      stored.size.should eq 2
+    end
+  end
+
   describe ".slice" do
     it "re-bases a span that sits entirely inside the slice" do
       offsets(Burl::UI::RichText.slice([span(12, 15, bold: true)], 10, 20)).should eq([{2, 5}])

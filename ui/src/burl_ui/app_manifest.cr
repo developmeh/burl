@@ -325,6 +325,25 @@ module Burl
             # Empty string when no note is selected, rather than omitted,
             # so a rule naming it in the empty state fails on the value.
             j.field "format", @body_format || ""
+            # The rich-text spans the app is *holding*, serialised the
+            # way `#flush_body!` would write them into
+            # `notes.rich_spans` -- so this is the stored offsets, not
+            # the display projection the frame was drawn from.
+            #
+            # A field of its own for the reason `body_text` is one,
+            # sharpened by ticket #62. Hiding a bound link's id in a
+            # richtext note means re-basing every span onto the drawn
+            # text (`RichText.hide`), and the cheap way to implement
+            # that is to re-base `@rich_spans` in place -- which renders
+            # *correctly*, passes every pixel rule, matches the golden,
+            # and silently walks the note's stored formatting 34 columns
+            # left every time it is drawn. Nothing else in the harness
+            # can see that; this can.
+            #
+            # `RichText.serialize`, not the raw array, because that is
+            # exactly the string the database would receive, and empty
+            # for every note that has never been styled.
+            j.field "rich_spans", RichText.serialize(@rich_spans)
             # The rename field's model-side state. Both fields matter and
             # neither is visible to a golden with any confidence:
             # `rename_text` is what will be committed on Enter (the row's
