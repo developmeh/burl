@@ -633,13 +633,77 @@ module Burl
     # has no handle to fsync a directory with — so a crash can still lose
     # the *rename*. Losing a publication is not the failure mode this
     # guards against; publishing a truncated file is.)
+    #
+    # ## Why the copy is put into WAL mode here (ticket #54)
+    #
+    # `VACUUM INTO` writes a database in SQLite's default rollback-journal
+    # mode, and says nothing about it. Every `.burl` this produced was
+    # therefore a file that the *first two* processes to open it would
+    # race over — see `.enter_wal_mode` — and it is the one way a non-WAL
+    # `.burl` reliably reached a user, since everything `#save` touches
+    # has been in WAL since it was created. Setting it on the copy is the
+    # half of the fix that stops making the problem; `.enter_wal_mode` is
+    # the half that survives the copies already out there.
+    #
+    # Two orderings here are load-bearing, and both are about the fact
+    # that a WAL database is *three* files while it is open:
+    #
+    # - **Before the tail, not after.** The switch is itself a write, and
+    #   a write is what ADR-0011 says invalidates a tail. Doing it second
+    #   would leave a `.burl` whose ZIP half no longer matches its
+    #   database half.
+    # - **On a raw handle that is fully closed before this returns.**
+    #   SQLite names `-wal` and `-shm` from the database's path and only
+    #   checkpoints and unlinks them when the last connection closes. A
+    #   handle still open at `#publish_copy_to`'s `File.rename` would
+    #   leave both sidecars stranded under the temporary's name, in the
+    #   directory a sync client is watching, describing a file that no
+    #   longer exists there. `LibSQLite3` directly rather than `DB.open`
+    #   for exactly that reason: a pool decides for itself when its
+    #   connections close, and here the close has to be an event this
+    #   method can order against.
     private def write_polyglot_copy(path : String) : Nil
       @db.exec "VACUUM INTO :path", path
+      Database.enter_wal_mode_on_new_file(path)
       File.open(path, "a") do |f|
         f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
         f.flush
         f.fsync
       end
+    end
+
+    # `PRAGMA journal_mode=WAL` on a database nobody else has open, with
+    # the handle guaranteed shut — and its `-wal`/`-shm` guaranteed gone —
+    # before it returns. See `#write_polyglot_copy`, its only caller, for
+    # why both guarantees are needed.
+    #
+    # No retry loop, unlike `.enter_wal_mode`: this file was created by
+    # the `VACUUM INTO` one statement earlier, under a name nothing else
+    # can have guessed, so there is no second opener to lose to. If the
+    # pragma fails here it is a real failure and the copy is not written.
+    #
+    # The close is checked, which `.apply_schema` next door does not
+    # bother with. `sqlite3_close` returns `SQLITE_BUSY` rather than
+    # closing when anything is still outstanding, and a close that
+    # silently did not happen is precisely the stranded-sidecar bug this
+    # method is ordered to avoid — so it has to be an error and not a
+    # shrug.
+    protected def self.enter_wal_mode_on_new_file(path : String) : Nil
+      handle = uninitialized LibSQLite3::SQLite3
+      code = LibSQLite3.open_v2(path, pointerof(handle),
+        SQLite3::Flag::READWRITE, nil)
+      raise SQLite3::Exception.new(handle) unless code.zero?
+
+      begin
+        code = LibSQLite3.exec(handle, "PRAGMA journal_mode=WAL;",
+          nil, nil, nil)
+        raise SQLite3::Exception.new(handle) unless code.zero?
+      rescue ex
+        LibSQLite3.close(handle)
+        raise ex
+      end
+
+      raise SQLite3::Exception.new(handle) unless LibSQLite3.close(handle).zero?
     end
 
     # Every note as a markdown file under `directory`, mirroring the note
@@ -803,11 +867,13 @@ module Burl
     end
 
     private def self.connect(path : String) : DB::Database
-      # journal_mode=WAL and foreign_keys=1 are set via URI query params,
-      # which crystal-sqlite3's Connection applies as a PRAGMA statement on
-      # every physical connection it opens (SQLite has both off by default
+      # foreign_keys=1 is set via a URI query param, which
+      # crystal-sqlite3's Connection applies as a PRAGMA statement on
+      # every physical connection it opens (SQLite has it off by default
       # per-connection) — exactly the "every opener must set these"
-      # requirement ADR-0011 spells out.
+      # requirement ADR-0011 spells out. `journal_mode=WAL` used to sit
+      # beside it and no longer can; `.enter_wal_mode` below is where it
+      # went, and why.
       #
       # `wal_autocheckpoint=0` joins them as ADR-0015's half of that rule,
       # and it is the load-bearing line of this whole file for a `.burl`
@@ -830,8 +896,106 @@ module Burl
       # parameter**: on one writer it changes nothing observable, so a
       # removal looks harmless right up until the day two writers meet.
       encoded = URI.encode_path(File.expand_path(path))
-      DB.open("sqlite3://#{encoded}?journal_mode=WAL&foreign_keys=1" \
-              "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+      db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
+                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+      begin
+        enter_wal_mode(db)
+      rescue ex
+        # An open that raises must not leak the pool it had already
+        # built: `.open`/`.create` are the only callers and neither has a
+        # handle to close.
+        db.close
+        raise ex
+      end
+      db
+    end
+
+    # Puts the *file* into WAL mode, waiting out a peer that is holding
+    # the lock the switch needs (ticket #54).
+    #
+    # This is a hand-written pragma rather than the `journal_mode=WAL`
+    # URI parameter it used to be, and that move is the whole fix.
+    # Switching a database *into* WAL needs exclusive access for an
+    # instant, and that one step is not covered by `busy_timeout`: the
+    # pragma's earlier steps do go through SQLite's busy handler and wait
+    # politely, but the upgrade to an exclusive lock returns `SQLITE_BUSY`
+    # straight to the caller. So two processes that opened the same
+    # `.burl` while it was not *already* in WAL raced for that instant and
+    # the loser died — which is precisely the burl + `burl-mcp` pair
+    # ADR-0015 exists to enable. Measured before this fix: 23 deaths in
+    # 200 simultaneous opens.
+    #
+    # It stayed invisible because every file burl writes is already in
+    # WAL, so the switch is a no-op that needs no lock. What made it
+    # reachable is `#write_polyglot_copy`: `VACUUM INTO` output is in
+    # rollback-journal mode, so a published copy (ADR-0017) was a `.burl`
+    # with the hazard baked in. That end is fixed there; this end is for
+    # every other way a non-WAL `.burl` can arrive — a 0.x file, a
+    # database somebody ran `sqlite3` against, a copy made before this.
+    #
+    # ## Why the retry cannot live in the URI
+    #
+    # crystal-sqlite3 emits every URI pragma inside
+    # `Connection#initialize` and ends that method
+    # `rescue raise DB::ConnectionRefused.new`, so a failed
+    # `journal_mode` is not an error a caller can see and retry — the
+    # whole connection is refused, with the cause thrown away. There is
+    # no per-attempt failure to catch until the pragma is out of the URI,
+    # which is why the parameter had to go rather than gain a wrapper.
+    #
+    # ## Why one connection is enough for the whole pool
+    #
+    # Journal mode is a persistent property of the *file*, recorded in
+    # its header, not of the connection. Once any connection has flipped
+    # it, every later one — another checkout from this pool, or the other
+    # process entirely — opens a database that is already in WAL and
+    # needs no pragma at all. That is the difference between this and its
+    # two neighbours: `foreign_keys` and `wal_autocheckpoint` really are
+    # per-connection, so those two stay in the URI where the driver
+    # applies them to every connection it ever opens.
+    #
+    # Running it through `db.scalar` also forces the pool to make its
+    # first real connection here, which is worth having on its own: the
+    # file is known to be in WAL by the time `.open` returns rather than
+    # whenever the first query happens to run.
+    #
+    # ## The two ways out other than success
+    #
+    # **The pragma keeps raising until the deadline** — a peer has held
+    # the lock for `BUSY_TIMEOUT_MS`, which is no longer contention but a
+    # stuck writer, and the SQLite error is re-raised for someone to read.
+    # Same budget as the busy timeout, for the same reason it was chosen.
+    # Note that the budget can be spent by a *single* attempt: when the
+    # step that blocks is one the busy handler does cover, SQLite has
+    # already waited the whole five seconds by the time it gives up. That
+    # is the right answer either way — the retries here are for the
+    # failure that comes back instantly, which is the one that killed
+    # openers.
+    #
+    # **The pragma runs cleanly and reports a mode that is not WAL** —
+    # nothing is contending, this filesystem simply cannot do WAL (a
+    # network mount is the usual reason; WAL needs shared memory between
+    # the processes). Retrying that would burn five seconds on every open
+    # to arrive at the same answer, so it does not: the pragma having run
+    # is taken at its word. That is also exactly what the URI parameter
+    # did, silently, and a `.burl` in rollback-journal mode is still a
+    # working `.burl` for one writer — which is all such a mount can
+    # carry anyway.
+    private def self.enter_wal_mode(db : DB::Database) : Nil
+      deadline = Time.instant + BUSY_TIMEOUT_MS.milliseconds
+      loop do
+        begin
+          db.scalar("PRAGMA journal_mode = WAL")
+          return
+        rescue ex : SQLite3::Exception
+          raise ex if Time.instant >= deadline
+        end
+        # Jittered rather than a fixed interval, because the case this
+        # exists for is two openers arriving at the same instant: in
+        # lockstep they would collide on every retry as reliably as they
+        # collided on the first.
+        sleep(Random.rand(2..20).milliseconds)
+      end
     end
 
     # How long to wait for the other writer before giving up (ADR-0015).

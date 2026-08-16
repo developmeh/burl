@@ -10,11 +10,67 @@ require "compress/zip"
 # SQLite to truncate the file and staple a ZIP tail onto the end. This
 # file is about that seam.
 #
-# Every spec here uses two independent `Burl::Database` handles on one
+# Most specs here use two independent `Burl::Database` handles on one
 # path. That is a genuine test of the cross-process case and not a
 # simulation of it: `flock` is held per *open file description*, and the
 # WAL is shared through the filesystem, so two handles in one process see
 # exactly the same locking and the same shared WAL two processes would.
+#
+# The one place that stops being true is the last group in this file, the
+# race that *becomes* WAL — see its own header for why that one has to
+# fork.
+
+# Puts an existing `.burl` back into SQLite's default rollback-journal
+# mode, which is the state ticket #54 is about and which nothing in burl
+# produces on purpose any more.
+#
+# A raw handle rather than `Burl::Database`, for the obvious reason: the
+# whole job of `Database.connect` is to make this state not happen, so it
+# is no use for arranging it.
+def force_rollback_journal(path : String) : Nil
+  handle = uninitialized LibSQLite3::SQLite3
+  code = LibSQLite3.open_v2(path, pointerof(handle),
+    SQLite3::Flag::READWRITE, nil)
+  raise SQLite3::Exception.new(handle) unless code.zero?
+  begin
+    code = LibSQLite3.exec(handle, "PRAGMA journal_mode=DELETE;",
+      nil, nil, nil)
+    raise SQLite3::Exception.new(handle) unless code.zero?
+  ensure
+    LibSQLite3.close(handle)
+  end
+end
+
+# What journal mode a file is *in*, asked by a connection that sets no
+# pragmas at all.
+#
+# Deliberately not `Burl::Database.open`: that now puts the file into WAL
+# on the way in, so asking it would only ever confirm that it had just
+# done so. This has to be the question a fresh, uninvolved reader asks —
+# which is also exactly what the second process in the race is.
+def journal_mode_of(path : String) : String
+  mode = ""
+  DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
+    mode = db.scalar("PRAGMA journal_mode").as(String)
+  end
+  mode
+end
+
+# A throwaway `.burl` that is *not* in WAL mode, and its sidecars cleaned
+# up afterwards — a failed race leaves a `-wal`/`-shm` pair behind that
+# the next iteration must not inherit.
+def with_rollback_journal_db(&)
+  path = File.tempname("burl-spec-nonwal", ".burl")
+  Burl::Database.create(path).close
+  force_rollback_journal(path)
+  begin
+    yield path
+  ensure
+    [path, "#{path}-wal", "#{path}-shm"].each do |p|
+      File.delete(p) if File.exists?(p)
+    end
+  end
+end
 
 describe "two writers on one .burl" do
   describe "the pragmas that make it safe" do
@@ -228,6 +284,184 @@ describe "two writers on one .burl" do
           first.db.scalar("PRAGMA data_version").as(Int64).should_not eq(before)
         ensure
           second.close
+        end
+      end
+    end
+  end
+end
+
+# Getting *into* WAL, which everything above takes for granted (ticket
+# #54).
+#
+# `PRAGMA journal_mode = WAL` needs exclusive access for an instant, and
+# `busy_timeout` does not cover the lock it fails on. Two processes
+# opening the same `.burl` while it is not already in WAL therefore raced
+# for that instant, and the loser died with `DB::ConnectionRefused` — the
+# burl + `burl-mcp` pair of ADR-0015, killed by the pragma that exists to
+# make that pair safe.
+#
+# Nothing above could have caught it, because every file those specs
+# touch comes from `Burl::Database.create` and is in WAL before the first
+# assertion runs. The two ways a non-WAL `.burl` reaches a person are a
+# file from before any of this (0.x, or anything a `sqlite3` shell has
+# been pointed at) and — the one burl was manufacturing itself —
+# `VACUUM INTO` output, which is where `#save_copy_to` and
+# `#publish_copy_to` get their bytes.
+describe "a .burl that is not already in WAL" do
+  # Two `Burl::Database` handles, opened back to back. This is *not* the
+  # race — the first handle converts the file, so the second finds WAL
+  # already there and never needs the lock — and it is here for what it
+  # does prove: that the file ends up in WAL, that both handles work, and
+  # that moving `journal_mode` out of the connection URI left the two
+  # pragmas that genuinely are per-connection where they were.
+  #
+  # Looped, because the failure it is standing in for is probabilistic and
+  # a single pass proves nothing about a flaky one.
+  it "ends up in WAL for every handle that opens it" do
+    25.times do
+      with_rollback_journal_db do |path|
+        journal_mode_of(path).should eq("delete")
+
+        first = Burl::Database.open(path)
+        second = Burl::Database.open(path)
+        begin
+          [first, second].each do |db|
+            db.db.scalar("PRAGMA journal_mode").should eq("wal")
+            # ADR-0015's rule is "every opener sets these", and these two
+            # are per-*connection* — unlike the journal mode, which is a
+            # property of the file. Taking one pragma out of the URI must
+            # not have taken the others with it.
+            db.db.scalar("PRAGMA wal_autocheckpoint").as(Int64).should eq(0)
+            db.db.scalar("PRAGMA foreign_keys").as(Int64).should eq(1)
+          end
+
+          note = Burl::Notes.new(first.db).create(nil, "After the switch")
+          second.db.scalar("PRAGMA data_version") # both handles still live
+          Burl::Notes.new(second.db).find(note.id).not_nil!
+            .title.should eq("After the switch")
+        ensure
+          first.close
+          second.close
+        end
+      end
+    end
+  end
+
+  # The real thing, and the only spec in this file that needs a second
+  # *process*.
+  #
+  # Two handles in one process cannot produce this race at all, for a
+  # reason worth writing down rather than rediscovering: Crystal's fibers
+  # are cooperative, `PRAGMA journal_mode = WAL` is one blocking C call,
+  # and so the second handle can only ever start after the first has
+  # finished converting the file. The overlap is the whole bug. Holding a
+  # lock from a second connection does not substitute either — that route
+  # blocks in SQLite's busy handler and waits the full `busy_timeout`,
+  # which is a different failure from the one reported here, and one both
+  # the old code and the new survive identically.
+  #
+  # So: `LibC.fork`, and a child that makes only C calls before
+  # `LibC._exit` — no allocation, no fibers, no `at_exit` (which in a
+  # spec binary would print a second set of results). What it runs is
+  # exactly crystal-sqlite3's connection handshake, in the driver's own
+  # order, because standing in for the other burl process means doing
+  # what the other burl process does.
+  #
+  # Probabilistic, and honestly so. Measured against the code before the
+  # fix: 23 failures in 200 iterations. Forty iterations therefore catch
+  # a regression better than 99 times in 100, and the fixed code came
+  # through 400 consecutive iterations without one.
+  it "does not lose the race when a second process opens it at the same instant" do
+    child_handshake = "PRAGMA busy_timeout=#{Burl::Database::BUSY_TIMEOUT_MS};" \
+                      "PRAGMA foreign_keys=1;PRAGMA journal_mode=WAL;" \
+                      "PRAGMA wal_autocheckpoint=0;"
+
+    40.times do
+      with_rollback_journal_db do |path|
+        pid = LibC.fork
+        if pid == 0
+          handle = uninitialized LibSQLite3::SQLite3
+          if LibSQLite3.open_v2(path, pointerof(handle),
+               SQLite3::Flag::READWRITE, nil).zero?
+            LibSQLite3.exec(handle, child_handshake, nil, nil, nil)
+            LibSQLite3.close(handle)
+          end
+          LibC._exit(0)
+        end
+        raise "fork failed" if pid < 0
+
+        begin
+          db = Burl::Database.open(path)
+          begin
+            db.db.scalar("PRAGMA journal_mode").should eq("wal")
+          ensure
+            db.close
+          end
+        ensure
+          status = 0
+          LibC.waitpid(pid, pointerof(status), 0)
+        end
+      end
+    end
+  end
+
+  # The end ticket #54 called "the practical way to reach it": every
+  # `.burl` burl handed out as a copy was in rollback-journal mode,
+  # because that is what `VACUUM INTO` writes and nothing said otherwise.
+  # Opening one of those with two processes is the race above, shipped to
+  # somebody else's machine.
+  describe "the copies burl writes" do
+    it "gives #save_copy_to's output the same WAL mode as the original" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Note", body: "kept")
+        db.save
+
+        with_scratch_path do |copy|
+          db.save_copy_to(copy)
+          journal_mode_of(copy).should eq("wal")
+
+          # Still a working `.burl` and still a polyglot: the switch is a
+          # write, and a write is exactly what invalidates a lean tail, so
+          # the ordering inside `#write_polyglot_copy` is load-bearing
+          # rather than cosmetic.
+          reopened = Burl::Database.open(copy)
+          begin
+            Burl::Notes.new(reopened.db).all.map(&.title).should eq(["Note"])
+            reopened.db.scalar("PRAGMA integrity_check").should eq("ok")
+          ensure
+            reopened.close
+          end
+          bytes = File.read(copy).to_slice
+          bytes[-22, 4].should eq("PK\x05\x06".to_slice)
+        end
+      end
+    end
+
+    it "gives #publish_copy_to's output WAL mode and leaves no sidecars behind" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Note")
+        db.save
+
+        with_scratch_path do |published|
+          # Twice: publishing over an existing file is the case this
+          # method exists for, and a stranded `-wal` from the first round
+          # would be a second file in a directory something is watching.
+          db.publish_copy_to(published)
+          db.publish_copy_to(published)
+
+          journal_mode_of(published).should eq("wal")
+
+          # The temporary is `.<name>.publish-<pid>-<hex>`, so SQLite
+          # would name its sidecars from that and `File.rename` would
+          # leave them behind under a name whose database no longer
+          # exists. This is the assertion that says the handle really was
+          # closed before the rename.
+          directory = File.dirname(published)
+          leftovers = Dir.glob(
+            File.join(directory, ".#{File.basename(published)}.publish-*"))
+          leftovers += ["#{published}-wal", "#{published}-shm"]
+            .select { |p| File.exists?(p) }
+          leftovers.should be_empty
         end
       end
     end
