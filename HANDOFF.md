@@ -1,3 +1,100 @@
+# Handoff — 2026-08-16 (markdown rendering, and a desktop entry)
+
+**The markdown view renders tables and highlights fenced code** (#84,
+#85), and **burl installs itself into a desktop menu** with an icon, a
+`.desktop` and a mime type. Also on paper but unbuilt:
+[ADR-0019](docs/adr/0019-a-window-layer-inside-one-window.md), a window
+layer, with #87–#92 filed against it.
+
+## The layout model #84 chose, because three tickets inherit it
+
+`StyledSpan` gained an optional `x` (explicit origin, relative to the
+line's left edge) and an optional `SpanBox` payload (`dy`/`w`/`h`, a
+filled rectangle drawn instead of glyphs). **A table is still a list of
+ordinary `StyledLine`s.**
+
+Making a table its own line kind was rejected, and the reason is the hit
+test rather than tables: a second line kind forks `#place_structured`
+into a text path and a table path, and `#structured_link_at` walks that
+method's output — so it would end up agreeing with whichever branch it
+happened to agree with. Instead `#span_width` is the single answer to
+"how wide is this span", and drawing, placement, hit test and
+`DrawnLink` width all go through it.
+
+What that hands the follow-ons, recorded here because it is the whole
+point of doing #84 first:
+
+- **#86 (strikethrough)** gets its drawing primitive for free. One font
+  face cannot strike anything through; a 1px `SpanBox` over the run is
+  what a strike is.
+- **#87/#91 (images)** get a block that is not a line of text: same
+  explicit origin, same `dy`/`w`/`h` inside the row band, same
+  `#span_width` advance. An image is one more optional payload on the
+  same record.
+
+**Rows stay on the fixed `ROW_HEIGHT` grid.** What varies is how many
+grid rows one *table* row occupies — a cell that does not fit wraps, and
+the table row is as tall as its tallest cell. That keeps `DrawnLink
+h: ROW_HEIGHT` honest and leaves virtualisation a row count.
+
+**Overflow is shrink, then wrap, then clip**, decided rather than
+inherited: two widths per column (max-content and min-content), surplus
+shared in proportion to what each column still wants. Horizontal scroll
+was rejected because it would be the only horizontal scroll in the body
+pane, needing a second offset the plain path, the editor and the hit test
+would all have to learn.
+
+The min-content half was **found by the first recorded golden**, not
+reasoned out: without it a squeezed column does not wrap, because the
+wrapper leaves an over-wide word alone (right for a URL), and
+`[[Getting` was drawn on top of the next cell's text.
+
+## Rules are rectangles, and that is not a style choice
+
+No box-drawing characters and no `-`/`|` glyphs: `Fonts.load` rasterises
+raylib's default 95-glyph ASCII set, so U+2500 draws as the fallback box.
+Column rules are 1px × `ROW_HEIGHT` repeated per row so they tile into
+continuous verticals; the header separator is a full-width 1px rect at
+`dy: ROW_HEIGHT - 2`, costing no row of its own.
+
+## `fence_info` is deliberately unread (#85)
+
+`SyntaxHighlighter` gained `tokenize_code`, a second entry point rather
+than a per-language set — so the ```` ```crystal ```` tag is parsed,
+available, and ignored. That is written in the two places that point at
+each other *and* photographed: the new scenario puts a `crystal` fence, a
+bare fence and a `wombat` fence in one frame, so "the tag is ignored" is
+visible rather than only asserted. The structural view reads
+`App::TOKEN_COLORS` rather than declaring a second palette beside
+`MD_CODE`.
+
+## The desktop entry lives in the package, not in anyone's config
+
+home-manager collects `share/applications` and `share/icons` out of a
+package, so a config that already installs burl needs **no change** — the
+entry has to ship from here. `bin/burl` is a symlink beside `burl-ui`,
+made *after* `wrapProgram` so it resolves to the wrapper.
+
+Three things checked rather than guessed: `StartupWMClass=burl` is read
+off the running binary with `xprop` (`WM_CLASS = "burl", "burl"`); `Exec`
+is an absolute store path, because a launcher does not inherit a shell's
+PATH; and the mime type is a `sub-class-of application/vnd.sqlite3` at
+higher magic priority, which is honest about ADR-0011 — a `.burl` really
+is a SQLite database.
+
+**Flake trap that cost a build:** flakes copy only **git-tracked** files,
+so `ui/assets/*` failed as "no such file" until `git add`ed.
+
+## Scenario counts in prose go stale
+
+`CLAUDE.md` said 91 and this README said "Twenty-one" while the real
+number was 99; two agents in a row noticed and both deliberately left it
+rather than collide. Count it —
+`grep -cvE '^\s*#|^\s*$' ui/spec/render/scenarios.tsv` — rather than
+trusting either line.
+
+---
+
 # Handoff — 2026-08-16 (the wikilink cluster, and key repeat)
 
 Six tickets, in two waves: **#57, #58, #61, #62, #63** (everything that

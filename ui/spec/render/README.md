@@ -51,7 +51,9 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-Twenty-one scenarios today: tree navigation (D2), editing — create,
+99 scenarios today — count it with
+`grep -cvE '^\s*#|^\s*$' scenarios.tsv` rather than trusting this line,
+which has been wrong three times: tree navigation (D2), editing — create,
 delete, indent, undo, rename (D3) — the body editor pane, opened from
 two different selections and closed again (D4), mouse click/toggle,
 typed text, drag-to-reparent (live and committed), and the settings

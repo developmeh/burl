@@ -91,7 +91,7 @@ on the real display — that pass is what has found the showstoppers.
 
     crystal spec                  # raylib-widgets/ only, outside nix
     nix build .#burl-ui           # links against raylib/raygui
-    nix flake check               # all three spec suites + 91 golden renders
+    nix flake check               # all three spec suites + 99 golden renders
 
 ## The MCP server
 
