@@ -10,6 +10,15 @@ private def ided(text : String) : RaylibWidgets::TextEditor
   RaylibWidgets::TextEditor.new(text, ids)
 end
 
+# Ticket #18's fixture, verbatim from the audit that found the bug's
+# other two homes: at width 10 the first line fills a visual row
+# exactly and the second wraps into segments starting at columns 0, 6
+# and 12, so "one past this segment's last character" and "the next
+# segment's first" are the same column twice over.
+private def wrapped18 : RaylibWidgets::TextEditor
+  RaylibWidgets::TextEditor.new("xxxxxxxxxx\nabcde fghij klmno")
+end
+
 describe RaylibWidgets::TextEditor do
   it "round-trips text through lines" do
     ed = RaylibWidgets::TextEditor.new("first\nsecond\nthird")
@@ -388,6 +397,180 @@ describe RaylibWidgets::TextEditor do
       ed.cursors.map(&.cursor).should eq([Pos.new(0, 7), Pos.new(0, 13)])
       ed.move_home(8)
       ed.cursors.map(&.cursor).should eq([Pos.new(0, 0), Pos.new(0, 8)])
+    end
+  end
+
+  # Ticket #18. The bound `#visual_end_col` computes for End is the
+  # bound *every* caller that puts a caret on a nominated visual row
+  # needs, and three of them were clamping to `start_col + text.size`
+  # on their own -- which is exactly the next segment's `start_col`, so
+  # each of them could draw the caret one row below the row it asked
+  # for.
+  #
+  # The fixture is the audit's: width 10 over `"xxxxxxxxxx\nabcde fghij
+  # klmno"`, whose second line wraps into segments starting at columns
+  # 0, 6 and 12. Every assertion below asks `#visual_index_of` which
+  # row the caret ended up on, because that -- not the `{row, col}`
+  # pair -- is the question a renderer asks and the one the bug got
+  # wrong.
+  describe "keeping a caret on the visual row it was aimed at" do
+    seg_starts = [0, 6, 12]
+
+    it "wraps the fixture the way the bug report describes" do
+      ed = wrapped18
+      wrapped = ed.wrapped_lines(10)
+      wrapped.map(&.text).should eq(["xxxxxxxxxx", "abcde ", "fghij ", "klmno"])
+      wrapped[1..].map(&.start_col).should eq(seg_starts)
+    end
+
+    describe "move_up / move_down" do
+      it "lands Down inside the segment below, not on the row after it" do
+        ed = wrapped18
+        ed.move_to(Pos.new(0, 6))
+        ed.move_down(10)
+        # Col 6 of the row below is "abcde "'s end, which is also
+        # "fghij "'s start: the caret has to stop before it.
+        ed.cursor.should eq(Pos.new(1, 5))
+        ed.visual_index_of(ed.cursor, ed.wrapped_lines(10)).should eq(1)
+      end
+
+      it "lands Up inside the segment above, not on the row it came from" do
+        # A separate fixture because Up only meets the bound when the
+        # segment above is *shorter* than the one below: "ab " over
+        # "cdefghij ".
+        ed = RaylibWidgets::TextEditor.new("xxxxxxxxxx\nab cdefghij klmno")
+        ed.wrapped_lines(10).map(&.text).should eq(["xxxxxxxxxx", "ab ", "cdefghij ", "klmno"])
+        ed.move_to(Pos.new(1, 11)) # col 8 of "cdefghij "
+        ed.move_up(10)
+        ed.cursor.should eq(Pos.new(1, 2))
+        ed.visual_index_of(ed.cursor, ed.wrapped_lines(10)).should eq(1)
+      end
+
+      it "keeps the sticky column across a run of clamped Downs" do
+        # Col 9 survives being clamped to 5 on "abcde " and is asked
+        # for again on "fghij " -- where it is clamped again, to that
+        # row's own end rather than to the next row's start.
+        ed = wrapped18
+        ed.move_to(Pos.new(0, 9))
+        ed.move_down(10)
+        ed.cursor.should eq(Pos.new(1, 5))
+        ed.move_down(10)
+        ed.cursor.should eq(Pos.new(1, 11))
+        ed.visual_index_of(ed.cursor, ed.wrapped_lines(10)).should eq(2)
+      end
+
+      it "extends a selection to the clamped column, not past it" do
+        ed = wrapped18
+        ed.move_to(Pos.new(0, 6))
+        ed.move_down(10, extending: true)
+        ed.selection_range.should eq({Pos.new(0, 6), Pos.new(1, 5)})
+      end
+
+      it "is unchanged onto a final segment, where the two bounds agree" do
+        # "klmno" ends its logical row, so `start_col + text.size` *is*
+        # the line's end and there is no later row to be confused with.
+        ed = wrapped18
+        ed.move_to(Pos.new(1, 11))
+        ed.move_down(10)
+        ed.cursor.should eq(Pos.new(1, 17))
+        ed.visual_index_of(ed.cursor, ed.wrapped_lines(10)).should eq(3)
+      end
+
+      it "is unchanged on lines short enough not to wrap" do
+        ed = RaylibWidgets::TextEditor.new("aaaaaaa\nbb\naaaaaaa")
+        ed.move_to(Pos.new(0, 7))
+        ed.move_down(80)
+        ed.cursor.should eq(Pos.new(1, 2))
+        ed.move_down(80)
+        ed.cursor.should eq(Pos.new(2, 7))
+      end
+    end
+
+    describe "add_cursor_below / add_cursor_above" do
+      it "puts the new caret one visual row down, not two" do
+        ed = wrapped18
+        ed.move_to(Pos.new(0, 6))
+        ed.add_cursor_below(10)
+        wrapped = ed.wrapped_lines(10)
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 6), Pos.new(1, 5)])
+        ed.cursors.map { |c| ed.visual_index_of(c.cursor, wrapped) }.should eq([0, 1])
+      end
+
+      it "puts the new caret one visual row up, not on its own row" do
+        ed = RaylibWidgets::TextEditor.new("xxxxxxxxxx\nab cdefghij klmno")
+        ed.move_to(Pos.new(1, 11))
+        ed.add_cursor_above(10)
+        wrapped = ed.wrapped_lines(10)
+        # Appended, so the primary stays first: rows 2 then 1.
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 11), Pos.new(1, 2)])
+        ed.cursors.map { |c| ed.visual_index_of(c.cursor, wrapped) }.should eq([2, 1])
+      end
+
+      it "still chains down a paragraph one row per press" do
+        ed = wrapped18
+        ed.move_to(Pos.new(0, 6))
+        ed.add_cursor_below(10)
+        ed.add_cursor_below(10)
+        wrapped = ed.wrapped_lines(10)
+        ed.cursors.map { |c| ed.visual_index_of(c.cursor, wrapped) }.should eq([0, 1, 2])
+      end
+
+      it "is unchanged onto a final segment" do
+        ed = wrapped18
+        ed.move_to(Pos.new(1, 11))
+        ed.add_cursor_below(10)
+        ed.cursors.map(&.cursor).should eq([Pos.new(1, 11), Pos.new(1, 17)])
+      end
+    end
+
+    describe "position_at" do
+      it "keeps a click past a wrapped segment's end on that segment's row" do
+        # The audit's own call, on the line without the filler row
+        # above it: col 6 of "abcde " is "fghij "'s col 0.
+        ed = RaylibWidgets::TextEditor.new("abcde fghij klmno")
+        pos = ed.position_at(10, 0, 6)
+        pos.should eq(Pos.new(0, 5))
+        ed.visual_index_of(pos, ed.wrapped_lines(10)).should eq(0)
+      end
+
+      it "does the same for a segment part-way down the document" do
+        ed = wrapped18
+        pos = ed.position_at(10, 1, 6)
+        pos.should eq(Pos.new(1, 5))
+        ed.visual_index_of(pos, ed.wrapped_lines(10)).should eq(1)
+      end
+
+      it "keeps a click on a hard-broken segment on its own row" do
+        # No trailing space to drop, so only the "strictly before the
+        # next segment" half of the bound is holding this one.
+        ed = RaylibWidgets::TextEditor.new("supercalifragilistic")
+        pos = ed.position_at(6, 0, 6)
+        pos.should eq(Pos.new(0, 5))
+        ed.visual_index_of(pos, ed.wrapped_lines(6)).should eq(0)
+      end
+
+      it "is unchanged inside a segment" do
+        ed = wrapped18
+        ed.position_at(10, 1, 3).should eq(Pos.new(1, 3))
+        ed.position_at(10, 2, 2).should eq(Pos.new(1, 8))
+      end
+
+      it "is unchanged past the end of a final segment" do
+        ed = wrapped18
+        ed.position_at(10, 3, 9).should eq(Pos.new(1, 17))
+        ed.position_at(10, 0, 40).should eq(Pos.new(0, 10))
+      end
+
+      it "still clamps a row and a column outside the document" do
+        ed = wrapped18
+        ed.position_at(10, 99, 99).should eq(Pos.new(1, 17))
+        ed.position_at(10, 1, -5).should eq(Pos.new(1, 0))
+      end
+
+      it "returns the origin for an empty document" do
+        ed = RaylibWidgets::TextEditor.new("")
+        ed.position_at(10, 0, 0).should eq(Pos.new(0, 0))
+      end
     end
   end
 

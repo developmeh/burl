@@ -309,11 +309,20 @@ module RaylibWidgets
     # Screen hit-testing: the logical `Pos` under wrapped visual row
     # `visual_row`, column `visual_col` (both 0-based, clamped into
     # range) -- what a mouse click maps a pixel-derived row/col to.
+    #
+    # The column is clamped by `#visual_end_col` rather than to the
+    # segment's own length, because a click lands on the row it was
+    # aimed at or it is not a hit test at all. Clicking past the right
+    # end of a soft-wrapped, non-final segment asks for the column that
+    # is also the next segment's first, and the renderer draws a caret
+    # there one row further down than the pixel the user clicked.
     def position_at(wrap_width : Int32, visual_row : Int32, visual_col : Int32) : Pos
       wrapped = wrapped_lines(wrap_width)
       return Pos.new(0, 0) if wrapped.empty?
-      wl = wrapped[visual_row.clamp(0, wrapped.size - 1)]
-      Pos.new(wl.logical_row, wl.start_col + visual_col.clamp(0, wl.text.size))
+      idx = visual_row.clamp(0, wrapped.size - 1)
+      wl = wrapped[idx]
+      col = (wl.start_col + visual_col).clamp(wl.start_col, visual_end_col(wrapped, idx))
+      Pos.new(wl.logical_row, col)
     end
 
     # ------------------------------------------------------ movement
@@ -462,9 +471,15 @@ module RaylibWidgets
       target_idx = idx + direction
       return unless target_idx >= 0 && target_idx < wrapped.size
       target = wrapped[target_idx]
-      new_col = (target.start_col + col_in_seg).clamp(target.start_col, target.start_col + target.text.size)
+      # `#visual_end_col`, not `start_col + text.size`: the latter is
+      # the *next* segment's `start_col`, which `#visual_index_of`
+      # resolves to the row after the target -- one Down moving the
+      # caret two rows. See that method for the whole argument.
+      new_col = (target.start_col + col_in_seg).clamp(target.start_col, visual_end_col(wrapped, target_idx))
       # The sticky column rides along on the cursor it belongs to, so a
-      # second cursor in a different column keeps its own.
+      # second cursor in a different column keeps its own. It keeps the
+      # column the user *asked* for, not the clamped one, so travelling
+      # past a short row and back out the other side restores it.
       set_cursor(Pos.new(target.logical_row, new_col), extending, desired_col: col_in_seg)
     end
 
@@ -483,7 +498,10 @@ module RaylibWidgets
       set_cursor(Pos.new(wrapped[idx].logical_row, visual_end_col(wrapped, idx)), extending)
     end
 
-    # The column End lands on for the segment at `idx`.
+    # The right-most column a caret may occupy *on* the segment at
+    # `idx` -- the one answer to "where does this visual row end", and
+    # the bound every caller that puts a caret on a nominated visual
+    # row has to respect, not only End.
     #
     # For the *last* segment of a logical row that is the line's own
     # end -- exactly what logical-line End always did, which is why an
@@ -503,6 +521,14 @@ module RaylibWidgets
     # after the last visible glyph. A segment hard-broken mid-word has
     # no such space, and the `size - 1` bound is what keeps it on its
     # own row.
+    #
+    # Four callers now share it (ticket #18): End, the Up/Down of
+    # `#move_visual`, the Ctrl+Alt+Up/Down of `#add_cursor_visual`, and
+    # the mouse hit-test `#position_at`. Each of those independently
+    # clamped to `start_col + text.size`, which is precisely the next
+    # segment's `start_col`, so each independently drew the caret a row
+    # low; writing the bound once is what stops a fifth caller from
+    # rediscovering it.
     private def visual_end_col(wrapped : Array(WrappedLine), idx : Int32) : Int32
       wl = wrapped[idx]
       nxt = wrapped[idx + 1]?
@@ -548,7 +574,11 @@ module RaylibWidgets
       target_idx = idx + direction
       return unless target_idx >= 0 && target_idx < wrapped.size
       target = wrapped[target_idx]
-      new_col = (target.start_col + col_in_seg).clamp(target.start_col, target.start_col + target.text.size)
+      # Same bound as `#move_visual` and for the same reason: without
+      # it a new caret asked for one visual row down lands on the
+      # column the row *after* that starts at, and Ctrl+Alt+Down
+      # appears to skip a row.
+      new_col = (target.start_col + col_in_seg).clamp(target.start_col, visual_end_col(wrapped, target_idx))
       add_cursor_at(Pos.new(target.logical_row, new_col))
     end
 
