@@ -117,6 +117,12 @@ Parts 3 and 6 — blocks-as-truth (#40) and the merge resolver — are
 design. `#46` (per-block editing) is the item that decides whether part 3
 happens at all, and nobody has attempted it.
 
+> **Part 3 landed the same day** — see the wave 3 section at the top of
+> this file. `#46` turned out not to be the excavation this paragraph
+> expects, because a block is a line and `TextEditor` was already an array
+> of lines. **Part 6 (the merge resolver) and part 7 (the transport) are
+> still unbuilt**, and that half of this paragraph stands.
+
 ### What is true of the schema now, since the old section describes the old one
 
 `PRAGMA user_version` is **4**, and `backend/src/burl/migrate.cr` is the
@@ -290,6 +296,13 @@ largest remaining frame cost, ~20 points of a core on a link-heavy note,
 bigger than either cost #33/#34 removed. `#51` is a published-copy UI,
 `#54` a pre-existing two-process WAL race that `VACUUM INTO` output makes
 reachable, and `#59` two upstream bugs in `cr-cmark-gfm` worth reporting.
+
+> **Superseded by wave 3**: `#40`, `#46` and `#56` all closed. `#56`'s
+> figure was also wrong in a way worth carrying — the cost is driven by
+> the size of the notes linked *to*, because `links_out` is `SELECT n.*`
+> and materialises each linked note's whole row. 131 links to small notes
+> is ~5 points, not ~20. `#51`, `#54` and `#59` are still open and still
+> accurate.
 
 ---
 
