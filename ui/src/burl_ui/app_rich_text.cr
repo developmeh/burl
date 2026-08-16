@@ -58,8 +58,8 @@ module Burl
 
       # One toolbar button. `swatch` non-nil means "draw this colour as
       # the button" instead of drawing `label` -- a colour button whose
-      # face is the colour it applies needs no legend, and the app has
-      # exactly one font face to write one in anyway.
+      # face is the colour it applies needs no legend to say what it
+      # does.
       record ToolbarButton,
         label : String,
         action : String,
@@ -83,14 +83,25 @@ module Burl
       # were recorded on.
       RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
 
-      # Bold and italic are **colours**, not weights, and that is the
-      # convention `app_draw.cr`'s markdown renderer already set for the
-      # same reason it gives there: `Fonts.load` rasterises one DejaVu
-      # Sans regular atlas, so there is no bold face and no italic face
-      # to draw with. Deliberately the *same* two colours markdown's
-      # `**strong**` and `*emphasis*` use -- a user who has seen one of
-      # burl's two rendered formats has already learnt this palette, and
-      # a second one would be a second thing to learn for no gain.
+      # Bold and italic are **colours here, not weights** -- deliberately
+      # the same two colours markdown's `**strong**` and `*emphasis*`
+      # use, so a user who has seen one of burl's rendered formats has
+      # already learnt this palette and a second one would be a second
+      # thing to learn for no gain.
+      #
+      # That used to be forced: `Fonts.load` rasterised one regular
+      # atlas and there was no bold face to draw with. **Ticket #64
+      # changed that and this did not follow**, so markdown's
+      # `**strong**` is now genuinely bold while this toolbar's B button
+      # still only recolours. The inconsistency is filed rather than
+      # left as a surprise; it is a one-line change here plus the same
+      # `bold:` argument threaded through `#rich_segment_runs` and
+      # `#richtext_lines`, and it moves every richtext golden, which is
+      # why it is not being smuggled into #64's commit.
+      #
+      # Italic has no face to follow at all -- there is no oblique atlas
+      # and raylib does no synthetic slanting -- which is its own filed
+      # ticket.
       RT_TEXT   = MD_TEXT
       RT_BOLD   = MD_STRONG
       RT_ITALIC = MD_EMPHASIS
@@ -343,9 +354,13 @@ module Burl
       # call here and is made to match what `app_draw.cr`'s markdown
       # renderer already does with `**bold *and italic***`: the inner
       # run's colour replaces the outer's. So bold-italic reads as
-      # italic. With one font face there is no third thing it could
+      # italic. While both are colours there is no third thing it could
       # honestly read as, and inventing a fourth colour for it would
-      # claim a distinction the rest of the app doesn't make.
+      # claim a distinction the rest of the app doesn't make. (If bold
+      # ever takes the face #64 added, this stops being arbitrary on its
+      # own: bold-italic would be the italic colour in the bold atlas,
+      # which is the one combination two channels can express and one
+      # cannot.)
       def rich_color(span : RichText::Span?) : Raylib::Color
         return RT_TEXT unless span
         if c = span.color

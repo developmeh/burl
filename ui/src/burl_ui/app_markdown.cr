@@ -28,15 +28,18 @@ module Burl
     class App
       # --- read-only structural rendering (Item 3b) -------------------
       #
-      # **One font face, so "bold" is a colour.** `Fonts.load` loads a
-      # single DejaVu Sans regular atlas -- no bold face, no italic face,
-      # no synthetic slanting -- so `**strong**` and `*emphasis*` below
-      # are drawn in distinct *colours* rather than distinct weights.
-      # That is a stated v1 limitation of this item, not an oversight:
-      # loading and juggling three atlases (and deciding what happens at
-      # bold-italic) is its own piece of work, and the point here is a
-      # modest structural view, not a typesetter. If a second face ever
-      # lands, these two constants are where it plugs in.
+      # **Two font faces since ticket #64, so "bold" is a weight *and* a
+      # colour -- but "italic" is still only a colour.** `Fonts.load`
+      # rasterises DejaVu Sans regular and `Fonts.load_bold` its bold,
+      # so `**strong**` below is drawn in `MD_STRONG` *and* in the bold
+      # atlas. There is no oblique atlas and raylib offers no synthetic
+      # slanting, so `*emphasis*` is `MD_EMPHASIS` and nothing else.
+      #
+      # The colour stayed alongside the weight rather than being retired
+      # when the face landed: at `MIN_FONT_SIZE`, on an atlas reduced
+      # 2x, the weight difference is a stem a pixel wider -- real, but
+      # not much -- and the colour was never what the bug report
+      # complained about.
       #
       # Body text keeps the plain path's own `DARKGRAY` deliberately: a
       # markdown note that is one paragraph of prose should render

@@ -18,11 +18,14 @@ module Burl
     class App
       TODO_TEXT     = Raylib::DARKGRAY
       # A completed task stays legible but recedes -- the todo.txt
-      # equivalent of a strikethrough, which one font face cannot draw
-      # either. (Ticket #86 gives markdown a real one, out of `SpanBox`;
-      # whether this line then wants it too is a question for whoever
-      # lands that, and the answer is not automatically yes -- a whole
-      # dimmed line already reads as done.)
+      # equivalent of a strikethrough, which no font face can draw --
+      # a strike is a rule over the glyphs, not a weight.
+      #
+      # Ticket #86 gave markdown a real one (`StyledSpan#strike`), so
+      # this line *could* have it now and deliberately does not: a whole
+      # dimmed line already reads as done, and striking it as well would
+      # say the same thing twice. Recorded because "todo.txt has no
+      # strikethrough" stopped being a limitation and became a choice.
       TODO_DONE     = Raylib::GRAY
       TODO_BOX      = Raylib::DARKGRAY
       TODO_PRIORITY = Raylib::MAROON
