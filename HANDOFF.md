@@ -1,3 +1,113 @@
+# Handoff — 2026-08-16 (the wikilink cluster, and key repeat)
+
+Six tickets, in two waves: **#57, #58, #61, #62, #63** (everything that
+had gone stale in links since #43 made the id authoritative), then
+**#52**. All closed. What is worth carrying forward is mostly what the
+work *found*, since three of the six tickets turned out to describe the
+problem imprecisely.
+
+## Three tickets were wrong about themselves, in instructive ways
+
+- **#58 said `WikiLinks.targets` had a caller. It had none.**
+  `app_context_pane` migrated off it in #42, and `Notes#sync_links!`
+  carried the same six lines with its own comment arguing them — so the
+  module's helper held the pre-#43 rule with nobody using it, beside two
+  copies of a better one. Now `.distinct(body)` returns `Ref`s and both
+  copies call it.
+- **The obvious dedupe key was wrong.** `{id, target}` is the natural
+  reading of "dedupe by resolved id", and a spec written for #58's *own
+  opening complaint* — two spellings of one renamed note counted twice —
+  fails against it, because adding the id is strictly more
+  discriminating and so fixes only the other direction. The key is
+  `Ref#identity`: **the id when there is one, the text when there is
+  not.**
+- **#57's "fall back to the title" would have been a bug.** A bound link
+  now resolves by id and *only* by id, mirroring `Notes#resolve_ref`
+  rather than inventing a second rule. Its refusal to fall back is the
+  point: in a subtree export a stale title could anchor a reader at a
+  note the link never named, while looking entirely correct.
+
+## The one check no picture can make
+
+`@rich_spans` are offsets into the stored `body`. Re-basing them in place
+renders correctly, passes every pixel rule and matches the golden —
+while walking the note's formatting 34 columns left every time it is
+drawn. So the manifest now carries `rich_spans` as `#flush_body!` would
+write it, and the richtext scenarios pin the **id-inclusive** offsets.
+
+Worth generalising: a golden proves what was painted, never what was
+stored. Anything where the display is a projection of persisted state
+needs the state in the manifest, not just the pixels.
+
+`RichText.hide` is `RichText.shift` with the insert half empty — hiding
+a run *is* a deletion — folded **backwards**, because every cut is stated
+in the original body's offsets and applying the earliest first would
+invalidate the rest.
+
+## Why #62 and #63 compose, since they landed independently
+
+Both touch the caret machinery and neither tested the other. They are
+safe by construction rather than by luck: `#atomic_link_at` (what #63's
+`Ctrl+D` filter consults) asks `WikiLinks.on(line, pos.col)` and checks
+`bound?` — it knows nothing about format or hidden runs, so it never
+depended on the exemption #62 removed. And `#rich_hidden_cuts`
+deliberately lifts the existing `#body_hidden_runs` rather than deriving
+a second scanner that would have to keep agreeing with it.
+
+#63's shape is worth keeping in mind for the next one of these: it
+refuses an occurrence rather than snapping a caret out of it, because a
+*selection* with one end inside a hidden run has no honest place to be
+snapped to. `raylib-widgets` gained `#move_each` and a block on
+`#select_next_occurrence` and still knows nothing about wiki links —
+242 specs in under 2 ms, no GPU.
+
+## Input, which is where the time actually went
+
+`xset r off` **is a no-op on this host's Xvfb** — it returns 0, `xset q`
+still reports `auto repeat: on`, and `xev` still counts ~10 KeyPress
+events for a one-second XTEST hold. The bullet further down that told you
+to rely on it is corrected in place. It does not change #32's conclusion
+(GLFW enables XKB detectable autorepeat, so a server repeat reaches
+raylib as `GLFW_REPEAT`, never as a fresh press — which is *why* #32's
+bug existed with autorepeat on), but the harness must not rest on it.
+**A/B against a binary built from the pre-change tree is the evidence
+that holds**: `git stash` + `nix build .#burl-ui -o result-base`, then
+the same hold on the same display. Baseline moves one row; patched moves
+eighteen.
+
+Two more that each cost an hour, one of them mine:
+
+- **Chorded keys need the modifier held across several frames.**
+  `xdotool key ctrl+e` does nothing at all — the app polls modifier state
+  per frame. `keydown ctrl` / `sleep 0.5` / `keydown e` / `keyup e` /
+  `keyup ctrl` works.
+- **Plain keypresses drop often**, perhaps a third arriving in bursts.
+  Verify each step landed rather than assuming a sequence arrived. A
+  dropped keystroke is indistinguishable from a feature that does not
+  work, and it reads as the latter every time.
+
+## Still open from this batch
+
+- **#77 — a `[[link]]` in a richtext note is drawn as ordinary prose**
+  and clicking it does nothing in either view. Pre-existing, and sharper
+  now the id is gone, since the text no longer looks like machinery. Not
+  a one-liner: colouring it `TOKEN_COLORS[:link]` would overrule a
+  swatch the user applied to those same characters, and there is no rule
+  yet for which colour system wins.
+- **#78 — the file browser's rows are invisible to the render
+  manifest.** It declares a `file_browser` region but records no
+  `@drawn_rows` and has no object beside `find` and `link_picker`, so
+  nothing can assert which entry is selected. Verifying #52's browser
+  half had to be done by scanning a PNG for the highlight colour.
+  `link_picker` is the precedent — #41 added it for this reason.
+
+Also noted, not ticketed: `[[a [[]]` used to be a link to `a [[` and is
+now nothing (strictly better, but a behaviour change nobody's ticket
+names), and `add_cursor_below`/`add_cursor_above` exist in the shard
+bound to no key — now safe by construction, but nothing exercises them.
+
+---
+
 # Handoff — 2026-08-16 (Nuklear removed)
 
 **There are two UI toolkits now, not three.** Nuklear is gone —
