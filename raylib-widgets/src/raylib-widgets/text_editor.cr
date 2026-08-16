@@ -377,6 +377,49 @@ module RaylibWidgets
       each_cursor { set_cursor(clamp_pos(pos), extending) }
     end
 
+    # Rewrite every cursor where it stands, without collapsing them.
+    #
+    # `#move_to` is the *one destination* version, and stays exactly
+    # what it was: one position for every cursor means one cursor,
+    # which is what a click means. This is for the other kind of
+    # caller -- one holding a **rule** about where a caret may rest,
+    # rather than a place it wants a caret to go.
+    #
+    # Enforcing such a rule through `#move_to` is not merely awkward,
+    # it is destructive: correcting the one caret that broke the rule
+    # would delete every other caret as the price. So an owner with a
+    # rule had no choice but to stop enforcing it the moment a second
+    # caret existed -- and a rule with an exception is not a rule. That
+    # is the hole this closes, and burl's atomic wiki-links (its
+    # ADR-0016 part 8, ticket #63) are the owner it was open for.
+    #
+    # The block receives each cursor's whole `CursorState` and returns
+    # the state to replace it with; returning the argument unchanged --
+    # the answer for most cursors most of the time -- costs nothing.
+    # Whole state rather than a bare position because `extending:` is
+    # one flag for every cursor and no value of it means "each of you
+    # keep whatever anchor you already had", which is precisely what a
+    # rule-enforcing caller needs: it is correcting a position, not
+    # starting or ending anybody's selection.
+    #
+    # Positions are clamped and coincident cursors deduped afterwards,
+    # exactly as after any other movement, so a block returning
+    # nonsense cannot leave the editor inconsistent. Count and order --
+    # and therefore which cursor is primary -- are the block's to keep:
+    # this is a map, not a filter.
+    #
+    # Reading the editor from the block (`#line`, `#text`) is the
+    # point, since that is what a rule is written against. **Editing**
+    # it from the block is not supported: the new cursor list is not
+    # installed until the map finishes, so an edit would be applied at
+    # the cursors this call is in the middle of replacing.
+    def move_each(& : CursorState -> CursorState) : Nil
+      @cursors = @cursors.map { |c| yield c }
+      clamp_cursors
+      dedupe_cursors
+      @last_action = nil
+    end
+
     private def move_left_at_active(extending : Bool) : Nil
       if !extending && (range = range_of(active))
         set_cursor(range[0], false)
@@ -521,6 +564,23 @@ module RaylibWidgets
     # to the top of the document once, and finding nothing free (the
     # word occurs only where cursors already are) is a no-op.
     def select_next_occurrence : Nil
+      select_next_occurrence { true }
+    end
+
+    # The same, for an owner that has somewhere a caret may not go.
+    #
+    # The block is asked about each candidate occurrence -- its `{from,
+    # to}` -- before a cursor is put there, and answering false skips
+    # it and keeps searching, exactly as an occurrence some cursor
+    # already owns is skipped. Snapping the caret out afterwards is not
+    # an alternative: a *selection* with one end in a forbidden region
+    # has no honest place to be snapped to, and an occurrence the user
+    # cannot put a caret in is not an occurrence.
+    #
+    # The wrap-around and the "nothing free is a no-op" termination are
+    # unchanged, so a document whose every occurrence is refused ends
+    # the search rather than cycling.
+    def select_next_occurrence(& : Pos, Pos -> Bool) : Nil
       unless range = selection_range
         select_word_at_primary
         return
@@ -530,7 +590,10 @@ module RaylibWidgets
       doc = text
       taken = @cursors.compact_map { |c| range_of(c).try { |r| offset_of(r[0]) } }
       start = @cursors.map { |c| offset_of(range_of(c).try(&.[1]) || c.cursor) }.max
-      return unless found = next_free_occurrence(doc, needle, start, taken)
+      found = next_free_occurrence(doc, needle, start, taken) do |at|
+        yield pos_of(at), pos_of(at + needle.size)
+      end
+      return unless found
       @cursors << CursorState.new(pos_of(found + needle.size), pos_of(found))
     end
 
@@ -566,15 +629,18 @@ module RaylibWidgets
       ch.alphanumeric? || ch == '_'
     end
 
-    private def next_free_occurrence(doc : String, needle : String, start : Int32, taken : Array(Int32)) : Int32?
+    private def next_free_occurrence(doc : String, needle : String, start : Int32,
+                                     taken : Array(Int32), & : Int32 -> Bool) : Int32?
       at = start
       # Two passes: `start`..end, then 0..end for the wrap-around. The
       # second pass re-scans the region before `start` and stops at the
       # first free hit, so a document whose every occurrence is already
-      # claimed terminates rather than cycling.
+      # claimed terminates rather than cycling. An occurrence the
+      # caller's block refuses counts as claimed for exactly that
+      # reason: both are "keep looking", and both have to run out.
       2.times do
         while idx = doc.index(needle, at)
-          return idx unless taken.includes?(idx)
+          return idx if !taken.includes?(idx) && yield idx
           at = idx + 1
         end
         at = 0
