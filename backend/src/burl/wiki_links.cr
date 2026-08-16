@@ -47,6 +47,38 @@ module Burl
   # required, and degrading to literal prose is better than a link
   # nothing but burl can read.
   #
+  # ## Two openers on one line: the last one wins
+  #
+  #     [[a [[b]]   -> one link to *b*, with `[[a ` left as prose
+  #
+  # A `]]` pairs with the **last** unclosed `[[` before it (ticket #61),
+  # and everything before that opener stays ordinary text. It read the
+  # other way round until #61: the *first* opener paired with the
+  # eventual `]]`, so the link's text half was every character from that
+  # first `[[` onwards.
+  #
+  # Nobody types `[[a [[b]]` on purpose, which is how the old reading
+  # lasted; #41's picker made it easy to produce by accident. Type
+  # `[[no and [[Sec`, accept a candidate, and the line becomes
+  # `[[no and [[Second root note::<id>]]` -- bound to exactly the right
+  # note and reading as garbage. That is the worse half to get wrong:
+  # the id is machinery nothing displays, while the text is what stock
+  # `sqlite3` and every text export show (ADR-0011's recovery ladder).
+  #
+  # The last opener is what the picker itself chose
+  # (`LinkPicker.opening` completes the innermost unclosed `[[`, the one
+  # the caret is in) and what a person reading the line sees, so this
+  # makes three readings agree that used to be two against one. The
+  # alternatives both lose. Refusing to complete while an earlier opener
+  # is on the line blocks a reasonable action, and leaves the identical
+  # text parsing wrong when it is typed by hand rather than completed.
+  # Closing the earlier opener rewrites characters the person can see
+  # and did not ask to change, which is the line `Notes#rename` and
+  # `.bind` are both built not to cross.
+  #
+  # Text after the `]]` is scanned as usual, so `[[a [[b]] c]]` is one
+  # link to *b* between two runs of prose.
+  #
   # A link never spans a newline. That is a real decision, not an
   # oversight: an unclosed `[[` is a normal thing to have in a document
   # being typed, and a scanner that let it run to the next `]]` anywhere
@@ -105,6 +137,25 @@ module Burl
       # Is this link carrying a stable id?
       def bound? : Bool
         !id.nil?
+      end
+
+      # What makes this link *the same link* as another one (ticket #58):
+      # the id when there is one, the text when there is not.
+      #
+      # The id half is authoritative and the text half is presentation
+      # (ADR-0016 part 2), so two bound links to one note are one link
+      # however differently they read -- which is the ordinary state of a
+      # note that mentioned something twice and was renamed once, since
+      # `#resync_referrers!` rewrites neither spelling. Text is the
+      # identity only for an unbound link, where it is the only identity
+      # there is.
+      #
+      # A pair rather than a bare `String` so that an unbound link whose
+      # text happens to *look* like an id cannot collide with a bound one
+      # that has it. That is a contrived note title and a real bug, and
+      # the pair costs nothing.
+      def identity : {String?, String?}
+        {id, bound? ? nil : target}
       end
 
       # Characters the id suffix occupies inside this link: 34 when
@@ -175,8 +226,8 @@ module Burl
     #
     # Duplicates are kept: two `[[Storage engine]]`s in one note are two
     # occurrences, because the UI has to colour both. Callers that want
-    # the *set* of targets (`Notes#sync_links!` does) reduce it
-    # themselves.
+    # each link once (`Notes#sync_links!` does) ask `.distinct`, which
+    # owns the one correct rule for what "the same link twice" means.
     def self.extract(body : String) : Array(Ref)
       refs = [] of Ref
       chars = body.chars
@@ -188,6 +239,14 @@ module Burl
         end
         # Scan for the closing pair, stopping at the end of the line --
         # see the class comment on why an unclosed `[[` must not run on.
+        #
+        # A further `[[` on the way *takes the closer over* (ticket #61):
+        # `open` follows the last opener seen, so the `]]` pairs with
+        # that one and the openers before it are abandoned as text. They
+        # cannot be picked up by a later pass and are not meant to be --
+        # the only `]]` that could have closed them is the one just
+        # consumed.
+        open = i
         j = i + 2
         close = nil.as(Int32?)
         while j < chars.size - 1
@@ -196,13 +255,14 @@ module Burl
             close = j
             break
           end
+          open = j if chars[j] == '[' && chars[j + 1] == '['
           j += 1
         end
         unless close
           i += 2
           next
         end
-        if ref = parse(chars[(i + 2)...close].join, i, close + 2 - i)
+        if ref = parse(chars[(open + 2)...close].join, open, close + 2 - open)
           refs << ref
         end
         # Past the closing brackets, so `[[a]]` cannot be re-entered
@@ -213,16 +273,40 @@ module Burl
       refs
     end
 
-    # Just the distinct targets, in first-appearance order -- what a
+    # Every link in `body` once, in first-appearance order -- what a
     # reconciler wants, and ordered rather than a `Set` so that anything
     # built from it (an error message, a test) is deterministic.
-    def self.targets(body : String) : Array(String)
-      seen = Set(String).new
-      extract(body).compact_map do |ref|
-        next if seen.includes?(ref.target)
-        seen << ref.target
-        ref.target
-      end
+    #
+    # **Distinct by `Ref#identity` -- the note a link names, not the text
+    # it reads as** (ticket #58). Deduping on the text was the whole
+    # story before `[[Text::id]]`; since ticket #43 it is a partial view
+    # of the body, and wrong in both directions. Two links reading the
+    # same can point at different notes, so text collapses a pair that is
+    # really two; two reading differently -- a spelling from before a
+    # rename beside one from after -- point at the same note, so text
+    # keeps a pair that is really one.
+    #
+    # `Ref`s rather than target strings for the same reason the id is the
+    # key. Every consumer of this list resolves what it gets, and
+    # resolution is `Notes#resolve_ref` -- id first, title only as a
+    # fall-back -- which a bare string cannot be asked for. A caller that
+    # really does want text can `.map(&.target)` and will at least be
+    # *choosing* the lossy view.
+    #
+    # The `Ref` kept is the **first** occurrence, so its offsets point at
+    # text that is really there -- callers that carry a link's position
+    # (the dangling column keys on `{id, target}`, and a future one may
+    # want to scroll to it) get a link the body actually contains, not a
+    # synthesised one.
+    #
+    # A bound and an unbound link to the same note stay two entries: this
+    # module resolves nothing and cannot know the text half names the
+    # note the id does. Both callers want them apart anyway -- the
+    # unbound one dangles until something binds it, the bound one never
+    # did.
+    def self.distinct(body : String) : Array(Ref)
+      seen = Set({String?, String?}).new
+      extract(body).select { |ref| seen.add?(ref.identity) }
     end
 
     # The link containing character offset `pos`, or nil -- "what would

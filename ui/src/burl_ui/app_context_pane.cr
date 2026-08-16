@@ -444,13 +444,17 @@ module Burl
       # not have (deleted, or written on a device that has not synced),
       # which reads as linked and goes nowhere.
       #
-      # Keyed on `{id, target}`, the pair `Notes#sync_links!` dedupes
-      # on: after `[[Text::id]]`, two links that read the same can point
-      # at different notes.
+      # Carries `{id, target}` rather than the target alone: after
+      # `[[Text::id]]` two rows that read the same can be two different
+      # notes, and a row has to know which one it is to be told apart
+      # from the other.
       #
       # Deduped before the query, so a note mentioning `[[Ideas]]` eight
-      # times asks once -- what `WikiLinks.targets` used to do for free
-      # and a pair cannot.
+      # times asks once -- `WikiLinks.distinct`'s job since ticket #58,
+      # and one link once means once *per note named*, so two spellings
+      # of one bound link are one row here instead of two saying the
+      # same thing about the same note. That rule was written out twice,
+      # here and in `Notes#sync_links!`; it is argued in `WikiLinks` now.
       #
       # Assigned rather than cleared-and-refilled, and that is
       # load-bearing rather than style: this array is part of
@@ -464,11 +468,8 @@ module Burl
           return
         end
         found = [] of DanglingLink
-        seen = Set(DanglingLink).new
-        Burl::WikiLinks.extract(body_text).each do |ref|
-          key = {ref.id, ref.target}
-          next unless seen.add?(key)
-          found << key unless @notes.resolve_ref(ref)
+        Burl::WikiLinks.distinct(body_text).each do |ref|
+          found << {ref.id, ref.target} unless @notes.resolve_ref(ref)
         end
         @dangling_links = found
       end

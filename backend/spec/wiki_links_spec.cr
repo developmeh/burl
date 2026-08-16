@@ -70,11 +70,132 @@ describe Burl::WikiLinks do
       Burl::WikiLinks.extract("no links here [ or [x] or ]] alone").should be_empty
       Burl::WikiLinks.extract("").should be_empty
     end
+
+    # --- ticket #61: two openers on one line ---------------------------
+
+    it "pairs a closer with the last unclosed opener before it" do
+      refs = Burl::WikiLinks.extract("[[a [[b]]")
+      refs.size.should eq(1)
+      refs[0].target.should eq("b")
+      refs[0].start.should eq(4)
+      refs[0].size.should eq("[[b]]".size)
+    end
+
+    it "keeps two finished links on one line separate" do
+      # The far commoner shape, and the one the rule must not disturb:
+      # the first `]]` belongs to the first `[[`, because nothing opened
+      # in between.
+      refs = Burl::WikiLinks.extract("[[a]] [[b]]")
+      refs.map(&.target).should eq(["a", "b"])
+      refs.map(&.start).should eq([0, 6])
+    end
+
+    it "leaves the abandoned opener and the trailing text as prose" do
+      # `[[a ` and ` c]]` are text either side. Nothing tries to close
+      # the first opener with the second `]]`: the openers before the
+      # one that won are gone, not queued.
+      Burl::WikiLinks.extract("[[a [[b]] c]]").map(&.target).should eq(["b"])
+    end
+
+    it "reads doubled brackets as the innermost opener" do
+      refs = Burl::WikiLinks.extract("[[[[a]]")
+      refs.map(&.target).should eq(["a"])
+      refs.map(&.start).should eq([2])
+    end
+
+    it "still finds nothing when nothing closes" do
+      Burl::WikiLinks.extract("[[a [[b").should be_empty
+      Burl::WikiLinks.extract("[[a").should be_empty
+    end
+
+    it "does not let a later line's closer reach an earlier line's opener" do
+      # The takeover is line-local like everything else here. The `]]`
+      # on line two closes the opener on line two, and the two openers
+      # above it close nothing at all.
+      refs = Burl::WikiLinks.extract("[[a [[b\nand [[c]] here")
+      refs.map(&.target).should eq(["c"])
+      refs.map(&.start).should eq([12])
+    end
+
+    it "reads the line the picker produces as the link the picker offered" do
+      # Exactly the state #61 was found in: `[[no and [[Sec`, then a
+      # candidate accepted. The id half was right all along -- it was
+      # the readable half that came out as `no and [[Second root note`,
+      # which is the half a text export and stock `sqlite3` show.
+      body = "[[no and [[Second root note::#{ID}]]"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.target.should eq("Second root note")
+      ref.id.should eq(ID)
+      ref.literal(body).should eq("[[Second root note]]")
+    end
+
+    it "binds the link the last opener starts, not the first" do
+      # `.bind` and `#literal` both do arithmetic from `start`/`id_at`,
+      # so a takeover the offsets disagreed with would insert an id into
+      # the middle of somebody's prose.
+      bound, insertions = Burl::WikiLinks.bind("x [[a [[b]]") { ID }
+      bound.should eq("x [[a [[b::#{ID}]]")
+      insertions.should eq([{9, 34}])
+    end
   end
 
-  describe ".targets" do
-    it "is the distinct targets in first-appearance order" do
-      Burl::WikiLinks.targets("[[B]] [[A]] [[B]] [[C]]").should eq(["B", "A", "C"])
+  describe ".distinct" do
+    it "is each link once, in first-appearance order" do
+      Burl::WikiLinks.distinct("[[B]] [[A]] [[B]] [[C]]")
+        .map(&.target).should eq(["B", "A", "C"])
+    end
+
+    it "keeps the first occurrence, so offsets point at real text" do
+      body = "[[B]] [[A]] [[B]]"
+      refs = Burl::WikiLinks.distinct(body)
+      refs.map(&.start).should eq([0, 6])
+      refs.each { |ref| body[ref.start, ref.size].should eq("[[#{ref.target}]]") }
+    end
+
+    # --- ticket #58: the text half alone is not the link ---------------
+
+    it "keeps two links that read the same but name different notes" do
+      # The count the text half gets wrong in one direction: one title,
+      # two notes, and a reconciler that saw one of them would drop an
+      # edge that exists.
+      refs = Burl::WikiLinks.distinct("[[Storage engine::#{ID}]] and [[Storage engine::#{OTHER}]]")
+      refs.map(&.id).should eq([ID, OTHER])
+    end
+
+    it "collapses two links that read differently but name one note" do
+      # And the other direction, which is the one the ticket was filed
+      # about: a spelling from before a rename beside one from after.
+      # Same id, so it is one link named twice, and the first occurrence
+      # is the one kept.
+      refs = Burl::WikiLinks.distinct("[[Old name::#{ID}]] and [[New name::#{ID}]]")
+      refs.size.should eq(1)
+      refs[0].target.should eq("Old name")
+      refs[0].start.should eq(0)
+    end
+
+    it "is the id that decides, not the label either" do
+      Burl::WikiLinks.distinct("[[A::#{ID}|one]] [[B::#{ID}|two]]").size.should eq(1)
+    end
+
+    it "does not confuse an unbound link that reads like an id with a bound one" do
+      # `Ref#identity` is a pair rather than one string exactly so that a
+      # note titled with 32 hex characters cannot collide with the note
+      # whose stable id those characters are.
+      Burl::WikiLinks.distinct("[[#{ID}]] and [[Anything::#{ID}]]").size.should eq(2)
+    end
+
+    it "tells a bound link apart from an unbound one that reads the same" do
+      # Not resolved here -- this module resolves nothing -- and the two
+      # callers want them apart: the unbound one dangles until something
+      # binds it, the bound one never did.
+      refs = Burl::WikiLinks.distinct("[[Ideas::#{ID}]] and [[Ideas]]")
+      refs.map(&.id).should eq([ID, nil])
+    end
+
+    it "ignores the label when deciding what is the same link" do
+      # The label is presentation on presentation; two links to one note
+      # are one link whatever they are dressed as.
+      Burl::WikiLinks.distinct("[[Ideas|first]] and [[Ideas|second]]").size.should eq(1)
     end
   end
 
