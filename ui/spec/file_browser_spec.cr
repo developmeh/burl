@@ -3,8 +3,9 @@ require "../src/burl_ui/file_browser"
 
 # `FileBrowser` is the "Open database" picker's whole brain, and it is
 # raylib-free on purpose (see its own comment), so all of it is checkable
-# here with a real temp directory and no window at all -- the Nuklear
-# widget in `app_file_menu.cr` only routes clicks into the methods below.
+# here with a real temp directory and no window at all -- the panel in
+# `app_file_menu.cr` only draws this and routes clicks into the methods
+# below.
 #
 # Fixtures are real files in a real directory (`with_test_dir`,
 # spec_helper.cr), not a stubbed filesystem: what these specs are actually

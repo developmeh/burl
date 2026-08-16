@@ -121,14 +121,15 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # driving the built binary with xdotool, which is also how the app's two
 # worst input bugs were found. Ticket #70 did make it *reachable* in
 # principle, since the menu is now `RaylibWidgets::PopupMenu` hit-testing
-# plain geometry rather than a nuklear window resolving its own input;
+# plain geometry rather than a toolkit widget resolving its own input;
 # there is simply no step for it yet.
 #
 # The goldens here moved with #70 and the menu's whole appearance moved
-# with them: it is burl's own DejaVu on burl's own panel now, not
-# nuklear's 10px bitmap font on its default dark chrome. Shorter, too --
-# `PopupMenu` is sized to exactly `rows * row_height`, with none of the
-# window border and inter-row spacing nuklear added around each row.
+# with them: it is burl's own DejaVu on burl's own panel now, not a
+# second toolkit's bitmap font on its own dark chrome (ADR-0018).
+# Shorter, too -- `PopupMenu` is sized to exactly `rows * row_height`,
+# with none of the window border and inter-row spacing that toolkit
+# added around each row.
 context-menu-open	right-click:120:35
 
 # Format switching (ticket #2). The menu grew a `Format:` header and one
@@ -699,7 +700,7 @@ attachment-added	down,attach:%ATTACH%
 # The confirm step, held still. A right-click on the first attachment row
 # arms it: the row redraws as `remove outline.md?` in red, which is the
 # whole of the confirm affordance (see app_attachments.cr for why not a
-# per-row `x`, not raygui and not a third Nuklear panel).
+# per-row `x`, not raygui and not a modal dialog).
 #
 # The coordinates come from the column's own geometry methods rather than
 # from eyeballing the golden, which is what makes them explainable: at

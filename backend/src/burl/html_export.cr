@@ -32,8 +32,8 @@ module Burl
   #     a headless browser -- would put a runtime dependency on the far
   #     side of a `Process.run`, which is the one shape of dependency
   #     this project has never taken. Every native thing burl links
-  #     (raylib, raygui, sqlite, cmark-gfm, nuklear, even the font) is a
-  #     nix store path with a real derivation behind it, present in the
+  #     (raylib, raygui, sqlite, cmark-gfm, even the font) is a nix
+  #     store path with a real derivation behind it, present in the
   #     closure or absent at build time; an external *executable* is
   #     neither, and "export silently does nothing on a machine without
   #     weasyprint installed" is a worse feature than no export.

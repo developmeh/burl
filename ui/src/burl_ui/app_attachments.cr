@@ -69,11 +69,8 @@ module Burl
     #     input from inside its own draw call, which makes it
     #     unscriptable (`app_find.cr#draw_find_field` gives the full
     #     reasoning), so a raygui confirm would be a destructive action
-    #     no render scenario could ever reach. And not a third Nuklear
-    #     panel: the two that exist already collided once over shared
-    #     frame-built bookkeeping (`app_file_menu.cr`'s
-    #     `@open_database_nk_frame_built` records that bug), and a
-    #     modal dialog is a heavy answer to a one-row question.
+    #     no render scenario could ever reach. And not a modal dialog
+    #     either: that is a heavy answer to a one-row question.
     #
     #     What is left needs no widget at all. The armed row redraws as
     #     `remove outline.md?` in red, which is a confirm step made of
@@ -439,7 +436,7 @@ module Burl
       #
       # One button, one gesture repeated, with a visible and differently
       # coloured question in between. See this file's header for why not
-      # a per-row `x`, not raygui and not a third Nuklear panel.
+      # a per-row `x`, not raygui and not a modal dialog.
       def handle_context_right_click(px : Int32, py : Int32) : Nil
         return if py >= footer_y
         index = attachment_row_at(px, py)

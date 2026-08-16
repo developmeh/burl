@@ -8,7 +8,6 @@ require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
-require "./nuklear"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
@@ -67,10 +66,9 @@ module Burl
       # place that keeps the shown body and the tree selection agreeing.
       # `Settings` and `ContextMenu` are both modal overlays over the
       # tree: a floating surface owns the input, Escape or a click away
-      # returns to `Tree`. They differ only in what draws them --
-      # `RaylibWidgets::PopupMenu` for the first, Nuklear for the second
-      # (`burl_ui/app_context_menu.cr` says why the newer one is not the
-      # older one).
+      # returns to `Tree`. Both are drawn by `RaylibWidgets::PopupMenu`
+      # (`burl_ui/app_context_menu.cr` says why the context menu is drawn
+      # by burl rather than by a toolkit).
       enum Mode
         Tree
         Rename
@@ -506,15 +504,6 @@ module Burl
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
         @file_browser = nil.as(FileBrowser?)
         @browse_error = nil.as(String?)
-        # Nuklear (the file browser's scrollable list) is created lazily
-        # on first use and torn down in `#shutdown!` -- `InitNuklear`
-        # needs a live window, and `App.new` deliberately runs *before*
-        # `Raylib.init_window` (see `ui.cr`, and `@font` above for the
-        # same constraint). `@nk_font_size` records what the context was
-        # built with so a font-size change rebuilds it.
-        @nk = nil.as(Pointer(Nuklear::Context)?)
-        @nk_font_size = 0
-        @nk_frame_built = false
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
         # tree/body panes' scroll position. Both start life owning
@@ -898,9 +887,9 @@ module Burl
       # holding. See the `db` getter above for why that distinction is
       # load-bearing now that `#open_database!` exists.
       #
-      # Called from `ui.cr` after the frame loop and *before*
-      # `Raylib.close_window`: `UnloadNuklear` frees GL textures, so it
-      # needs the window it allocated them against to still be there.
+      # Called from `ui.cr` after the frame loop and before
+      # `Raylib.close_window`; see the note there on why that order is no
+      # longer a constraint.
       # `Settings#save_on_close` gates the `Database#save` here and
       # nowhere else, deliberately on both counts.
       #
@@ -940,10 +929,6 @@ module Burl
           end
         end
         @db.close
-        if ctx = @nk
-          Nuklear.unload_nuklear(ctx)
-          @nk = nil
-        end
       end
 
       def dirty_needs_save? : Bool
@@ -2247,9 +2232,9 @@ module Burl
           # on a real frame -- the half a scripted run cannot manufacture
           # (which is what the live xdotool pass this landed with was
           # for). That half is no longer *unreachable* now the menu is a
-          # `PopupMenu` rather than a nuklear window, since a hit test on
-          # plain geometry is something a step could drive; it simply has
-          # no step yet.
+          # `PopupMenu` whose rows are plain geometry, since a hit test
+          # on plain geometry is something a step could drive; it simply
+          # has no step yet.
           if step.starts_with?("right-click:")
             x_s, y_s = step[12..].split(':')
             handle_right_click(x_s.to_i, y_s.to_i)

@@ -12,16 +12,18 @@ module Burl
     #
     # ## Why this is drawn by burl and not by a toolkit
     #
-    # It was built on the vendored Nuklear and ported off it in ticket
-    # #70, which is [ADR-0018](../../../docs/adr/0018-remove-nuklear-two-toolkits-not-three.md)'s
-    # first step. The reasoning worth keeping from that version is the
-    # part that was never about Nuklear:
+    # It was built on a vendored C toolkit and ported off it in ticket
+    # #70, the first step of
+    # [ADR-0018](../../../docs/adr/0018-remove-nuklear-two-toolkits-not-three.md).
+    # The reasoning worth keeping from that version is the part that was
+    # never about the toolkit:
     #
-    #   - **The trigger stays ours.** Nuklear's own context menu
-    #     (`nk_contextual_begin`) opened *itself*, from its own input
-    #     snapshot -- a second input path into the same gesture, and one
+    #   - **The trigger stays ours.** A widget that detects its own
+    #     right-click opens *itself*, from its own input snapshot -- a
+    #     second input path into the same gesture, and one
     #     `BURL_UI_SCRIPT` could never drive, since a scripted step has
-    #     no real X11 button press to offer it. `PopupMenu` has no
+    #     no real X11 button press to offer it. That is the scriptability
+    #     bar ADR-0018 states for any future toolkit. `PopupMenu` has no
     #     opinion about input at all: `#open_context_menu_at` decides
     #     when it opens and `#update_context_menu` hands it the one
     #     press per frame burl already polls.
@@ -132,13 +134,9 @@ module Burl
         # The height is `entries.size * CONTEXT_MENU_ROW_H` -- what
         # `PopupMenu#menu_bounds` will independently compute from the
         # same two numbers, since the widget is sized to exactly fit its
-        # rows. The Nuklear version needed a `#context_menu_height`
-        # here that added a window border, per-row spacing and end
-        # padding read out of `nk_style_default`, and a separate row
-        # count that had to be kept in agreement with the build loop by
-        # hand or the last entry was silently clipped. Nothing to keep
-        # in agreement any more: the entries are built once, and both
-        # the clamp and the widget count the same array.
+        # rows. Nothing to keep in agreement by hand: the entries are
+        # built once, and both the clamp and the widget count the same
+        # array.
         x = px.clamp(0, {@tree_pane_width - CONTEXT_MENU_WIDTH, 0}.max)
         y = py.clamp(0, {content_h - entries.size * CONTEXT_MENU_ROW_H, 0}.max)
         @context_menu.open_at(x, y, entries)
@@ -187,11 +185,8 @@ module Burl
       # The same shape `#update_settings` and `#update_file_menu` use,
       # and deliberately so -- three overlays resolving a press through
       # one widget and one action table is the reason `PopupMenu` exists
-      # as a shared thing. What the Nuklear version needed and this does
-      # not: a `nk_window_is_any_hovered` question asked *after* laying
-      # the window out, because only the toolkit knew where its own rows
-      # had ended up. `PopupMenu#click` answers both halves at once --
-      # the action, or `nil` for a press that hit nothing.
+      # as a shared thing. `PopupMenu#click` answers both halves at once
+      # -- the action, or `nil` for a press that hit nothing.
       def update_context_menu : Nil
         if Raylib::KeyboardKey::Escape.pressed?
           close_context_menu
@@ -317,13 +312,8 @@ module Burl
       end
 
       # The same one call `#draw_file_menu` is, and gated on the mode by
-      # its caller like every other overlay. It was called
-      # unconditionally under Nuklear -- an entry click closed the menu
-      # *during* `#update_context_menu`, after that frame's window had
-      # been built, and that frame still owed nuklear the `nk_clear` its
-      # next `nk_begin` asserted on, so this had to run and decide for
-      # itself whether to draw or discard. With nothing owed to anyone,
-      # the mode is the whole answer.
+      # its caller like every other overlay: nothing here is owed a
+      # per-frame teardown, so the mode is the whole answer.
       def draw_context_menu : Nil
         draw_popup_menu(@context_menu)
       end

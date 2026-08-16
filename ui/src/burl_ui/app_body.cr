@@ -418,8 +418,8 @@ module Burl
         # pointer promise a follow that will not happen. Stated as the
         # two surfaces that float over this pane rather than as a list
         # of modes that don't, so a mode added later defaults to the
-        # honest answer -- it only has to declare its bounds (or be
-        # Nuklear's) to be excluded.
+        # honest answer -- it only has to declare its bounds to be
+        # excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
         ref = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
         wanted = (hovered = ref) ? !dangling_link?(hovered) : false
