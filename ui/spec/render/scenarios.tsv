@@ -105,15 +105,34 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # uses: row 1 ("Second root note", no children) spans y 30-52, so
 # (120, 35) lands on it a little below its top edge.
 #
-# That spot is chosen, not arbitrary. The menu opens with its top-left
-# corner at the pointer, so opening it low on the *last* row is what
-# keeps it from covering the text of any row below it -- the render
-# rules assert every drawn row still "looks like text, not a solid
-# block", and a menu laid over a whole row's text bbox would legitimately
-# fail that. It also stays well inside the tree pane (120+170 = 290,
-# against the divider at 380), which is what keeps its pixels inside the
-# "tree" region the manifest declares; ink outside a declared region
-# fails every scenario at once.
+# That spot is chosen, not arbitrary -- though half the reason it was
+# chosen is gone. The menu opens with its top-left corner at the pointer,
+# and opening it low on the *last* row used to be what kept it off the
+# text of any row below it, because the menu declared no overlay bounds
+# and so the rows under it went on being asserted to own their own
+# pixels ("looks like text, not a solid block", against a band the menu
+# was painting). That was a scenario working around a manifest gap, and
+# ticket #73 closed the gap: `Mode::ContextMenu` now answers
+# `#modal_overlay_bounds`, the rows the menu reaches come back
+# `occluded`, and a menu over a row is an ordinary frame rather than one
+# to be avoided. `context-menu-over-row` below is the scenario that
+# deliberately does it.
+#
+# The coordinates stay at (120, 35) anyway, for a reason that outlived
+# the dodge: these two goldens are the reference picture for the format
+# entries (see the block below), and moving the menu would have moved
+# both images in the same commit that changed what they assert --
+# exactly the two-things-at-once #73 was split out to avoid. What is
+# still load-bearing here is the *x*: 120+170 = 290 keeps the menu well
+# inside the tree pane, against the divider at 380, and ink outside a
+# declared region fails every scenario at once.
+#
+# One assertion is genuinely lost, and lost correctly: row 1 is the
+# selected row, the menu's top-left corner is inside its band, so
+# "the selected row is painted HIGHLIGHT" no longer applies to it.
+# There is nowhere for that check to survive -- a right-click can only
+# open the menu on the row it just selected, so in this mode the
+# selection is always at least partly under the menu.
 #
 # What this can't cover: clicking an entry. `#update_context_menu` reads
 # `MouseButton::Left.pressed?` on a real frame, and no scripted step
@@ -150,6 +169,30 @@ context-menu-open	right-click:120:35
 # after `set-format-plain` closed nothing (a scripted action never went
 # through the menu at all) but *did* change what the menu should say.
 context-menu-format-switched	right-click:120:35,set-format-plain,right-click:120:35
+
+# The same menu, opened squarely over the row instead of beside it
+# (ticket #73). Right-click at the very left edge of row 1's band, so
+# the menu's 170px column starts at x=10 -- which is exactly where the
+# row's own text starts -- and swallows the whole of that row's text
+# bbox rather than clipping its right end.
+#
+# This is the scenario that would have caught the missing
+# `Mode::ContextMenu` arm, and it fails without it rather than merely
+# asserting less: row 1 is selected, so its ink is measured against
+# HIGHLIGHT, and a menu filling that bbox with `BACKGROUND` reads as a
+# solid block of not-the-row's-background -- an ink ratio of ~1.0
+# against a rule that wants < 0.9. With the arm in place the row comes
+# back `occluded` and the rule is skipped, which is what
+# `row 1 rendered_as occluded` in the expectations is there to state
+# out loud; a skipped rule is silent, and silence is what let this gap
+# sit unnoticed.
+#
+# Row 0 is deliberately *not* covered: the menu's top edge is y=31 and
+# row 0's band ends at y=30, one pixel above it. So this frame has one
+# occluded row and one ordinary one, and the ordinary one still has to
+# pass every ink rule -- occlusion has to mean "this panel reaches this
+# band", not "a panel is open somewhere".
+context-menu-over-row	right-click:10:31
 
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body

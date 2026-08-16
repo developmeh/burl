@@ -1,0 +1,24 @@
+# The right-click menu opened over the row it belongs to, rather than
+# beside it (ticket #73). Same menu, same note, same mode as
+# `context-menu-open`; the only difference is where it lands, and the
+# whole point of the scenario is that landing there is now allowed.
+#
+# `rendered_as` is asserted here and almost nowhere else, because
+# occlusion is the one manifest fact whose effect on the rules is to
+# *remove* checks. Row 1's ink, solid-block and selection-colour rules
+# are all skipped for this frame; if `Mode::ContextMenu` ever lost its
+# arm in `App#modal_overlay_bounds` again the frame would go back to
+# claiming that band as the row's own pixels, and these two lines are
+# what says so by name instead of leaving it to whichever pixel rule
+# happens to notice first.
+rows 2
+selected 1
+mode ContextMenu
+row 1 title Second root note
+row 1 rendered_as occluded
+# Row 0's band stops one pixel above the menu's top edge, so it is an
+# ordinary row and still owns its pixels. Asserted for the same reason
+# as the line above: "covered" has to be a claim about this panel and
+# this band, not about the mode.
+row 0 title Welcome
+row 0 rendered_as text

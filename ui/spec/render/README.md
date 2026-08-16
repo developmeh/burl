@@ -86,7 +86,16 @@ row 2 title Examples        # the note title
 row 2 text v Examples       # the full drawn string, markers and indent included
 row 2 depth 1               # nesting depth
 row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
+row 2 rendered_as occluded  # how the row was drawn (see below)
 ```
+
+`rendered_as` is the odd one out: it asserts nothing about the note, only
+about how the frame treated the row — `text`, `text_box` (being renamed),
+`drag_outline`, or `occluded` (a modal panel is over it). Worth stating
+only for `occluded`, and then only when the covering is the *point* of
+the scenario: occlusion switches the ink and selection-colour invariants
+below **off** for that row, so a scenario that quietly stopped being
+occluded would lose assertions rather than fail one.
 
 ## Invariants (automatic, every scenario)
 
@@ -100,7 +109,12 @@ Never restate these in an expectations file:
   a label belongs, and tofu from a missing font. Skipped for a row being
   renamed, which is a raygui text box and legitimately paints a filled
   background
-- every row lies inside the tree panel
+- every row lies inside the tree panel — the one rule a covered row is
+  still held to, since geometry is the app's claim either way. All the
+  pixel rules above and the selection-colour rule below are skipped for a
+  row a modal panel covers (`App#modal_overlay_bounds`): the ink in that
+  band is the panel's, and asserting otherwise asserts that a modal panel
+  is see-through
 - rows are drawn top to bottom in index order
 - exactly one row is selected, and its band is actually painted the
   highlight colour (for a row being renamed, that it is at least not the

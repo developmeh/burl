@@ -942,6 +942,19 @@ class Rules
           check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
             row.marker == expected
           end
+        when "rendered_as"
+          # The one row field that is asserted *because* the invariants
+          # above stop asserting things: `"occluded"` is what switches
+          # off the ink, solid-block and selection-colour rules for a
+          # row, so a scenario whose point is that a panel covers a row
+          # has nothing left that fails if the covering is forgotten --
+          # the rules simply go quiet. Stating it here turns "these rules
+          # were skipped" into a claim that can itself be wrong, which is
+          # the only way an expectation about an overlay's *reach* can
+          # fail loudly (ticket #73).
+          check "row #{index} rendered_as: expected #{want.inspect}, got #{row.rendered_as.inspect}" do
+            row.rendered_as == want
+          end
         else
           @checked += 1
           @failures << "#{path}:#{lineno}: unknown row field #{field.inspect}"

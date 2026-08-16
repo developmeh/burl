@@ -240,7 +240,7 @@ module Burl
 
       # Whichever modal panel is currently covering the tree, or `nil`.
       #
-      # All three are listed, not just the file browser, even though the
+      # All four are listed, not just the file browser, even though the
       # two `PopupMenu` panels fill themselves with `BACKGROUND` and the
       # settings panel is narrow enough that row text still peeks out
       # from under it today. "A panel is drawn over this row, so the
@@ -248,12 +248,23 @@ module Burl
       # covering panel or it isn't; making it depend on which panel, or
       # on how wide the text under it happens to be, is how a rule
       # quietly stops meaning anything.
+      #
+      # `ContextMenu` was the one mode with no arm here, and never had
+      # one (ticket #73). The gap did not show up as a failure, it showed
+      # up as a scenario written around it: `context-menu-open` opens the
+      # menu low on the *last* row and says so in its comment, because a
+      # menu laid over a row's text would have been asserted to be that
+      # row's own ink. It is also the overlay most likely to land on a
+      # row, being the only one whose position the user chooses -- it
+      # opens under the pointer, and the pointer was on a row.
       private def modal_overlay_bounds : Tuple(Int32, Int32, Int32, Int32)?
         case @mode
         when Mode::FileBrowser
           file_browser_bounds
         when Mode::FileMenu
           popup_bounds(@file_menu)
+        when Mode::ContextMenu
+          popup_bounds(@context_menu)
         when Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of
