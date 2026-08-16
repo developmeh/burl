@@ -299,6 +299,26 @@ module Burl
                 end
               end
             end
+            # The selection bands the body pane drew this frame, in draw
+            # order (ticket #82), on exactly the contract `body_links`
+            # above keeps.
+            #
+            # The *count* is the half no golden can assert and the half
+            # the ticket is about: a selection that crosses a soft wrap
+            # is several rectangles, and "two bands on two rows" is the
+            # statement that the display grid was consulted rather than
+            # a single buffer-column rectangle drawn from the first
+            # position to the last. Multi-cursor is the same fact again
+            # -- four carets selecting four occurrences are four bands,
+            # and a frame that drew only the primary's looks entirely
+            # reasonable until you count.
+            j.field "body_selection" do
+              j.array do
+                @drawn_body_selection.each do |b|
+                  j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } }
+                end
+              end
+            end
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's
             # buffer) rather than measured off the pixels, same as

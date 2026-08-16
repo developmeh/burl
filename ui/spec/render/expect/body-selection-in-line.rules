@@ -1,0 +1,9 @@
+# Ticket #82: a selection inside one visual row is one band.
+mode EditBody
+body_text alpha beta gammaStart here.
+body_selection 1
+# The drag ran 415 -> 465 on the first row (y 8-30), and the band snaps
+# to the character boundaries either side of it. Asserting a pixel
+# inside it is what says the rectangle landed on the dragged characters
+# rather than merely somewhere in the pane of about the right size.
+body_selection_covers 430 14

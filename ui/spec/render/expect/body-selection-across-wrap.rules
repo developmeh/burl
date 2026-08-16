@@ -1,0 +1,12 @@
+# Ticket #82: a selection that crosses a soft wrap is two bands, not
+# one. The count is the assertion -- a single rectangle spanning both
+# rows would cover the start of row 0 and the end of row 1, neither of
+# which was selected, and would look plausible while doing it.
+mode EditBody
+body_text the quick brown fox jumps over the lazy dog and then keeps goingStart here.
+body_selection 2
+# One pixel on each row: the first band runs from the drag's start to
+# the end of what row 0 draws, the second from column 0 to where the
+# drag ended on row 1 (y 30-52).
+body_selection_covers 440 14
+body_selection_covers 410 36

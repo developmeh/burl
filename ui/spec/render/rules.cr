@@ -208,6 +208,10 @@ class Manifest
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
   getter body_links : Array(BodyLink)
+  # The selection bands the body pane drew, in draw order (ticket #82).
+  # Empty for a manifest that predates it, which is what those frames
+  # meant -- the body pane drew no band for any selection at all.
+  getter body_selection : Array(Array(Int32))
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -244,6 +248,7 @@ class Manifest
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
+    @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     @regions = j["regions"].as_a.map do |r|
@@ -567,6 +572,38 @@ class Rules
       end
     end
 
+    # Ticket #82: a recorded selection band is a claim that the user can
+    # *see* what they have selected, and the pixels are the only thing
+    # that can back it. Two ways it can fail, and the whole ticket is
+    # the second one: a rectangle outside the pane it says it drew in,
+    # and a rectangle that is not actually the selection colour --
+    # painted before the text rather than after it, drawn in the page
+    # background, or covered by something later in the frame. The
+    # manifest would report the band either way.
+    #
+    # `most_common`, the same measure the selected tree row is held to
+    # (see the band rule above): the glyphs sitting on top of a band are
+    # a minority of its pixels, so the band's own fill is what wins --
+    # and if it does not, the band is not readable as a selection, which
+    # is the failure.
+    m.body_selection.each_with_index do |band, i|
+      sx, sy, sw, sh = band
+      if body
+        bx, by, bw, bh = body.bbox
+        # The origin, not the whole box, for the reason the link rule
+        # below gives: a band over a run of unusually wide glyphs can
+        # measure past the pane's right edge, where the scissor
+        # rectangle in `app_draw.cr` clips it.
+        check "selection band #{i} starts inside the body region (at #{sx},#{sy})" do
+          sx >= bx && sy >= by && sx < bx + bw && sy < by + bh
+        end
+      end
+      band_colour = f.most_common(sx, sy, sw, sh)
+      check "selection band #{i} is painted #{m.highlight} (got #{band_colour})" do
+        band_colour == m.highlight
+      end
+    end
+
     # The footer is drawn on every frame in every mode, so it is always
     # assertable -- and it is the one surface whose entire content is
     # text, which makes "did anything reach the framebuffer" the exact
@@ -635,6 +672,8 @@ class Rules
   #   menu Open database..., Quit
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
+  #   body_selection 2
+  #   body_selection_covers 430 14
   #   find_query one
   #   find_scope .re
   #   find_results 2
@@ -776,6 +815,39 @@ class Rules
         end
         check "expected a #{cover_target.inspect} link at (#{cover_x},#{cover_y}), got #{hit.try(&.target).inspect}" do
           !hit.nil? && hit.target == cover_target
+        end
+      when "body_selection"
+        # How many selection bands the body pane drew (ticket #82).
+        #
+        # A count rather than a boolean because the count is the
+        # feature: one band is a selection inside a single visual row,
+        # two are the same selection crossing a soft wrap, and four are
+        # four carets after Ctrl+D. Drawing a single rectangle from the
+        # first position to the last would satisfy "a selection is
+        # visible" and be wrong in exactly the way this ticket was
+        # filed about.
+        want = parts[1].to_i
+        check "expected #{want} selection band(s), got #{@manifest.body_selection.size}" do
+          @manifest.body_selection.size == want
+        end
+      when "body_selection_covers"
+        # `body_selection_covers 430 14` -- that pixel is inside a
+        # recorded band. What the count above cannot say: that the
+        # rectangle landed on the characters the drag actually selected
+        # rather than somewhere else in the pane of the right size.
+        cover_x = parts[1].to_i
+        cover_y = parts[2].to_i
+        # A name used in no other branch: `hit` is assigned a `BodyLink?`
+        # by `body_link_covers` below, and Crystal unions a local across
+        # every assignment in the method (see this file's note about
+        # `body_want`), which would make this an `(BodyLink | Bool)` and
+        # break both branches.
+        band_hit = @manifest.body_selection.any? do |b|
+          bx, by, bw, bh = b
+          cover_x >= bx && cover_y >= by && cover_x < bx + bw && cover_y < by + bh
+        end
+        check "expected a selection band over (#{cover_x},#{cover_y}), got #{@manifest.body_selection.inspect}" do
+          band_hit
         end
       when "find_results"
         # The hit count, which is deliberately *not* the drawn-row count
