@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-burl">
+    <comment>burl knowledge base</comment>
+    <glob pattern="*.burl"/>
+    <!--
+      Matched by content as well as by name, because a .burl is a
+      polyglot (ADR-0011): a real SQLite database with a ZIP tail
+      appended, so it opens in sqlite3 and unzips, both by design.
+      The SQLite header is the honest signature — the ZIP tail is
+      found by scanning backward from the end, which shared-mime-info
+      cannot express.
+
+      Weight 60 rather than the default 50 so this wins over the plain
+      `application/vnd.sqlite3` rule for the same 16 bytes. A .burl is
+      a SQLite database, but if the name says .burl the more specific
+      answer is the useful one.
+    -->
+    <magic priority="60">
+      <match type="string" value="SQLite format 3" offset="0"/>
+    </magic>
+    <sub-class-of type="application/vnd.sqlite3"/>
+  </mime-type>
+</mime-info>

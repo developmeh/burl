@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>burl</title>
+  <!--
+    A burl is the knotted growth on a tree, and its cut face is the
+    reason anyone wants one: rings that grew around an interruption
+    instead of around the centre. That off-centre swirl is the whole
+    identity of the thing, so it is what the icon draws — concentric
+    but displaced, tightening toward a knot that sits low and left.
+
+    Deliberately two rings and a knot, not the six a real burl has, and
+    not the three this started with: at 16px a menu gives each
+    concentric feature well under a pixel, and three rings aliased into
+    a solid blob when rendered and checked. Every gap is at least as
+    wide as the stroke beside it, which is what survives the downscale.
+
+    It also happens to say what burl is. Notes here are a tree, and a
+    burl is what a tree grows around something it cannot absorb.
+  -->
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8B5A2B"/>
+      <stop offset="1" stop-color="#5C3317"/>
+    </linearGradient>
+    <clipPath id="card">
+      <rect x="16" y="16" width="224" height="224" rx="48"/>
+    </clipPath>
+  </defs>
+
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#wood)"/>
+
+  <g clip-path="url(#card)" fill="none" stroke="#F0DCC0" stroke-linecap="round">
+    <!-- Outer ring: nearly the card, slightly displaced up and right. -->
+    <ellipse cx="134" cy="124" rx="84" ry="90" stroke-width="20" opacity="0.7"/>
+    <!-- Inner ring: the displacement becomes obvious, and the rotation
+         is what stops the pair reading as a plain bullseye. -->
+    <ellipse cx="116" cy="140" rx="44" ry="50" stroke-width="20"
+             transform="rotate(-18 116 140)"/>
+  </g>
+
+  <!-- The knot. Solid and large enough to still be a shape at 16px,
+       where the rings either side of it are a pixel each. -->
+  <ellipse cx="108" cy="150" rx="17" ry="19" fill="#F0DCC0"
+           transform="rotate(-18 108 150)"/>
+</svg>

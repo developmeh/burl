@@ -315,7 +315,10 @@
         pname = "burl-ui";
         version = burlVersion;
         src = ./.;
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
+        # `librsvg` is build-only: the installPhase rasterises the icon
+        # into hicolor's fixed sizes, and nothing needs it at run time.
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ]
+          ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ];
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
         C_INCLUDE_PATH = "${pkgs.cmark-gfm}/include";
@@ -373,6 +376,47 @@
           wrapProgram $out/bin/burl-ui \
             --prefix LD_LIBRARY_PATH : "${glLibPath}" \
             --set LC_ALL C
+
+          # XDG desktop integration, so `home.packages` is enough to put
+          # burl in a menu -- home-manager already collects
+          # `share/applications` and `share/icons` out of a package's
+          # output, so nothing has to be configured on the consumer's
+          # side beyond installing this.
+          #
+          # `burl`, not `burl-ui`, everywhere a person sees it: the `-ui`
+          # suffix distinguishes this package from `burl-backend` and
+          # `burl-mcp` inside the flake and means nothing outside it. The
+          # binary keeps its name (it is what `meta.mainProgram` and
+          # every script here refer to) and gains a `burl` alias beside
+          # it, made *after* wrapProgram so the symlink resolves to the
+          # wrapper rather than to the unwrapped binary.
+          ln -s burl-ui $out/bin/burl
+
+          # `@exec@` is substituted rather than left as a bare command
+          # name so the entry works from a profile that is not on PATH --
+          # a .desktop launched by a file manager does not necessarily
+          # inherit the interactive shell's environment.
+          install -Dm644 assets/burl.desktop $out/share/applications/burl.desktop
+          substituteInPlace $out/share/applications/burl.desktop \
+            --subst-var-by exec "$out/bin/burl"
+
+          # Scalable is what a modern menu actually reads; the raster
+          # sizes are the fallback for anything that still asks hicolor
+          # for a fixed pixel size. 16 is included deliberately even
+          # though it is the worst case -- see the note in burl.svg about
+          # why the artwork is two rings rather than three.
+          install -Dm644 assets/burl.svg \
+            $out/share/icons/hicolor/scalable/apps/burl.svg
+          for size in 16 24 32 48 64 128 256; do
+            install -d $out/share/icons/hicolor/''${size}x''${size}/apps
+            rsvg-convert -w $size -h $size assets/burl.svg \
+              -o $out/share/icons/hicolor/''${size}x''${size}/apps/burl.png
+          done
+
+          # Makes a file manager offer burl for a .burl, and gives the
+          # file its own icon rather than SQLite's generic one.
+          install -Dm644 assets/burl-mime.xml \
+            $out/share/mime/packages/burl.xml
         '';
 
         # `meta` exists for the consumer, not for this repo: without

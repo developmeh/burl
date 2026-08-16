@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=burl
+GenericName=Personal knowledge base
+Comment=Tree/outline knowledge base in a single portable file
+Exec=@exec@ %f
+TryExec=@exec@
+Icon=burl
+Terminal=false
+Categories=Office;Database;Utility;
+MimeType=application/x-burl;
+Keywords=notes;outline;wiki;knowledge base;mybase;
+StartupNotify=true
+StartupWMClass=burl
