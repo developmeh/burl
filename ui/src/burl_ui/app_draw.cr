@@ -136,11 +136,14 @@ module Burl
         # opened from it from being painted over on the frame it opens.
         draw_footer
 
-        # Nuklear last, on top of everything above -- the coexistence
-        # contract in `burl_ui/nuklear.cr`, and the reason the body pane
-        # moved into its own method: it used to end this one with an early
-        # `return`, which would have left the file browser drawing
-        # *underneath* the body text it overlaps.
+        # The file browser last, on top of everything above -- it is the
+        # one modal that crosses both panes, and it is the reason the body
+        # pane moved into its own method: this used to end with an early
+        # `return`, which would have left the browser drawing *underneath*
+        # the body text it overlaps. (It was also literally last because
+        # it was Nuklear, whose coexistence contract required it; since
+        # ticket #71 the panel is burl's own drawing and the ordering is
+        # plain z-order.)
         draw_file_browser
       end
 

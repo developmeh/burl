@@ -126,10 +126,10 @@ module Burl
                 end
                 # The "Open database" browser is the first thing burl
                 # draws that is neither the tree pane nor the body pane:
-                # a Nuklear panel centred over both, crossing the divider
+                # a modal panel centred over both, crossing the divider
                 # and the gap beside it, which belongs to no region. It
                 # gets its own, computed from the same
-                # `file_browser_bounds` `nk_begin` is handed, plus a
+                # `file_browser_bounds` `#draw_file_browser` paints, plus a
                 # pixel of slack on each side for the panel's own 1px
                 # border -- which side of a coordinate a thin line lands
                 # on is a rasterisation detail, the same one the divider
