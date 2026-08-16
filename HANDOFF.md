@@ -463,7 +463,18 @@ ignores input".** Four are new; they cost several agents real time:
 - Typed *characters* arrive through raylib's queue, so `xdotool type`
   works where `xdotool key` does not.
 - `xset r off` first, or X's own autorepeat is what you are measuring
-  rather than burl's.
+  rather than burl's. **But check it took**: on this host's Xvfb it is
+  accepted, returns 0, and changes nothing — `xset q` still says
+  `auto repeat: on`, and `xev` still counts ~10 KeyPress events for a
+  one-second XTEST hold (`xset r rate` and per-keycode `xset -r NN` are
+  equally ignored). What saves the measurement anyway is that GLFW turns
+  on XKB *detectable* autorepeat, so a server repeat arrives as
+  `GLFW_REPEAT` and never as a fresh press — `IsKeyPressed` stays false
+  through it, which is why #32's bug existed at all with autorepeat on.
+  The way to prove that rather than assume it is an **A/B against a
+  binary built from the pre-change tree** (`git stash` + `nix build
+  .#burl-ui -o result-base`): same Xvfb, same hold, old binary moves one
+  row and new moves nineteen. That is what #52 used.
 
 One more, from the orchestrating context rather than an agent: the caret
 starts at offset 0, where **Backspace has nothing behind it**. A harness
