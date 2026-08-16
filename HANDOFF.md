@@ -1,3 +1,116 @@
+# Handoff — 2026-08-16 (the bold face, and three waves after v1.2.1)
+
+**Tree clean, pushed, 105 render scenarios green.** Six tickets in four
+merges on top of v1.2.1, all closed on the tracker: **#92**, then
+**#64/#86**, **#24/#22**, **#77**. Nothing is tagged yet — the version
+is still 1.2.1 and a bump is the obvious next housekeeping.
+
+## burl loads a second font atlas, and that is the through-line
+
+Everything below leans on it, so it is the thing to know first.
+`Fonts.load_bold` loads DejaVu Sans **Bold** from the package the
+regular face already came from, and `#draw_text`/`#measure_text` take a
+`bold` parameter — a parameter and not a mode, because the drawn glyphs
+and the measured width must come from one `(font, size, spacing)` triple
+and a mode is a fourth way for those to drift. There is a **second
+`MeasureCache`**: that class invalidates by comparing the font it was
+handed against the last one it saw, which is right for one face and
+pathological for two.
+
+A second *face*, not a bigger atlas. `fonts.cr` had already run the
+bigger-atlas experiment and written down why it lost, and #64's own
+audit comment said so — a 40px atlas puts `MIN_FONT_SIZE` on the wrong
+side of the 2x reduction `BASE_FONT_SIZE` exists to hold.
+
+## `StyledSpan` grew four flags, and they are the layout vocabulary now
+
+`bold`, `strike`, `hard_break`, `underline`. Each is a layout property,
+which is why they are on the engine's record rather than in any one
+producer:
+
+- **`strike` is a flag and not a `SpanBox`** — a box *replaces* its
+  text, and a strikethrough is the one case where something is painted
+  over glyphs that still have to be drawn.
+- **`hard_break` is never drawn.** `#wrap_rows` consumes it, so a table
+  cell containing one works without `#append_table` knowing it exists.
+- **`underline` is `strike`'s sibling** and is why #77 became possible
+  (below).
+
+**The rule-drawing primitive is `draw_rectangle`, never `draw_line`.**
+HANDOFF's own note that `draw_line` rasterises differently between
+hardware GL and llvmpipe is what made underlining look impossible; a 1px
+filled rect over a span's placed width has none of that. Anything that
+wants a rule in future should copy this, not reach for `draw_line`.
+
+## What each wave actually changed
+
+- **#92** split `app_structured_view.cr` (961 lines by then) into the
+  engine plus `app_markdown.cr` and `app_todotxt.cr`. Pure move, 102
+  goldens byte-identical. The file table is in the entry below.
+- **#64** — h3+ headings drew at exactly body-text size. Headings are
+  bold at every level now, and `HEADING_BUMP` still deliberately has no
+  h3–h6 entry: `heading_size` is capped at `Fonts::BASE_FONT_SIZE` and
+  `ROW_HEIGHT` caps it again, so size could never have carried this.
+  `**strong**` and table header rows are bold too.
+- **#86** — strikethrough and hard line breaks render. The ticket's
+  other three bullets were *decisions*, and they are now written where
+  the code makes them: **external URLs stay colour-only** (opening one
+  means the hardcoded `xdg-open` that #94 wants to get behind a seam,
+  not spread to a second caller), raw HTML stays literal text, footnotes
+  keep their marker text.
+- **#24** — creating a note opens its title field, whole title
+  selected. `#begin_rename!` is shared by the `"rename"` action and both
+  creates. Four of the five create-driving scenarios gained an `escape`
+  so they stay pictures of their own subject; `sibling-created` is the
+  one left in Rename mode and *asserts* the behaviour via `mode`,
+  `rename_text` and `rename_select_all`.
+- **#22** — `Settings.recent_labels` disambiguates only on collision, so
+  the mktemp-dir harness still records a stable label. Six specs, in
+  `settings_spec.cr` rather than a golden, because that is exactly the
+  assertion the harness cannot make.
+- **#77** — richtext wikilinks, below.
+
+## #77's answer, because it will come up again
+
+A richtext body's colours are **the user's**. Drawing a link in
+`MD_LINK`, or a dangling one in `LINK_DANGLING`, overrules a swatch
+somebody applied to those characters, and burl still has no rule for
+which colour system wins. The fix was to say "link" in a channel the
+user does not own — an underline — so no such rule was needed. **A
+dangling richtext link is therefore not distinguished, knowingly.**
+
+Both views go through one splitter (`#rich_link_pieces`), and refs are
+extracted from the **buffer** line then mapped with
+`BodyDisplay.visible_col`. Scanning the visible line is shorter and
+quietly undoes #42: the id is already gone from it, so every ref comes
+back *unbound*, and unbound resolves by title — the fall-back #57
+refused to add.
+
+## Two traps that cost real time this session
+
+- **A scenario's script is comma-separated, so pasted text may not
+  contain a comma.** It fails loudly (`unknown script action`) but only
+  after you have written the whole fixture.
+- **A fixture can be consistent with the bug it is supposed to
+  disprove.** The first hard-break scenario used sentence-length lines,
+  where a hard break and an ordinary wrap put the text in exactly the
+  same two places. Every line in the committed one is short enough not
+  to wrap. Likewise the first richtext click scenario used the bound
+  fixture's fake id, which `resolve_ref` correctly refuses to follow —
+  producing a frame identical to #77 being unfixed.
+
+## Next
+
+The markdown thread's remaining pieces are **#87** (inline image
+thumbnails) and **#93** (attachment chips), both inheriting #84's
+`SpanBox` model — and #87 is burl's first GPU texture with a lifetime,
+so it is a wave on its own, not a branch. The **perf cluster
+(#65/#66/#67/#68/#53/#80) still needs re-scoping before anyone
+implements against those tickets** — that warning below is unchanged and
+still current. Also open: #94, #91, #83, #81, #79, #78.
+
+---
+
 # Handoff — 2026-08-16 (v1.2.1: four fixes landed)
 
 **Tip is `v1.2.1`, tree clean, pushed.** A four-ticket wave shipped after
