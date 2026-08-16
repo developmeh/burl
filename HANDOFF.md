@@ -1,3 +1,115 @@
+# Handoff — 2026-08-16 (Nuklear removed)
+
+**There are two UI toolkits now, not three.** Nuklear is gone —
+[ADR-0018](docs/adr/0018-remove-nuklear-two-toolkits-not-three.md),
+implemented as #70 (context menu), #71 (file browser) and #72 (the
+teardown). `ui/src/burl_ui/nuklear.cr`, the `nuklear-lib` derivation and
+both `fetchFromGitHub` pins are deleted. The rule from here: **raygui for
+stock form controls, `raylib-widgets` for anything with burl-specific
+behaviour.** Sections further down still describe the three-toolkit world
+and are marked superseded where they do.
+
+`#12` (migrate the settings form *onto* Nuklear) is closed won't-fix — it
+had the right complaint pointed the other way. `#5` (a theme system) is
+unblocked and smaller for it: one palette instead of two, since Nuklear's
+chrome was styled through `nk_style_*` and could never have been reached
+from a raygui theme.
+
+## Why it went, since "the menu looked wrong" undersells it
+
+The trigger was cosmetic — the context menu drew in raylib's built-in
+bitmap font under dark-grey chrome — but the argument was not. Nuklear
+landed 2026-08-10 for two overlays. Every panel built *after* it — find
+and attachments and the CONTEXT pane (08-11), the link picker (08-15) —
+was hand-drawn on `Scrollbar` + `each_visible_list_row`, and not one
+reached for it. It never displaced the hand-drawing; it added a second
+look to it, plus a 238-line FFI binding with a live ABI hazard
+(`NK_INCLUDE_STANDARD_BOOL` is what makes every `Bool` return correct), a
+from-scratch nix derivation because nixpkgs has no `nuklear` attribute,
+and a second input path that had to be hand-sequenced every frame.
+
+ADR-0018 states **the bar a future C toolkit must clear**, so the next
+candidate gets judged rather than adopted: packaged in nixpkgs *or*
+rendering through burl's own renderer; drivable by `BURL_UI_SCRIPT`;
+leaves the widget state machine headless. Surveyed against it and
+rejected: microui, clay and cimgui (no nixpkgs attribute), imgui (C++,
+unbindable without cimgui), `nativefiledialog-extended` (packaged, but
+detects its own input — the same objection that killed
+`nk_contextual_begin`).
+
+## Two things Nuklear was doing incidentally, found by removing it
+
+Both are the "second input path" claim showing up as concrete bugs, in
+the *removal* direction. Neither was visible until burl owned the frame.
+
+- **`UpdateNuklear` drained `GetCharPressed`.** Without it, a letter
+  typed at the file browser sat in raylib's queue and surfaced in the
+  body editor on the first frame after the panel closed — possibly
+  minutes later. `#update_file_browser` now drains explicitly, and the
+  comment there says why, because this is exactly the kind of behaviour
+  that reads as gratuitous until it regresses.
+- **The mouse wheel was dead the moment burl owned scrolling.**
+  `Scrollbar#ensure_visible` runs in the *draw* pass and undoes the
+  update pass's offset on the same frame, so the wheel scrolls to the
+  edge of the selected row and stops. Fixed in the browser with a follow
+  flag; **still live in the tree, find and link picker — ticket #75.**
+  The tree's is the one a user meets first.
+
+## Verified live, not inferred
+
+Driven with `xdotool` against the real binary on a real display, because
+`BURL_UI_SCRIPT` dispatches straight into `build_actions` and is
+structurally blind to all of it:
+
+- Right-click opens the menu; clicking `[ ] plain` moved the column,
+  re-rendered the body as plain text and set the footer to
+  `unsaved - autosave in 3s` — mouse to `set_selected_format!` to the
+  tail autosaver, end to end.
+- Browser: single click selects, double-click navigates in and out with
+  the came-from row selected, Cancel closes, confirm creates and switches
+  databases (a mid-draw `reset_to!` is safe).
+- Typing at the browser then Escape leaves the body unpolluted — the
+  drain above, checked rather than assumed.
+- `nix flake check` green after *each* of the three merges, not only at
+  the end. No golden moved in #72.
+- The binary carries **zero** `nuklear` strings (`strings` on the
+  not-stripped ELF), the link line has no `-lraylibnuklear`, and stderr
+  never prints `NUKLEAR: Initialized GUI` — the string this file
+  originally used to confirm Nuklear was live.
+
+`xdotool click` and `key` send press+release too fast for raylib to
+latch. Everything above needed `mousedown` / `sleep` / `mouseup`.
+
+## Gotchas this batch added
+
+- **`nix run .#verify-render` and `.#update-render-golden` fail 91/91 on
+  a host with `DISPLAY` set.** `softwareGlPreamble` only starts its Xvfb
+  when `DISPLAY` is unset, so with a display present it renders through
+  hardware GL and inks pixels llvmpipe does not. Use
+  `env -u DISPLAY nix run .#update-render-golden`. Ticket #74 — and
+  worth knowing before concluding a change broke every scenario at once.
+- **Agent worktree base commits are not predictable.** In this session
+  the two wave-1 worktrees were cut from current `master` and the wave-2
+  worktree from the session-start HEAD, three commits stale — same tool,
+  same flags. Brief *every* worktree agent to `git reset --hard master`
+  first, and for delete-heavy work name a commit subject it must see in
+  `git log` before starting, so a wrong base fails loudly. An agent
+  deleting "dead" code from a stale base looks entirely correct and is
+  wrong.
+
+## Still open from here
+
+- **#75 — the dead wheel** in the tree, find panel and link picker. The
+  honest fix is probably one change across all three, possibly inside
+  `Scrollbar` or `each_visible_list_row`'s `keep`.
+- **#73 — the context menu declares no modal overlay bounds**, so rows it
+  covers are never marked occluded and the pixel rules assert them as if
+  it were transparent. `context-menu-open` passes only because its
+  coordinates dodge the problem, which its own comment admits.
+- **#74 — the `DISPLAY` trap** above.
+
+---
+
 # Handoff — 2026-08-15 (bounded contexts, docs only)
 
 The repo's bounded contexts are now drawn:
