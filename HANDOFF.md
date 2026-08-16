@@ -382,9 +382,29 @@ structurally blind to all of it:
   never prints `NUKLEAR: Initialized GUI` — the string this file
   originally used to confirm Nuklear was live.
 
-Two `xdotool` facts that cost time here, both worth knowing before
-concluding the app is broken:
+`xdotool` facts that cost time here, worth knowing before concluding the
+app is broken. **Read the first one before writing any script that
+searches for a window.**
 
+- **Never find burl's window by name substring.** `xdotool search --name
+  burl` matches *other people's windows*, because `#open_attachment`
+  extracts to `/tmp/…burl-attachment-…/` and hands that path to
+  `xdg-open` — so any editor holding an attachment has "burl" in its
+  title. In the #82 session a script matched a Sublime Text window that
+  way and typed a test string into somebody's open document before
+  noticing. Nothing was saved (no Ctrl+S was ever sent) and one Ctrl+Z
+  reverted it, but the next one might be typing into something that
+  autosaves.
+
+  Match the **pid you launched** and `--name '^burl$'`, and **abort
+  rather than guess** when the result is not exactly one window. burl's
+  own `WM_CLASS` is `burl`, confirmed with `xprop`, so
+  `xdotool search --pid "$PID" --name '^burl$'` is the reliable form.
+
+  Also: use a **private Xvfb**, not `:0`. `:0` is the user's real
+  desktop, and a stray click there lands on whatever they were doing.
+  Note `-displayfd` can silently pick `:0` if the environment already
+  points at it — check which display you actually got.
 - **`click` and `key` send press+release too fast for raylib to latch.**
   Use `mousedown` / `sleep 0.3` / `mouseup`; the wheel is button 4/5.
 - **`xdotool key --window <id>` is unreliable; plain `xdotool key` is
