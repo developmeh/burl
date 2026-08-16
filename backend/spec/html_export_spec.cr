@@ -19,10 +19,20 @@ private def note(id : Int64, title : String, body : String = "",
   Burl::Note.new(id: id, parent_id: parent_id, sort_key: sort_key, title: title,
     body: body, icon: nil, created_at: "2026-08-11T00:00:00Z",
     updated_at: "2026-08-11T00:00:00Z", format: format,
-    # Derived from the rowid rather than random: these notes never reach
-    # a database, and a fixture whose identities changed per run would
-    # make a failure here impossible to read twice.
-    stable_id: id.to_s.rjust(32, '0'))
+    stable_id: fixture_stable_id(id))
+end
+
+# A fixture note's `stable_id`, derived from its rowid rather than random:
+# these notes never reach a database, and a fixture whose identities
+# changed per run would make a failure here impossible to read twice.
+#
+# Its own method because the bound-link specs below have to write one
+# into a link's text, and a `[[Title::id]]` only parses as bound when the
+# id is exactly 32 lowercase hex characters -- so what they type and what
+# the fixture carries have to agree character for character, from one
+# place.
+private def fixture_stable_id(id : Int64) : String
+  id.to_s.rjust(32, '0')
 end
 
 private def export(notes : Array(Burl::Note), &)
@@ -151,6 +161,81 @@ describe Burl::HtmlExport do
     end
   end
 
+  # Ticket #57. A bound link (`[[Text::id]]`, ADR-0016 part 2) carries
+  # the answer with it, and the export used to ignore it and ask the
+  # text half instead -- so a link written before its target was renamed
+  # resolved everywhere in the app and came out of the export as literal
+  # text. Silent, and on pages already shared.
+  describe "bound wikilinks" do
+    it "resolves by id even when the link's text is a title nothing carries" do
+      # The shape a rename leaves behind: the link still says "Old
+      # name", the note it names is now called "Storage engine". This is
+      # the exact case that used to export as plain text.
+      notes = [note(1_i64, "Root", "see [[Old name::#{fixture_stable_id(7_i64)}]] for more"),
+               note(7_i64, "Storage engine")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain(%(<a href="7-Storage%20engine.html">Old name</a>))
+        # The bug's signature: the link left as prose rather than
+        # anchored.
+        page.should_not contain("[[Old name")
+        # The id is machinery and is never displayed, anchored or not.
+        page.should_not contain(fixture_stable_id(7_i64))
+      end
+    end
+
+    it "leaves a bound link to a note outside the export as plain text" do
+      # The scope restriction, which the id index has to keep as much as
+      # the title index does: the target exists in the database and is
+      # not in this export, so there is no file to point at.
+      export([note(1_i64, "Root", "see [[Storage engine::#{fixture_stable_id(7_i64)}]]")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[Storage engine]]")
+        page.should_not contain("<a href=\"7-")
+        page.should_not contain(fixture_stable_id(7_i64))
+      end
+    end
+
+    it "does not fall back to the title when the bound id is outside the export" do
+      # The regression the fix could most easily introduce, and the
+      # reason `Site#resolve` mirrors `Notes#resolve_ref`'s "by id and
+      # only by id". Note 3 is called exactly what the link says, and is
+      # *not* what the link names -- anchoring at it would point a
+      # reader at the wrong note while looking entirely correct.
+      notes = [note(1_i64, "Root", "see [[Storage engine::#{fixture_stable_id(7_i64)}]]"),
+               note(3_i64, "Storage engine")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[Storage engine]]")
+        page.should_not contain("3-Storage%20engine.html\">Storage engine</a>")
+      end
+    end
+
+    it "resolves an unbound link beside a bound one, by title" do
+      # Older bodies carry no id at all, and nothing about the id path
+      # may cost them their title lookup.
+      notes = [note(1_i64, "Root", "[[Old name::#{fixture_stable_id(7_i64)}]] and [[Plain]]"),
+               note(7_i64, "Storage engine"),
+               note(4_i64, "Plain")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain(%(<a href="7-Storage%20engine.html">Old name</a>))
+        page.should contain(%(<a href="4-Plain.html">Plain</a>))
+      end
+    end
+
+    it "keeps a bound link's label, and works in a non-markdown body" do
+      body = "[[Old name::#{fixture_stable_id(7_i64)}|the notes]]"
+      notes = [note(1_i64, "Root", body, format: "plain"),
+               note(7_i64, "Storage engine")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain(%(<a href="7-Storage%20engine.html">the notes</a>))
+        page.should_not contain(fixture_stable_id(7_i64))
+      end
+    end
+  end
+
   describe "markdown rendering" do
     it "renders GFM, extensions included" do
       body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
@@ -252,6 +337,27 @@ describe "Burl::Database#export_html" do
         root_page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
         root_page.should contain("Child.html\">Child</a>")
         root_page.should contain("[[Nowhere]]")
+      end
+    end
+  end
+
+  it "still links a note that was renamed after the link was written" do
+    # Ticket #57 end to end, through the machinery that actually creates
+    # the case: `Notes#rename` binds the referring link's id while the
+    # old title still resolves, and the export has to read that id
+    # rather than the text beside it. No fixture ids here on purpose --
+    # this is the real bind path, not a hand-written `[[Text::id]]`.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      target = notes.create(nil, "Storage engine")
+      root = notes.create(nil, "Root", body: "see [[Storage engine]] for more")
+      notes.rename(target.id, "Persistence")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir)
+        page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
+        page.should contain(%(<a href="#{target.id}-Persistence.html">Storage engine</a>))
+        page.should_not contain("[[Storage engine")
       end
     end
   end

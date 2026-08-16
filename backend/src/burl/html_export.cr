@@ -139,6 +139,14 @@ module Burl
   # then, for "no such note" and "not part of this export", which is
   # also what a reader of the exported page would say about both.
   #
+  # *Which* narrower question gets asked is `Site#resolve`'s business,
+  # and it follows the app: a link carrying a stable id is looked up by
+  # that id, an unbound one by its title. Ticket #57 is what happens
+  # when it does not -- resolving a bound link by its text half exported
+  # every link written before its target was renamed as literal text,
+  # onto pages people had already shared, with nothing anywhere saying
+  # so.
+  #
   # ## Self-contained means self-contained per *file*
   #
   # Every page carries the whole stylesheet in its own `<style>` block
@@ -203,21 +211,28 @@ module Burl
     end
 
     # The export, resolved: which notes are in it, what file each went
-    # to, which title resolves to which of them, and the tree the index
-    # draws. Built once from the note list and read by every page --
-    # a page needs to answer "does `[[Storage engine]]` name something
-    # in here" for every link in its body, and that has to be a hash
-    # lookup rather than a scan of the note list per link.
+    # to, which title and which stable id resolve to which of them, and
+    # the tree the index draws. Built once from the note list and read by
+    # every page -- a page needs to answer "does `[[Storage engine]]`
+    # name something in here" for every link in its body, and that has to
+    # be a hash lookup rather than a scan of the note list per link.
     private class Site
       getter pages : Hash(Int64, Page)
 
       def initialize(notes : Array(Note))
         @pages = {} of Int64 => Page
         @by_title = {} of String => Int64
+        @by_stable_id = {} of String => Int64
         @children = {} of Int64 => Array(Note)
         @roots = [] of Note
 
-        notes.each { |note| @pages[note.id] = Page.new(note, HtmlExport.filename_for(note)) }
+        notes.each do |note|
+          @pages[note.id] = Page.new(note, HtmlExport.filename_for(note))
+          # No tie-break here, unlike titles below: `notes.stable_id` is
+          # UNIQUE in the schema, so two notes in one export cannot
+          # share one and there is no "oldest wins" question to answer.
+          @by_stable_id[note.stable_id] = note.id
+        end
 
         notes.each do |note|
           key = note.title.downcase
@@ -255,10 +270,30 @@ module Burl
         @children[id]? || [] of Note
       end
 
-      # The page a `[[target]]` names, or nil when nothing in this
-      # export carries that title.
-      def resolve(target : String) : Page?
-        return nil unless id = @by_title[target.downcase]?
+      # The page a `[[link]]` names, or nil when this export has no page
+      # for it.
+      #
+      # **A bound link resolves by id and only by id**, which is the
+      # rule `Notes#resolve_ref` makes and is made here for the same
+      # reason: the id is authoritative and the text is presentation
+      # (ADR-0016), so a link written before its target was renamed
+      # still names that target. Reading the text half instead -- which
+      # this did until ticket #57 -- silently exported such a link as
+      # literal text, and falling *back* to the text half when the id
+      # misses would be worse still: in a subtree export it would anchor
+      # at whatever other note happens to carry the stale title.
+      #
+      # The scope restriction is not a separate check in either branch,
+      # it is the tables: both indexes are built from the exported notes
+      # alone, so an id naming a note outside this export misses exactly
+      # as a title outside it does, and the caller writes plain text.
+      def resolve(ref : WikiLinks::Ref) : Page?
+        id = if stable_id = ref.id
+               @by_stable_id[stable_id]?
+             else
+               @by_title[ref.target.downcase]?
+             end
+        return nil unless id
         @pages[id]?
       end
 
@@ -436,7 +471,7 @@ module Burl
         refs.each do |ref|
           between = body[pos...ref.start]
           io << (escape ? HTML.escape(between) : between)
-          io << block.call(ref, site.resolve(ref.target))
+          io << block.call(ref, site.resolve(ref))
           pos = ref.end_index
         end
         tail = body[pos..]
