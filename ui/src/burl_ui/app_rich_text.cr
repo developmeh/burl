@@ -433,8 +433,10 @@ module Burl
           before_count = lines.size
           unless line.empty?
             line_spans = RichText.slice(display_spans, base, base + line.size)
-            spans = RichText.runs(line_spans, line.size).map do |(from, to, span)|
-              StyledSpan.new(line[from...to], rich_color(span), size)
+            links = rich_link_ranges(raw, hidden[row]? || BodyDisplay::NONE)
+            spans = [] of StyledSpan
+            RichText.runs(line_spans, line.size).each do |(from, to, span)|
+              append_rich_run(spans, line, from, to, rich_color(span), size, links)
             end
             append_wrapped(lines, spans, 0)
           end
@@ -450,6 +452,158 @@ module Burl
           base += line.size + 1
         end
         lines
+      end
+
+      # Where each `[[wikilink]]` on one body line sits *in the drawn
+      # line*, with the `Ref` that names its target (ticket #77).
+      #
+      # ## Extracted from `raw`, mapped afterwards
+      #
+      # The scan is over the **buffer** line, ids and all, and only then
+      # translated into drawn columns through `BodyDisplay.visible_col`.
+      # Scanning the visible line instead would be one line shorter and
+      # would quietly undo ticket #42: `BodyDisplay.visible` has already
+      # deleted the `::<32 hex>`, so every ref recovered from it would be
+      # *unbound*, and an unbound ref resolves by title. That is exactly
+      # the fall-back #57 refused to add, for exactly the reason it gave
+      # -- a renamed note would take a link that never named it, while
+      # looking entirely correct.
+      #
+      # `BodyDisplay` is the only thing that knows the two coordinate
+      # systems, which is why the translation is borrowed from it rather
+      # than re-derived here. Its own comment states the invariant this
+      # depends on: the buffer stays the coordinate system, and drawing
+      # is what passes through the mapping.
+      private def rich_link_ranges(raw : String,
+                                   runs : Array(BodyDisplay::Run)) : Array({Int32, Int32, Burl::WikiLinks::Ref})
+        found = [] of {Int32, Int32, Burl::WikiLinks::Ref}
+        return found unless raw.includes?(Burl::WikiLinks::OPEN)
+        Burl::WikiLinks.extract(raw).each do |ref|
+          from = BodyDisplay.visible_col(runs, ref.start)
+          to = BodyDisplay.visible_col(runs, ref.end_index)
+          # A zero-width range cannot be drawn and would stall
+          # `#append_rich_run`'s scan, which advances by the piece it
+          # just emitted. Unreachable for a real link -- `[[a]]` is five
+          # columns and only the id is ever hidden -- and cheap to
+          # refuse rather than to reason about.
+          found << {from, to, ref} if to > from
+        end
+        found
+      end
+
+      # One rich-text colour run, cut at the link boundaries crossing it
+      # and appended as `StyledSpan`s (ticket #77).
+      #
+      # ## The link keeps the user's colour, and gains an underline
+      #
+      # This is the decision the ticket was actually blocked on. A
+      # richtext body's colours are the user's: drawing a link in
+      # `MD_LINK` would silently overrule a swatch somebody applied to
+      # those very characters, and burl has no rule for which of the two
+      # colour systems wins -- inventing one here would be deciding a
+      # much larger question in order to draw an underline's worth of
+      # information.
+      #
+      # So the link is said in a channel the user does not own. The
+      # underline costs no colour, needs no precedence rule, and is the
+      # one link signal a reader recognises without being told. The
+      # ticket ruled it out because underlining meant `draw_line`, which
+      # HANDOFF records as rasterising differently between hardware GL
+      # and llvmpipe and so would cost the goldens -- that is no longer
+      # true: #86's strikethrough established a 1px `draw_rectangle`
+      # over a span's own placed width, and an underline is the same
+      # rule three pixels lower.
+      #
+      # The whole literal is underlined, brackets included, matching
+      # what markdown colours (`#append_text_with_links`) rather than
+      # inventing a second idea of where a link starts.
+      #
+      # A **dangling** richtext link is not distinguished, and that is
+      # the honest limit of this: markdown says it in `LINK_DANGLING`,
+      # which is a colour, and a colour is the one thing this view has
+      # already decided it may not spend.
+      private def append_rich_run(spans : Array(StyledSpan), line : String,
+                                  from : Int32, to : Int32,
+                                  color : Raylib::Color, size : Int32,
+                                  links : Array({Int32, Int32, Burl::WikiLinks::Ref})) : Nil
+        rich_link_pieces(from, to, links).each do |(piece_from, piece_to, ref)|
+          spans << StyledSpan.new(line[piece_from...piece_to], color, size, ref,
+            underline: !ref.nil?)
+        end
+      end
+
+      # `[from, to)` cut at every link boundary crossing it, each piece
+      # carrying the `Ref` covering it or nil.
+      #
+      # One splitter for both of richtext's views (ticket #77). The
+      # read-only view turns each piece into a `StyledSpan`; the editing
+      # view turns each into a coloured run with a `:link` kind. They
+      # are different records drawn by different code, but "where does
+      # this run stop being a link" is one question, and two copies of
+      # this loop is how the two views would start disagreeing about a
+      # link that straddles a wrap.
+      #
+      # `links` is ascending and non-overlapping -- `WikiLinks` cannot
+      # nest one link inside another -- so "the one covering `at`" and
+      # "the next one after `at`" are the only two questions, and every
+      # piece ends on a boundary. The scan advances by the piece it just
+      # emitted, which is why `#rich_link_ranges` refuses a zero-width
+      # range: one would leave `at` where it was.
+      private def rich_link_pieces(from : Int32, to : Int32,
+                                   links : Array({Int32, Int32, Burl::WikiLinks::Ref})) : Array({Int32, Int32, Burl::WikiLinks::Ref?})
+        pieces = [] of {Int32, Int32, Burl::WikiLinks::Ref?}
+        at = from
+        while at < to
+          covering = links.find { |(ls, le, _)| at >= ls && at < le }
+          if covering
+            stop = {covering[1], to}.min
+            pieces << {at, stop, covering[2].as(Burl::WikiLinks::Ref?)}
+          else
+            following = links.find { |(ls, _, _)| ls > at }
+            stop = following ? {following[0], to}.min : to
+            pieces << {at, stop, nil.as(Burl::WikiLinks::Ref?)}
+          end
+          at = stop
+        end
+        pieces
+      end
+
+      # `#rich_segment_runs` with the link runs marked, for the *editing*
+      # view (ticket #77).
+      #
+      # The fourth element is the `kind` the plain path's tokeniser
+      # supplies and a rich body has never had: `rich` bodies skip the
+      # tokeniser entirely, because a stray `*` in one is a literal
+      # asterisk and not emphasis. That was right about `*`, and wrong
+      # about `[[`: a wikilink in a richtext note is as real as in any
+      # other format -- it is in LINKS OUT, it is followable with
+      # Ctrl+Enter -- and it was the one kind of run this view dropped.
+      #
+      # Only `:link` is ever produced here. The colours stay whatever
+      # `rich_spans` says, which is the same decision the read-only half
+      # makes and for the same reason: they are the user's.
+      #
+      # Columns are `wl.text`'s, so the ranges are shifted by
+      # `wl.start_col` -- both are *display* columns (see
+      # `#rich_segment_runs` on why that matters and what mixing them
+      # would cost).
+      def rich_segment_link_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color, Symbol?})
+        base = rich_segment_runs(wl)
+        links = rich_link_ranges(@body_editor.line(wl.logical_row),
+          body_hidden_runs[wl.logical_row]? || BodyDisplay::NONE)
+        if links.empty?
+          return base.map { |(from, to, color)| {from, to, color, nil.as(Symbol?)} }
+        end
+        shifted = links.map do |(from, to, ref)|
+          {from - wl.start_col, to - wl.start_col, ref}
+        end
+        runs = [] of {Int32, Int32, Raylib::Color, Symbol?}
+        base.each do |(from, to, color)|
+          rich_link_pieces(from, to, shifted).each do |(piece_from, piece_to, ref)|
+            runs << {piece_from, piece_to, color, (ref ? :link : nil).as(Symbol?)}
+          end
+        end
+        runs
       end
 
       # The strip itself. Drawn after the body's text rather than before

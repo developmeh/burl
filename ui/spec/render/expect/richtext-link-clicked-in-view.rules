@@ -1,0 +1,20 @@
+# A click inside the underlined link in a richtext note, landing on the
+# note it names (ticket #77).
+#
+# `selected 1` and the row/body assertions under it are the point: the
+# click was resolved against `#structured_link_at`, which before this
+# ticket had nothing to resolve because `#richtext_lines` built its
+# spans with `link: nil`.
+#
+# `format markdown` and `body_text` are here to say *which* note was
+# arrived at rather than only that the selection moved -- the seeded
+# `Getting started` is a markdown note with a one-line body, and
+# following the link means looking at that, not at the richtext note the
+# click started in.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+format markdown
+body_text D2 tree spike.
+body_links none

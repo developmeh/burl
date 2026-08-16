@@ -1206,3 +1206,34 @@ markdown-heading-weight	expand-all,down,down,edit-body,clipboard:Body text for c
 # (one line) and the hard-break pair (two) differ *because* of the
 # break and nothing else.
 markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain ~~struck~~ plain.\n\nHard break\\nsplits this.\n\nSoft break\njoins this.\n\n~~Struck [[Getting started]]~~ and ~~struck **bold**~~.,paste,escape
+
+# Clicking a `[[wikilink]]` in a *richtext* note follows it (ticket #77).
+#
+# The other half of the same ticket, and the half no picture can show:
+# `richtext-bound-link-hidden-in-view` proves the link is now visible,
+# and this proves it goes somewhere. Before #77 the identical click did
+# nothing at all -- `#richtext_lines` built every span with `link: nil`,
+# so `#structured_link_at` found nothing to follow while LINKS OUT sat
+# beside it listing the very link that had just been ignored.
+#
+# Same fixture as `richtext-bound-link-hidden-in-view` (row 4 "Another
+# one" is the seeded richtext note), with a click at a pixel inside the
+# drawn link -- read off the manifest's own `body_links` bbox
+# ([422 32 120 22]) rather than guessed.
+#
+# **The link is deliberately unbound here, and that is not laziness.**
+# The bound fixture next door carries `::0123456789abcdef...`, an id no
+# note has, so `#follow_body_link_at?` asks `Notes#resolve_ref`, gets
+# nil, and correctly declines to follow -- its own LINKS OUT row says
+# `(new)`. Writing this scenario with that id produced a click that fell
+# through to the editor and looked exactly like #77 being unfixed. The
+# two scenarios therefore split the ticket cleanly: the bound one proves
+# the link is *drawn* in the right columns with an id hidden (which is
+# what exercises `BodyDisplay.visible_col`), and this one proves a link
+# that resolves is *followed*.
+#
+# `selected 1` is the whole assertion -- the click navigated to
+# `Getting started`, which is row 1. A click that missed would leave row
+# 4 selected and land in EditBody, which is precisely what it did before
+# this ticket.
+richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:40

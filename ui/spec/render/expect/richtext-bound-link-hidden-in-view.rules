@@ -19,3 +19,19 @@ row 4 title Another one
 links_out Getting started (new)
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"bold":false,"italic":true},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
+
+# The link is a *link* now, not prose (ticket #77). Recorded with its
+# target, which is the assertion that matters here: the ref was
+# extracted from the buffer line -- ids and all -- and only then mapped
+# into drawn columns through `BodyDisplay.visible_col`. Extracting from
+# the already-stripped visible line would have produced an *unbound*
+# ref, which resolves by title, which is exactly the fall-back #57
+# refused to add. This row is what would notice that shortcut being
+# taken: `links_out` above says the app parsed a bound link, and this
+# says the thing it drew is the same link.
+#
+# The golden carries the other half, which no rule can: the run is
+# underlined rather than recoloured, so every swatch the user applied in
+# this note -- the red `Bold`, the purple `italic`, the blue `beside` --
+# is still exactly the colour they chose.
+body_links Getting started
