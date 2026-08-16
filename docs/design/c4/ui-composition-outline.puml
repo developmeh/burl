@@ -1,0 +1,30 @@
+@startuml ui-composition-outline
+!include <C4/C4_Container>
+
+title Outline — the UI composition kit (separate future project, not started)
+
+Person(owner, "Owner", "Requests a feature in words")
+System_Ext(agent, "Composing assistant", "Turns a feature request into a UI spec + action wiring")
+
+System_Boundary(kit, "UI composition kit") {
+  Container(spec, "UI spec", "data, not code", "Declarative description of panes, widgets, bindings. The thing an assistant can write and a human can diff.")
+  Container(engine, "Composition engine", "Crystal", "Instantiates widget-kit state from a spec; owns layout recompute and the update/draw split burl already enforces.")
+  Container(actions, "Action table", "named zero-argument verbs", "Lifted from burl's build_actions pattern: keys, menus, scripts and agents all dispatch through one table, so wiring a behaviour and making it testable are the same act.")
+  Container(adapter, "Renderer adapter", "raylib today", "The only layer allowed to name a renderer type. Widgets stay logic-only, callers own drawing - the raylib-widgets contract, kept.")
+  Container(harness, "Verification harness", "scripted actions + golden renders + xdotool pass", "Ported from burl: scripts dispatch through the action table; anything input-facing additionally needs the real-pipeline pass.")
+}
+
+System_Ext(widgets, "raylib-widgets", "Already exists, zero-dep. The kit's widget vocabulary.")
+System_Ext(burl, "burl", "First consumer and testbed; its app shell is the hand-written version of what the engine would generate.")
+
+Rel(owner, agent, "Asks for a feature")
+Rel(agent, spec, "Writes / edits")
+Rel(engine, spec, "Reads")
+Rel(engine, widgets, "Instantiates and drives")
+Rel(engine, actions, "Registers verbs in")
+Rel(engine, adapter, "Draws through")
+Rel(harness, actions, "Replays scripts against")
+Rel(burl, kit, "Adopts incrementally", "future")
+
+SHOW_LEGEND()
+@enduml

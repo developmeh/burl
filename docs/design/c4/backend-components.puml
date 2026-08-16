@@ -1,0 +1,53 @@
+@startuml backend-components
+!include <C4/C4_Component>
+
+title Component view — the five contexts inside burl-backend (plus the one seam that crosses into ui)
+
+Container_Boundary(backend, "burl-backend") {
+
+  Boundary(container_ctx, "Container context", "the polyglot file, not the notes in it") {
+    Component(database, "Database", "database.cr", "open/save/compact!/publish_copy_to, flock, wal_autocheckpoint=0. The byte-level half is container; the export methods and migrate call are domain reaching in.")
+    Component(zip, "ZipWriter", "zip_writer.cr", "Minimal ZIP writer for the lean tail. Pure: digest/crc32 only.")
+    Component(migrate, "Migrate", "migrate.cr", "Forward-only, keyed on user_version, structurally guarded.")
+  }
+
+  Boundary(domain_ctx, "Notes domain") {
+    Component(notes, "Notes / Note / Blocks", "notes.cr, blocks.cr", "The tree, bodies materialised from blocks by trigger, links derived from body text.")
+    Component(attach, "Attachments", "attachments.cr", "sqlar-backed, note-owned blobs.")
+    Component(export, "HtmlExport / SqlExport", "html_export.cr, sql_export.cr", "Exporters over the domain.")
+  }
+
+  Boundary(sync_ctx, "Sync substrate", "decided, half-built; merge resolver pending") {
+    Component(merkle, "Merkle / MerkleDiff", "merkle.cr", "Content-addressed change tracking. Hashes live only on the save path by design.")
+    Component(sortkey, "SortKey", "sort_key.cr", "Fractional index; sibling and block order converge by it. Pure: digest/sha256 only.")
+    Component(device, "DeviceId", "device_id.cr", "UUIDv7 identity. Pure: uuid only.")
+  }
+
+  Boundary(text_ctx, "Text formats", "pure scanners and rules") {
+    Component(wiki, "WikiLinks", "wiki_links.cr", "The one implementation of the [[link]] rule. Zero requires.")
+    Component(richspans, "RichSpans", "rich_spans.cr", "Deliberate shadow of ui RichText.shift insertion rule; spec-held (rich_spans_spec.cr).")
+  }
+
+  Boundary(mcp_ctx, "Assistant protocol") {
+    Component(mcp_proto, "MCP::Protocol / Server", "mcp/protocol.cr, mcp/server.cr", "Generic newline JSON-RPC: discover probe, two error channels, framing made structural. Pure: json only.")
+    Component(mcp_tools, "MCP::Tools", "mcp/tools.cr", "The burl adapter: thin wrappers over Notes/Database.")
+  }
+}
+
+Container_Boundary(ui, "burl-ui (the other half of one seam)") {
+  Component(richtext, "RichText", "rich_text.cr", "Owns the span format and the full shift/apply/diff rules. Raylib-free.")
+}
+
+Rel(database, zip, "Writes the tail with")
+Rel(database, migrate, "Runs on open")
+Rel(database, notes, "Constructs and exposes")
+Rel(notes, wiki, "Derives links rows from")
+Rel(notes, sortkey, "Orders siblings and blocks with")
+Rel(notes, merkle, "Touches on every mutation")
+Rel(notes, richspans, "Shifts spans through on id injection")
+Rel(mcp_tools, notes, "Wraps")
+Rel(mcp_proto, mcp_tools, "Dispatches to")
+Rel_U(richspans, richtext, "Must match the boundary rule of", "spec-held, no code shared")
+
+SHOW_LEGEND()
+@enduml

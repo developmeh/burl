@@ -1,3 +1,22 @@
+# Handoff — 2026-08-15 (bounded contexts, docs only)
+
+The repo's bounded contexts are now drawn:
+[`docs/design/0004-bounded-contexts.md`](docs/design/0004-bounded-contexts.md)
+plus four C4-PlantUML diagrams under `docs/design/c4/` (render with
+`nix run nixpkgs#plantuml -- -tsvg docs/design/c4/*.puml` — verified, the
+bundled C4 stdlib, no network includes). **Nothing was extracted or
+moved**; the doc's stance is boundaries-documented-until-a-second-consumer
+-exists, and it names the trigger for each seam worth cutting (the
+container/domain split inside `database.cr`, the spec-held
+`RichSpans`/`RichText` duplication). It also holds the outline for the
+separate future UI-composition project — the spec-driven layer over
+`raylib-widgets` and the `build_actions` verb table — which lives there
+as C4 diagrams until it earns a repo. Purity claims in its inventory
+table were verified against `require` lines this session, not inherited
+from comments.
+
+---
+
 # Handoff — 2026-08-15 (wave 3: blocks)
 
 ## A block is a line, and that is what made part 3 affordable
