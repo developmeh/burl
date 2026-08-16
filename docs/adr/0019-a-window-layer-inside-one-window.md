@@ -2,7 +2,43 @@
 
 ## Status
 
-Proposed — 2026-08-16.
+**Rejected — 2026-08-16**, the same day it was proposed, and never built.
+Kept because the two findings below outlast the decision, and because the
+reason it was rejected is worth more than the design was.
+
+**What replaced it: the OS opens the file.** An attachment referenced in
+a note body is a clickable link; clicking it hands the file to the
+system's default handler, and an image additionally gets an optional
+inline thumbnail. There is no viewer window, so there is no window layer,
+no z-order, no focus, and no footer window list. #88, #89 and #90 are
+closed won't-fix; #87 keeps the thumbnail half.
+
+**The decisive fact is that burl already does this.**
+`App#open_attachment` (`ui/src/burl_ui/app_attachments.cr:501`) has been
+handing attachments to `xdg-open` since attachments landed — extracting a
+`sqlar` or chunked blob to a temp file first, and launching a `shortcut`
+directly from its own path so the user can edit the real file in place
+rather than a detached copy. So the mechanism this feature needs is built,
+documented, and has a stated platform position ("Linux only, stated rather
+than detected").
+
+That turns this ADR's premise inside out. It opened by treating "several
+viewers open at once" as a requirement and asked what burl must grow to
+satisfy it. The better question was whether burl should be the thing
+showing the image at all — and it should not. An image viewer is a solved
+problem on every desktop, the user already has one they prefer, and
+theirs supports panning, zooming, rotating and printing that burl would
+have spent this whole ADR not implementing.
+
+What burl keeps is what only burl can do: **the link, the storage, and
+the optional inline placement.**
+
+The one thing genuinely lost is that an external viewer cannot show an
+image *beside* the note the way an in-app panel could. Accepted: a
+window that cannot be moved or resized (this ADR's own v1) was a weak
+version of that anyway, and the OS's window manager does it properly.
+
+The rest of this document is left as written.
 
 ## Context
 
