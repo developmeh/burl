@@ -1,3 +1,15 @@
 # Create then undo returns to the original six rows — the multi-level
 # undo design 0003 calls non-negotiable, checked end to end.
 rows 6
+
+# The `escape` between the create and the undo is ticket #24: a create
+# now opens the new row's title field, and Rename mode binds no undo, so
+# the field is dismissed first — as a user would have to. `mode Tree`
+# pins that the dismissal happened, which also makes this the frame that
+# would notice `escape` ceasing to leave Rename mode.
+#
+# Escape *cancels* the rename, so the note keeps the default title it
+# was created with, and the undo that follows pops the create rather
+# than a rename: `rename_selected` pushes no edit when the title has not
+# changed, which is what keeps the undo stack one deep here.
+mode Tree

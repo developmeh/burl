@@ -29,10 +29,33 @@ collapse-after-expand	expand-all,left
 descend-into-child	right,right
 
 # D3 tree editing.
+#
+# `sibling-created` is where ticket #24 is photographed and asserted: a
+# created note opens in its own title field, whole title selected, so
+# the first thing typed replaces "New note". It is the *only* one of the
+# five create-driving scenarios left ending in that state.
+#
+# The other four -- `edit-undone`, `new-database-created`,
+# `footer-writing`, `empty-state-first-note` -- gained an `escape` after
+# their create, and that is a deliberate choice rather than a way to
+# keep old goldens. Each of them is about something else (undo, a new
+# database, the footer's writing chip, the empty state getting its first
+# row), and #24 put a text field over the row every one of them is
+# looking at. Dismissing it keeps each scenario a picture of its own
+# subject, and stops one behaviour change from quietly becoming an
+# assertion in five unrelated frames. `escape` cancels the rename and
+# leaves the note called "New note", which is what those four already
+# expected.
+#
+# `edit-undone`'s escape is load-bearing beyond the picture: it drives
+# `undo` straight from the action table, and undoing a create while a
+# rename field is open over that very row is a state the keyboard cannot
+# reach (Rename mode binds no undo). Scripting it anyway would be
+# testing a state no user can produce.
 sibling-created	expand-all,down,create-sibling
 row-deleted	expand-all,down,delete
 indented	expand-all,down,down,indent
-edit-undone	expand-all,down,create-sibling,undo
+edit-undone	expand-all,down,create-sibling,escape,undo
 renaming	expand-all,down,rename
 
 # D4 body editor — the second pane, reachable only via edit-body.
@@ -458,7 +481,7 @@ new-database-browser	new-database
 # empty-state screen's own item, not this one, so this scenario makes
 # the first note itself and proves the new database is *writable* into
 # the bargain.
-new-database-created	new-database,browse-confirm,create-sibling
+new-database-created	new-database,browse-confirm,create-sibling,escape
 
 # Export SQL, end to end, for the same reason: this renders as an
 # ordinary collapsed tree, and that *is* the assertion -- a write that
@@ -631,7 +654,7 @@ richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:
 # indicator, so whichever of the two the buffer swap hands the
 # screenshot, the state photographed is the one this scenario is named
 # for.
-footer-writing	expand-all,down,create-sibling,wait:5	2
+footer-writing	expand-all,down,create-sibling,escape,wait:5	2
 
 # CONTEXT column (this item) -- the third pane, and specifically the one
 # section of it with a real query behind it.
@@ -712,7 +735,7 @@ empty-state	new-empty-database
 # root note), and this is the frame that proves the screen it leaves
 # behind is the ordinary outline rather than a tree with a placeholder
 # still drawn over it.
-empty-state-first-note	new-empty-database,create-sibling
+empty-state-first-note	new-empty-database,create-sibling,escape
 
 # Find-as-you-type (this item). `find` is the same named action Ctrl-K
 # dispatches to, and `type:` is the very same `App#type_char` the real

@@ -309,9 +309,16 @@ module Burl
       # `MAX_RECENT_PATHS` on read as well as on write: `#update_file_menu`
       # *raises* on an entry naming an action `@actions` does not have,
       # and `build_actions` registers exactly `MAX_RECENT_PATHS` of these.
+      # Labelled from the whole list at once rather than path by path
+      # (ticket #22): two remembered databases both called `notes.burl`
+      # drew two identical rows, and telling them apart needs to know
+      # what the *other* rows are called. `Settings.recent_labels`
+      # returns one label per path in order, so the index a row carries
+      # is still its index in `existing_recent_paths`.
       private def recent_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
-        @settings.existing_recent_paths.map_with_index do |path, i|
-          RaylibWidgets::PopupMenu::Entry.new(Settings.recent_label(path), "open-recent:#{i}")
+        paths = @settings.existing_recent_paths
+        Settings.recent_labels(paths).map_with_index do |label, i|
+          RaylibWidgets::PopupMenu::Entry.new(label, "open-recent:#{i}")
         end
       end
 

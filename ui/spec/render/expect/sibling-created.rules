@@ -3,6 +3,34 @@
 rows 7
 selected 2
 
+# ...and the new row opens in its title field with the whole title
+# selected (ticket #24). The complaint was that a create left a row
+# called "New note" for the user to then go and rename, which is a
+# second gesture for something that was never optional -- nobody wants a
+# note called "New note".
+#
+# Three assertions rather than a re-recorded picture, which is the whole
+# reason this scenario is the one left in Rename mode. The manifest
+# already exported all three before #24 existed:
+#
+#   `mode Rename`         the field is open at all;
+#   `rename_text`         it is seeded with the *new note's* title, not
+#                         the title of the row that was selected when
+#                         Enter was pressed -- the create selects the
+#                         new row first, and getting that order wrong
+#                         would open a field full of "Getting started"
+#                         over the right row and look almost correct;
+#   `rename_select_all`   the first character replaces rather than
+#                         appends, which is the half that makes this one
+#                         gesture instead of "create, then clear it
+#                         yourself".
+#
+# The golden shows the field drawn over row 2. `rendered_as text_box`
+# is what the global rules already check that band against.
+mode Rename
+rename_text New note
+rename_select_all true
+
 # A tree edit leaves the tail autosaver dirty, so the footer counts down
 # to the write instead of reporting a time. Five seconds is
 # `@tail_autosaver`'s idle window (app.cr), rounded up: scripted steps

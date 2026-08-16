@@ -351,6 +351,83 @@ describe Burl::UI::Settings do
     long.each_char { |c| c.ord.should be < 128 }
   end
 
+  # Ticket #22. These are the assertions the render harness structurally
+  # cannot make: it runs in a fresh `mktemp` directory every time, so a
+  # golden of a menu row carrying a parent directory would name a
+  # different directory on every recording. The behaviour is pure string
+  # work over a list, so it belongs here rather than in a picture.
+  describe ".recent_labels" do
+    it "leaves a list with no collisions exactly as .recent_label would" do
+      paths = ["/home/someone/work/notes.burl", "/home/someone/personal/journal.burl"]
+      Burl::UI::Settings.recent_labels(paths).should eq(["notes.burl", "journal.burl"])
+      # The stated contract, and the reason the harness is unaffected:
+      # an uncontested path gets the single-path answer, unchanged.
+      paths.each_with_index do |path, i|
+        Burl::UI::Settings.recent_labels(paths)[i]
+          .should eq(Burl::UI::Settings.recent_label(path))
+      end
+    end
+
+    it "adds one directory when two file names collide" do
+      # Short directory names on purpose: `RECENT_LABEL_MAX_CHARS` is 18
+      # and `personal/notes.burl` is 19, so a longer pair would be
+      # asserting the truncation rule rather than the disambiguation
+      # one. The truncated case has its own example below, and it is
+      # not a hypothetical -- a disambiguated label is longer than a
+      # bare file name by construction, so it meets the ceiling easily.
+      Burl::UI::Settings.recent_labels([
+        "/home/someone/work/notes.burl",
+        "/home/someone/play/notes.burl",
+      ]).should eq(["work/notes.burl", "play/notes.burl"])
+    end
+
+    it "deepens only the rows that are still ambiguous" do
+      # `q1` under two different years needs two components; `q2` is
+      # already unique at one and must not be dragged deeper with them.
+      # This is the case that separates "shortest distinguishing tail"
+      # from "expand the whole colliding group equally".
+      Burl::UI::Settings.recent_labels([
+        "/notes/2024/q1/notes.burl",
+        "/notes/2025/q1/notes.burl",
+        "/notes/2024/q2/notes.burl",
+      ]).should eq(["2024/q1/notes.burl", "2025/q1/notes.burl", "q2/notes.burl"])
+    end
+
+    it "does not disambiguate a path from itself" do
+      # Two entries for one file are one file, and no amount of extra
+      # path will ever tell them apart. Without the identical-group
+      # guard the loop deepens them until it runs out of components and
+      # labels one file with its whole path -- which is what the first
+      # version of this did, caught here.
+      Burl::UI::Settings.recent_labels([
+        "/home/someone/notes.burl",
+        "/home/someone/notes.burl",
+      ]).should eq(["notes.burl", "notes.burl"])
+    end
+
+    it "truncates a disambiguated label from the head, like any other" do
+      labels = Burl::UI::Settings.recent_labels([
+        "/a/an-extremely-long-directory-name/notes.burl",
+        "/b/another-quite-long-directory/notes.burl",
+      ])
+      max = Burl::UI::Settings::RECENT_LABEL_MAX_CHARS
+      labels.each do |label|
+        label.size.should be <= max
+        label.each_char { |c| c.ord.should be < 128 }
+      end
+      # The head is what survives, so the directory that does the
+      # disambiguating is the part still on screen -- which is the whole
+      # point of keeping the head rather than the tail here.
+      labels[0].should start_with("an-extremely")
+      labels[1].should start_with("another-quite")
+      labels[0].should_not eq(labels[1])
+    end
+
+    it "handles an empty list" do
+      Burl::UI::Settings.recent_labels([] of String).should be_empty
+    end
+  end
+
   it "BURL_UI_SETTINGS overrides the default path" do
     with_temp_path do |path|
       ENV["BURL_UI_SETTINGS"] = path

@@ -352,10 +352,90 @@ module Burl
       # rather than a real ellipsis -- `Fonts.load` rasterises raylib's
       # 95-glyph default set and nothing else, so a `…` would draw as
       # tofu (HANDOFF.md).
+      # Since ticket #22 this is the *uncontested* answer, and
+      # `.recent_labels` is what the menu actually calls -- a path whose
+      # file name nothing else in the list shares still gets exactly
+      # this, which is why the paragraphs above still describe the
+      # common case truthfully.
       def self.recent_label(path : String) : String
-        name = File.basename(path)
-        return name if name.size <= RECENT_LABEL_MAX_CHARS
-        "#{name[0, RECENT_LABEL_MAX_CHARS - 3]}..."
+        truncate_recent(File.basename(path))
+      end
+
+      # One label per path, disambiguated only where they collide
+      # (ticket #22).
+      #
+      # `~/work/notes.burl` and `~/personal/notes.burl` drew two rows
+      # both reading `notes.burl`, and the only way to tell them apart
+      # was to open one. They now read `work/notes.burl` and
+      # `personal/notes.burl`.
+      #
+      # **Only where they collide**, which is the constraint the ticket
+      # put on any fix rather than a nicety. The render harness runs in
+      # a fresh `mktemp` directory on every run, so a label carrying a
+      # parent directory unconditionally would be a different string in
+      # every recording and no golden of this menu could exist. Here the
+      # common case -- every remembered database named differently --
+      # produces the identical basename it always did, and only a
+      # genuine collision produces a path-dependent label. The harness
+      # never creates one.
+      #
+      # Deepened a component at a time until the group is distinct
+      # rather than jumping to the full path: `a/notes.burl` beside
+      # `b/notes.burl` needs one component, and three databases called
+      # `notes.burl` under `2024/q1`, `2024/q2` and `2025/q1` need two
+      # for some of them and one for others. Each row gets the shortest
+      # tail that tells it apart from the rows it is actually confusable
+      # with, so nobody reads more path than the ambiguity earned.
+      #
+      # Terminates on identical paths rather than looping: depth cannot
+      # pass the number of components a path has, and two entries that
+      # are the same file get the same label, which is the honest answer.
+      def self.recent_labels(paths : Array(String)) : Array(String)
+        segments = paths.map { |path| path.split('/').reject(&.empty?) }
+        depth = Array.new(paths.size, 1)
+        loop do
+          deepened = false
+          (0...paths.size).group_by { |i| recent_tail(segments[i], depth[i]) }
+            .each_value do |group|
+              next if group.size < 2
+              # A group of paths that are *identical* is not ambiguous,
+              # it is one file remembered twice, and no amount of extra
+              # path will ever separate them -- without this the loop
+              # deepens them to their full length and labels one file
+              # with its entire path for no benefit. Checked here rather
+              # than by deduplicating on the way in because this method
+              # is handed whatever the list holds and answers for it.
+              next if group.map { |i| segments[i] }.uniq!.size < 2
+              group.each do |i|
+                next if depth[i] >= segments[i].size
+                depth[i] += 1
+                deepened = true
+              end
+            end
+          break unless deepened
+        end
+        (0...paths.size).map { |i| truncate_recent(recent_tail(segments[i], depth[i])) }
+      end
+
+      # The last `depth` components of a split path, as one string.
+      private def self.recent_tail(segments : Array(String), depth : Int32) : String
+        segments.last(depth).join('/')
+      end
+
+      # Truncation keeps the *head*, and that is load-bearing in both
+      # directions. File names differ at the front
+      # (`notes-2025.burl`/`notes-2026.burl` is the pathological case,
+      # and is why this is a documented limit rather than a claim of
+      # being unambiguous), and since #22 a disambiguating directory sits
+      # at the front too -- so the half worth keeping is the same half in
+      # either case.
+      #
+      # ASCII "..." rather than a real ellipsis: `Fonts.load` rasterises
+      # raylib's 95-glyph default set and nothing else, so a `…` would
+      # draw as tofu (HANDOFF.md).
+      private def self.truncate_recent(label : String) : String
+        return label if label.size <= RECENT_LABEL_MAX_CHARS
+        "#{label[0, RECENT_LABEL_MAX_CHARS - 3]}..."
       end
 
       # Cycles rather than clamps: this is what the panel's keyboard/
