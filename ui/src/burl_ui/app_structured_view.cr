@@ -150,13 +150,23 @@ module Burl
       # markdown-side pre-split because a hard break is a layout
       # instruction -- a table cell containing one gets it for free, and
       # so would any future producer.
+      #
+      # `underline` is `strike`'s sibling and arrived with ticket #77:
+      # the same 1px rule, at the foot of the glyphs instead of through
+      # them. It exists because a richtext note's colours belong to the
+      # user, so "this is a link" could not be said in colour there
+      # without silently overruling a swatch somebody applied to those
+      # very characters -- and there is no rule for which of the two
+      # colour systems would win. An underline says it without spending
+      # any colour at all, so no such rule is needed.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : Burl::WikiLinks::Ref? = nil,
         x : Int32? = nil,
         box : SpanBox? = nil,
         bold : Bool = false,
         strike : Bool = false,
-        hard_break : Bool = false
+        hard_break : Bool = false,
+        underline : Bool = false
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -209,6 +219,16 @@ module Burl
             # is, not where body text's would be.
             if span.strike
               Raylib.draw_rectangle(placed.x, placed.y + span.size // 2,
+                span_width(span), 1, span.color)
+            end
+            # An underline (#77), the same rule at the foot of the
+            # glyphs. Clamped inside the row band so it can never be
+            # drawn into the row below: `span.size` can reach
+            # `ROW_HEIGHT` for a heading, and a rule a pixel past the
+            # band is the same class of escape the harness caught an
+            # oversized heading making.
+            if span.underline
+              Raylib.draw_rectangle(placed.x, placed.y + {span.size, ROW_HEIGHT - 2}.min,
                 span_width(span), 1, span.color)
             end
           end
@@ -379,12 +399,12 @@ module Burl
               # two blue runs measured separately and drawn a pixel
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,
-                bold: span.bold, strike: span.strike)
+                bold: span.bold, strike: span.strike, underline: span.underline)
               x += gap
               pending = false
             end
             current << StyledSpan.new(token, span.color, span.size, span.link,
-              bold: span.bold, strike: span.strike)
+              bold: span.bold, strike: span.strike, underline: span.underline)
             x += width
           end
         end
@@ -460,9 +480,11 @@ module Burl
           # `#wrap_rows` consumes those and none ever reaches here.
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
              last.color == span.color && last.size == span.size && last.link == span.link &&
-             last.bold == span.bold && last.strike == span.strike
+             last.bold == span.bold && last.strike == span.strike &&
+             last.underline == span.underline
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
-              x: last.x, box: last.box, bold: last.bold, strike: last.strike)
+              x: last.x, box: last.box, bold: last.bold, strike: last.strike,
+              underline: last.underline)
           else
             merged << span
           end

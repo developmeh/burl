@@ -1429,7 +1429,15 @@ module Burl
           # richtext body's colours come from `rich_spans`, and D7
           # colours no links in it.
           runs = if rich
-                   rich_segment_runs(wl).map { |(from, to, color)| {from, to, color, nil.as(Symbol?)} }
+                   # Rich runs used to carry no kind at all, on the
+                   # grounds that "a richtext body's colours come from
+                   # `rich_spans`, and D7 colours no links in it". The
+                   # first half is still true and is why the colour is
+                   # left alone below; the second was the bug (ticket
+                   # #77) -- a wikilink in a richtext note is in LINKS
+                   # OUT and follows with Ctrl+Enter, and this view was
+                   # the one place it was neither drawn nor recorded.
+                   rich_segment_link_runs(wl)
                  else
                    token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
                      {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain], kind.as(Symbol?)}
@@ -1460,10 +1468,27 @@ module Burl
                     at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
                     Burl::WikiLinks.on(@body_editor.line(wl.logical_row), at.col)
                   end
-            color = LINK_DANGLING if ref && dangling_link?(ref)
+            # Never in a richtext body (ticket #77): `LINK_DANGLING` is
+            # a colour, and this view has just decided it may not spend
+            # one -- overwriting a swatch the user applied would be
+            # exactly the overrule the underline exists to avoid. The
+            # cost is stated rather than hidden: a dangling link in a
+            # richtext note is not distinguished from a live one here,
+            # the same limit the read-only half carries.
+            color = LINK_DANGLING if ref && !rich && dangling_link?(ref)
             run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
             run_text = wl.text[from...to]
             draw_text(run_text, run_x, y, @settings.font_size, color)
+            # What says "link" in a richtext body instead of the colour
+            # the plain path uses: the same 1px rule the structural view
+            # draws under one (`#draw_structured`), in the run's own
+            # colour. `draw_rectangle` rather than `draw_line`, which
+            # HANDOFF records as rasterising differently between
+            # hardware GL and llvmpipe and would cost the goldens.
+            if rich && ref
+              Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
+                measure_text(run_text, @settings.font_size), 1, color)
+            end
             next unless ref
             @drawn_body_links << DrawnLink.new(
               target: ref.target, x: run_x, y: y,
