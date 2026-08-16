@@ -42,6 +42,25 @@ mkdir -p "$OUT_DIR"
 failed=0
 ran=0
 
+# The rules checker writes its own verdict -- `N rule(s) passed`, or a
+# `RULE FAIL:` line each -- and it has to run long before this script
+# knows what the scenario's headline says: the `ok` line quotes a pixel
+# count that only exists after the golden comparison, several steps
+# later. Left to inherit stdout it therefore lands *above* the name it
+# belongs to, i.e. under the previous scenario's, for passes as well as
+# failures. So its output is captured here and flushed once the headline
+# has been printed; every branch that reports a verdict calls this before
+# moving on. (Reading the misattributed version costs real time: it is
+# self-consistent, and `grep -A $name` hands you the next scenario's
+# rules.)
+rules_out=""
+flush_rules() {
+  if [ -n "$rules_out" ]; then
+    printf '%s\n' "$rules_out"
+    rules_out=""
+  fi
+}
+
 # Third column, optional: how many frames to draw before capturing
 # (BURL_UI_SCREENSHOT_FRAMES). Almost every scenario leaves the view
 # static, so the default is fine and the column is omitted -- it exists
@@ -52,6 +71,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # use spaces instead of a tab, which would otherwise silently produce a
   # scenario named "foo bar" with an empty script and a confusing failure.
   case "$name" in ''|'#'*) continue ;; esac
+  rules_out=""
   if [ -z "${script:-}" ]; then
     echo "FAIL $name: no script column (is the separator a real tab?)"
     failed=$((failed + 1))
@@ -130,9 +150,12 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
     # directory — 1MB per scenario of nothing anyone would look at.
     ppm="$(mktemp -d)/$name.ppm"
     magick "$actual" "$ppm"
-    if ! "$RENDER_RULES" "$manifest" "$ppm" \
-         "${EXPECT_DIR:-}/$name.rules"; then
+    # stderr too: a usage error or an unhandled exception from the
+    # checker is exactly the output that most needs to name its scenario.
+    if ! rules_out=$("$RENDER_RULES" "$manifest" "$ppm" \
+         "${EXPECT_DIR:-}/$name.rules" 2>&1); then
       echo "FAIL $name: region rules"
+      flush_rules
       scenario_failed=1
     fi
   fi
@@ -143,6 +166,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   colors=$(magick identify -format '%k' "$actual")
   if [ "$colors" -lt 2 ]; then
     echo "FAIL $name: rendered $colors unique colour(s) -- window opened but drew nothing"
+    flush_rules
     failed=$((failed + 1))
     continue
   fi
@@ -158,12 +182,14 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
     fi
     cp "$actual" "$golden"
     echo "WROTE $name ($(magick identify -format '%wx%h, %k colours' "$actual"))"
+    flush_rules
     continue
   fi
 
   if [ ! -f "$golden" ]; then
     echo "FAIL $name: no golden at $golden"
     echo "    run: nix run .#update-render-golden   (then review the image before committing)"
+    flush_rules
     failed=$((failed + 1))
     continue
   fi
@@ -180,6 +206,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
     echo "FAIL $name: could not compare against golden (differing geometry?)"
     echo "    golden: $(magick identify -format '%wx%h' "$golden" 2>&1)"
     echo "    actual: $(magick identify -format '%wx%h' "$actual" 2>&1)"
+    flush_rules
     failed=$((failed + 1))
     continue
   fi
@@ -196,6 +223,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
       -composite -threshold 0 -format '%@' info: 2>/dev/null)"
     echo "    PSNR:      $(magick compare -metric PSNR "$golden" "$actual" \
       null: 2>&1 >/dev/null)"
+    flush_rules
     scenario_failed=1
   fi
 
@@ -205,6 +233,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   fi
 
   echo "ok   $name ($diff_pixels pixel(s) differ)"
+  flush_rules
 done < "$SCENARIOS"
 
 if [ "$ran" -eq 0 ]; then
