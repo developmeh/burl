@@ -9,3 +9,9 @@ selected 4
 mode EditBody
 row 4 title Another one
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+# The selection this scenario applied bold to is now visible (ticket
+# #82), which is why this golden moved. Two bands because the styled
+# line is one logical line the pane wraps into two -- and the first of
+# them stops at the end of what row 0 draws rather than gaining a
+# newline's worth of band, because there is no newline there.
+body_selection 2

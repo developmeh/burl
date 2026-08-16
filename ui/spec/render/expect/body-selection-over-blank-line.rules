@@ -1,0 +1,14 @@
+# Ticket #82: the blank line in the middle of a selection still gets a
+# band. Three rows, three bands -- and the middle one is a selected
+# newline with no glyphs under it, drawn one space wide so the
+# selection reads as continuous rather than as two pieces with a hole
+# between them.
+mode EditBody
+body_text alpha\n\nbetaStart here.
+body_selection 3
+body_selection_covers 410 14
+# The middle band is four pixels wide at the pane's left edge, which is
+# the whole point of asserting it: a band measured from the drawn text
+# alone would be zero and nothing would be visible here.
+body_selection_covers 401 36
+body_selection_covers 410 58

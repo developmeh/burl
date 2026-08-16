@@ -31,5 +31,14 @@ selected 4
 mode EditBody
 format richtext
 row 4 title Another one
+# The selection is visible now (ticket #82), which is why this golden
+# moved -- and this is the frame that proves the band goes through the
+# same display mapping the caret does. The 34 hidden characters of the
+# id are inside the selected range and occupy no pixels, so a band
+# drawn from buffer columns would run a third of a row past where the
+# drag stopped. Two bands, and the second ends after `italic,`.
+body_selection 2
+body_selection_covers 410 36
+body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":70,"bold":true,"italic":false},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

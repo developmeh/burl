@@ -2,6 +2,7 @@ require "raylib-cr"
 require "./app"
 require "./body_display"
 require "./body_memo"
+require "./body_selection"
 require "./body_tokens"
 
 module Burl
@@ -181,6 +182,28 @@ module Burl
       # hand, so that `Raylib.set_mouse_cursor` is called on the frames
       # the answer *changes* rather than sixty times a second.
       @body_link_cursor = false
+
+      # --- ticket #82: the selection band ------------------------------
+      #
+      # One filled rectangle of a selection, as it was actually drawn.
+      # The same record-what-you-drew contract `DrawnLink` above and
+      # `DrawnRow` (app_draw.cr) keep, and needed for the same reason
+      # they are: a band is geometry the draw loop derives, and the
+      # render harness has no other way to ask whether the rectangle it
+      # can see is the rectangle burl meant.
+      #
+      # It is deliberately *several* records per selection rather than
+      # one. A selection that crosses a soft wrap is not one rectangle,
+      # and the count is the assertion worth making about it -- a
+      # scenario that says "two bands" is saying the wrap was handled,
+      # which no golden can state and which a single bounding box would
+      # actively hide.
+      record DrawnBand, x : Int32, y : Int32, w : Int32, h : Int32
+
+      # Every selection band the body pane drew this frame, in draw
+      # order. Declared here with a default on the same standing
+      # precedent `@drawn_body_links` above sets.
+      @drawn_body_selection = [] of DrawnBand
 
       # --- the frame budget (tickets #33, #34) ------------------------
       #
@@ -1196,6 +1219,7 @@ module Burl
         # the previous frame's links behind no more than a drawn frame
         # does.
         @drawn_body_links.clear
+        @drawn_body_selection.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
         # on the edit mode is what made it a pane nobody could find. The
@@ -1264,6 +1288,31 @@ module Burl
         # one happens to be last in the list would yank the view around
         # every time Ctrl+D found a match further down.
         caret_rows = @body_editor.cursors.map { |c| layout.visual_index_of(display_pos(c.cursor), wrapped) || 0 }
+        # Every caret's selection, in the coordinate system the rows
+        # below are measured in (ticket #82).
+        #
+        # `#selection_ranges`, not `#selection_range`: since ticket #63
+        # each caret carries its own anchor, so a Ctrl+D that found four
+        # occurrences has four selections and drawing only the primary's
+        # would show one of the four things about to be replaced. It is
+        # the plural accessor `TextEditor` has always had for exactly
+        # this reader ("what a renderer highlighting selections needs",
+        # where `#selection_range` answers "what would Copy copy").
+        #
+        # Mapped through `#display_pos` once here rather than per row:
+        # it is a per-line scan of the hidden runs, and a body with a
+        # selection redraws sixty times a second like every other one.
+        # Only in `EditBody` -- the structural views draw no caret, and a
+        # band with no caret in it is a highlight nothing explains.
+        selections = if @mode == Mode::EditBody
+                       @body_editor.selection_ranges.map { |(a, b)| {display_pos(a), display_pos(b)} }
+                     else
+                       [] of {RaylibWidgets::TextEditor::Pos, RaylibWidgets::TextEditor::Pos}
+                     end
+        # One space's worth of band for a selected newline. A measured
+        # glyph rather than a constant, so it tracks the font size the
+        # same way every other horizontal number in this pane does.
+        eol_width = selections.empty? ? 0 : measure_text(" ", @settings.font_size)
         # A richtext note's colours come from its spans, not from
         # markdown tokens, so the whole tokenizer pass is skipped rather
         # than run and discarded -- and, more to the point, a stray `*`
@@ -1295,6 +1344,45 @@ module Burl
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          # The selection, under the caret and under the text (ticket
+          # #82). First in the row, so it is a background and not a
+          # coat of paint over the glyphs it is supposed to be behind --
+          # the same order `#draw_rows` fills a tree row's band in, and
+          # `HIGHLIGHT` for the same reason: this app already spells
+          # "selected" in exactly one colour, on four other surfaces,
+          # and the body pane was the one that spelt it in nothing.
+          #
+          # Every caret's band, and one rectangle per *visual* row: a
+          # selection that crosses a soft wrap is drawn as the several
+          # rectangles it actually is, because the row loop is already
+          # the only place that knows where those rows are.
+          #
+          # Which columns is `BodySelection.band`'s, next door, and it is
+          # a separate raylib-free module for the reason its own header
+          # gives: the whole risk in a band is off-by-one, and there it
+          # is asserted directly by `ui/spec/body_selection_spec.cr`
+          # rather than only by a photograph.
+          unless selections.empty?
+            last_segment = wrapped[i + 1]?.try(&.logical_row) != wl.logical_row
+            selections.each do |(from, to)|
+              next unless band = BodySelection.band(wl, from, to, last_segment)
+              band_from, band_to, band_eol = band
+              # Both edges measured as a *prefix* of the drawn row,
+              # never as the width of the slice between them. The caret
+              # one line down is placed by measuring the identical
+              # prefix, so a band edge and a caret standing on the same
+              # column land on the same pixel by construction --
+              # `#measure_text` adds inter-character spacing, so
+              # `measure(prefix) + measure(slice)` is a different and
+              # slightly wrong number.
+              band_x = @body_pane_x + measure_text(wl.text[0, band_from], @settings.font_size)
+              band_end = @body_pane_x + measure_text(wl.text[0, band_to], @settings.font_size)
+              band_end += eol_width if band_eol
+              Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
+              @drawn_body_selection << DrawnBand.new(
+                x: band_x, y: y - 2, w: band_end - band_x, h: ROW_HEIGHT)
+            end
+          end
           if @mode == Mode::EditBody
             # One caret per cursor, each measured against the actual
             # glyphs raylib is about to draw on the next line -- same

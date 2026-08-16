@@ -328,6 +328,51 @@ body-two-carets	expand-all,edit-body,type:alpha beta,add-cursor:430:12
 # this renders one X instead of two.
 body-two-carets-typed	expand-all,edit-body,type:alpha beta,add-cursor:430:12,type:X
 
+# The selection band (ticket #82). Until this landed the body pane's
+# entire output for a cursor was one 2px caret: you could select text,
+# act on it, and never see what you had -- the only surface in burl
+# where a selection could not be seen, while the tree, find, the file
+# browser and the link picker all filled a `HIGHLIGHT` rectangle.
+#
+# `"select:x1:y1:x2:y2"` is the drag a real press-and-hold makes, two
+# calls to the same `App#position_body_cursor` (see `#run_script`), so
+# the band drawn here is the band a mouse produces.
+#
+# Both coordinates are on the first wrapped row (y 8-30), a few
+# characters apart, so this is the simple case: one selection, one
+# visual row, one rectangle. `body_selection 1` is what says so, and
+# `body_selection_covers` is what says the rectangle landed on the
+# characters that were dragged over rather than merely somewhere in the
+# pane.
+body-selection-in-line	expand-all,edit-body,type:alpha beta gamma,select:415:12:465:12
+
+# ...and the case that is the actual work: a selection whose two ends
+# are on different sides of a **soft wrap**. The display grid maps
+# buffer positions to visual rows, and a band spanning a wrap is
+# several rectangles rather than one -- a single rectangle from the
+# first position to the last would cover text nobody selected on both
+# rows and look entirely plausible while doing it.
+#
+# The same long line `body-wrapped-at-fixed-columns` uses, wrapped here
+# by the window rather than by a fixed column count, with the drag
+# starting on row 0 and ending on row 1. `body_selection 2` is the
+# whole assertion: one band per visual row, which is what the row loop
+# produces and what a buffer-column rectangle cannot.
+body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps over the lazy dog and then keeps going,select:430:12:460:34
+
+# ...and the third row of a selection band, which is a blank line: a
+# selected newline has no glyphs to sit under, so a band measured from
+# the text alone is zero pixels wide and an empty line in the middle of
+# a selection reads as a hole in it. One space's width says the line is
+# included, the way every editor draws it.
+#
+# Pasted rather than typed, for the reason `markdown-table` gives:
+# `"type:"` has no way to enter a newline, so a multi-line body is
+# otherwise unreachable from a script. The drag runs from the first row
+# to the third, so the middle row's band is the whole of what this
+# adds -- three bands, and the middle one is the newline.
+body-selection-over-blank-line	expand-all,edit-body,clipboard:alpha\n\nbeta,paste,select:400:12:440:56
+
 # Markdown source highlighting: the whole heading line in the heading
 # colour. Deliberately the *raw source* being edited, markers and all,
 # not a rendered view.
