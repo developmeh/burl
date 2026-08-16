@@ -500,12 +500,26 @@ module Burl
       # or externally-edited `[[Title::id]]` still parses, because this
       # is a rule about a caret and not about a body.
       #
-      # Multi-cursor is the stated gap: `TextEditor#move_to` collapses
-      # every cursor onto one (its own comment says so, and that is the
-      # right answer for a click), so enforcing this on a secondary
-      # caret would silently destroy the other carets. With several
-      # cursors a link is ordinary text again, which is the same
-      # latitude `Ctrl+D` already takes.
+      # **Multi-cursor is no longer an exception** (ticket #63). It was
+      # one, and the reason was purely mechanical: the only way to put a
+      # caret somewhere was `TextEditor#move_to`, which collapses every
+      # cursor onto one -- the right answer for a click, and a disaster
+      # as a way to rescue one stray secondary caret, since it would
+      # delete the rest. So each of the three enforcement points below
+      # gave up whenever a second caret existed, and `Ctrl+D` or
+      # Ctrl+click could put a caret inside a link where the id is
+      # hidden, with typing there editing text nobody can see.
+      #
+      # That is narrow, and it was still the wrong shape: the paragraph
+      # above claims *no call site ever needs a caret position inside a
+      # hidden run*, and a containment argument with a known hole is not
+      # a containment argument. `TextEditor#move_each` (a shard change,
+      # since the gap was the shard's) rewrites every cursor where it
+      # stands without collapsing them, which is the missing verb; and
+      # `#select_next_occurrence`'s new block lets `Ctrl+D` refuse an
+      # occurrence rather than land a caret this file then has to
+      # rescue. Neither knows what a wiki link is -- both take positions
+      # and hand positions back, and the rule stays here.
 
       # The bound link that `pos` is strictly inside, or nil.
       #
@@ -540,8 +554,8 @@ module Burl
         RaylibWidgets::TextEditor::Pos.new(pos.row, col)
       end
 
-      # Put the caret back on a token boundary after a frame that moved
-      # it, having remembered where it started.
+      # Put every caret back on a token boundary after a frame that
+      # moved it, having remembered where each of them started.
       #
       # One call at the end of `#update_edit_body` rather than a guard
       # per motion: arrows, Home/End, a click, a drag, undo and redo all
@@ -551,24 +565,53 @@ module Burl
       # detection already leans on two lines further down, and for the
       # same reason (a dozen call sites, one fact).
       #
-      # `extending:` follows whatever selection state there already is,
-      # so a Shift+arrow that ran into a link extends the selection over
-      # the whole of it and a plain arrow does not start one.
-      private def snap_caret_out_of_link!(before : RaylibWidgets::TextEditor::Pos) : Nil
-        return unless @body_editor.cursors.size == 1
-        pos = @body_editor.cursor
-        return if pos == before
-        return unless ref = atomic_link_at(pos)
-        forward = if before.row != pos.row
-                    nil
-                  elsif before.col <= ref.start
-                    true
-                  elsif before.col >= ref.end_index
-                    false
-                  end
-        target = atomic_pos(pos, forward)
-        return if target == pos
-        @body_editor.move_to(target, extending: @body_editor.selecting?)
+      # Every caret, not just the primary (ticket #63): `#move_each`
+      # rewrites each cursor where it stands, so correcting a secondary
+      # caret no longer costs the others.
+      #
+      # Each cursor keeps its **own** anchor, which is why this goes
+      # through whole `CursorState`s rather than an `extending:` flag --
+      # there is no value of that flag meaning "each of you keep
+      # whatever anchor you already had". So a Shift+arrow that ran into
+      # a link still extends *that* caret's selection over the whole of
+      # it, a plain arrow still starts no selection, and a third caret
+      # quietly selecting something else is not disturbed by either. The
+      # dropped sticky column is `#move_to`'s old behaviour kept
+      # deliberately: the snap is a correction, and a Down after it
+      # should aim from where the caret actually is.
+      #
+      # `before` is positionally aligned with the cursor list, which
+      # holds for every motion -- `#move_each` is a map, so it preserves
+      # order and count -- and can only be short where the frame *added*
+      # a caret, which is `Ctrl+D` and Ctrl+click. Those have no
+      # recorded origin and so leave by the nearer edge; that degrades
+      # the direction a caret leaves by, never whether it leaves.
+      #
+      # Nothing is written back when nothing needs moving, which is not
+      # an optimisation but a correctness point: `#move_each` clears
+      # `TextEditor`'s coalescing marker, and calling it every frame
+      # would give a held key one undo step per character.
+      private def snap_caret_out_of_link!(before : Array(RaylibWidgets::TextEditor::Pos)) : Nil
+        cursors = @body_editor.cursors
+        snapped = cursors.map_with_index do |state, i|
+          was = before[i]?
+          pos = state.cursor
+          next state if was == pos
+          next state unless ref = atomic_link_at(pos)
+          forward = if was.nil? || was.row != pos.row
+                      nil
+                    elsif was.col <= ref.start
+                      true
+                    elsif was.col >= ref.end_index
+                      false
+                    end
+          target = atomic_pos(pos, forward)
+          next state if target == pos
+          RaylibWidgets::TextEditor::CursorState.new(target, state.anchor)
+        end
+        return if snapped == cursors
+        i = -1
+        @body_editor.move_each { |_| i += 1; snapped[i] }
       end
 
       # Backspace behind a bound link, or Delete in front of one, takes
@@ -580,21 +623,44 @@ module Burl
       # `delete_backward`s would be 52 presses of Ctrl+Z to put back
       # something the user removed with one press of Backspace.
       #
-      # Returns whether it consumed the keystroke.
-      private def delete_link_token?(backward : Bool) : Bool
-        return false unless @body_editor.cursors.size == 1
-        return false if @body_editor.selecting?
-        pos = @body_editor.cursor
-        line = @body_editor.line(pos.row)
-        return false unless line.includes?(Burl::WikiLinks::OPEN)
-        ref = Burl::WikiLinks.extract(line).find do |r|
-          r.bound? && (backward ? r.end_index == pos.col : r.start == pos.col)
+      # This only does the *selecting*, and the ordinary delete follows
+      # it -- it used to do both and answer "I consumed the keystroke",
+      # which worked precisely because there was only ever one caret to
+      # consume it for. With several, one caret can be behind a link
+      # while another sits in plain text, and swallowing the key would
+      # have starved the second one while letting it through would have
+      # eaten one character of the link. Selecting first and then
+      # deleting normally gets both right in one edit, because a delete
+      # over a selection already removes it whole: `delete_backward` at
+      # a selecting cursor takes the selection, and at a bare one takes
+      # its character, in the same sweep and the same undo step.
+      #
+      # A cursor that is *already* selecting is left alone, so Backspace
+      # over a selection that happens to end at a link still deletes
+      # what the user selected.
+      private def select_link_tokens!(backward : Bool) : Nil
+        cursors = @body_editor.cursors
+        # The cheap gate first, so the common Backspace pays a
+        # substring check per caret and nothing else.
+        return unless cursors.any? do |c|
+                        c.anchor.nil? && @body_editor.line(c.cursor.row).includes?(Burl::WikiLinks::OPEN)
+                      end
+        selected = cursors.map do |state|
+          pos = state.cursor
+          next state unless state.anchor.nil?
+          line = @body_editor.line(pos.row)
+          next state unless line.includes?(Burl::WikiLinks::OPEN)
+          ref = Burl::WikiLinks.extract(line).find do |r|
+            r.bound? && (backward ? r.end_index == pos.col : r.start == pos.col)
+          end
+          next state unless ref
+          RaylibWidgets::TextEditor::CursorState.new(
+            RaylibWidgets::TextEditor::Pos.new(pos.row, ref.end_index),
+            RaylibWidgets::TextEditor::Pos.new(pos.row, ref.start))
         end
-        return false unless ref
-        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(pos.row, ref.start))
-        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(pos.row, ref.end_index), extending: true)
-        @body_editor.delete_selection
-        true
+        return if selected == cursors
+        i = -1
+        @body_editor.move_each { |_| i += 1; selected[i] }
       end
 
       # One typed character arriving somewhere -- the single place that
@@ -697,10 +763,11 @@ module Burl
         end
 
         text_before = body_text
-        # Where the caret started the frame, for `#snap_caret_out_of_link!`
-        # at the bottom -- one compare covering every way the caret can
-        # move below, arrows and clicks and undo alike.
-        caret_before = @body_editor.cursor
+        # Where each caret started the frame, for
+        # `#snap_caret_out_of_link!` at the bottom -- one compare
+        # covering every way a caret can move below, arrows and clicks
+        # and undo alike.
+        caret_before = @body_editor.cursors.map(&.cursor)
         extending = @shift_down.call
         # Alt+Left is "go back through followed links" everywhere, not
         # only in the tree (D7, ticket #1) -- following a link from the
@@ -754,15 +821,18 @@ module Burl
         # opened it. Enter deliberately does not: a held Enter inserting
         # twenty-five blank lines a second is nobody's gesture, and
         # unlike a motion it is destructive to the note.
-        # ...and both go through `#delete_link_token?` first, which is
+        # ...and both go through `#select_link_tokens!` first, which is
         # where "Backspace deletes a bound link whole" lives (ticket
-        # #42). It answers false for every other keystroke, which is why
-        # this is two lines rather than a branch.
+        # #42). It selects the token at every caret that has one and
+        # leaves every other caret alone, so the delete that follows is
+        # the ordinary one and needs no branch here.
         if key_repeated?(Raylib::KeyboardKey::Backspace)
-          @body_editor.delete_backward unless delete_link_token?(backward: true)
+          select_link_tokens!(backward: true)
+          @body_editor.delete_backward
         end
         if key_repeated?(Raylib::KeyboardKey::Delete)
-          @body_editor.delete_forward unless delete_link_token?(backward: false)
+          select_link_tokens!(backward: false)
+          @body_editor.delete_forward
         end
 
         # Click (or click-and-drag) to position the cursor. A press sets
@@ -827,7 +897,19 @@ module Burl
           elsif Raylib::KeyboardKey::D.pressed?
             # Sublime's Ctrl+D: select the word under the caret, then
             # add a caret at each further occurrence, one per press.
-            @body_editor.select_next_occurrence
+            #
+            # ...skipping any occurrence that would put an end of the
+            # new selection inside a bound link (ticket #63). Refused
+            # rather than snapped out afterwards, because a *selection*
+            # with one end in the hidden run has no honest place to be
+            # snapped to: an occurrence the caret cannot enter is not an
+            # occurrence, and the search simply moves on to the next one
+            # the way it already moves past an occurrence some caret
+            # already owns. A press that finds nothing left does
+            # nothing, which is what it already did.
+            @body_editor.select_next_occurrence do |from, to|
+              atomic_link_at(from).nil? && atomic_link_at(to).nil?
+            end
           elsif Raylib::KeyboardKey::S.pressed?
             # The one binding from `#update_tree`'s Ctrl block that also
             # belongs here, and the only one: Ctrl+O/Ctrl+N/Ctrl+Q all
@@ -1021,28 +1103,42 @@ module Burl
       # (left, right, click, typing) is column arithmetic that needs no
       # wrap at all and goes straight to the real buffer as before.
       #
-      # The shadow cursor is *left where it lands* and only re-synced
-      # when something else moved the real one, which is what preserves
-      # `TextEditor`'s sticky desired column across a run of Down
-      # presses: after this method writes back, the two agree, so the
-      # next Down finds no reason to reset it. (`#buffer_pos` and
-      # `#display_pos` round-trip exactly for every position a caret can
-      # hold -- `ui/spec/body_display_spec.cr` pins that, and the atomic
-      # rule below is what keeps a caret out of the one column where
-      # they would not.)
+      # The shadow editor is driven one real cursor at a time and the
+      # answer written straight back, so N carets are N trips through
+      # the same one-cursor motion rather than anything the shadow has
+      # to model. (`#buffer_pos` and `#display_pos` round-trip exactly
+      # for every position a caret can hold --
+      # `ui/spec/body_display_spec.cr` pins that, and the atomic rule
+      # above is what keeps a caret out of the one column where they
+      # would not.)
       #
-      # Returns false when there is nothing hidden (so the caller uses
-      # the plain path, unchanged) or when there are several cursors:
-      # `TextEditor#move_to` collapses them all onto one, and losing
-      # every extra caret to an arrow key would be a far worse bug than
-      # the one this is fixing.
+      # `TextEditor`'s sticky desired column rides on the **real**
+      # cursors, handed down into the shadow before the motion and
+      # collected back after it. It used to live in the shadow itself,
+      # kept by leaving its cursor where it landed -- which worked for
+      # exactly one caret and could not have worked for two, since one
+      # shadow cursor cannot hold two sticky columns. This also survives
+      # the shadow being rebuilt, which the memo does on every edit.
+      #
+      # Returns false only when there is nothing hidden, so the caller
+      # uses the plain path unchanged. It used to answer false for
+      # several cursors as well -- `TextEditor#move_to` collapsed them
+      # all onto one, and losing every extra caret to an arrow key would
+      # have been a worse bug than the one this fixes -- and ticket #63's
+      # `#move_each` is what removed the need to choose.
       private def body_move_visual(extending : Bool, & : RaylibWidgets::TextEditor -> Nil) : Bool
         d = display_editor
-        return false unless d && @body_editor.cursors.size == 1
-        want = display_pos(@body_editor.cursor)
-        d.move_to(want) unless d.cursor == want
-        yield d
-        @body_editor.move_to(buffer_pos(d.cursor), extending: extending)
+        return false unless d
+        @body_editor.move_each do |state|
+          from = display_pos(state.cursor)
+          d.move_each { |_| RaylibWidgets::TextEditor::CursorState.new(from, nil, state.desired_col) }
+          yield d
+          landed = d.cursors[0]
+          RaylibWidgets::TextEditor::CursorState.new(
+            buffer_pos(landed.cursor),
+            extending ? (state.anchor || state.cursor) : nil,
+            landed.desired_col)
+        end
         true
       end
 

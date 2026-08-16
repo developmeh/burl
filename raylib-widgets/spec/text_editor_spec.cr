@@ -619,6 +619,184 @@ describe RaylibWidgets::TextEditor do
         ed.select_next_occurrence
         ed.cursors.size.should eq(1)
       end
+
+      # An owner with a region a caret may not enter -- burl's bound
+      # wiki links, ticket #63 -- refuses the occurrences inside it and
+      # gets the next one that is reachable, rather than a caret it then
+      # has to rescue.
+      it "skips an occurrence the block refuses and takes the next one" do
+        ed = RaylibWidgets::TextEditor.new("foo <foo> foo")
+        ed.select_next_occurrence # selects "foo" at 0
+        ed.select_next_occurrence { |from, _to| from.col != 5 }
+        ed.cursors.size.should eq(2)
+        ed.cursors[1].anchor.should eq(Pos.new(0, 10))
+        ed.cursors[1].cursor.should eq(Pos.new(0, 13))
+      end
+
+      it "adds no cursor at all when every remaining occurrence is refused" do
+        ed = RaylibWidgets::TextEditor.new("foo <foo>")
+        ed.select_next_occurrence # selects "foo" at 0
+        ed.select_next_occurrence { |from, _to| from.col != 5 }
+        ed.cursors.size.should eq(1)
+        ed.cursor.should eq(Pos.new(0, 3))
+      end
+
+      # The wrap-around pass re-scans what the first pass already
+      # refused, so a block that says no to everything has to terminate
+      # rather than cycle -- the same property "every occurrence is
+      # already taken" needs, reached the other way.
+      it "terminates when the block refuses everything, wrap-around included" do
+        ed = RaylibWidgets::TextEditor.new("foo foo foo")
+        ed.move_to(Pos.new(0, 4))
+        ed.select_next_occurrence # selects the middle one
+        ed.select_next_occurrence { false }
+        ed.cursors.size.should eq(1)
+      end
+
+      it "hands the block the occurrence's whole span, not just its start" do
+        ed = RaylibWidgets::TextEditor.new("ab\nab")
+        ed.select_next_occurrence # selects "ab" at 0
+        seen = [] of {Pos, Pos}
+        ed.select_next_occurrence { |from, to| seen << {from, to}; true }
+        seen.should eq([{Pos.new(1, 0), Pos.new(1, 2)}])
+      end
+
+      it "is unchanged with no block: every occurrence is acceptable" do
+        ed = RaylibWidgets::TextEditor.new("foo <foo> foo")
+        ed.select_next_occurrence
+        ed.select_next_occurrence
+        ed.cursors[1].anchor.should eq(Pos.new(0, 5))
+      end
+    end
+
+    describe "move_each" do
+      # The whole point: `#move_to` collapses (which is right for a
+      # click), so an owner enforcing a rule about where a caret may
+      # rest could not enforce it at all once a second caret existed.
+      it "moves each cursor to its own destination and keeps them all" do
+        ed = RaylibWidgets::TextEditor.new("abcdef\nabcdef")
+        ed.move_to(Pos.new(0, 2))
+        ed.add_cursor_at(Pos.new(1, 4))
+        ed.move_each { |c| RaylibWidgets::TextEditor::CursorState.new(Pos.new(c.cursor.row, 0)) }
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 0), Pos.new(1, 0)])
+      end
+
+      it "leaves a cursor the block returns unchanged exactly where it was" do
+        ed = RaylibWidgets::TextEditor.new("abcdef\nabcdef")
+        ed.move_to(Pos.new(0, 2))
+        ed.add_cursor_at(Pos.new(1, 4))
+        ed.move_each { |c| c }
+        ed.cursors.map(&.cursor).should eq([Pos.new(0, 2), Pos.new(1, 4)])
+      end
+
+      # A single cursor is the case every pre-#63 caller has, and the
+      # one that must look identical to the `#move_to` it replaced.
+      it "moves a lone cursor the same as move_to does" do
+        a = RaylibWidgets::TextEditor.new("hello world")
+        b = RaylibWidgets::TextEditor.new("hello world")
+        a.move_to(Pos.new(0, 6))
+        b.move_each { |_| RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, 6)) }
+        b.cursors.map { |c| {c.cursor, c.anchor} }.should eq(a.cursors.map { |c| {c.cursor, c.anchor} })
+      end
+
+      it "can keep one cursor's selection while correcting another's caret" do
+        ed = RaylibWidgets::TextEditor.new("hello world")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(0, 5), extending: true) # primary selects "hello"
+        ed.add_cursor_at(Pos.new(0, 8))
+        ed.move_each do |c|
+          next c if c.anchor
+          RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, 11), c.anchor, c.desired_col)
+        end
+        ed.selection_range.should eq({Pos.new(0, 0), Pos.new(0, 5)})
+        ed.cursors[1].cursor.should eq(Pos.new(0, 11))
+        ed.cursors[1].anchor.should be_nil
+      end
+
+      it "clamps a destination past the end of a line" do
+        ed = RaylibWidgets::TextEditor.new("ab\ncd")
+        ed.move_each { |_| RaylibWidgets::TextEditor::CursorState.new(Pos.new(99, 99)) }
+        ed.cursor.should eq(Pos.new(1, 2))
+      end
+
+      it "dedupes two cursors the block sent to the same place, keeping the primary" do
+        ed = RaylibWidgets::TextEditor.new("abcdef")
+        ed.move_to(Pos.new(0, 1))
+        ed.add_cursor_at(Pos.new(0, 4))
+        ed.move_each { |_| RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, 3)) }
+        ed.cursors.size.should eq(1)
+        ed.cursor.should eq(Pos.new(0, 3))
+      end
+
+      it "carries a cursor's sticky column when the block hands it back" do
+        ed = RaylibWidgets::TextEditor.new("abcdef\nab\nabcdef")
+        ed.move_to(Pos.new(0, 5))
+        ed.move_down(80) # sticks at 5, lands on the short line's end
+        ed.move_each { |c| RaylibWidgets::TextEditor::CursorState.new(c.cursor, c.anchor, c.desired_col) }
+        ed.move_down(80)
+        ed.cursor.should eq(Pos.new(2, 5)) # the sticky column survived
+      end
+
+      it "breaks typing coalescence, so an undo stops at the correction" do
+        ed = RaylibWidgets::TextEditor.new("ab")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_char('c')
+        ed.move_each { |c| c }
+        ed.insert_char('d')
+        ed.undo
+        ed.text.should eq("abc")
+      end
+
+      # The shape burl uses this for, stated in the editor's own terms
+      # rather than in links: an owner has a run of columns no caret may
+      # rest strictly inside, and applies it to every caret at once.
+      # Columns 4..9 of "word [[hidden]] word" stand in for the token.
+      describe "an owner's protected run" do
+        protect = ->(ed : RaylibWidgets::TextEditor) do
+          ed.move_each do |c|
+            col = c.cursor.col
+            next c unless c.cursor.row == 0 && col > 4 && col < 9
+            at = (col - 4) <= (9 - col) ? 4 : 9
+            RaylibWidgets::TextEditor::CursorState.new(Pos.new(0, at), c.anchor, c.desired_col)
+          end
+        end
+
+        it "leaves a lone caret outside the run alone" do
+          ed = RaylibWidgets::TextEditor.new("abcd efghi jklm")
+          ed.move_to(Pos.new(0, 2))
+          protect.call(ed)
+          ed.cursors.size.should eq(1)
+          ed.cursor.should eq(Pos.new(0, 2))
+        end
+
+        it "pulls a secondary caret out of the run without losing the primary" do
+          ed = RaylibWidgets::TextEditor.new("abcd efghi jklm")
+          ed.move_to(Pos.new(0, 13))
+          ed.add_cursor_at(Pos.new(0, 7))
+          protect.call(ed)
+          ed.cursors.size.should eq(2)
+          ed.cursor.should eq(Pos.new(0, 13))
+          ed.cursors[1].cursor.should eq(Pos.new(0, 9))
+        end
+
+        it "leaves a secondary caret sitting on either boundary untouched" do
+          [4, 9].each do |edge|
+            ed = RaylibWidgets::TextEditor.new("abcd efghi jklm")
+            ed.move_to(Pos.new(0, 0))
+            ed.add_cursor_at(Pos.new(0, edge))
+            protect.call(ed)
+            ed.cursors.map(&.cursor).should eq([Pos.new(0, 0), Pos.new(0, edge)])
+          end
+        end
+
+        it "corrects every caret in the run, not only one of them" do
+          ed = RaylibWidgets::TextEditor.new("abcd efghi jklm")
+          ed.move_to(Pos.new(0, 5))
+          ed.add_cursor_at(Pos.new(0, 8))
+          protect.call(ed)
+          ed.cursors.map(&.cursor).should eq([Pos.new(0, 4), Pos.new(0, 9)])
+        end
+      end
     end
 
     describe "editing at every cursor" do
