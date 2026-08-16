@@ -107,6 +107,25 @@ module Burl
         !id.nil?
       end
 
+      # What makes this link *the same link* as another one (ticket #58):
+      # the id when there is one, the text when there is not.
+      #
+      # The id half is authoritative and the text half is presentation
+      # (ADR-0016 part 2), so two bound links to one note are one link
+      # however differently they read -- which is the ordinary state of a
+      # note that mentioned something twice and was renamed once, since
+      # `#resync_referrers!` rewrites neither spelling. Text is the
+      # identity only for an unbound link, where it is the only identity
+      # there is.
+      #
+      # A pair rather than a bare `String` so that an unbound link whose
+      # text happens to *look* like an id cannot collide with a bound one
+      # that has it. That is a contrived note title and a real bug, and
+      # the pair costs nothing.
+      def identity : {String?, String?}
+        {id, bound? ? nil : target}
+      end
+
       # Characters the id suffix occupies inside this link: 34 when
       # bound, 0 when not. The half-open range `id_at...id_end` is
       # exactly what a renderer hiding the id has to skip.
@@ -175,8 +194,8 @@ module Burl
     #
     # Duplicates are kept: two `[[Storage engine]]`s in one note are two
     # occurrences, because the UI has to colour both. Callers that want
-    # the *set* of targets (`Notes#sync_links!` does) reduce it
-    # themselves.
+    # each link once (`Notes#sync_links!` does) ask `.distinct`, which
+    # owns the one correct rule for what "the same link twice" means.
     def self.extract(body : String) : Array(Ref)
       refs = [] of Ref
       chars = body.chars
@@ -213,16 +232,40 @@ module Burl
       refs
     end
 
-    # Just the distinct targets, in first-appearance order -- what a
+    # Every link in `body` once, in first-appearance order -- what a
     # reconciler wants, and ordered rather than a `Set` so that anything
     # built from it (an error message, a test) is deterministic.
-    def self.targets(body : String) : Array(String)
-      seen = Set(String).new
-      extract(body).compact_map do |ref|
-        next if seen.includes?(ref.target)
-        seen << ref.target
-        ref.target
-      end
+    #
+    # **Distinct by `Ref#identity` -- the note a link names, not the text
+    # it reads as** (ticket #58). Deduping on the text was the whole
+    # story before `[[Text::id]]`; since ticket #43 it is a partial view
+    # of the body, and wrong in both directions. Two links reading the
+    # same can point at different notes, so text collapses a pair that is
+    # really two; two reading differently -- a spelling from before a
+    # rename beside one from after -- point at the same note, so text
+    # keeps a pair that is really one.
+    #
+    # `Ref`s rather than target strings for the same reason the id is the
+    # key. Every consumer of this list resolves what it gets, and
+    # resolution is `Notes#resolve_ref` -- id first, title only as a
+    # fall-back -- which a bare string cannot be asked for. A caller that
+    # really does want text can `.map(&.target)` and will at least be
+    # *choosing* the lossy view.
+    #
+    # The `Ref` kept is the **first** occurrence, so its offsets point at
+    # text that is really there -- callers that carry a link's position
+    # (the dangling column keys on `{id, target}`, and a future one may
+    # want to scroll to it) get a link the body actually contains, not a
+    # synthesised one.
+    #
+    # A bound and an unbound link to the same note stay two entries: this
+    # module resolves nothing and cannot know the text half names the
+    # note the id does. Both callers want them apart anyway -- the
+    # unbound one dangles until something binds it, the bound one never
+    # did.
+    def self.distinct(body : String) : Array(Ref)
+      seen = Set({String?, String?}).new
+      extract(body).select { |ref| seen.add?(ref.identity) }
     end
 
     # The link containing character offset `pos`, or nil -- "what would

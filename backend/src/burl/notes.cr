@@ -644,13 +644,16 @@ module Burl
     # exception out of an autosave.
     def sync_links!(id : Int64, body : String) : Nil
       wanted = Set(Int64).new
-      seen = Set({String?, String}).new
-      WikiLinks.extract(body).each do |ref|
-        # Distinct by *both* halves, not by target text alone: after
-        # ticket #43 two links reading the same can point at different
-        # notes, and two reading differently (a stale text half beside a
-        # fresh one) can point at the same.
-        next unless seen.add?({ref.id, ref.target})
+      # `.distinct`, not `.extract`: one `#resolve_ref` per *link* rather
+      # than per occurrence, distinct by the note a link names rather
+      # than by the text it reads as. After ticket #43 two links reading
+      # the same can point at different notes and two reading
+      # differently (a stale text half beside a fresh one) can point at
+      # the same, so the text half is the wrong key in both directions.
+      # That rule used to be written out here, and again in the context
+      # pane's dangling column; ticket #58 moved it into `WikiLinks`,
+      # which is the only place that can state it once.
+      WikiLinks.distinct(body).each do |ref|
         dst = resolve_ref(ref)
         wanted << dst if dst && dst != id
       end

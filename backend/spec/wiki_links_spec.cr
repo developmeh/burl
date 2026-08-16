@@ -72,9 +72,63 @@ describe Burl::WikiLinks do
     end
   end
 
-  describe ".targets" do
-    it "is the distinct targets in first-appearance order" do
-      Burl::WikiLinks.targets("[[B]] [[A]] [[B]] [[C]]").should eq(["B", "A", "C"])
+  describe ".distinct" do
+    it "is each link once, in first-appearance order" do
+      Burl::WikiLinks.distinct("[[B]] [[A]] [[B]] [[C]]")
+        .map(&.target).should eq(["B", "A", "C"])
+    end
+
+    it "keeps the first occurrence, so offsets point at real text" do
+      body = "[[B]] [[A]] [[B]]"
+      refs = Burl::WikiLinks.distinct(body)
+      refs.map(&.start).should eq([0, 6])
+      refs.each { |ref| body[ref.start, ref.size].should eq("[[#{ref.target}]]") }
+    end
+
+    # --- ticket #58: the text half alone is not the link ---------------
+
+    it "keeps two links that read the same but name different notes" do
+      # The count the text half gets wrong in one direction: one title,
+      # two notes, and a reconciler that saw one of them would drop an
+      # edge that exists.
+      refs = Burl::WikiLinks.distinct("[[Storage engine::#{ID}]] and [[Storage engine::#{OTHER}]]")
+      refs.map(&.id).should eq([ID, OTHER])
+    end
+
+    it "collapses two links that read differently but name one note" do
+      # And the other direction, which is the one the ticket was filed
+      # about: a spelling from before a rename beside one from after.
+      # Same id, so it is one link named twice, and the first occurrence
+      # is the one kept.
+      refs = Burl::WikiLinks.distinct("[[Old name::#{ID}]] and [[New name::#{ID}]]")
+      refs.size.should eq(1)
+      refs[0].target.should eq("Old name")
+      refs[0].start.should eq(0)
+    end
+
+    it "is the id that decides, not the label either" do
+      Burl::WikiLinks.distinct("[[A::#{ID}|one]] [[B::#{ID}|two]]").size.should eq(1)
+    end
+
+    it "does not confuse an unbound link that reads like an id with a bound one" do
+      # `Ref#identity` is a pair rather than one string exactly so that a
+      # note titled with 32 hex characters cannot collide with the note
+      # whose stable id those characters are.
+      Burl::WikiLinks.distinct("[[#{ID}]] and [[Anything::#{ID}]]").size.should eq(2)
+    end
+
+    it "tells a bound link apart from an unbound one that reads the same" do
+      # Not resolved here -- this module resolves nothing -- and the two
+      # callers want them apart: the unbound one dangles until something
+      # binds it, the bound one never did.
+      refs = Burl::WikiLinks.distinct("[[Ideas::#{ID}]] and [[Ideas]]")
+      refs.map(&.id).should eq([ID, nil])
+    end
+
+    it "ignores the label when deciding what is the same link" do
+      # The label is presentation on presentation; two links to one note
+      # are one link whatever they are dressed as.
+      Burl::WikiLinks.distinct("[[Ideas|first]] and [[Ideas|second]]").size.should eq(1)
     end
   end
 
