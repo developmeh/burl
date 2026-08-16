@@ -1,3 +1,58 @@
+# Handoff — 2026-08-16 (v1.3.0 tagged, and a rich-text plan)
+
+**`v1.3.0` is tagged and pushed**, a minor: the `.burl` format is
+untouched but strikethrough, hard line breaks and a real bold face are
+new capability rather than corrected defects. `VERSION` is the single
+source — the flake reads it into `burlVersion`, every derivation's
+`version` comes from there, and `BURL_VERSION` bakes it into the binary,
+so a bump is one file. Verified rather than assumed after the edit:
+`burl-ui-1.3.0`, `burl-mcp-1.3.0`, `burl-backend-1.3.0`, and
+`burl-ui --version` agreeing.
+
+**Nothing rich-text is built.** [ADR-0020](docs/adr/0020-rich-text-is-an-input-mode.md)
+is Proposed and #98–#102 are its landable units. Read the ADR before
+touching any of them; the short version:
+
+- **#98 is a confirmed bug and goes first.** A toolbar click drags the
+  selection's active end by a character, so `select → B → I` styles
+  0–17 and 1–17. It is the *same* defect the Ctrl+click branch twelve
+  lines below it already documents: the guard tests `pressed?`, true for
+  one frame, while a real click is held for several, and the later
+  frames fall through to the drag path. **Scripts cannot see it** —
+  measured with xdotool on a private Xvfb, and the scripted path shows
+  0–18/0–18, perfectly healthy.
+- **`RichText.apply`'s own comment is wrong** where it says attributes
+  cannot be cleared: `bold: false` passes straight through
+  (`bold.nil? ? s.bold : bold`), so toggling B and I off is free. Only
+  **colour** genuinely cannot be cleared, because `nil` is already the
+  "leave it alone" sentinel every B press depends on (#101).
+- **`TextEditor#select_word_at_primary` already exists**, private, used
+  only by Ctrl+D — so double-click-to-select-a-word is wiring (#99).
+  There is no select-all anywhere in the body editor.
+- **The composed rich-text editor widget is deliberately not filed.**
+  ADR-0020 §4 defers it: burl's rich text is entangled with
+  `rich_spans` rebasing, `BodyDisplay`'s hidden-id mapping, `WikiLinks`
+  and the `#flush_body!` protocol, none of which may cross into
+  `raylib-widgets`. A `Button` (#100) does qualify and is filed.
+
+Also open from the v1.3.0 work and unrelated to the ADR: **#95**
+(richtext's B button still only recolours, while markdown's `**strong**`
+gained real weight), **#96** (no oblique face, so `*emphasis*` is
+colour-only), **#97** (a dangling richtext link is indistinguishable
+from a live one).
+
+**One method note worth keeping.** Two hypotheses died this session
+because a control was run. The toolbar-click bug was first "the click
+destroys the selection" — the selection band after clicking B is
+byte-identical to a control that only drags, so that was wrong. And the
+first drag probe found *no* selection at all, in the control too: three
+`xdotool` calls complete inside one 16ms frame, so the gesture has to be
+paced with `sleep` between mousedown, mousemove and mouseup or the app
+never sees a drag. A real-input probe that skips the control can confirm
+anything.
+
+---
+
 # Handoff — 2026-08-16 (the bold face, and three waves after v1.2.1)
 
 **Tree clean, pushed, 105 render scenarios green.** Six tickets in four
