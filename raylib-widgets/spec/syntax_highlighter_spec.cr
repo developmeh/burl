@@ -12,6 +12,13 @@ private def spans(line : String, in_code_block : Bool = false)
   tokenize(line, in_code_block).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
+# The same triples, for `.tokenize_code`, which returns the tokens
+# directly (a fenced block's extent is not its problem, so there is no
+# state to carry and no `Result` to unwrap).
+private def code_spans(line : String)
+  RaylibWidgets::SyntaxHighlighter.tokenize_code(line).map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
 describe RaylibWidgets::SyntaxHighlighter do
   it "returns no tokens for ordinary prose" do
     spans("just some plain text").should be_empty
@@ -181,5 +188,60 @@ describe RaylibWidgets::SyntaxHighlighter do
       a.end_col.should be <= b.start_col
     end
     tokens.map(&.kind).should eq([:code, :emphasis, :emphasis, :emphasis])
+  end
+
+  describe ".tokenize_code" do
+    it "returns no tokens for a line with nothing recognisable in it" do
+      code_spans("  foo.bar(baz)").should be_empty
+    end
+
+    it "colours a keyword, a string and a comment on one line" do
+      code_spans(%(if x == "hi" # why)).should eq([
+        {0, 2, :keyword},
+        {8, 12, :string},
+        {13, 18, :comment},
+      ])
+    end
+
+    it "runs a comment to the end of the line, from either marker" do
+      code_spans("x = 1 // note").should eq([{6, 13, :comment}])
+      code_spans("# whole line").should eq([{0, 12, :comment}])
+    end
+
+    it "leaves a # inside a string alone, because the string opened first" do
+      code_spans(%(puts "a # b")).should eq([{5, 12, :string}])
+    end
+
+    it "leaves a quote inside a comment alone, because the comment opened first" do
+      code_spans(%(# it's fine)).should eq([{0, 11, :comment}])
+    end
+
+    it "honours backslash escapes inside a string" do
+      code_spans(%(x = "a\\"b" + y)).should eq([{4, 10, :string}])
+    end
+
+    it "does not tokenize a quote with no partner on the line" do
+      code_spans(%(don't)).should be_empty
+    end
+
+    it "matches keywords only as whole words" do
+      code_spans("endif append_end end").should eq([{17, 20, :keyword}])
+    end
+
+    it "takes single quotes as a string too, for the languages that use them" do
+      code_spans("c = 'x'").should eq([{4, 7, :string}])
+    end
+
+    it "returns tokens in ascending, non-overlapping column order" do
+      tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(%(def f() { return "a" } // end))
+      tokens.each_cons(2) do |(a, b)|
+        a.end_col.should be <= b.start_col
+      end
+      tokens.map(&.kind).should eq([:keyword, :keyword, :string, :comment])
+    end
+
+    it "ignores nothing about a line's indentation, so columns stay absolute" do
+      code_spans("    return 1").should eq([{4, 10, :keyword}])
+    end
   end
 end

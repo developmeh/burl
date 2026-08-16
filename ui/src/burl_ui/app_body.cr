@@ -45,12 +45,33 @@ module Burl
       # A `Hash`, not a `NamedTuple`: the kind arrives as a runtime
       # `Symbol` off a token, and a named tuple can only be indexed by a
       # literal known at compile time.
+      #
+      # **One map for both views** (ticket #85). The bottom three kinds
+      # come out of `SyntaxHighlighter.tokenize_code`, which only the
+      # *structural* view calls -- the editing view's whole-buffer
+      # tokenise never produces them, since inside a fence it emits one
+      # `:code` token per line and stops. They live here anyway, and the
+      # structural view reads this constant rather than declaring a
+      # second table next to `MD_CODE`: a fenced block that is one
+      # colour while you edit it and another set of colours while you
+      # read it is exactly the drift a shared map makes impossible, and
+      # the alternative is two lists nobody would remember to change
+      # together. `app_structured_view.cr`'s own header says which of
+      # its colours come from where.
+      #
+      # `:string` and `:comment` are picked against `MD_CODE`
+      # (`DARKGREEN`), the colour the *rest* of a fenced line is drawn
+      # in, not against `:plain`'s `DARKGRAY` -- that is the background
+      # they actually have to be legible against.
       TOKEN_COLORS = {
         :heading  => Raylib::DARKBLUE,
         :emphasis => Raylib::DARKPURPLE,
         :code     => Raylib::MAROON,
         :link     => Raylib::BLUE,
         :plain    => Raylib::DARKGRAY,
+        :keyword  => Raylib::DARKBLUE,
+        :string   => Raylib::MAROON,
+        :comment  => Raylib::GRAY,
       }
 
       # A `[[link]]` that points at nothing (ticket #42).
