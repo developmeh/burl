@@ -359,6 +359,17 @@ module Burl
         node.type.strong?
       end
 
+      # GFM's `~~two tildes~~`. An *extension* node type, so it reaches
+      # `#node_type` with a runtime-registered C value that
+      # `from_value?` cannot match and is recovered from cmark's type
+      # string ("strikethrough") — exactly the path `table?` and
+      # `table_cell?` already depend on. `EXTENSIONS` is
+      # `Cmark::Extension::All`, so it has always parsed; until ticket
+      # #86 nothing rendered it.
+      def self.strikethrough?(node : Node) : Bool
+        node.type.strikethrough?
+      end
+
       # A fenced or indented code block (a whole block), as opposed to
       # `inline_code?`'s `` `backticks` `` inside a paragraph.
       def self.code_block?(node : Node) : Bool

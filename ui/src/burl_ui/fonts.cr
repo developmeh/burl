@@ -101,6 +101,45 @@ module Burl
         ENV["BURL_UI_FONT_PATH"]?.presence || COMPILED_IN_PATH.presence
       end
 
+      # The bold face, on exactly the pattern above (ticket #64).
+      BOLD_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_BOLD_PATH") || "" }}
+
+      def self.bold_default_path : String?
+        ENV["BURL_UI_FONT_BOLD_PATH"]?.presence || BOLD_COMPILED_IN_PATH.presence
+      end
+
+      # A second atlas, at the same size, for text that is actually
+      # bold rather than merely a different colour (ticket #64).
+      #
+      # **A second face, not a bigger atlas.** #64 listed "rasterise
+      # above `MAX_FONT_SIZE`" as the fix; it is not, and the reason is
+      # already written 60 lines above: `BASE_FONT_SIZE == MAX_FONT_SIZE`
+      # was settled by looking at 3x-zoomed screenshots, and a 40px atlas
+      # would put `MIN_FONT_SIZE` back on the wrong side of the 2x
+      # reduction that constant exists to hold. A heading also cannot
+      # grow past `ROW_HEIGHT` without overlapping the row below it. So
+      # size was never going to carry the signal, and weight is what the
+      # bug report asked for by name.
+      #
+      # Returns nil rather than falling back to the regular face itself,
+      # because it has no way to reach the loaded one -- `ui.cr` owns
+      # that pairing, and the fallback it applies (bold *is* the regular
+      # face) is what makes a build with no bold path merely look like
+      # burl did before rather than fail.
+      #
+      # Deliberately does not call `#use`: raygui gets the regular face
+      # and keeps it. Nothing raygui draws is bold, and handing it this
+      # one would silently embolden the rename field.
+      def self.load_bold(path : String? = bold_default_path) : Raylib::Font?
+        return nil unless path && File.exists?(path)
+        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, Pointer(LibC::Int).null, 0)
+        # Same `LoadFontEx`-returns-the-default-silently check `#load`
+        # documents at length; see there.
+        return nil unless font.base_size == BASE_FONT_SIZE
+        Raylib.set_texture_filter(font.texture, Raylib::TextureFilter::Bilinear.value)
+        font
+      end
+
       # Degrade, don't crash. A missing or unreadable font file leaves
       # the app looking like it did before this change instead of
       # refusing to start — the same stance `Settings.load` already
