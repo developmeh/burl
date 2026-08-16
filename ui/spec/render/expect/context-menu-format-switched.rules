@@ -10,11 +10,19 @@
 #                       is byte-identical to what todotxt-view.rules
 #                       asserts for the same note, which is the whole
 #                       point: a format is how a body is read.
+#
+# `row 1 rendered_as occluded` for the same reason as in
+# `context-menu-open.rules`: the reopened menu covers the selected row's
+# band, so #73's overlay bounds take that row's ink rules off the table.
+# It matters slightly more here -- this is the frame whose *body pane*
+# carries the claim, and the tree row underneath the menu is now
+# asserted only for what it is, not for what it looks like.
 rows 2
 selected 1
 mode ContextMenu
 format plain
 row 1 title Second root note
+row 1 rendered_as occluded
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
 
 # The fixture's attachments, asserted here for the same reason

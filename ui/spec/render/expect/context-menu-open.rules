@@ -5,8 +5,19 @@
 # asserting rather than only a picture. `format todotxt` is the fixture's
 # own value here, which is what makes `context-menu-format-switched`'s
 # `format plain` a difference rather than a coincidence.
+#
+# Row 1 is `occluded` as of ticket #73: the menu opens with its
+# top-left corner inside the selected row's band, and now that
+# `Mode::ContextMenu` answers `#modal_overlay_bounds` the manifest says
+# so. Stated rather than left implicit because it is the line that
+# changed what this file asserts -- the ink and selection-colour rules
+# stop applying to row 1 here, and a scenario that quietly stopped
+# being occluded would lose them silently. Row 0 is untouched: the menu
+# starts below its band, which is why the picture did not move.
 rows 2
 selected 1
 mode ContextMenu
 format todotxt
 row 1 title Second root note
+row 1 rendered_as occluded
+row 0 rendered_as text
