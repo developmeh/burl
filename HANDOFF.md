@@ -46,6 +46,33 @@ just makes the split harder. #87/#93 both inherit #84's `SpanBox` layout
 model (an optional origin + a box payload on `StyledSpan`); do not invent
 a second.
 
+**#92 has since landed** (`6d0f279`), so that order is discharged and
+#86/#87/#93 are next, in the layout it left:
+
+| file | job |
+| --- | --- |
+| `app_structured_view.cr` | the engine — the `StyledSpan`/`StyledLine`/`PlacedSpan` records, `#place_structured`, `#draw_structured`, `#structured_link_at`, the wrap/`#coalesce` passes, `#widest_word`. Knows nothing about any format. |
+| `app_markdown.cr` | the markdown producer and the `MD_*` palette |
+| `app_todotxt.cr` | the todo.txt producer and the `TODO_*` palette |
+| `app_rich_text.cr` | the richtext producer, unchanged — it is the precedent the other two were named after (a producer beside its raylib-free parser) |
+
+So **#86 and #87 land in `app_markdown.cr`**, and the `SpanBox` they
+build on is in the engine, where it is now visibly a layout primitive
+rather than a markdown one. **#64** (h3+ headings drawn as body text) is
+`#append_block`'s `HEADING_BUMP` lookup, also in `app_markdown.cr` now.
+
+The split was a pure move: every non-comment line of the old file is in
+the three new ones, and all 102 goldens came back byte-identical — the
+only check worth trusting for a refactor claiming to change no pixels.
+Two judgement calls in it that a later reader might otherwise undo:
+`#widest_word` sits in the engine rather than beside its only caller,
+because its comment's claim that it agrees with `#wrap_rows` about what
+a word is "by construction" is only checkable while the two are read
+together; and the `MD_*` colours stayed in `app_markdown.cr` even though
+`app_rich_text.cr` aliases three of them into `RT_TEXT`/`RT_BOLD`/
+`RT_ITALIC`, because an alias naming its origin says "the same colour on
+purpose" more cheaply than a neutral third home does.
+
 ---
 
 # Handoff — 2026-08-16 (markdown rendering, and a desktop entry)
