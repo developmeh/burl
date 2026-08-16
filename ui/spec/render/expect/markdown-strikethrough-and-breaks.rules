@@ -1,0 +1,33 @@
+# GFM strikethrough and hard line breaks, in the structural view
+# (ticket #86). Both already parsed -- `EXTENSIONS` is
+# `Cmark::Extension::All` -- and both fell through `#append_inline`'s
+# `else` to "keep the text, lose the styling"; a hard break was
+# explicitly turned into a space, with a comment conceding it.
+#
+# `body_text` pins the source, tildes and backslash included. The
+# backslash is the hard break: GFM accepts it or two trailing spaces,
+# and this uses the visible one on purpose (see the scenario).
+#
+# The claim the *picture* makes, and the reason every line here is short
+# enough to fit: `Hard break` / `splits this.` are two rows and
+# `Soft break joins this.` is one. Both are newlines in the source. If
+# the hard break were still being turned into a space -- which is what
+# `#append_inline` did until #86, with a comment conceding it -- the
+# first pair would read as one row exactly like the second, and nothing
+# else in the frame would look wrong.
+#
+# `body_links` is the assertion this frame can make that no picture can:
+# the struck `[[Getting started]]` is still a *link*, with a recorded
+# hit box, after a rule was drawn through it. Strikethrough inherits the
+# colour and the weight of what it strikes rather than overriding them,
+# so the failure worth guarding against is not the link turning grey --
+# it is the run being rebuilt without its `link` on the way through the
+# wrapper, which would leave a perfectly struck word that no longer goes
+# anywhere and looks entirely correct in the golden.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text Plain ~~struck~~ plain.\n\nHard break\\nsplits this.\n\nSoft break\njoins this.\n\n~~Struck [[Getting started]]~~ and ~~struck **bold**~~.
+body_links Getting started

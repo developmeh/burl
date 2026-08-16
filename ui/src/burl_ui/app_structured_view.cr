@@ -129,10 +129,34 @@ module Burl
       # `x` is measured from the *line's* left edge (`@body_pane_x +
       # line.indent`), not from the pane, so a table nested in a list or
       # a block quote moves with its container for free.
+      #
+      # ## The three flags (#64, #86)
+      #
+      # `bold` picks the second font atlas. It is on the span rather
+      # than on the line because `**strong**` is a run inside a
+      # paragraph, and it joins `size` as something that must be
+      # identical at measure time and at draw time -- `#span_width`
+      # passes it to `#measure_text` for exactly that reason.
+      #
+      # `strike` draws a rule through the run *in addition to* its
+      # glyphs, which is why it is a flag and not a `SpanBox`: a box
+      # replaces the text, and a strikethrough is the one case where
+      # something is painted over text that still has to be there. Its
+      # width is the span's own, so it needs no second measurement.
+      #
+      # `hard_break` is a run that ends the line, and it is the only one
+      # of the three that is never drawn: `#wrap_rows` consumes it and
+      # nothing downstream ever sees it. Carried here rather than as a
+      # markdown-side pre-split because a hard break is a layout
+      # instruction -- a table cell containing one gets it for free, and
+      # so would any future producer.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : Burl::WikiLinks::Ref? = nil,
         x : Int32? = nil,
-        box : SpanBox? = nil
+        box : SpanBox? = nil,
+        bold : Bool = false,
+        strike : Bool = false,
+        hard_break : Bool = false
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -170,7 +194,23 @@ module Burl
             # the pane meets it there -- see `#append_table` on overflow.
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
-            draw_text(span.text, placed.x, placed.y, span.size, span.color)
+            draw_text(span.text, placed.x, placed.y, span.size, span.color, span.bold)
+            # Strikethrough (#86), drawn after the glyphs and in their
+            # own colour, so a struck link stays blue and a struck
+            # `**bold**` run stays `MD_STRONG`. Deliberately a
+            # `draw_rectangle` and not a `draw_line`: HANDOFF records
+            # `draw_line` rasterising differently between hardware GL
+            # and llvmpipe, which the goldens are pinned to, and a 1px
+            # filled rect is the same shape with none of that.
+            #
+            # Just above the vertical middle of the glyphs rather than
+            # the middle of the `ROW_HEIGHT` band -- a struck run at a
+            # heading's larger size has its line where its own x-height
+            # is, not where body text's would be.
+            if span.strike
+              Raylib.draw_rectangle(placed.x, placed.y + span.size // 2,
+                span_width(span), 1, span.color)
+            end
           end
           # Recorded at the moment it is drawn, from the same rectangle
           # the glyphs went into -- `DrawnAttachment`'s contract
@@ -194,7 +234,7 @@ module Burl
         if box = span.box
           box.w
         else
-          measure_text(span.text, span.size)
+          measure_text(span.text, span.size, span.bold)
         end
       end
 
@@ -300,14 +340,27 @@ module Burl
         x = 0
         pending = false
         spans.each do |span|
+          # A hard break ends the line here and is never drawn (#86):
+          # it is consumed by the wrapper and never joins `current`, so
+          # nothing downstream -- `#coalesce`, `#place_structured`,
+          # `#draw_structured` -- has to know it existed. Flushed even
+          # when `current` is empty, because two breaks in a row mean a
+          # blank line and dropping one would silently swallow it.
+          if span.hard_break
+            lines << coalesce(current)
+            current = [] of StyledSpan
+            x = 0
+            pending = false
+            next
+          end
           span.text.scan(/\s+|\S+/) do |match|
             token = match[0]
             if token[0].whitespace?
               pending = true unless current.empty?
               next
             end
-            gap = pending ? measure_text(" ", span.size) : 0
-            width = measure_text(token, span.size)
+            gap = pending ? measure_text(" ", span.size, span.bold) : 0
+            width = measure_text(token, span.size, span.bold)
             if !current.empty? && x + gap + width > max_width
               lines << coalesce(current)
               current = [] of StyledSpan
@@ -325,11 +378,13 @@ module Burl
               # is worth strictly more than the alternative, which is
               # two blue runs measured separately and drawn a pixel
               # apart.
-              current << StyledSpan.new(" ", span.color, span.size, span.link)
+              current << StyledSpan.new(" ", span.color, span.size, span.link,
+                bold: span.bold, strike: span.strike)
               x += gap
               pending = false
             end
-            current << StyledSpan.new(token, span.color, span.size, span.link)
+            current << StyledSpan.new(token, span.color, span.size, span.link,
+              bold: span.bold, strike: span.strike)
             x += width
           end
         end
@@ -358,7 +413,7 @@ module Burl
         widest = 0
         spans.each do |span|
           span.text.scan(/\S+/) do |match|
-            width = measure_text(match[0], span.size)
+            width = measure_text(match[0], span.size, span.bold)
             widest = width if width > widest
           end
         end
@@ -397,10 +452,17 @@ module Burl
           # a span *before* this pass today -- `#append_table` sets `x`
           # on already-coalesced runs -- so this splits nothing that
           # used to merge; it is here so that it cannot start to.
+          # `bold` and `strike` join the key for the same reason `size`
+          # is in it (#64, #86): two runs merged into one are measured
+          # and drawn as one string, so merging a bold run into a
+          # regular one would measure the whole of it in the wrong
+          # atlas. `hard_break` is absent from the key on purpose --
+          # `#wrap_rows` consumes those and none ever reaches here.
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
-             last.color == span.color && last.size == span.size && last.link == span.link
+             last.color == span.color && last.size == span.size && last.link == span.link &&
+             last.bold == span.bold && last.strike == span.strike
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
-              x: last.x, box: last.box)
+              x: last.x, box: last.box, bold: last.bold, strike: last.strike)
           else
             merged << span
           end

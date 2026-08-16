@@ -1120,3 +1120,66 @@ richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see 
 # strings -- so the golden asserts the colouring rather than merely
 # recording that something is green.
 code-block-highlighted	expand-all,down,down,edit-body,clipboard:```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```\n\n```\nend // plain\n```\n\n```wombat\nreturn "tagged"\n```,paste,escape
+
+# Headings have weight (ticket #64). The bug this photographs was that
+# `###` and deeper drew at *exactly* body-text size, leaving
+# `MD_HEADING`'s black-against-darkgray as the only difference -- which
+# the reporter read, correctly, as the view not rendering the heading at
+# all. Every level is drawn in the bold atlas now.
+#
+# All six levels plus a body paragraph in one frame, because the claim
+# is comparative: h3 through h6 are indistinguishable *from each other*
+# by design (the size cap is real -- see `#append_block`), and what has
+# to be visible is that all six are distinguishable from the paragraph.
+# A frame with only an h1 in it could not show that.
+#
+# The paragraph goes first so the eye has the baseline before the
+# headings, and it is where the regular face is proved still regular --
+# a bold atlas wired in with the faces swapped would embolden this line
+# too, and nothing else in this frame would look wrong.
+#
+# No commas anywhere in the pasted text, here or in any scenario: the
+# script is one comma-separated line, so a comma inside a `clipboard:`
+# argument ends the step and the rest becomes an unknown action. It
+# fails loudly rather than silently, but only once you have written it.
+#
+# `Examples` (row 2 after expand-all) for the reason
+# `code-block-highlighted` gives: the one seeded note with an empty
+# body, so no other scenario's expectations move.
+markdown-heading-weight	expand-all,down,down,edit-body,clipboard:Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six,paste,escape
+
+# The two GFM inline gaps that had a rendering to give them (ticket
+# #86): `~~strikethrough~~` and a hard line break.
+#
+# Four lines, each answering something the implementation had to decide:
+#
+#   1. a struck run inside ordinary prose -- the rule is drawn *over*
+#      glyphs that are still there, which is why `strike` is a flag on
+#      `StyledSpan` and not a `SpanBox` (a box replaces its text);
+#   2. a hard break, written as a trailing backslash rather than the two
+#      trailing spaces GFM also accepts, because trailing whitespace in
+#      a .tsv is invisible to a reader and one stray formatter away from
+#      silently deleting the thing under test. `\\n` reaches the
+#      clipboard as a real backslash and a real newline -- `#run_script`
+#      unescapes `\n` only, so the first backslash survives;
+#   3. a *soft* break on the next line, which stays a space. Both are
+#      newlines in the source, and the frame is what says the two are
+#      treated differently;
+#   4. a struck `[[wikilink]]` and a struck `**bold**` run, which pin
+#      the inheritance rule: strikethrough passes the colour and the
+#      weight through rather than overriding them, so the link is still
+#      blue under its rule and the bold run is still bold under its own.
+#      Written as two sibling runs rather than one nested inside the
+#      other on purpose -- GFM does not nest `~~`, the inner pair would
+#      close the outer one, and a scenario whose source does not parse
+#      the way its comment claims is worse than no scenario.
+#
+# **Every line is short enough not to wrap** and that is the whole
+# design of the fixture rather than tidiness. The first draft used
+# sentence-length lines and could not tell anyone anything: a hard break
+# and an ordinary wrap put the text in exactly the same two places, so
+# the frame that was supposed to prove the break was equally consistent
+# with the break being ignored. Short lines make the soft-break pair
+# (one line) and the hard-break pair (two) differ *because* of the
+# break and nothing else.
+markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain ~~struck~~ plain.\n\nHard break\\nsplits this.\n\nSoft break\njoins this.\n\n~~Struck [[Getting started]]~~ and ~~struck **bold**~~.,paste,escape

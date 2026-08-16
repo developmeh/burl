@@ -1,0 +1,25 @@
+# All six heading levels and a body paragraph in `Examples`' body, drawn
+# by the structural view (ticket #64). `mode Tree` is what makes this the
+# rendering rather than the editor -- the same buffer in `EditBody` shows
+# the `#` markers as source, and the bug was that the *rendered* view
+# gave `###` and deeper nothing the source view had not already given.
+#
+# `body_text` pins what was pasted, `#` markers and all, because the
+# structural view is drawn from the editor's buffer and never replaces it
+# (`markdown-view.rules` says the same of its own note). It is also what
+# holds the six levels in place: a golden that lost `######` would
+# otherwise still pass every structural rule.
+#
+# What only the golden can say, and does: that all six are bold, that the
+# paragraph above them is not, and that h3 through h6 are the same size
+# as each other and as the paragraph. That last one is not a defect being
+# photographed -- it is the size cap (`Fonts::BASE_FONT_SIZE`, and
+# `ROW_HEIGHT` behind it) doing what it was put there to do, with weight
+# now carrying the distinction size could never carry. See
+# `#append_block` on why `HEADING_BUMP` still has no h3-h6 entry.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six

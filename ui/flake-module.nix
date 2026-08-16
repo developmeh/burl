@@ -33,6 +33,19 @@
       # garbage-collected away from an installed copy.
       uiFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans.ttf";
 
+      # The bold face of the same family (ticket #64). A second atlas
+      # rather than a synthetic emboldening: raylib has no faux-bold, and
+      # the alternatives burl already rejected are on record -- "bold is
+      # a colour" was the v1 answer in `app_markdown.cr`, and the h3+
+      # heading bug is what it finally cost.
+      #
+      # Same package, so this adds nothing to the closure that
+      # `uiFontPath` did not already put there; the two store paths are
+      # the same store path. Kept as its own binding anyway so that
+      # pointing burl at a different family means editing two obviously
+      # paired lines rather than discovering the second one later.
+      uiBoldFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Bold.ttf";
+
       # --- headless render harness (ADR-0013) ---------------------------
       #
       # One harness, three entry points: the hermetic `burl-ui-render`
@@ -300,6 +313,7 @@
         # which is why it is set on the shell rather than only on the
         # build.
         BURL_UI_FONT_PATH = uiFontPath;
+        BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
       } // lib.optionalAttrs isLinux {
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
@@ -331,6 +345,11 @@
           # name in the runtime environment does act as an override; see
           # `Fonts.default_path`).
           export BURL_UI_FONT_PATH=${uiFontPath}
+          # The bold face, baked in the same way and for the same
+          # reasons (ticket #64). Missing or unreadable degrades to the
+          # regular face at load, so a build without this still runs --
+          # headings just stop having weight again.
+          export BURL_UI_FONT_BOLD_PATH=${uiBoldFontPath}
           # Same compile-time-macro arrangement as the font path above,
           # read by `{{ env("BURL_VERSION") }}` in burl_ui/version.cr.
           # Unset outside nix on purpose -- an unpackaged `crystal build`

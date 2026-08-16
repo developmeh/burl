@@ -130,7 +130,24 @@ module Burl
         when Markdown.heading?(node)
           level = Markdown.heading_level(node) || 1
           heading_size = {size + (HEADING_BUMP[level]? || 0), ROW_HEIGHT, Fonts::BASE_FONT_SIZE}.min
-          append_wrapped(lines, inline_spans(node, MD_HEADING, heading_size), indent)
+          # **Bold, at every level -- this is ticket #64's fix.** The
+          # bug was that `###` and deeper drew at exactly body-text
+          # size, leaving `MD_HEADING`'s black-vs-darkgray as the only
+          # difference, which at a glance reads as "not formatted"; the
+          # reporter's words were that the view "is not showing its
+          # weight". Weight is now what it shows.
+          #
+          # `HEADING_BUMP` deliberately still has no h3-h6 entry. The
+          # ticket offered that as direction 1 and called it a stopgap,
+          # correctly: `heading_size` is capped at
+          # `Fonts::BASE_FONT_SIZE`, so at the top of the settings range
+          # a bump for h3 would round to nothing, and `ROW_HEIGHT` caps
+          # it again before a heading could overlap the row below. Size
+          # was never able to carry this signal. An h1 is still a point
+          # or two larger than an h2 where there is room for it, which
+          # is now a refinement on top of the weight rather than the
+          # whole of the distinction.
+          append_wrapped(lines, inline_spans(node, MD_HEADING, heading_size, bold: true), indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)
@@ -326,9 +343,19 @@ module Burl
         # or `[[wikilink]]` run inside it still comes out of
         # `#inline_spans` with its own colour and its own `link`.
         cells = rows.map do |row|
-          color = Markdown.table_header_row?(row) ? MD_HEADING : MD_TEXT
+          # The header row is bold as well as `MD_HEADING`-coloured now
+          # that there is a face for it (ticket #64) -- the same
+          # treatment a heading gets, for the same reason, and it is
+          # what makes the header separator a confirmation of where the
+          # head ends rather than the only sign of it. Measured with the
+          # bold face too, since `#span_width` reads `span.bold`: a
+          # header cell widening its column is the correct answer, and
+          # getting it wrong would be the column-width version of the
+          # measure-what-you-draw rule this method is built on.
+          header = Markdown.table_header_row?(row)
+          color = header ? MD_HEADING : MD_TEXT
           row.children.select { |cell| Markdown.table_cell?(cell) }
-            .map { |cell| inline_spans(cell, color, size) }
+            .map { |cell| inline_spans(cell, color, size, bold: header) }
         end
 
         # Two widths per column, which is what stops a squeezed table
@@ -445,7 +472,7 @@ module Burl
               # second copy of this arithmetic.
               head = cell_row.first
               spans << StyledSpan.new(head.text, head.color, head.size, head.link,
-                x: col_x[k] + dx, box: head.box)
+                x: col_x[k] + dx, box: head.box, bold: head.bold, strike: head.strike)
               spans.concat(cell_row[1..])
             end
             # The header separator, on the header's *last* grid row and
@@ -462,40 +489,100 @@ module Burl
       end
 
       # The inline content of `node`, flattened into styled runs.
-      # `color` is what unstyled text inherits, which is how a heading's
-      # plain words come out heading-coloured while a `**strong**` run
-      # inside it still stands out.
-      private def inline_spans(node : Markdown::Node, color : Raylib::Color, size : Int32) : Array(StyledSpan)
+      # `color`, `bold` and `strike` are what unstyled text inherits,
+      # which is how a heading's plain words come out heading-coloured
+      # and heading-weight while a `**strong**` run inside it still
+      # stands out -- and how `~~a ~~struck~~ [[link]]~~` keeps its rule
+      # across the link without the link losing its own colour.
+      private def inline_spans(node : Markdown::Node, color : Raylib::Color, size : Int32,
+                               bold : Bool = false, strike : Bool = false) : Array(StyledSpan)
         spans = [] of StyledSpan
-        append_inline(spans, node, color, size)
+        append_inline(spans, node, color, size, bold, strike)
         spans
       end
 
       private def append_inline(spans : Array(StyledSpan), node : Markdown::Node,
-                                color : Raylib::Color, size : Int32) : Nil
+                                color : Raylib::Color, size : Int32,
+                                bold : Bool = false, strike : Bool = false) : Nil
         node.children.each do |child|
           case
           when child.type.text?
-            append_text_with_links(spans, child.literal, color, size)
+            append_text_with_links(spans, child.literal, color, size, bold, strike)
           when child.type.code?
             # Stripped for the same reason a fenced block is; see there.
-            spans << StyledSpan.new(BodyDisplay.strip(child.literal), MD_CODE, size)
+            # Regular weight even inside a `**bold**` run: inline code is
+            # a quotation of source, and the one thing that must stay
+            # true of it is that it looks like the characters that were
+            # typed.
+            spans << StyledSpan.new(BodyDisplay.strip(child.literal), MD_CODE, size,
+              strike: strike)
           when Markdown.strong?(child)
-            append_inline(spans, child, MD_STRONG, size)
+            # Bold is *weight* now, not only a colour (ticket #64). The
+            # `MD_STRONG` colour stays alongside it rather than being
+            # retired: at `MIN_FONT_SIZE` on a 2x-reduced atlas the
+            # weight difference is a stem a pixel wider, which is real
+            # but not much, and the colour was never the complaint.
+            append_inline(spans, child, MD_STRONG, size, true, strike)
           when Markdown.emphasis?(child)
-            append_inline(spans, child, MD_EMPHASIS, size)
+            # Still colour only. There is no oblique atlas, and
+            # synthetic slanting is a shear raylib does not offer --
+            # `Fonts` loads faces, it does not transform them.
+            append_inline(spans, child, MD_EMPHASIS, size, bold, strike)
+          when Markdown.strikethrough?(child)
+            # GFM `~~text~~` (ticket #86). The colour is *inherited*
+            # rather than set to something dimmer, because a rule
+            # through the glyphs already says "struck" unambiguously and
+            # a second signal would take the decision away from whatever
+            # the run actually is -- a struck link stays link-coloured.
+            append_inline(spans, child, color, size, bold, true)
           when child.type.link?, child.type.image?
-            append_inline(spans, child, MD_LINK, size)
-          when child.type.softbreak?, child.type.linebreak?
-            # Both become a space. A hard break deserves a real line
-            # break and doesn't get one in v1 -- honouring it means
-            # splitting a span run mid-wrap, and it is the rarest of
-            # markdown's constructs in a note body.
-            spans << StyledSpan.new(" ", color, size)
+            # Both are `MD_LINK`, and **neither is followable**, which
+            # ticket #86 asked to have decided out loud rather than left
+            # as an accident:
+            #
+            # An external URL is deliberately colour-only. Opening one
+            # means handing a string from a note body to the OS, and the
+            # only mechanism burl has for that is the hardcoded
+            # `xdg-open` in `#open_attachment` -- which ticket #94 is
+            # already trying to get *behind* a platform seam rather than
+            # spread to a second call site. A link is coloured so a
+            # reader can see it is one, and the text of it is right
+            # there to copy. When #94 lands a seam, this is the first
+            # thing that should go through it.
+            #
+            # An image is alt text in link blue until #87 gives it a
+            # texture; that ticket is where the decision about drawing
+            # one lives.
+            append_inline(spans, child, MD_LINK, size, bold, strike)
+          when child.type.linebreak?
+            # A GFM hard break -- two trailing spaces, or a backslash --
+            # now ends the line for real (ticket #86). It was a space
+            # until the wrapper learned to take an instruction, which is
+            # all `hard_break` is; see `StyledSpan`.
+            spans << StyledSpan.new("", color, size, hard_break: true)
+          when child.type.softbreak?
+            # A *soft* break stays a space, which is not a limitation:
+            # it is a newline the author's editor inserted for wrapping,
+            # and markdown's own semantics are that it does not break
+            # the line.
+            spans << StyledSpan.new(" ", color, size, bold: bold, strike: strike)
           else
-            # Strikethrough, HTML inline, footnote references, anything
-            # cmark grows later: keep the text, lose the styling.
-            append_inline(spans, child, color, size)
+            # Footnote references and definitions, inline and block HTML,
+            # and anything cmark grows later: keep the text, lose the
+            # styling. Also decided rather than inherited (#86) --
+            #
+            # Raw HTML stays literal text. Interpreting it would make a
+            # note body a document burl renders two languages of, and
+            # every HTML feature worth having (a table, a heading, a
+            # link) markdown already has. A reader seeing `<b>` see the
+            # characters that are in their file.
+            #
+            # A footnote reference renders as its own marker text, which
+            # reads acceptably inline; giving it real superscript
+            # numbering means a second numbering pass and a definition
+            # block laid out apart from the flow, and no note in this
+            # database has one. Left here knowingly.
+            append_inline(spans, child, color, size, bold, strike)
           end
         end
       end
@@ -522,15 +609,16 @@ module Burl
       # 34 characters nobody typed. `Burl::HtmlExport` leans on the same
       # method for the same reason.
       private def append_text_with_links(spans : Array(StyledSpan), text : String,
-                                         color : Raylib::Color, size : Int32) : Nil
+                                         color : Raylib::Color, size : Int32,
+                                         bold : Bool = false, strike : Bool = false) : Nil
         refs = Burl::WikiLinks.extract(text)
         if refs.empty?
-          spans << StyledSpan.new(text, color, size)
+          spans << StyledSpan.new(text, color, size, bold: bold, strike: strike)
           return
         end
         at = 0
         refs.each do |ref|
-          spans << StyledSpan.new(text[at...ref.start], color, size) if ref.start > at
+          spans << StyledSpan.new(text[at...ref.start], color, size, bold: bold, strike: strike) if ref.start > at
           # The one place a span is given a `link` (ticket #17): this is
           # where `Burl::WikiLinks` -- the one scanner -- has already
           # said where the link starts and ends, so the span that gets
@@ -540,10 +628,11 @@ module Burl
           # the list `#refresh_dangling_links!` keeps, so this stays a
           # layout pass with no database in it.
           link_color = dangling_link?(ref) ? LINK_DANGLING : MD_LINK
-          spans << StyledSpan.new(ref.literal(text), link_color, size, ref)
+          spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
+            bold: bold, strike: strike)
           at = ref.end_index
         end
-        spans << StyledSpan.new(text[at..], color, size) if at < text.size
+        spans << StyledSpan.new(text[at..], color, size, bold: bold, strike: strike) if at < text.size
       end
     end
   end

@@ -231,6 +231,14 @@ module Burl
       # simply returns it zeroed before `InitWindow` has filled it in.
       property font : Raylib::Font
 
+      # The bold face of the same family, assigned by `ui.cr` beside
+      # `#font=` and for the same reasons (ticket #64). When no bold
+      # atlas could be loaded `ui.cr` assigns the *regular* face here,
+      # so this is never a font that cannot draw -- a build without a
+      # bold path renders bold text in the regular face, which is
+      # exactly how burl looked before #64.
+      property bold_font : Raylib::Font
+
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
@@ -386,11 +394,22 @@ module Burl
 
       def initialize(@notes : Notes, @db : Database)
         @font = Raylib.get_font_default
+        @bold_font = Raylib.get_font_default
         # Every `#measure_text` in the app goes through this. It keys on
         # the font as well as (text, size), so assigning `#font=` later --
         # which `ui.cr` does, once the GL context exists -- needs no
         # cooperation from here.
         @measure_cache = Fonts::MeasureCache.new
+        # A *second* cache rather than a `bold` component in the first
+        # one's key (ticket #64). `MeasureCache` invalidates by comparing
+        # the font it was handed against the one it last saw and clearing
+        # on a mismatch -- which is exactly right for one face and
+        # pathological for two, since alternating regular and bold spans
+        # in a single line would empty the cache on every call and turn a
+        # memo into a slowdown. One cache per face keeps that guard
+        # doing what it was written to do, adds no hashing to the hot
+        # path, and needed no change to the class.
+        @bold_measure_cache = Fonts::MeasureCache.new
         # Key repeat's whole state (ticket #32). Nothing repeats until a
         # key is actually pressed, so the initial instant is never read.
         @repeat_key = nil
@@ -1200,8 +1219,16 @@ module Burl
       # `Int32` in and out, so every caller keeps the integer pixel
       # coordinates the layout math is written in and the float
       # conversion lives in exactly one place.
-      private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color) : Nil
-        Raylib.draw_text_ex(@font, text,
+      # `bold` picks the second atlas (ticket #64). It is a parameter on
+      # this pair rather than a field somewhere because that is the whole
+      # point of the pair: the drawn glyphs and the measured width have
+      # to come from an identical `(font, size, spacing)` triple, and a
+      # *mode* somebody could forget to set back would be a fourth way
+      # for those to drift apart. Passing the face as an argument makes
+      # every call site state which one it means.
+      private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color,
+                            bold : Bool = false) : Nil
+        Raylib.draw_text_ex(bold ? @bold_font : @font, text,
           Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
           size.to_f32, Fonts::TEXT_SPACING, color)
       end
@@ -1218,8 +1245,12 @@ module Burl
       # measured width to drift apart, which is the one thing this pair
       # of wrappers exists to prevent. See that class for why measuring
       # the same strings every frame was 15-23% of the frame.
-      private def measure_text(text : String, size : Int32) : Int32
-        @measure_cache.measure(@font, text, size)
+      private def measure_text(text : String, size : Int32, bold : Bool = false) : Int32
+        if bold
+          @bold_measure_cache.measure(@bold_font, text, size)
+        else
+          @measure_cache.measure(@font, text, size)
+        end
       end
 
       # Named UI actions.

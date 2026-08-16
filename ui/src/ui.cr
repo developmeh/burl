@@ -198,6 +198,12 @@ end
 # font, rather than failing, if no path was baked in at build time or
 # the file is gone -- see `Burl::UI::Fonts`.
 app.font = Burl::UI::Fonts.load
+# The bold face beside it (ticket #64), and the fallback that keeps a
+# build without one working: `load_bold` returns nil rather than
+# guessing, and bold text then draws in the regular face -- which is
+# precisely how burl rendered headings before #64, so the degraded mode
+# is a known-good one rather than a new one.
+app.bold_font = Burl::UI::Fonts.load_bold || app.font
 
 # Ctrl-C/X/V reach the real system clipboard from here on. Like the
 # font above this needs a live window (raylib forwards both calls to
