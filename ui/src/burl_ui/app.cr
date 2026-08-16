@@ -2241,11 +2241,15 @@ module Burl
           # reason as `"click:x:y"` above: a coordinate-taking gesture
           # can't be a zero-argument entry in `@actions`, but it still
           # gets exactly one implementation. What this step deliberately
-          # does *not* do is fake a mouse event -- there is nothing to
-          # fake, because the menu's own entry clicks are nuklear's
-          # business and are the half only real X11 input can exercise
+          # does *not* do is fake a mouse event: it reaches the open
+          # menu, not an entry inside it. Choosing an entry is still
+          # `#update_context_menu` reading `MouseButton::Left.pressed?`
+          # on a real frame -- the half a scripted run cannot manufacture
           # (which is what the live xdotool pass this landed with was
-          # for).
+          # for). That half is no longer *unreachable* now the menu is a
+          # `PopupMenu` rather than a nuklear window, since a hit test on
+          # plain geometry is something a step could drive; it simply has
+          # no step yet.
           if step.starts_with?("right-click:")
             x_s, y_s = step[12..].split(':')
             handle_right_click(x_s.to_i, y_s.to_i)

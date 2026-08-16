@@ -13,7 +13,35 @@ module RaylibWidgets
   # widget: it decides *which* entry a click landed on, never *what
   # happens* when it does.
   class PopupMenu
-    record Entry, label : String, action : String
+    # `clickable` defaults true, so every existing call site is an
+    # ordinary action row and reads exactly as it did.
+    #
+    # A row that is *not* clickable still occupies its slot and is still
+    # drawn -- it is skipped by the hit test alone. That split is the
+    # whole feature: a section header ("Format:") or a separator has to
+    # take up vertical space, or the rows under it would be laid out on
+    # top of it, and it has to be drawn, or it would be a mysterious gap.
+    # What it must never do is respond to a pointer, because a header
+    # that highlights on hover is claiming to be a verb.
+    #
+    # The alternative -- a separate `headings` array, or a nullable
+    # `action` -- was rejected for the same reason `Entry` carries an
+    # opaque action string in the first place: the widget's job is
+    # "which row is a point in, and is that row live?", and one flat list
+    # in drawn order is the smallest thing that can answer it. A second
+    # array would mean every index in `bounds_for`, `index_at` and the
+    # consumer's own drawing loop meaning something slightly different
+    # depending on which list it came from.
+    record Entry, label : String, action : String, clickable : Bool = true do
+      # A row that is drawn and takes space but can never be clicked.
+      # The action is empty rather than nullable so `entries[i].action`
+      # stays a `String` for every consumer that dispatches by name --
+      # and it is never reachable, because `index_at` never returns this
+      # row's index for any point at all.
+      def self.heading(label : String) : Entry
+        new(label, "", clickable: false)
+      end
+    end
 
     record Bounds, x : Int32, y : Int32, w : Int32, h : Int32 do
       def contains?(px : Int32, py : Int32) : Bool
@@ -52,13 +80,21 @@ module RaylibWidgets
     end
 
     # The entry index under `(px, py)`, or `nil` if the point isn't over
-    # any entry (including "the menu is closed" and "inside menu_bounds
-    # but past the last entry," which can't happen given `menu_bounds`
-    # is sized to exactly fit `entries`, but is worth being nil-safe
-    # about rather than assuming).
+    # any *clickable* entry -- which covers "the menu is closed", "the
+    # point is outside the menu", "it landed on a non-clickable row"
+    # (see `Entry`), and "inside menu_bounds but past the last entry,"
+    # which can't happen given `menu_bounds` is sized to exactly fit
+    # `entries`, but is worth being nil-safe about rather than assuming.
+    #
+    # Non-clickable rows are skipped here rather than being excluded
+    # from `entries`, which is what keeps every index in this class
+    # meaning one thing: the i'th row in drawn order. `bounds_for(i)`
+    # and a consumer's drawing loop agree with this method about which
+    # row is which, and a header is simply a row no point is ever in.
     def index_at(px : Int32, py : Int32) : Int32?
       return nil unless @open
       @entries.each_index do |i|
+        next unless @entries[i].clickable
         return i if bounds_for(i).contains?(px, py)
       end
       nil
@@ -69,6 +105,13 @@ module RaylibWidgets
     # -- a click-away dismisses a context menu exactly like a real one,
     # and a click that did land on something is a completed interaction,
     # not one that leaves the menu hanging open for a second click.
+    #
+    # A press on a non-clickable row therefore dismisses, exactly as a
+    # press outside the menu does, and that is a deliberate choice
+    # rather than an oversight: distinguishing the two would mean a
+    # third return case ("hit nothing, but stay open") for every
+    # consumer to handle, to spare a header row a gesture that costs
+    # nothing -- this menu closes with no side effect at all.
     def click(px : Int32, py : Int32) : String?
       return nil unless @open
       idx = index_at(px, py)

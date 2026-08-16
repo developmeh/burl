@@ -57,6 +57,41 @@ describe RaylibWidgets::PopupMenu do
     m.open?.should be_false
   end
 
+  it "heading entries are not clickable and carry no action" do
+    heading = Entry.heading("Format:")
+    heading.label.should eq("Format:")
+    heading.clickable.should be_false
+    heading.action.should eq("")
+    # Every other entry is clickable without saying so, which is what
+    # keeps existing call sites unchanged.
+    Entry.new("Rename", "rename").clickable.should be_true
+  end
+
+  it "a heading still occupies a row, so the entries under it stay in place" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Delete", "delete"), Entry.heading("Format:"), Entry.new("plain", "plain")])
+    m.bounds_for(1).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 80, 100, 20))
+    m.bounds_for(2).should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 100, 100, 20))
+    # Sized to every row, clickable or not -- a menu whose box stopped
+    # short of its header would clip the rows below it.
+    m.menu_bounds.should eq(RaylibWidgets::PopupMenu::Bounds.new(50, 60, 100, 60))
+  end
+
+  it "index_at skips a heading rather than reporting its index" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Delete", "delete"), Entry.heading("Format:"), Entry.new("plain", "plain")])
+    m.index_at(75, 65).should eq(0)   # the verb above it
+    m.index_at(75, 85).should be_nil  # the header's own row
+    m.index_at(75, 105).should eq(2)  # the entry below it, still index 2
+  end
+
+  it "clicking a heading dismisses without producing an action" do
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.open_at(50, 60, [Entry.new("Delete", "delete"), Entry.heading("Format:")])
+    m.click(75, 85).should be_nil
+    m.open?.should be_false
+  end
+
   it "close clears entries so a stale menu can't be hit-tested by accident" do
     m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
     m.open_at(50, 60, [Entry.new("Rename", "rename")])

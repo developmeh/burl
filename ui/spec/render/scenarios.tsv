@@ -115,11 +115,20 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # "tree" region the manifest declares; ink outside a declared region
 # fails every scenario at once.
 #
-# What this can't cover: clicking an entry. Those are nuklear's own
-# hit-tests against real mouse input, which no scripted step can
-# manufacture (see App#run_script) -- that half was verified by driving
-# the built binary with xdotool, which is also how the app's two worst
-# input bugs were found.
+# What this can't cover: clicking an entry. `#update_context_menu` reads
+# `MouseButton::Left.pressed?` on a real frame, and no scripted step
+# manufactures one (see App#run_script) -- that half was verified by
+# driving the built binary with xdotool, which is also how the app's two
+# worst input bugs were found. Ticket #70 did make it *reachable* in
+# principle, since the menu is now `RaylibWidgets::PopupMenu` hit-testing
+# plain geometry rather than a nuklear window resolving its own input;
+# there is simply no step for it yet.
+#
+# The goldens here moved with #70 and the menu's whole appearance moved
+# with them: it is burl's own DejaVu on burl's own panel now, not
+# nuklear's 10px bitmap font on its default dark chrome. Shorter, too --
+# `PopupMenu` is sized to exactly `rows * row_height`, with none of the
+# window border and inter-row spacing nuklear added around each row.
 context-menu-open	right-click:120:35
 
 # Format switching (ticket #2). The menu grew a `Format:` header and one
