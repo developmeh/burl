@@ -234,15 +234,19 @@ module Burl
       # ticket #34's whole finding was that re-running that scanner over
       # an unchanged buffer sixty times a second is real work.
       #
-      # The key is `@body_format`, and it names the one thing other than
-      # the characters this reads: **a richtext note hides nothing**.
-      # `rich_spans` are character offsets into this very buffer and the
-      # richtext structural view lays out from them, so hiding a run in
-      # one of its two views and not the other would show the id in
-      # whichever view the reader switched to. One format, one answer;
-      # the reason is `app_rich_text.cr`'s, so the fix belongs there
-      # (reported, not left as a TODO).
-      @body_hidden_memo = BodyMemo(Array(Array(BodyDisplay::Run)), String?).new
+      # The key is `Nil`, exactly as the tokeniser's is, and it says
+      # what it looks like: **which columns are hidden depends on the
+      # characters and on nothing else**, format included.
+      #
+      # It was `@body_format` until ticket #62, because a richtext note
+      # was exempted from hiding anything -- `rich_spans` are character
+      # offsets into this very buffer and `#richtext_lines` lays out
+      # *from* them, so hiding a run there needed the spans remapped for
+      # display too. That remapping now exists (`RichText.hide`, and
+      # `App#rich_display_spans` next door), so the exemption is gone and
+      # with it the one place in burl where a 32-character identifier was
+      # still on screen in prose.
+      @body_hidden_memo = BodyMemo(Array(Array(BodyDisplay::Run)), Nil).new
 
       # The buffer as it is *drawn*: the same lines with every id gone,
       # held in a second `TextEditor` -- or nil, which is the answer for
@@ -280,7 +284,7 @@ module Burl
       # Nil rather than a copy when nothing is hidden, so a note with no
       # bound links runs exactly the code it ran before this existed --
       # same object, same wrap, same everything, and no golden can move.
-      @body_display_memo = BodyMemo(RaylibWidgets::TextEditor?, String?).new
+      @body_display_memo = BodyMemo(RaylibWidgets::TextEditor?, Nil).new
 
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no
@@ -956,15 +960,17 @@ module Burl
       end
 
       # Which columns of each logical line are hidden, memoised -- see
-      # `@body_hidden_memo`'s declaration for the key and for why a
-      # richtext note hides nothing.
+      # `@body_hidden_memo`'s declaration for the key, and ticket #62 for
+      # why every format is now answered the same way.
+      #
+      # `app_rich_text.cr` reopens the same class and asks for it (a
+      # Crystal `private def` is per-type, not per-file):
+      # `#rich_hidden_cuts` lifts these very runs to whole-body offsets,
+      # and deriving them a second time from the same lines would be two
+      # scanners that have to keep agreeing about what is hidden.
       private def body_hidden_runs : Array(Array(BodyDisplay::Run))
-        @body_hidden_memo.get(@body_editor, @body_format) do |lines|
-          if @body_format == "richtext"
-            lines.map { BodyDisplay::NONE }
-          else
-            lines.map { |line| BodyDisplay.runs(line) }
-          end
+        @body_hidden_memo.get(@body_editor, nil) do |lines|
+          lines.map { |line| BodyDisplay.runs(line) }
         end
       end
 
@@ -972,7 +978,7 @@ module Burl
       # See `@body_display_memo` for why this is an editor rather than
       # an array of strings.
       private def display_editor : RaylibWidgets::TextEditor?
-        @body_display_memo.get(@body_editor, @body_format) do |lines|
+        @body_display_memo.get(@body_editor, nil) do |lines|
           runs = body_hidden_runs
           if runs.all?(&.empty?)
             nil

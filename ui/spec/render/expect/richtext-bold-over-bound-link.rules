@@ -1,0 +1,23 @@
+# A span applied across a bound link, through the toolbar's own B.
+#
+# `rich_spans` is the whole of this file. The bold run is `[0, 71)` --
+# 71 characters of a body whose *drawn* first line is 37 characters
+# long, because the run contains the 34 the reader never sees. A stored
+# span in display coordinates would read `[0, 37)` here and would render
+# identically in this one frame, then style the wrong 34 characters the
+# next time anything was typed near it.
+#
+# The picture is the other direction of the same fact: the maroon run
+# crosses `[[Getting started]]` without a gap in it and stops where the
+# selection stopped, rather than running 34 columns on into the text
+# after it. `italic` inside the selection comes out purple and not
+# maroon because `RichText.apply` merges with what is already there --
+# the same behaviour `richtext-bold-applied` records, here with an id
+# in the middle of it.
+rows 6
+selected 4
+mode EditBody
+format richtext
+row 4 title Another one
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":71,"bold":true,"italic":false},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

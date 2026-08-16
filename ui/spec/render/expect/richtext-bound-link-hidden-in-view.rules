@@ -1,0 +1,21 @@
+# ...and the same body after `escape` flushed it, drawn by
+# `App#richtext_lines` instead of the editing path.
+#
+# The point of having both frames is that the ticket's complaint was
+# about *switching*: richtext has two views, they lay out from the same
+# `rich_spans`, and hiding the id in one of them would have left a
+# reader who pressed Escape looking at the identifier again. `mode Tree`
+# is what says this is the other renderer.
+#
+# `links_out` is the second half of the id being real: it resolves by
+# id, that id names no note, so the row reads `(new)` even though a note
+# called `Getting started` is two rows up the tree. Same assertion
+# `bound-link-id-hidden-in-view` makes for markdown.
+rows 6
+selected 4
+mode Tree
+format richtext
+row 4 title Another one
+links_out Getting started (new)
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"bold":false,"italic":true},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

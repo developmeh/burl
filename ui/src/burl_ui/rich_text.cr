@@ -153,6 +153,55 @@ module Burl
         result
       end
 
+      # The **display projection** of `spans` for a body that is drawn
+      # with `cuts` taken out of it — ticket #62.
+      #
+      # `cuts` are `{at, size}` in ascending, non-overlapping *body*
+      # character offsets: the `::<32 hex>` halves of the bound links on
+      # the line (`BodyDisplay.runs`, lifted to whole-body offsets). The
+      # result is the same styling counted in the columns of the text
+      # that is actually on screen.
+      #
+      # ## Why this is `#shift` and not new arithmetic
+      #
+      # Hiding a run *is* a deletion, and `#shift` already answers "where
+      # did every endpoint go after `removed_len` characters left at
+      # `edit_start`" — with `inserted_len` zero it is exactly this
+      # question. Every case that looks like it needs special handling
+      # falls out of the table `#shift` documents, and falls out
+      # identically for the real edit and for this pretend one:
+      #
+      #   - a bold run covering a whole `[[Text::id]]` keeps its start
+      #     and slides its end back, so it covers `[[Text]]`;
+      #   - a run that *ends* inside the id collapses that end to the
+      #     cut, so it styles the visible half and stops;
+      #   - a run that *starts* inside it collapses its start likewise;
+      #   - a run wholly inside the id is dropped, which is right — it
+      #     styles nothing that is drawn.
+      #
+      # Descending order is the whole subtlety: every cut is stated in
+      # the *original* body's coordinates, and applying the earliest
+      # first would invalidate the offsets of all the rest. Working
+      # backwards leaves every not-yet-applied cut's offset untouched.
+      #
+      # **Nothing here mutates `spans`.** `#shift` builds a fresh array
+      # of fresh (immutable) `Span` records, and this returns whichever
+      # array the last fold produced. The caller's list — which is
+      # `App#rich_spans`, the offsets that get serialised back into
+      # `notes.rich_spans` — is the input and stays the input. A display
+      # projection that wrote itself back would be a note whose stored
+      # formatting drifts 34 columns left every time it is drawn.
+      def self.hide(spans : Array(Span), cuts : Array({Int32, Int32})) : Array(Span)
+        return spans if spans.empty? || cuts.empty?
+        # Not `out`: that is a Crystal keyword (the `out` parameter of a
+        # C binding), and passing a local of that name as an argument is
+        # a parse error rather than a name clash -- `body_display.cr`
+        # gets away with the same name only because it never passes it.
+        mapped = spans
+        cuts.reverse_each { |(at, size)| mapped = shift(mapped, at, size, 0) }
+        mapped
+      end
+
       # The `(edit_start, removed_len, inserted_len)` triple describing the
       # change from `before` to `after`, derived by trimming the common
       # prefix and the common suffix.
