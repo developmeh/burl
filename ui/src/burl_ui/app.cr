@@ -1690,9 +1690,9 @@ module Burl
           "set-format-richtext" => ->{ set_selected_format!("richtext") },
 
           # The file browser's own verbs. Keyboard (arrows/Enter in
-          # `update_file_browser`), the Nuklear buttons, and a scripted
-          # step all go through these three rather than each poking
-          # `FileBrowser` directly.
+          # `update_file_browser`), a double-click on a row, the panel's
+          # two buttons, and a scripted step all go through these three
+          # rather than each poking `FileBrowser` directly.
           "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
           "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
           "browse-open" => ->{ activate_browser_selection; nil },

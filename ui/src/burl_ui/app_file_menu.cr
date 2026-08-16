@@ -41,7 +41,7 @@ module Burl
     # (`PopupMenu#open_at`).
     class App
       # What confirming the file browser is going to *do*. One browser,
-      # one mode (`Mode::FileBrowser`), one Nuklear panel -- six verbs.
+      # one mode (`Mode::FileBrowser`), one modal panel -- six verbs.
       #
       # A purpose rather than six modes because the panel is genuinely
       # the same panel: same listing, same navigation, same Escape, same
@@ -116,8 +116,8 @@ module Burl
       # Which of the five the open browser is serving. Declared here with
       # its default rather than in `app.cr`'s `initialize` (Crystal
       # accepts a declaration-with-default from any file reopening the
-      # class, which is how `@open_database_nk_frame_built` below is
-      # already declared) -- it belongs beside the enum it names.
+      # class, which is how `@file_browser_scroll` below is already
+      # declared) -- it belongs beside the enum it names.
       @browse_purpose : BrowsePurpose = BrowsePurpose::OpenDatabase
 
       FILE_BROWSER_TITLE = "Open database"
@@ -129,9 +129,46 @@ module Burl
       FILE_BROWSER_MAX_W = 480
       FILE_BROWSER_MAX_H = 300
       FILE_BROWSER_MARGIN =  30
+
+      # The panel's own layout, in the order it stacks: a title bar, the
+      # scrolling list, the hint line, the button row. Every one of these
+      # is read by both `#update_file_browser` (which hit-tests them) and
+      # `#draw_file_browser` (which paints them), through the
+      # `#file_browser_*_bounds` helpers below -- the same
+      # one-source-of-geometry rule `#file_browser_bounds` itself follows
+      # for the panel as a whole, and for the same reason: a hit test and
+      # a drawing that each did their own arithmetic would agree right up
+      # until one of these numbers changed.
+      FILE_BROWSER_PAD        =  8
+      FILE_BROWSER_TITLE_H    = 26
+      FILE_BROWSER_HINT_H     = 22
+      FILE_BROWSER_BUTTON_H   = 28
+      FILE_BROWSER_BUTTON_GAP =  8
       # Title bar + the button row + the hint line, i.e. everything in the
-      # panel that is not the scrolling list.
-      FILE_BROWSER_CHROME_H = 104
+      # panel that is not the scrolling list. *Summed* rather than stated
+      # as a number, which is what it used to be (104, chosen to match
+      # nuklear's own chrome): the list's height is `h - CHROME_H`, so a
+      # constant that drifted from the parts above it would silently
+      # overlap the buttons or leave a band of nothing above them.
+      FILE_BROWSER_CHROME_H = FILE_BROWSER_TITLE_H + FILE_BROWSER_HINT_H +
+                              FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+
+      # The panel's border and its ordinary hint text. `DARKGRAY` for
+      # both, the same pair the settings panel outlines itself with --
+      # this is chrome around the app's own paper colour, not a second
+      # toolkit's grey box over it (ADR-0018).
+      FILE_BROWSER_BORDER = Raylib::DARKGRAY
+      FILE_BROWSER_LABEL  = Raylib::DARKGRAY
+      # An error in the hint line, in the same red
+      # `CONTEXT_ATTACHMENT_ARMED_COLOR` uses for the other place in this
+      # app where a line of text has to say "this did not go well".
+      FILE_BROWSER_ERROR = Raylib::RED
+      # What the list says for a directory with nothing in it this
+      # purpose can list. Not an empty box: ".." is always present
+      # (unless the browser is at the filesystem root), so a genuinely
+      # empty list is rare enough that a blank panel would read as a
+      # failure to draw rather than as an answer.
+      FILE_BROWSER_EMPTY = "(nothing here)"
       # What the list says when nothing has gone wrong, for the two
       # purposes that pick an existing file. A constant shape rather than
       # an empty line so the panel's layout doesn't jump the moment an
@@ -142,22 +179,51 @@ module Burl
         "Double-click, Enter or #{verb} to choose, Esc to cancel"
       end
 
-      # True between "this frame's browser window was built" and "it was
-      # drawn or discarded" -- the exact same bookkeeping
-      # `app_context_menu.cr`'s `@nk_frame_built` does for its own panel,
-      # and originally *named* the same thing too: both files reopen
-      # `App`, so an identically-named ivar in each is one shared field,
-      # not two. Found this way -- not by reading -- when the "Open
-      # database" scenario's golden stopped matching after Item 5 and
-      # Item 6 merged: `draw_context_menu` (unconditional every frame,
-      # by its own design) was consuming *this* flag before
-      # `#draw_file_browser` ever got a chance to look at it, so the
-      # browser's built-but-undrawn Nuklear frame was silently dropped,
-      # and the next frame's `nk_begin` on the same window then hit
-      # nuklear's own `NK_ASSERT(win->seq != ctx->seq)` re-entrancy
-      # check. Renamed here to end the collision; `app_context_menu.cr`
-      # keeps its own name unchanged.
-      @open_database_nk_frame_built : Bool = false
+      # The list's scroll position (ticket #71). The same
+      # `RaylibWidgets::Scrollbar` the tree, the body pane, the find
+      # results and the wikilink dropdown all use, driven through the
+      # same `#each_visible_list_row` -- which is what makes the browser
+      # keep the selection on screen without this file owning a single
+      # line of scroll arithmetic.
+      #
+      # It replaces the "was a Nuklear frame built this pass, still owed
+      # a draw" boolean that used to live here, and that is worth a note
+      # because the bug that boolean existed to record was a nasty one:
+      # it was originally *named* the same thing `app_context_menu.cr`
+      # names its own (`@nk_frame_built`), and since both files reopen
+      # `App` the two were one shared field rather than two -- so
+      # `draw_context_menu` consumed the browser's flag before
+      # `#draw_file_browser` ever saw it, the browser's built-but-undrawn
+      # frame was silently dropped, and the next frame's `nk_begin` on
+      # the same window tripped nuklear's own
+      # `NK_ASSERT(win->seq != ctx->seq)`. Nothing here has a frame
+      # lifecycle to get wrong any more.
+      @file_browser_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
+
+      # Whether the view is still chasing the selection, or the wheel has
+      # taken it somewhere of its own.
+      #
+      # This exists because `#each_visible_list_row` calls
+      # `Scrollbar#ensure_visible` on whatever row it is handed as `keep`
+      # -- and that call runs in the *draw* pass, after the wheel has
+      # already moved `offset` in the update pass, so it silently undoes
+      # it on the same frame. A wheel that scrolls a list and is snapped
+      # back before anything is presented reads as a dead mouse, and it
+      # is dead in exactly the way nothing catches: the state changes,
+      # then changes back, and no assertion in between ever sees it.
+      # Verified with `xdotool` against the real binary, which is the
+      # only thing that could have (a `BURL_UI_SCRIPT` step cannot turn a
+      # wheel).
+      #
+      # So the wheel drops this to false and any key or click that moves
+      # the selection puts it back -- "the mouse looks, the arrows
+      # choose", which is what every list of this shape does. The three
+      # other `#each_visible_list_row` consumers pass `keep`
+      # unconditionally and have the same dead wheel -- the tree's is the
+      # one a user meets first, since it is the only list routinely
+      # longer than its pane. That is a bug in them rather than something
+      # this panel should copy, and it is ticket #75.
+      @file_browser_follow : Bool = true
 
       # The system menu's entries (docs/design/mockups.html rev 2,
       # frame 2). Every one is a key in `@actions` (`build_actions`,
@@ -392,6 +458,12 @@ module Burl
         # ~/Documents would be guessing rather than knowing.
         @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)),
           listing: purpose.listing)
+        # A fresh scrollbar per opening, not a cleared one: the offset it
+        # is holding is an index into the *previous* browser's listing,
+        # and reopening the picker somewhere else with a mid-list offset
+        # would show a directory scrolled to a row nobody chose.
+        @file_browser_scroll = RaylibWidgets::Scrollbar.new
+        @file_browser_follow = true
         @mode = Mode::FileBrowser
       end
 
@@ -400,9 +472,11 @@ module Burl
         @browse_error = nil
       end
 
-      # The panel's own title, which is also its Nuklear window id -- so
-      # the five purposes get five windows rather than one window whose
-      # title changes under nuklear's own bookkeeping.
+      # The panel's own title. It used to double as the Nuklear window id
+      # (five purposes, five windows, rather than one window whose title
+      # changed under nuklear's own bookkeeping); with the panel drawn by
+      # burl it is a string that gets drawn in a title bar and nothing
+      # else, which is one less invisible contract to keep.
       private def browse_title : String
         case @browse_purpose
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
@@ -602,10 +676,11 @@ module Burl
       end
 
       # Where the browser panel sits: centred, clamped to the window.
-      # Read by three places that must agree exactly -- `nk_begin` below,
-      # the "file_browser" region `app_manifest.cr` declares, and
-      # `app_draw.cr`'s occlusion test for tree rows hidden behind it --
-      # so it is computed once here rather than three times.
+      # Read by three places that must agree exactly -- `#draw_file_browser`
+      # below (and every hit test in `#update_file_browser`, all of which
+      # derive from it), the "file_browser" region `app_manifest.cr`
+      # declares, and `app_draw.cr`'s occlusion test for tree rows hidden
+      # behind it -- so it is computed once here rather than three times.
       # Centred in the *content* area rather than the window, now that
       # the bottom `FOOTER_H` pixels are the footer: a panel centred on
       # the whole window would sit over the save-state indicator, and
@@ -617,55 +692,105 @@ module Burl
         {(@window_w - w) // 2, (content_h - h) // 2, w, h}
       end
 
-      # The Nuklear context, created on first use and rebuilt if the font
-      # size changed under it (`InitNuklearEx` bakes the size into the
-      # context's user font, so a live "Font size: N" change would
-      # otherwise leave this panel alone). `nil` if Nuklear could not
-      # initialise at all, which callers must handle rather than
-      # dereference -- a null `struct nk_context*` is not a Crystal
-      # `nil`, so `IsNuklearValid` is the only honest check.
-      #
-      # `InitNuklearEx` with `@font`, not `InitNuklear`: the latter uses
-      # raylib's built-in bitmap font, which sits very visibly next to
-      # the app's real TTF when a modal panel is drawn over the tree.
-      private def nuklear_context : Pointer(Nuklear::Context)?
-        size = @settings.font_size
-        if (existing = @nk) && @nk_font_size != size
-          Nuklear.unload_nuklear(existing)
-          @nk = nil
-        end
-        return existing if (existing = @nk)
-
-        ctx = Nuklear.init_nuklear_ex(@font, size.to_f32)
-        return nil unless Nuklear.is_nuklear_valid(ctx)
-        @nk_font_size = size
-        @nk = ctx
+      # The list's rectangle inside the panel: everything between the
+      # title bar and the hint line. `#update_file_browser` hit-tests
+      # clicks against it and `#draw_file_browser` paints rows into it,
+      # both from here, so a click always resolves against the pixels the
+      # user was actually looking at.
+      private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, h = file_browser_bounds
+        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H,
+         w - 2 * FILE_BROWSER_PAD, {h - FILE_BROWSER_CHROME_H, 0}.max}
       end
 
-      # One frame of the file browser: Nuklear consumes input first, then
-      # the panel is laid out (an immediate-mode library only learns what
-      # was clicked by running the layout), and `#draw_file_browser`
-      # renders the result last. That is exactly the coexistence contract
-      # `burl_ui/nuklear.cr` spells out; burl's own tree/body input never
-      # runs this frame because `#update`'s mode dispatch sent the frame
-      # here instead, which is the "consumed" boolean in its simplest
-      # possible form.
+      # How many rows fit. Recomputed per frame rather than fixed: the
+      # window is resizable down to 500x300 (`ui.cr`) and the panel is
+      # clamped to it, so the number of rows genuinely changes under the
+      # user -- which is exactly the case `Scrollbar#update` exists to
+      # re-clamp for.
+      private def file_browser_visible_rows : Int32
+        file_browser_list_bounds[3] // ROW_HEIGHT
+      end
+
+      # The two buttons on the bottom row, left to right: confirm (index
+      # 0) then Cancel (index 1). A `Raylib::Rectangle` rather than the
+      # four-tuple its neighbours return, because raygui takes one -- see
+      # `#draw_file_browser`.
+      private def file_browser_button_bounds(index : Int32) : Raylib::Rectangle
+        x, y, w, h = file_browser_bounds
+        inner = w - 2 * FILE_BROWSER_PAD
+        bw = (inner - FILE_BROWSER_BUTTON_GAP) // 2
+        Raylib::Rectangle.new(
+          x: (x + FILE_BROWSER_PAD + index * (bw + FILE_BROWSER_BUTTON_GAP)).to_f32,
+          y: (y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H).to_f32,
+          width: bw.to_f32, height: FILE_BROWSER_BUTTON_H.to_f32)
+      end
+
+      # Which entry is under (`px`, `py`), or nil for a pixel outside the
+      # list.
+      #
+      # Resolved against `@file_browser_scroll.offset` as
+      # `#draw_file_browser` left it, which is last frame's -- the same
+      # contract `#link_picker_row_at` keeps and for the same reason: the
+      # frame the user clicked on is the one that has already been drawn,
+      # and re-deriving the offset here would be a second copy of the
+      # virtualisation to keep in step with `#each_visible_list_row`.
+      private def file_browser_row_at(px : Int32, py : Int32) : Int32?
+        return nil unless browser = @file_browser
+        lx, ly, lw, lh = file_browser_list_bounds
+        return nil unless px >= lx && px < lx + lw && py >= ly && py < ly + lh
+        row = (py - ly) // ROW_HEIGHT
+        return nil if row >= file_browser_visible_rows
+        index = @file_browser_scroll.offset + row
+        return nil unless browser.entries[index]?
+        index
+      end
+
+      # One frame of the file browser's input: the keys it owns, the
+      # wheel, and a click on a row.
+      #
+      # Nothing here draws, and nothing here reads a widget's opinion of
+      # what was clicked -- which is the whole difference from what this
+      # method was before ADR-0018. Nuklear had to *build* the panel to
+      # discover a click (an immediate-mode library only learns what was
+      # pressed by running its own layout), so the update pass and the
+      # layout pass were one thing and the panel's geometry lived inside
+      # a library. Now the geometry is `#file_browser_bounds` and the
+      # helpers above, the hit test is arithmetic over it, and
+      # `#draw_file_browser` paints from the same numbers.
       private def update_file_browser : Nil
-        browser = @file_browser
-        ctx = browser ? nuklear_context : nil
-        # No browser, or no Nuklear to draw it with: refuse to sit in a
-        # mode that would render nothing and swallow every keystroke.
-        unless browser && ctx
-          STDERR.puts "burl: could not open the file browser (Nuklear unavailable)" if browser
+        # No browser: refuse to sit in a mode that would render nothing
+        # and swallow every keystroke.
+        unless browser = @file_browser
           @actions["escape"].call
           return
         end
 
-        Nuklear.update_nuklear(ctx)
+        # Typed characters are drained and discarded for as long as the
+        # panel is up. raylib queues them until *someone* reads them, and
+        # this panel has no field to type into -- so without this a
+        # letter pressed here would sit in the queue and land in the body
+        # editor on the first frame after the browser closed, minutes
+        # later. `#open_find!` documents the same trap from the other
+        # side (it drains on the way *in*, because the tree never reads
+        # the queue at all), and until this port `UpdateNuklear` was
+        # doing this incidentally -- draining `GetCharPressed` is
+        # documented behaviour of it, and is exactly why ADR-0018 counts
+        # Nuklear as a second input path.
+        while Raylib.get_char_pressed != 0
+        end
 
         if Raylib::KeyboardKey::Escape.pressed?
           @actions["escape"].call
           return
+        end
+        # Every key below moves or activates the selection, so any of them
+        # hands the view back to it -- see `@file_browser_follow`. Read
+        # once, before the dispatches, because activating can replace the
+        # browser underneath them.
+        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
+           Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
+          @file_browser_follow = true
         end
         @actions["browse-up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions["browse-down"].call if Raylib::KeyboardKey::Down.pressed?
@@ -681,84 +806,58 @@ module Burl
           confirming = @browse_purpose.destination? && @ctrl_down.call
           @actions[confirming ? "browse-confirm" : "browse-open"].call
           # Opening (or creating) a database leaves `Mode::Tree` behind
-          # it (see `#reset_to!`), and building a panel for a browser
-          # that is already gone would draw it over the newly-opened
-          # tree.
+          # it (see `#reset_to!`), and doing anything else to a browser
+          # that is already gone would be acting on the tree underneath.
           return unless @mode == Mode::FileBrowser
         end
 
-        x, y, w, h = file_browser_bounds
-        bounds = Nuklear::Rect.new(x: x.to_f32, y: y.to_f32, w: w.to_f32, h: h.to_f32)
-        # Not `Movable`/`Scalable`: the manifest declares this panel's
-        # rectangle from `file_browser_bounds`, and a window the user
-        # could drag would be drawing outside its own declared region a
-        # moment later. `NoScrollbar` because the *list* scrolls (the
-        # group below), not the panel around it.
-        flags = Nuklear::WindowFlags::Border | Nuklear::WindowFlags::Title |
-                Nuklear::WindowFlags::NoScrollbar
-
-        confirm_clicked = false
-        cancel_clicked = false
-        activate_after_frame = false
-        if Nuklear.nk_begin(ctx, browse_title, bounds, flags.value)
-          # The scrollable list. `nk_group_end` only when `nk_group_begin`
-          # returned true -- see the pairing note in `nuklear.cr`.
-          Nuklear.nk_layout_row_dynamic(ctx, {h - FILE_BROWSER_CHROME_H, 40}.max.to_f32, 1)
-          if Nuklear.nk_group_begin(ctx, "burl-database-list", Nuklear::WindowFlags::Border.value)
-            Nuklear.nk_layout_row_dynamic(ctx, ROW_HEIGHT.to_f32, 1)
-            browser.entries.each_with_index do |entry, i|
-              # `nk_selectable_label` toggles the bool it is handed, so a
-              # click on the already-selected row would deselect it. The
-              # browser always has exactly one row selected, so any change
-              # at all means "this row is now the selection".
-              row_selected = i == browser.selected
-              if Nuklear.nk_selectable_label(ctx, entry_label(entry), Nuklear::TEXT_LEFT.value, pointerof(row_selected))
-                browser.select_index(i)
-                # Double-click does what Enter does -- enter the
-                # directory, or act on the file. Keyboard-only
-                # activation was the gap: the list looks exactly like
-                # every file dialog the user has ever double-clicked in,
-                # and Enter is not discoverable from looking at one.
-                #
-                # *Deferred* rather than called here, and that is not
-                # tidiness: activating navigates, which replaces
-                # `browser.entries` while this loop is iterating it and
-                # while Nuklear is still building rows for the directory
-                # we just left. The whole panel would be describing a
-                # directory that is no longer open. Recorded now,
-                # performed after `nk_end` below.
-                activate_after_frame = true if double_click?("browse:#{i}")
-              end
-            end
-            Nuklear.nk_group_end(ctx)
-          end
-
-          Nuklear.nk_layout_row_dynamic(ctx, 22.0_f32, 1)
-          Nuklear.nk_label(ctx, browse_hint, Nuklear::TEXT_LEFT.value)
-
-          Nuklear.nk_layout_row_dynamic(ctx, 28.0_f32, 2)
-          confirm_clicked = Nuklear.nk_button_label(ctx, browse_confirm_label)
-          cancel_clicked = Nuklear.nk_button_label(ctx, "Cancel")
+        # The wheel moves the view without moving the selection, the same
+        # split every other scrolling surface here claims (`#update_find`,
+        # `#update_tree`, the body pane): arrows choose, the wheel looks.
+        # Unconditional on position because the panel is modal -- there
+        # is nothing else on screen a wheel event could belong to. The
+        # `@file_browser_follow` flip is what makes it actually stick;
+        # see that field for what eats it otherwise.
+        wheel = Raylib.get_mouse_wheel_move
+        if wheel != 0
+          @file_browser_follow = false
+          @file_browser_scroll.scroll(-(wheel * 3).to_i)
         end
-        # Always paired, even when nk_begin returned false.
-        Nuklear.nk_end(ctx)
-        @open_database_nk_frame_built = true
 
-        # Both buttons dispatch through `@actions`, same as the dropdown's
-        # entries and the keyboard above: a click here and a scripted
-        # `"browse-open"`/`"browse-confirm"` are one code path.
-        if cancel_clicked
-          @actions["escape"].call
-        elsif confirm_clicked
-          @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
-        elsif activate_after_frame
-          # The deferred half of double-click (see the loop above).
-          # `"browse-open"`, not `#activate_browser_selection` directly,
-          # so this lands on the same action the Enter key and a scripted
-          # step already go through -- the one-router rule the rest of
-          # this file follows.
-          @actions["browse-open"].call
-        end
+        # A click selects; a *double* click activates. Deliberately no
+        # click-away dismissal, unlike the two `PopupMenu` surfaces: this
+        # panel is modal over a decision (which database, where to write)
+        # and a stray click outside it should not silently answer
+        # "neither". Escape and Cancel are the two ways out, and the
+        # footer's own menu button is inert in this mode for the same
+        # reason (`#draw_footer_menu_button`).
+        return unless Raylib::MouseButton::Left.pressed?
+        return unless index = file_browser_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        browser.select_index(index)
+        @file_browser_follow = true
+        # Double-click does what Enter does -- enter the directory, or
+        # act on the file. Keyboard-only activation was the gap: the list
+        # looks exactly like every file dialog the user has ever
+        # double-clicked in, and Enter is not discoverable from looking
+        # at one.
+        #
+        # *Deferred* to the end of this method rather than called on the
+        # spot, and that is not tidiness. Activating navigates, which
+        # replaces `browser.entries` wholesale -- so anything still
+        # holding a position in the old listing (the selection just
+        # committed above, and under Nuklear the row loop that was
+        # mid-iteration when this ran) would be describing a directory
+        # that is no longer open. The loop is gone; the hazard is not,
+        # because `#activate_browser_selection` can also swap the whole
+        # database out from under `browser` (`#reset_to!`) and clear
+        # `@file_browser` behind this local. One statement, last, with
+        # nothing after it to be invalidated.
+        return unless double_click?("browse:#{index}")
+        # `"browse-open"`, not `#activate_browser_selection` directly, so
+        # this lands on the same action the Enter key and a scripted step
+        # already go through -- the one-router rule the rest of this file
+        # follows.
+        @actions["browse-open"].call
       end
 
       # A trailing "/" marks a directory apart from a file at a glance,
@@ -768,24 +867,132 @@ module Burl
         entry.directory && entry.name != FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
       end
 
-      # Nuklear draws last, on top of everything `app_draw.cr` drew --
-      # called from the end of `#draw`.
+      # The panel itself, drawn last of everything in `#draw` so it sits
+      # over both panes and the footer's own chrome.
       #
-      # The `nk_clear` branch is the case where a frame's panel was built
-      # in `#update_file_browser` and then the mode changed before this
-      # ran (opening a database does exactly that): those draw commands
-      # describe a panel that no longer exists, and leaving them in the
-      # buffer would draw them over the newly-opened tree on the next
-      # frame that renders anything.
+      # ## Why this is hand-drawn and not `GuiListView`
+      #
+      # raygui is linked, themed (`Fonts.load` calls `GuiSetFont`) and
+      # ships a list view, so it was the obvious candidate and is not the
+      # one used. Three reasons, in the order they mattered:
+      #
+      #   * `GuiListView` owns its own scroll state through an
+      #     `int *scrollIndex` it mutates from inside the draw call, and
+      #     detects its own clicks there too -- which is the second input
+      #     path ADR-0018's own bar rules out, and the reason
+      #     `#draw_find_field` gives for not being a `Raygui.text_box`.
+      #     Every activation here has to stay a named `@actions` entry or
+      #     `BURL_UI_SCRIPT` cannot reach it.
+      #   * It takes its rows as one `;`-separated C string, so an entry
+      #     called `a;b` -- a legal filename -- would list as two.
+      #   * `Scrollbar` + `#each_visible_list_row` is already this exact
+      #     virtualised, selectable, keep-the-selection-visible list in
+      #     `app_find.cr` and `app_link_picker.cr`, and it is plain
+      #     Crystal over plain values, so the arithmetic stays checkable
+      #     with a bare `crystal spec`.
+      #
+      # The two *buttons* are `Raygui.button`, which is the split
+      # ADR-0018 actually asks for: raygui for stock form controls,
+      # burl's own drawing for anything with burl-specific behaviour. A
+      # confirm/cancel pair is as stock as a control gets, it is its own
+      # hit test (fires on release, inside the bounds), and there is
+      # precedent two files over in `#draw_footer_menu_button`.
       private def draw_file_browser : Nil
-        return unless ctx = @nk
-        return unless @open_database_nk_frame_built
-        @open_database_nk_frame_built = false
-        if @mode == Mode::FileBrowser
-          Nuklear.draw_nuklear(ctx)
-        else
-          Nuklear.nk_clear(ctx)
+        return unless @mode == Mode::FileBrowser
+        return unless browser = @file_browser
+        x, y, w, h = file_browser_bounds
+
+        # Filled first: this floats over the tree and the body text, and
+        # a transparent panel would be unreadable against them.
+        # `BACKGROUND`, not a panel grey -- the whole point of the port
+        # is that this is the app's own paper with the app's own font on
+        # it, rather than a second toolkit's idea of a window.
+        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle_lines(x, y, w, h, FILE_BROWSER_BORDER)
+
+        # The title bar: the purpose's own name, and a rule under it.
+        # `MENU_FONT_SIZE`, like every other piece of chrome in this app
+        # -- a title that grew with the *document* font would push the
+        # list around every time the reading size changed.
+        draw_text(browse_title, x + FILE_BROWSER_PAD,
+          y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
+        Raylib.draw_line(x + 1, y + FILE_BROWSER_TITLE_H,
+          x + w - 1, y + FILE_BROWSER_TITLE_H, FILE_BROWSER_BORDER)
+
+        draw_file_browser_list(browser)
+        draw_file_browser_hint
+
+        # raygui sizes its own text from a global style property rather
+        # than from the font it was handed, and that default is 10px --
+        # the same trap the settings panel and the footer's menu button
+        # both document. Set per draw because those two set it to
+        # different values on any frame they draw.
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+        # Both drawn before either is dispatched: a confirm that opens a
+        # database returns to `Mode::Tree` and clears `@file_browser`, and
+        # a Cancel button drawn after that would be painting a panel that
+        # no longer exists.
+        confirm_clicked = Raygui.button(file_browser_button_bounds(0), browse_confirm_label) != 0
+        cancel_clicked = Raygui.button(file_browser_button_bounds(1), "Cancel") != 0
+
+        # Both buttons dispatch through `@actions`, same as the keyboard
+        # and the double-click above: a click here and a scripted
+        # `"browse-open"`/`"browse-confirm"` are one code path.
+        if cancel_clicked
+          @actions["escape"].call
+        elsif confirm_clicked
+          @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
         end
+      end
+
+      # The rows. Virtualised through the same `#each_visible_list_row`
+      # the find panel and the wikilink dropdown use, following the
+      # *selection* rather than the top of the list -- which is what
+      # makes Down past the bottom edge scroll at all, and is handed
+      # `nil` for the one case where it must not (`@file_browser_follow`:
+      # the wheel is driving, and chasing the selection would snap the
+      # view back on the same frame it moved).
+      #
+      # Note what is deliberately not drawn: the directory's own path.
+      # It is a different temp directory on every render run, so drawing
+      # it would make the browser's goldens unrecordable rather than
+      # merely ugly (see `scenarios.tsv`), and entry names plus ".." are
+      # enough to navigate by until the harness can pin a directory.
+      private def draw_file_browser_list(browser : FileBrowser) : Nil
+        lx, ly, lw, lh = file_browser_list_bounds
+        return if lh <= 0
+        if browser.entries.empty?
+          draw_text(FILE_BROWSER_EMPTY, lx + FILE_BROWSER_PAD, ly + 2,
+            @settings.font_size, FILE_BROWSER_LABEL)
+          return
+        end
+        text_w = lw - 2 * FILE_BROWSER_PAD
+        each_visible_list_row(browser.entries, @file_browser_scroll, ly + 2,
+          file_browser_visible_rows,
+          @file_browser_follow ? browser.selected : nil) do |entry, i, row_y|
+          Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, HIGHLIGHT) if i == browser.selected
+          # Truncated rather than clipped: a long name cut mid-glyph by a
+          # scissor would be ink running to the panel's own edge, and
+          # "nothing is drawn outside the declared regions" is the render
+          # rule that would then be one pixel from failing. `Footer.truncate`
+          # measures with the same `#measure_text` that draws it.
+          label = Footer.truncate(entry_label(entry), text_w) { |s| measure_text(s, @settings.font_size) }
+          draw_text(label, lx + FILE_BROWSER_PAD, row_y, @settings.font_size, Raylib::BLACK)
+        end
+      end
+
+      # The line under the list: an error in red, or what this panel is
+      # about to do in the chrome grey.
+      private def draw_file_browser_hint : Nil
+        x, y, w, h = file_browser_bounds
+        hint_y = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - FILE_BROWSER_HINT_H
+        text = Footer.truncate(browse_hint, w - 2 * FILE_BROWSER_PAD) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
+        draw_text(text, x + FILE_BROWSER_PAD,
+          hint_y + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+          @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL)
       end
     end
   end
