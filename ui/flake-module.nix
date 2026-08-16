@@ -38,17 +38,19 @@
       # One harness, three entry points: the hermetic `burl-ui-render`
       # check, `nix run .#verify-render`, and `nix run
       # .#update-render-golden`. They differ only in where the images go
-      # and which display they find, so the logic lives in
-      # spec/render/harness.sh and these just supply the environment.
+      # — deliberately *not* in which GL rasterises them, which they used
+      # to and which is what ticket #74 was; see `softwareGlPreamble`
+      # below — so the logic lives in spec/render/harness.sh and these
+      # just supply the environment.
       renderDeps = [ pkgs.imagemagick ]
         ++ lib.optionals isLinux [
         pkgs.xorg-server # Xvfb, built with glx
         pkgs.xdpyinfo # to wait for the server and confirm GLX
       ];
 
-      # Bring up software GL on a throwaway X server when there is no
-      # display to use. Two *different* driver lookups have to be
-      # satisfied, which is what made this look impossible at first:
+      # Bring up software GL on a throwaway X server. Two *different*
+      # driver lookups have to be satisfied, which is what made this look
+      # impossible at first:
       #
       #   - LD_LIBRARY_PATH, for the *client* — libglvnd inside burl-ui
       #     dlopening libGLX_mesa.so.0. Normally ui/gl.nix's job via the
@@ -62,21 +64,79 @@
       # `+iglx` because Xvfb has no DRI, so indirect GLX is the only
       # thing it can offer, and Xorg has defaulted it off since 1.17.
       #
+      # **This is unconditional on Linux, and that is the point** (ticket
+      # #74). It used to be wrapped in `if [ -z "$DISPLAY" ]`, so the
+      # hermetic check always rasterised through llvmpipe while both
+      # `nix run` entry points rasterised through whatever GL the host
+      # happened to have. That is not a cosmetic difference: on the Intel
+      # Xe desktop the ticket came from, 256 pixels of *every* frame come
+      # out different from the llvmpipe render CI compares against, and
+      # one of them — {381, 429}, the divider line's bottom endpoint,
+      # rasterised a pixel further right into the gutter that belongs to
+      # no declared region — failed the "nothing is drawn outside the
+      # declared regions" rule on all 91 scenarios. The false alarm was
+      # the mild half. The other half is that `update-render-golden` on
+      # such a host would have happily recorded 91 subtly different
+      # PNGs, with nothing anywhere warning that the goldens now encode
+      # one machine's driver. ADR-0013's exact-pixel goldens
+      # (`MAX_DIFF_PIXELS=0`) are only honest if every entry point
+      # rasterises identically, so the rasteriser is pinned rather than
+      # discovered.
+      #
+      # `hostGl` is the deliberate exception, wired to
+      # `BURL_RENDER_HOST_GL=1` and offered by `verify-render` only —
+      # see the comment there for why that app gets an escape hatch and
+      # `update-render-golden` must not.
+      #
       # Empty on darwin: no Xvfb, no software GL to select, and a Mac
-      # running this has a real window server anyway.
-      softwareGlPreamble = lib.optionalString isLinux ''
-        if [ -z "''${DISPLAY:-}" ]; then
-          echo "no DISPLAY; starting Xvfb with software GL"
+      # running this has a real window server anyway — which is also why
+      # `verify-render` remains the only way to cover the darwin render
+      # path at all.
+      softwareGlPreamble = { hostGl ? false }: lib.optionalString isLinux (''
+        use_host_gl=0
+      '' + lib.optionalString hostGl ''
+        if [ -n "''${BURL_RENDER_HOST_GL:-}" ]; then
+          use_host_gl=1
+          if [ -z "''${DISPLAY:-}" ]; then
+            echo "BURL_RENDER_HOST_GL is set but there is no DISPLAY to use" >&2
+            exit 1
+          fi
+        fi
+      '' + ''
+        if [ "$use_host_gl" = 1 ]; then
+          echo "BURL_RENDER_HOST_GL: rendering through DISPLAY=$DISPLAY and this host's GL."
+          echo "The committed goldens were recorded under software GL, so a difference"
+          echo "here is a fact about this driver, not necessarily about burl."
+        else
+          echo "starting Xvfb with software GL"
           export LD_LIBRARY_PATH="${pkgs.mesa}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb_log="$(mktemp)"
-          Xvfb :99 -screen 0 1280x1024x24 +extension GLX +iglx >"$xvfb_log" 2>&1 &
+          # `-displayfd` rather than a hardcoded `:99`: with the DISPLAY
+          # gate gone this now also runs on machines that have a desktop
+          # session, where a stale `/tmp/.X99-lock` or a second harness
+          # running concurrently would collide on a fixed number. Xvfb
+          # picks a free display itself and writes it to the fd, which is
+          # race-free in a way scanning for a lock file is not.
+          xvfb_display_file="$(mktemp)"
+          Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
+            3>"$xvfb_display_file" >"$xvfb_log" 2>&1 &
           xvfb_pid=$!
           trap 'kill $xvfb_pid 2>/dev/null || true' EXIT
-          export DISPLAY=:99
           # Poll rather than sleep a fixed amount: a fixed sleep is either
           # flaky on a loaded builder or wasteful on an idle one.
+          for _ in $(seq 1 50); do
+            [ -s "$xvfb_display_file" ] && break
+            sleep 0.2
+          done
+          if [ ! -s "$xvfb_display_file" ]; then
+            echo "Xvfb never reported a display number; server log:" >&2
+            cat "$xvfb_log" >&2
+            exit 1
+          fi
+          xvfb_display="$(cat "$xvfb_display_file")"
+          export DISPLAY=":$xvfb_display"
           for _ in $(seq 1 50); do
             xdpyinfo >/dev/null 2>&1 && break
             sleep 0.2
@@ -87,7 +147,7 @@
             exit 1
           fi
         fi
-      '';
+      '');
 
       # `goldenFromArg` leaves GOLDEN_DIR to the caller (the update app
       # writes into the source tree); otherwise the committed goldens
@@ -404,15 +464,28 @@
       apps.body-frame-bench.program =
         lib.getExe config.packages.burl-body-frame-bench;
 
-      # `nix run .#verify-render` — the whole scenario harness, run
-      # against whatever display this machine has. The burl-ui-render
+      # `nix run .#verify-render` — the whole scenario harness, run on
+      # this machine rather than in the build sandbox. The burl-ui-render
       # check below runs the identical harness hermetically, but only on
       # Linux (it needs Xvfb, which has no macOS equivalent), so this is
       # the only way to cover the darwin render path at all.
+      #
+      # On Linux it renders through its own Xvfb and llvmpipe, exactly as
+      # that check does, rather than through the host's display — the
+      # goldens it compares against were recorded that way, and an entry
+      # point that disagrees with the goldens about the rasteriser cannot
+      # tell a regression from a driver (#74). `BURL_RENDER_HOST_GL=1`
+      # opts back into the host's DISPLAY and driver, which is a
+      # genuinely useful question — "does burl render the same on this
+      # machine as it does in CI?" is how #74 was found in the first
+      # place — but it is a question about the *driver*, so it is asked
+      # explicitly and never by default. `update-render-golden` below
+      # offers no such flag: recording is not a question, and a golden
+      # nobody can reproduce is not a reference.
       apps.verify-render.program = pkgs.lib.getExe (pkgs.writeShellApplication {
         name = "burl-verify-render";
         runtimeInputs = renderDeps;
-        text = softwareGlPreamble + ''
+        text = softwareGlPreamble { hostGl = true; } + ''
           out_dir="''${1:-$(mktemp -d)}"
           echo "render output: $out_dir"
           ${harnessInvocation { outDir = "\"$out_dir\""; }}
@@ -423,10 +496,15 @@
       # into the source tree, not the store, so it must run from the repo
       # root; the goldens are reviewed and committed by a human, which is
       # the step that makes them an assertion rather than a tautology.
+      #
+      # Always software GL, with no way to ask for anything else: what
+      # this writes is committed and then compared byte-for-byte by every
+      # later run on every other machine, so the one property it cannot
+      # trade away is that any machine can reproduce it (#74).
       apps.update-render-golden.program = pkgs.lib.getExe (pkgs.writeShellApplication {
         name = "burl-update-render-golden";
         runtimeInputs = renderDeps;
-        text = softwareGlPreamble + ''
+        text = softwareGlPreamble { } + ''
           golden_dir="''${1:-ui/spec/render/golden}"
           if [ ! -d "$(dirname "$golden_dir")" ]; then
             echo "no $(dirname "$golden_dir")/ here — run this from the repo root" >&2
@@ -487,7 +565,7 @@
         burl-ui-render = pkgs.runCommand "burl-ui-render"
           { nativeBuildInputs = renderDeps; } ''
           export HOME=$TMPDIR
-          ${softwareGlPreamble}
+          ${softwareGlPreamble { }}
           mkdir -p $out
           ${harnessInvocation { outDir = "$out"; }}
         '';
