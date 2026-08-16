@@ -1280,7 +1280,24 @@ module Burl
           # elsewhere resolve, and the footer says how many. Here rather
           # than inside `EditController` for the same reason the
           # autosaver tick is -- one path, scripted and real alike.
-          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited },
+          # A new note opens in its own title field (ticket #24). Both
+          # create actions end in `#begin_rename!` rather than leaving a
+          # row called "New note" selected for the user to then go and
+          # rename -- which was the complaint, and it is a real one: the
+          # default title is never what anybody wanted, so the only
+          # thing a create was ever a prelude to was a rename.
+          #
+          # `#begin_rename!` and not `@actions["rename"].call`: the
+          # table is the dispatch for *input*, and one entry reaching
+          # into it for another by string would make the table its own
+          # caller. The shared method is the thing both of them mean.
+          #
+          # Safe when nothing was created. `create_child_of_selected`
+          # returns nil exactly when there is no selected row, and
+          # `#begin_rename!` asks for that same row and does nothing
+          # without it, so the empty-tree case stays a no-op instead of
+          # opening a field over a note that does not exist.
+          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
           # myBase's `[Outline - New child item]`. No keyboard binding
           # yet -- the right-click menu
           # (`burl_ui/app_context_menu.cr`) is its first and only
@@ -1293,7 +1310,7 @@ module Burl
           # with no key at all before that, reachable only from the
           # right-click menu -- which is exactly why it was one line away
           # from having one.
-          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited },
+          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
           # Alt+Up / Alt+Down: reorder within the sibling list, leaving
           # the parent alone. Two entries rather than one taking a
           # direction, like `font-increase`/`font-decrease` above and for
@@ -1308,20 +1325,7 @@ module Burl
           "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
           "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
 
-          # Entering a rename selects the whole title, so the first thing
-          # typed replaces it. That is what makes rename-then-retype one
-          # gesture instead of "rename, then clear it yourself" -- the
-          # overwhelmingly common case is a new name, not an edit to the
-          # old one, and the rare edit costs one End or Left to reach.
-          # `#rename_type_char` and `#update_rename` own what clears it.
-          "rename" => ->{
-            if row = @tree.selected_row
-              @mode = Mode::Rename
-              @rename_text = row.item.title
-              @rename_select_all = true
-            end
-            nil
-          },
+          "rename" => ->{ begin_rename!; nil },
 
           # Ctrl+V, wherever the caret happens to be (ticket #16). One
           # entry rather than one per field, and a router rather than a
@@ -2684,6 +2688,34 @@ module Burl
       # rename row exactly the way it already reaches the body editor and
       # the find query -- something the raygui text box this replaced
       # could never offer (`app_find.cr#draw_find_field` documents why).
+      # Open the selected row's title field, with the whole title
+      # selected so the first thing typed replaces it. That is what
+      # makes rename-then-retype one gesture instead of "rename, then
+      # clear it yourself" -- the overwhelmingly common case is a new
+      # name, not an edit to the old one, and the rare edit costs one
+      # End or Left to reach. `#rename_type_char` and `#update_rename`
+      # own what clears it.
+      #
+      # A method rather than the body of the `"rename"` action since
+      # ticket #24, because creating a note now ends here too: a brand
+      # new row is called "New note", which is never what anyone meant,
+      # so the create actions open the field instead of leaving the
+      # user to go and ask for it. Both callers want the identical
+      # three lines, and the `"rename"` entry reaching for this is what
+      # keeps `build_actions` a table of input verbs rather than
+      # something that dispatches into itself by string.
+      #
+      # Silently does nothing with no selected row, which is what makes
+      # it safe for `"create-child"` on an empty tree: that create is a
+      # no-op for exactly the same reason, so the two agree without
+      # either having to check the other's condition.
+      private def begin_rename! : Nil
+        return unless row = @tree.selected_row
+        @mode = Mode::Rename
+        @rename_text = row.item.title
+        @rename_select_all = true
+      end
+
       def rename_type_char(ch : Char) : Nil
         # The select-all state is spent by the first character, and
         # spending it means *replacing*, which is the entire point of
