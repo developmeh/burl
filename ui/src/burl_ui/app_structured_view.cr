@@ -1,3 +1,4 @@
+require "raylib-widgets/syntax_highlighter"
 require "./app"
 require "./body_display"
 require "./markdown"
@@ -24,6 +25,10 @@ module Burl
     #     colour the *editing* view's raw source through
     #     `SyntaxHighlighter`, a different mechanism from this file's
     #     AST/parse-based layout, even though both end in coloured runs.
+    #     `#code_spans` below is the one place the two meet: it reads
+    #     `TOKEN_COLORS` rather than owning a palette, because a fenced
+    #     block coloured one way while you edit it and another way while
+    #     you read it is the complaint ticket #85 was about.
     #   - `markdown.cr`/`todotxt.cr` stay the raylib-free parsers; this
     #     file is the part that knows what a pixel is (`#measure_text`
     #     for wrap decisions, `Raylib::Color` for styling).
@@ -249,8 +254,27 @@ module Burl
           # place in the app an id is still on screen. It is not coloured
           # or clickable in here, and does not become so; only the 34
           # characters nobody typed go.
+          #
+          # Syntax highlighted since ticket #85, and the highlighting is
+          # careful to be *within* a line rather than across one: each
+          # source line still becomes exactly one `StyledLine`, appended
+          # straight to `lines` and never through `#append_wrapped`, so
+          # nothing here can introduce a wrap. All that changed is how
+          # many spans that one line is made of.
+          #
+          # **`Markdown.code_language(node)` is deliberately not
+          # consulted.** The fence's tag is parsed and available -- it
+          # has been since markdown.cr learned to read it -- and every
+          # fenced block is nonetheless highlighted the same way, tag or
+          # no tag, recognised or not. There is one tokenizer, not a
+          # per-language set (see `SyntaxHighlighter.tokenize_code`,
+          # where the same decision is written from the other side), and
+          # the honest v1 of this is a shared set of rules rather than a
+          # language table nobody would keep current. So: the tag is
+          # unused on purpose, not forgotten, and `#code_language` is
+          # where a future per-language pass plugs in.
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
-            lines << StyledLine.new([StyledSpan.new(code, MD_CODE, size)], indent + STRUCT_INDENT_PX)
+            lines << StyledLine.new(code_spans(code, size), indent + STRUCT_INDENT_PX)
           end
         when node.type.block_quote?
           node.children.each { |child| append_block(lines, child, indent + STRUCT_INDENT_PX) }
@@ -263,6 +287,40 @@ module Burl
           # degrades to readable text rather than to nothing.
           append_wrapped(lines, inline_spans(node, MD_TEXT, size), indent)
         end
+      end
+
+      # One line of a fenced code block, split into coloured runs
+      # (ticket #85).
+      #
+      # `MD_CODE` is the base: everything `tokenize_code` does *not*
+      # cover keeps the exact colour the whole line used to be drawn in.
+      # That is what makes this change invisible where it has nothing to
+      # say -- a block of `foo.bar(baz)` produces no tokens, takes the
+      # early return, and renders the identical single span it always
+      # did, so the goldens that move are only the ones with something
+      # in them to colour.
+      #
+      # The kind-to-colour lookup is `TOKEN_COLORS`, the editing view's
+      # own map (app_body.cr), rather than a second table beside
+      # `MD_CODE`: the whole complaint behind this ticket was the two
+      # views disagreeing about a fenced block, and a copied palette is
+      # how they would start disagreeing again. `|| MD_CODE` rather than
+      # `|| TOKEN_COLORS[:plain]` for a kind that map has not heard of,
+      # so an unmapped token degrades to the surrounding code colour
+      # instead of to body-text grey.
+      private def code_spans(code : String, size : Int32) : Array(StyledSpan)
+        tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(code)
+        return [StyledSpan.new(code, MD_CODE, size)] if tokens.empty?
+        spans = [] of StyledSpan
+        at = 0
+        tokens.each do |token|
+          spans << StyledSpan.new(code[at...token.start_col], MD_CODE, size) if token.start_col > at
+          spans << StyledSpan.new(code[token.start_col...token.end_col],
+            TOKEN_COLORS[token.kind]? || MD_CODE, size)
+          at = token.end_col
+        end
+        spans << StyledSpan.new(code[at..], MD_CODE, size) if at < code.size
+        spans
       end
 
       # A bulleted, ordered, or GFM task list. The marker sits at

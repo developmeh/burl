@@ -14,6 +14,14 @@ module RaylibWidgets
   # they belong to -- and the two are complementary rather than
   # competing.
   #
+  # `#tokenize_code` is the one thing here that is not about markdown
+  # source, and it is here rather than in a module of its own because it
+  # is the same *kind* of thing: lexical patterns, one line at a time,
+  # `Symbol` kinds and column ranges out. It colours the inside of a
+  # fenced block once a parser has already decided where that block is,
+  # which is the rendered view's job rather than the editor's — the two
+  # entry points serve the two views, and share the token vocabulary.
+  #
   # Zero dependencies, like every other widget in this shard: it returns
   # `Symbol` kinds and column ranges, and knows nothing about raylib,
   # colours, fonts, or pixels. Mapping `:heading` to an actual colour is
@@ -71,6 +79,108 @@ module RaylibWidgets
       end
 
       Result.new(inline_tokens(line), false)
+    end
+
+    # Keywords, as one flat set shared by every language.
+    #
+    # This is the deliberate consequence of `#tokenize_code` being
+    # language-*less* (see there). The set is the intersection of habit
+    # rather than of any grammar: words that are keywords in most of the
+    # languages that have them, and that almost never appear as an
+    # ordinary identifier in the ones that do not. Words a language uses
+    # as a *type name* or a common method (`string`, `int`, `new`,
+    # `end`... ) are the risky half, and only the ones that are keywords
+    # far more often than not are in here.
+    #
+    # A false positive is one word in the keyword colour inside a code
+    # block, which is the cost this trades for not shipping a parser per
+    # language; a false negative is one word in the block's base colour,
+    # which is what the whole block looked like before any of this.
+    # Neither can misplace a glyph, so the failure mode is cosmetic in
+    # both directions -- which is what makes a shared set an acceptable
+    # v1 at all.
+    KEYWORDS = Set{
+      "and", "as", "async", "await", "begin", "break", "case", "catch",
+      "class", "const", "continue", "def", "defer", "elif", "else",
+      "elsif", "end", "enum", "except", "extends", "false", "finally",
+      "fn", "for", "from", "func", "function", "if", "import",
+      "include", "interface", "lambda", "let", "module", "nil", "not",
+      "null", "or", "package", "pass", "private", "protected", "public",
+      "raise", "require", "return", "self", "static", "struct", "switch",
+      "then", "this", "throw", "trait", "true", "try", "unless", "until",
+      "use", "var", "when", "while", "with", "yield",
+    }
+
+    # One line *inside* a fenced code block, tokenized as code rather
+    # than as markdown.
+    #
+    # **There is no language parameter, and that is the decision, not an
+    # omission.** A fence's info string (```` ```crystal ````) is
+    # available to callers and is deliberately not consulted: this module
+    # is one tokenizer, and giving it a language would mean growing a
+    # per-language table of keywords, comment markers and string rules —
+    # a real piece of work, and a much larger one than colouring a fenced
+    # block at all. So every fenced block is highlighted the same way,
+    # whatever its tag says and whether it has one, and the rules below
+    # are chosen to be the ones the widest set of languages agree on.
+    #
+    # Three kinds, in scan order, because the order *is* the disambiguation:
+    #
+    #   - `:comment` — `#` or `//` to end of line. A `#` inside a string
+    #     is already consumed by the string, because whichever opens
+    #     first wins.
+    #   - `:string` — `"..."` or `'...'`, backslash escapes honoured. An
+    #     opener with no closer on the same line is not a token, which is
+    #     `#inline_tokens`' rule next door and for the same reason: half
+    #     a construct should not colour the rest of the line.
+    #   - `:keyword` — a whole word from `KEYWORDS`. Word runs are
+    #     consumed entire, so the boundary check is free: `endif` and
+    #     `my_end` are one run each and match nothing.
+    #
+    # Not a `Result`: a fenced block's extent is decided by the markdown
+    # parser above this, so there is no cross-line state to thread.
+    def self.tokenize_code(line : String) : Array(Token)
+      tokens = [] of Token
+      i = 0
+      while i < line.size
+        c = line[i]
+        if c == '#' || (c == '/' && line[i + 1]? == '/')
+          tokens << Token.new(i, line.size, :comment)
+          return tokens
+        elsif c == '"' || c == '\''
+          if close = closing_quote(line, i, c)
+            tokens << Token.new(i, close + 1, :string)
+            i = close + 1
+            next
+          end
+        elsif word_char?(c)
+          run_end = i
+          while run_end < line.size && word_char?(line[run_end])
+            run_end += 1
+          end
+          tokens << Token.new(i, run_end, :keyword) if KEYWORDS.includes?(line[i...run_end])
+          i = run_end
+          next
+        end
+        i += 1
+      end
+      tokens
+    end
+
+    # The index of `quote`'s partner on this line, or nil if it has
+    # none. A backslash escapes whatever follows it, so `"a\"b"` is one
+    # string rather than two fragments.
+    private def self.closing_quote(line : String, open : Int32, quote : Char) : Int32?
+      i = open + 1
+      while i < line.size
+        return i if line[i] == quote
+        i += line[i] == '\\' ? 2 : 1
+      end
+      nil
+    end
+
+    private def self.word_char?(c : Char) : Bool
+      c.ascii_alphanumeric? || c == '_'
     end
 
     private def self.fence?(line : String) : Bool

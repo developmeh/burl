@@ -1,0 +1,17 @@
+# Three fenced code blocks in `Examples`' body, drawn by the structural
+# view (ticket #85). `mode Tree` is the whole reason this scenario ends
+# in `escape`: the same buffer in `EditBody` is the raw source, and it is
+# the *rendering* that used to lose the source view's colour.
+#
+# `body_text` asserts what was actually pasted, fences and all -- the
+# structural view is drawn from the editor's buffer and never replaces
+# it, exactly as markdown-view.rules says of its own note. It is also
+# what pins the three tags this frame is about: `crystal`, none, and
+# `wombat`. All three render identically, because `Markdown.code_language`
+# is deliberately unread.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text ```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```\n\n```\nend // plain\n```\n\n```wombat\nreturn "tagged"\n```
