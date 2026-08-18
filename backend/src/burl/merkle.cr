@@ -587,6 +587,18 @@ module Burl
       # Only a genuinely new object needs edges. An object already in the
       # store already has them, by construction — the bytes are the same
       # bytes, so the children are the same children.
+      #
+      # That this is a plain `INSERT` rather than `INSERT OR IGNORE` is
+      # safe for a second reason, and it is the fragile one:
+      # `object_edges.parent_hash` is
+      # `REFERENCES objects(hash) ON DELETE CASCADE` (`migrate.cr:389`),
+      # armed by the `foreign_keys=1` that `Database.connect` sets on
+      # every physical connection. `#gc!` deletes from `objects` alone,
+      # so the cascade is the only thing stopping a collected object's
+      # edges from outliving it -- and an orphan edge would meet this
+      # statement again on re-creation and raise on
+      # `PRIMARY KEY (parent_hash, seq)`. Ticket #68 proposed `OR IGNORE`
+      # here; it is redundant, but only for as long as that holds.
       store_edges(blob) if result.rows_affected > 0
       blob.hash
     end
