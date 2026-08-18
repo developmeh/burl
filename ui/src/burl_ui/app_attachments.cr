@@ -183,8 +183,20 @@ module Burl
       # SQLite lays a record's values out in declaration order, and it
       # reaches a column behind an oversized value by walking the blob's
       # whole overflow-page chain. Listing one 60 MB attachment cost 44 ms
-      # -- 264% of a 60 fps frame -- and the real binary fell from 60 fps
-      # to ~30 on a 16 MB one.
+      # -- 264% of a 60 fps frame -- against 5.87 us for a note with none.
+      # Selecting such a note ran the real binary at 39-43 fps where it now
+      # runs at 56-59, indistinguishable from the same file with the blob
+      # present but not selected.
+      #
+      # **An earlier draft of this comment said "fell from 60 fps to ~30 on
+      # a 16 MB one", and that was wrong** -- it was measured under a load
+      # average of 28, and on a quiet box every 16 MB arm holds 60 fps. The
+      # cost there is real (~4 ms a frame, and ~5.5 ms of kernel time per
+      # frame removed) but it fits inside the 16.67 ms budget when nothing
+      # else is competing. Frames drop once this plus the rest of the frame
+      # exceeds that budget, which 60 MB does on any box and 16 MB does
+      # only under load. The size at which it bites is a property of the
+      # machine, not of the file alone.
       #
       # The knee is the page cache, not the file size: below
       # `PRAGMA cache_size`'s 2 MB the chain stays resident and the walk is
