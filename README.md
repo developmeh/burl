@@ -5,17 +5,21 @@ tree/outline-structured personal knowledge base with rich resources (images,
 RTF, arbitrary files) attached to nodes, portable storage, and export of the
 tree to formatted PDF/HTML. The goal this time is to get the DB design right.
 
-Monorepo, one nix flake, four components:
+Monorepo, one nix flake:
 
 | Path | What it is | Stack |
 |------|-----------|-------|
+| `ui/` | Native desktop UI — the thing you install | Crystal + [raylib](https://www.raylib.com/) |
+| `backend/` | Storage library over SQLite, plus `burl-mcp` | Crystal |
+| `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — demoted, not the shipping path | C (Postgres fork) |
-| `backend/` | Service/library talking to SQLite | Crystal |
-| `ui/` | Native desktop UI | Crystal + [raylib](https://www.raylib.com/) |
 | `pglite-embed/` | Research: genuinely embedded Postgres via PGlite's WASM build — proved out, then superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
 
-`backend/` and `ui/` are currently stubs — see [`HANDOFF.md`](HANDOFF.md) for
-where things stand and what's next. Burl's storage engine is **SQLite**,
+`backend/` and `ui/` are working software, not stubs — a tree pane, a
+multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
+wikilinks and export, covered by 105 golden render scenarios. See
+[`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
+Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
 SQLite database with a derived ZIP "lean tail" appended
 ([0011](docs/adr/0011-sqlite-lean-tail-polyglot.md)). That decision came
@@ -78,21 +82,41 @@ binary at compile time, so `burl-ui --version` reports the derivation that
 produced it. Releases are tagged `vX.Y.Z` against the commit carrying that
 `VERSION`.
 
+**Nix is the only supported install.** There is no `curl | sh` installer and
+no prebuilt binary: nothing in this repo publishes release artifacts, so
+every install builds from source. That is a deliberate consequence of not
+having a release pipeline yet, not a preference — if you want one, that is
+the thing to add.
+
+Requires nix with flakes enabled (`experimental-features = nix-command
+flakes` in `nix.conf`, or `--extra-experimental-features` per command).
+
     nix run git+https://git.sr.ht/~ninjapanzer/burl                  # try it
     nix profile install git+https://git.sr.ht/~ninjapanzer/burl      # install it
 
+`packages.default` is `burl-ui`. The other installable of interest is
+**`burl-mcp`** ([ADR-0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)) — an MCP server
+giving an assistant real tools against a `.burl`, designed to be used while
+burl has the same file open:
+
+    nix profile install git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp
+
+Point an MCP client at `burl-mcp /path/to/notes.burl`. The database is
+chosen in the client's config; there is deliberately no tool that opens
+another file.
+
 Pin a release rather than tracking `master` with
-`?ref=refs/tags/v1.1.0`. **The full `refs/tags/` path is required** —
+`?ref=refs/tags/v1.3.0`. **The full `refs/tags/` path is required** —
 nix's git fetcher prepends `refs/heads/` to any `ref` that doesn't
-already start with `refs/`, so the shorter `?ref=v1.1.0` fails with
-`couldn't find remote ref refs/heads/v1.1.0`, having looked for a branch
+already start with `refs/`, so the shorter `?ref=v1.3.0` fails with
+`couldn't find remote ref refs/heads/v1.3.0`, having looked for a branch
 by that name.
 
 For home-manager, add the flake as an input and take `packages.default`
 (it is `burl-ui`, and carries `meta.mainProgram`, so `lib.getExe` works):
 
     # flake.nix
-    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.1.0";
+    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.3.0";
     inputs.burl.inputs.nixpkgs.follows = "nixpkgs";
 
     # home.nix — `burl` passed through as a specialArg / module argument
@@ -111,7 +135,43 @@ verified, which is why `meta` doesn't claim it.
     nix develop .#ui            # crystal + shards + raylib, linker pointed at nixpkgs raylib
     nix develop .#pglite-embed  # crystal + shards + wasmer + wabt
 
-    nix build .#burl-backend         # builds the (currently stub) backend binary
+    nix build .#burl-backend         # the storage library's binary
+    nix build .#burl-mcp             # the MCP server (ADR-0015)
     nix run .#pglite-embed-spike     # instantiates the real pglite.wasm — see ADR-0009
 
     cd db && ./setup.sh --demo   # PG19 + SQL/PGQ demo — see db/README.md
+
+## Verifying a change
+
+    nix flake check             # all five suites + the 105 golden renders
+    nix build .#burl-ui         # links against raylib/raygui
+
+`crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
+which has no dependencies at all. **`backend/` and `ui/` no longer do** —
+both depend on the `cmark` shard, whose `postinstall` git-clones and
+cmake-builds cmark-gfm, so a plain checkout's `lib/cmark/ext/*.a` is
+missing and `require "cmark"` fails. Run those two under nix.
+
+The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
+`pglite-embed-spec` and `burl-ui-render`.
+
+Two traps worth knowing before you spend an afternoon on either:
+
+- **Read the exit code directly, not through a pipe.** `nix flake check |
+  tail; echo $?` reports the exit status of `tail`, so a failing suite
+  reads green. Redirect to a file and check `$?`, or read the output
+  unpiped.
+- **`nix run .#update-render-golden` needs `DISPLAY` unset** on a box with
+  live X servers, or the harness reports a misleading "Xvfb came up
+  without the GLX extension". Use `env -u DISPLAY`. Update the `.rules`
+  files first — the harness refuses to record a golden for a frame whose
+  rules already fail.
+
+Anything input-facing needs more than specs. `BURL_UI_SCRIPT` dispatches
+straight into `App#build_actions` and never touches raylib's real
+keyboard/mouse pipeline, so scripted scenarios are structurally blind to
+bugs that only exist there. Drive the real binary on a real display
+(`xdotool`) — that pass is what has found the showstoppers.
+
+Set `BURL_UI_SETTINGS` when running the UI from a test or a script:
+otherwise it reads and writes the real `~/.config/burl/settings.json`.
