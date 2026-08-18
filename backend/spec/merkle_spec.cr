@@ -469,6 +469,126 @@ describe Burl::Merkle do
       end
     end
 
+    # Calibration for `dangling_object_refs`, and the control that makes
+    # the spec below mean anything at all: an invariant only ever
+    # observed passing is no better evidenced than `#consistent?` was
+    # before this spec could show it green on a store with bytes missing.
+    #
+    # Corrupting the store means reaching past `Burl` and deleting an
+    # object row directly -- there is deliberately no method that can do
+    # it. A *block* object is the one deleted, and which one matters:
+    # `note_hashes.hash` and `merkle_roots.hash` are
+    # `REFERENCES objects(hash)` with `foreign_keys=1` on every
+    # connection, so SQLite already refuses to strand those, while
+    # `object_edges.child_hash` carries no constraint whatsoever. The
+    # unenforced direction is the one holding a note object's blocks,
+    # which is why this is the shape the store can actually end up in.
+    #
+    # The predicate keeps its `note_hashes` clause regardless: a `.sql`
+    # import replays with `PRAGMA foreign_keys=OFF` (`sql_export.cr:75`),
+    # so that half is unpoliced exactly when a store arrives from outside.
+    it "names bytes the store refers to and does not have, where #consistent? cannot" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Note", body: "one\ntwo")
+        orphaned = Burl::Merkle.block_blob(notes.subtree_blocks(note.id).first).hash
+
+        dangling_object_refs(db).should be_empty
+
+        db.db.exec("DELETE FROM objects WHERE hash = :hash", orphaned)
+
+        dangling = dangling_object_refs(db)
+        dangling.size.should eq(1)
+        dangling.first.should contain("object_edges.child_hash")
+        dangling.first.should contain(orphaned)
+
+        # The control, and the reason this belongs in the file rather
+        # than in a handoff paragraph: the tree is now missing bytes a
+        # sync peer would be handed, and the invariant this suite has
+        # trusted since #45 still reports everything fine. `#consistent?`
+        # compares row-derived hashes against `note_hashes`, and both
+        # sides are computed from rows nothing touched -- so it cannot
+        # see this, and never could.
+        notes.merkle.consistent?.should be_true
+
+        # The damage is real and not merely nameable: the note no longer
+        # reads back out of the store at all.
+        expect_raises(Burl::Merkle::Error) do
+          notes.merkle.body_of(notes.merkle.note_object(notes.merkle.hash_of(note.id).not_nil!))
+        end
+      end
+    end
+
+    # The undo path with a collection in the middle of it, which is where
+    # a delete and its restore actually sit: `#gc!` runs off the autosave
+    # tick (`app.cr:2675` -> `#save_or_compact!` -> `Database#compact!`,
+    # gated on `#needs_compaction?`) and not only at shutdown, so a note
+    # deleted and undone across that tick meets a store that really did
+    # free its objects.
+    #
+    # The delete -> restore invariant in "the write path always hashes"
+    # drives the same two calls and asserts the tree returns to the same
+    # hash, but nothing collects in between, so the objects it restores
+    # were never gone. Its instrument cannot tell the difference either:
+    # `#consistent?` compares row-derived hashes against `note_hashes`
+    # and never reads `objects`, so a restore that put the rows back and
+    # left the store hollow passes it green.
+    #
+    # What keeps this honest today is that `#store_leaves` re-sends every
+    # block unconditionally, so a restore re-creates whatever the
+    # collector took. That is a real per-flush cost (ticket #68) and an
+    # obvious thing to want to cache away -- and this is the spec that
+    # refuses a cache that skipped a block whose object had been freed.
+    it "puts the objects back when a collection lands between a delete and its undo" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        keeper = notes.create(nil, "Keeper", body: "a note nothing deletes")
+        doomed = notes.create(nil, "Doomed", body: "first line\nsecond line\nthird line")
+
+        captured = notes.find(doomed.id).not_nil!
+        captured_blocks = notes.subtree_blocks(doomed.id)
+        captured_blocks.size.should eq(3)
+        block_hashes = captured_blocks.map { |block| Burl::Merkle.block_blob(block).hash }
+        before = notes.merkle.hash_of(doomed.id).not_nil!
+        # There to begin with, or the collection below proves nothing.
+        block_hashes.each { |hash| notes.merkle.object(hash).should_not be_nil }
+
+        notes.delete(doomed.id)
+        notes.merkle.gc!
+
+        # The scenario is real rather than hypothetical: the collector
+        # genuinely freed the note object and every block under it, so
+        # nothing below can pass by their having survived.
+        notes.merkle.object(before).should be_nil
+        block_hashes.each { |hash| notes.merkle.object(hash).should be_nil }
+        # And it freed them without stranding a reference to them, which
+        # is the cascade on `object_edges.parent_hash` doing its job.
+        dangling_object_refs(db).should be_empty
+
+        notes.restore(captured, blocks: captured_blocks)
+
+        # The rows are back and hash to what they hashed to before.
+        notes.merkle.hash_of(doomed.id).should eq(before)
+        notes.merkle.consistent?.should be_true
+
+        # And so are the *bytes*, which is the assertion `#consistent?`
+        # cannot make. `#body_of` resolves a note object's blocks out of
+        # `objects`, so it answers only if the restore re-created them --
+        # the same instrument the pinned-history spec above uses, for the
+        # same reason.
+        dangling_object_refs(db).should be_empty
+        notes.merkle.body_of(notes.merkle.note_object(before))
+          .should eq("first line\nsecond line\nthird line")
+
+        # The note that was never deleted still reads through the store
+        # too: a collection that took a live note's blocks with the dead
+        # one's would fail here rather than silently.
+        keeper_hash = notes.merkle.hash_of(keeper.id).not_nil!
+        notes.merkle.body_of(notes.merkle.note_object(keeper_hash))
+          .should eq("a note nothing deletes")
+      end
+    end
+
     it "refuses to let the live root be pinned over or unpinned" do
       with_test_db do |db|
         merkle = Burl::Notes.new(db.db).merkle
