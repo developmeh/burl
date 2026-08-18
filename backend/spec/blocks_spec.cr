@@ -570,6 +570,222 @@ describe Burl::Blocks do
     end
   end
 
+  describe "the hash deferral" do
+    # `#deferring_hash` is the only thing in this class that can *stop* a
+    # rehash, so the test that matters for it is not that it suppresses
+    # but that it always stops suppressing. A stranded marker would leave
+    # every later write unhashed, and nothing would look wrong until a
+    # second device disagreed -- the same silence `blocks.cr`'s invariant
+    # comment exists to prevent (ticket #68).
+    # The assertion that decides the whole deferral, and it is about the
+    # obligation rather than the bookkeeping: a window that unwinds must
+    # still leave the note hashed.
+    #
+    # Deferring moves the rehash to the end of a composite write, so
+    # every raise between the block write and the caller's `touch!` is a
+    # raise the hash has to survive. `#replace_all` commits its rows and
+    # only then touches -- its own comment says so -- and the rows are
+    # therefore durable while the raise is in flight. Get this wrong and
+    # #68 trades "a raise costs you the links" for "a raise costs you the
+    # hash", which is worse and silent: `#consistent?` is what sees it,
+    # and `dangling_object_refs` never would, since the bytes are all
+    # present and only the recorded hash is stale.
+    it "still hashes the note when the deferred write raises" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Note", body: "one\ntwo")
+        blocks = notes.blocks
+
+        # `#rewrite_texts` raising on a line-count change is the real
+        # production raise inside a window, not a contrived one: it is
+        # what `#restore` and `#rename` reach through
+        # `#resync_referrers!` -> `#bind_link_ids!`.
+        expect_raises(Burl::Blocks::Error, /not 1/) do
+          blocks.deferring_hash(note.id) do
+            blocks.replace_all(note.id, "one\ntwo\nthree")
+            blocks.rewrite_texts(note.id, ["a single line where three are"])
+          end
+        end
+
+        # The rows the first mutator committed are still there...
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo\nthree")
+        # ...and so is their hash. This is the assertion that fails if the
+        # `ensure` clears the key without discharging what it suppressed.
+        unless notes.merkle.consistent?
+          fail "a raise inside the window left notes #{notes.merkle.stale_notes} unhashed"
+        end
+        dangling_object_refs(db).should be_empty
+
+        # And the window really did close: the next ordinary write
+        # rehashes on its own, rather than the key having been stranded.
+        blocks.set_text(blocks.of(note.id).first.stable_id, "changed afterwards")
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    # The same, one layer up, on the production path `res-68` identified:
+    # a note others link to, deleted and restored, where the restore's own
+    # `#resync_referrers!` is inside the window.
+    it "hashes a restore whose referrer rewrite raises" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        target = notes.create(nil, "Target", body: "pointed at")
+        notes.create(nil, "Linker", body: "see [[Target]]")
+
+        captured = notes.find(target.id).not_nil!
+        captured_blocks = notes.subtree_blocks(target.id)
+        notes.delete(target.id)
+        notes.restore(captured, blocks: captured_blocks)
+
+        unless notes.merkle.consistent?
+          fail "restore left notes #{notes.merkle.stale_notes} unhashed"
+        end
+        dangling_object_refs(db).should be_empty
+      end
+    end
+
+    # The deferral is keyed by note, and this is what that buys. A single
+    # instance-wide flag would pass every assertion in the spec above and
+    # still swallow an unrelated note's hash for as long as it was held --
+    # which two fibers sharing one `Blocks` could produce, since Crystal's
+    # DB layer can yield on IO. Written as a spec rather than trusted as
+    # a comment, because an unhashed note is silent until a second device
+    # disagrees with it.
+    it "suppresses only the deferred note's hash, never a bystander's" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        deferred = notes.create(nil, "Deferred", body: "first")
+        bystander = notes.create(nil, "Bystander", body: "untouched by the deferral")
+        blocks = notes.blocks
+        bystander_before = notes.merkle.hash_of(bystander.id).not_nil!
+
+        blocks.deferring_hash(deferred.id) do
+          blocks.set_text(blocks.of(deferred.id).first.stable_id, "changed while deferred")
+          # A different note, written inside somebody else's deferral.
+          blocks.set_text(blocks.of(bystander.id).first.stable_id, "changed too")
+        end
+
+        # The bystander rehashed on the spot, as every mutator promises.
+        notes.merkle.hash_of(bystander.id).should_not eq(bystander_before)
+        # The deferred note did not, and its caller owes that hash.
+        notes.merkle.consistent?.should be_false
+        notes.merkle.stale_notes.should eq([deferred.id])
+
+        notes.merkle.touch!(deferred.id)
+        notes.merkle.consistent?.should be_true
+        dangling_object_refs(db).should be_empty
+      end
+    end
+
+    # A deferral window is not confined to one note. `Notes#restore`
+    # defers around the restored note's blocks, and then
+    # `#resync_referrers!` reaches `#bind_link_ids!`, which rewrites
+    # *another* note's blocks through `Blocks#rewrite_texts` -- a
+    # mutator, inside the window, for a note the trailing `touch!` never
+    # names. `#rename` reaches the same path.
+    #
+    # Keyed by note, that mutator is not suppressed at all, which is the
+    # reason the key exists rather than a single flag. Were the deferral
+    # instance-wide, this would still pass -- but only by the coincidence
+    # that `#bind_link_ids!` ends in a direct `Merkle#touch!` of its own
+    # (`notes.cr`), which a `Blocks`-level flag cannot suppress. Coincidence
+    # is not what a hash path should rest on, so the window is asserted
+    # here on the write path that actually spans two notes.
+    it "hashes the referring notes a restore rewrites, not only the restored one" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        target = notes.create(nil, "Target", body: "the note others point at")
+        linker = notes.create(nil, "Linker", body: "a line\nand a link to [[Target]]\nand a third")
+        notes.merkle.consistent?.should be_true
+
+        captured = notes.find(target.id).not_nil!
+        captured_blocks = notes.subtree_blocks(target.id)
+        notes.delete(target.id)
+        notes.merkle.consistent?.should be_true
+
+        # The restore rewrites `linker`'s blocks inside the window opened
+        # for `target`. `#consistent?` is the right instrument here, and
+        # for once it is sufficient: a missed hash is exactly a
+        # computed-vs-`note_hashes` disagreement, which is what it
+        # compares.
+        notes.restore(captured, blocks: captured_blocks)
+        unless notes.merkle.consistent?
+          fail "restore left notes #{notes.merkle.stale_notes} unhashed"
+        end
+        dangling_object_refs(db).should be_empty
+
+        # And the same path through `#rename`, which is the other route
+        # into `#resync_referrers!`.
+        notes.rename(target.id, "Target renamed")
+        unless notes.merkle.consistent?
+          fail "rename left notes #{notes.merkle.stale_notes} unhashed"
+        end
+        dangling_object_refs(db).should be_empty
+        notes.find(linker.id).not_nil!.body.should contain("third")
+      end
+    end
+
+    # The composite paths, which is where the deferral is actually used:
+    # each writes blocks through a mutator that would have hashed, and
+    # each owes the hash itself afterwards. A deferral that leaked past
+    # its caller -- or a caller that forgot the `touch!` the deferral
+    # hands it -- shows up here as a tree that disagrees with its rows,
+    # and as a store naming bytes it does not have.
+    it "leaves every Notes write path hashed and its store whole" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        check = ->(what : String) do
+          unless notes.merkle.consistent?
+            fail "#{what} left the tree inconsistent: notes #{notes.merkle.stale_notes} disagree"
+          end
+          dangling = dangling_object_refs(db)
+          fail "#{what} left the store naming missing bytes: #{dangling.first?}" unless dangling.empty?
+        end
+
+        root = notes.create(nil, "Root", body: "root one\nroot two")
+        check.call("create")
+
+        note = notes.create(root.id, "Child", body: "one\ntwo\nthree")
+        check.call("create under a parent")
+
+        notes.set_body(note.id, "one\nrewritten\nthree")
+        check.call("set_body")
+
+        lines = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text} }
+        lines[1] = {lines[1][0], "rewritten through the editor path"}
+        notes.set_body_lines(note.id, lines)
+        check.call("set_body_lines")
+
+        notes.rename(note.id, "Renamed")
+        check.call("rename")
+
+        notes.move(note.id, nil, notes.next_sort_key(nil))
+        check.call("move")
+
+        notes.set_format(note.id, "richtext")
+        check.call("set_format")
+
+        # `#restore` defers around both of its arms, and the blocks-given
+        # arm is the one an undo takes.
+        captured = notes.find(note.id).not_nil!
+        captured_blocks = notes.subtree_blocks(note.id)
+        notes.delete(note.id)
+        check.call("delete")
+        notes.restore(captured, blocks: captured_blocks)
+        check.call("restore")
+
+        # `#rename` on a note others link to reaches `#bind_link_ids!`,
+        # which rewrites *another* note's blocks and defers around that
+        # too -- the write path #43 and #45 met on.
+        linker = notes.create(nil, "Linker", body: "a link to [[Renamed]]")
+        check.call("create with a link")
+        notes.rename(note.id, "Renamed again")
+        check.call("rename, which binds ids into another note's blocks")
+        notes.find(linker.id).should_not be_nil
+      end
+    end
+  end
+
   describe "every write path" do
     # The guard, and the reason this file exists. `#43` and `#45` each
     # passed alone and left every referring note holding a hash for a body
