@@ -477,4 +477,32 @@ describe Burl::Migrate do
       String.new(bytes[bytes.size - 22, 4]).should eq("PK\x05\x06")
     end
   end
+
+  # v6, and asserted through the planner rather than through
+  # `sqlite_schema`. "The index exists" is the weaker claim: an index that
+  # is present but not chosen leaves ticket #65's 44 ms exactly where it
+  # was, and the schema drift guard above already covers mere existence by
+  # comparing against a fresh database.
+  it "leaves a migrated file's attachment list answered by a covering index (v6)" do
+    with_v0_db do |path|
+      migrated = Burl::Database.open(path)
+      begin
+        details = [] of String
+        migrated.db.query("EXPLAIN QUERY PLAN #{Burl::Attachments::LIST_SQL}", 1) do |rs|
+          rs.each do
+            rs.read(Int64)
+            rs.read(Int64)
+            rs.read(Int64)
+            details << rs.read(String)
+          end
+        end
+
+        sqlar_step = details.find(&.includes?("sqlar"))
+        sqlar_step.should_not be_nil
+        sqlar_step.not_nil!.should contain("USING COVERING INDEX sqlar_list_idx")
+      ensure
+        migrated.close
+      end
+    end
+  end
 end

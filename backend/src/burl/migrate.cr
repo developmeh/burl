@@ -37,7 +37,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 5
+    CURRENT_VERSION = 6
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -96,7 +96,7 @@ module Burl
             if version < 4 && to_v4(conn)
               migrated = true
             end
-            # v5 last, and after v2 for the same reason v3 is: it hashes
+            # v5 after v2, for the same reason v3 is: it hashes
             # body text, and v2 rewrites it. It also *re-*hashes what v3
             # hashed, because the serialisation moved to `burl-note-v2` --
             # so on a 0.x file v3 builds a v1 tree that v5 immediately
@@ -105,6 +105,13 @@ module Burl
             # skipped its rebuild "because v5 is coming" would be wrong
             # for the file that is already at 3.
             if version < 5 && to_v5(conn, device)
+              migrated = true
+            end
+            # v6 is a bare `CREATE INDEX`, so v4's note above applies to it
+            # unchanged -- including the part that matters: an index still
+            # sets `migrated`, because it grows the file and ADR-0011's
+            # lean tail has to be rebuilt even though no row moved.
+            if version < 6 && to_v6(conn)
               migrated = true
             end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
@@ -515,6 +522,33 @@ module Burl
       # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
       # connection outside that transaction.
       Merkle.new(conn).rebuild!
+      true
+    end
+
+    # 5 -> 6: a covering index for `Attachments#list`'s tier-1 arm
+    # (ticket #65).
+    #
+    # Bare DDL like `to_v4`, and additive: no row is read, no row is
+    # rewritten, and a file that already has the index is left alone. What
+    # it buys is not a faster lookup -- `sqlar_note_id_idx` already answers
+    # `WHERE note_id = ?` -- but a row that never has to be fetched.
+    #
+    # `sqlar.created_at` is declared after `data BLOB`, and SQLite reaches
+    # a column behind an oversized value by walking the blob's whole
+    # overflow-page chain. Listing one 60 MB attachment cost 44 ms, 264% of
+    # a 60 fps frame, against 5.87 us for a note with none; `schema.sql`
+    # beside the index carries the full reading. Covering the arm removes
+    # the fetch, and with it the walk.
+    #
+    # Every existing `.burl` pays one whole-file save for this, because
+    # `Database.open` runs `database.save if Migrate.run(...)` under
+    # ADR-0011's lean tail. That is the real price of an "additive" index
+    # and it is worth stating rather than discovering: one save at first
+    # open, against 44 ms on every frame that shows such a note.
+    private def self.to_v6(conn : DB::Connection) : Bool
+      return false if index?(conn, "sqlar_list_idx")
+      conn.exec "CREATE INDEX sqlar_list_idx ON sqlar " \
+                "(note_id, filename, mime_type, sz, created_at)"
       true
     end
 

@@ -356,4 +356,41 @@ describe Burl::Attachments do
       end
     end
   end
+
+  # The one thing about `#list` that no assertion on its *answer* can
+  # reach. Ticket #65: `sqlar.created_at` is declared after `data BLOB`,
+  # and SQLite walks a blob's whole overflow-page chain to read any column
+  # behind it -- 44 ms for one 60 MB attachment, 264% of a 60 fps frame,
+  # against 5.87 us for a note with none. `sqlar_list_idx` covers the
+  # tier-1 arm so the row is never fetched.
+  #
+  # Losing that is invisible to every other spec in this file: a planner
+  # that falls back to the table returns byte-identical rows, two orders of
+  # magnitude slower. Add a column to `LIST_SQL` without adding it to the
+  # index and this is what fails. Asserted against `LIST_SQL` itself rather
+  # than a copy, so the plan being checked is the plan the app gets.
+  #
+  # The whole three-arm `UNION ALL` with its `ORDER BY filename`, not the
+  # sqlar arm alone: the outer sort is what could plausibly defeat covering,
+  # so measuring the arm in isolation would prove the wrong thing.
+  it "answers #list's tier-1 arm from a covering index, never fetching the row" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      Burl::Attachments.new(db.db).add(note.id, "a.txt", compressible_bytes, "text/plain")
+
+      details = [] of String
+      db.db.query("EXPLAIN QUERY PLAN #{Burl::Attachments::LIST_SQL}", note.id) do |rs|
+        rs.each do
+          rs.read(Int64)
+          rs.read(Int64)
+          rs.read(Int64)
+          details << rs.read(String)
+        end
+      end
+
+      sqlar_step = details.find(&.includes?("sqlar"))
+      sqlar_step.should_not be_nil
+      sqlar_step.not_nil!.should contain("USING COVERING INDEX sqlar_list_idx")
+    end
+  end
 end
