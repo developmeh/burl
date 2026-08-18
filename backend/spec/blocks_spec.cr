@@ -623,6 +623,44 @@ describe Burl::Blocks do
       end
     end
 
+    # The same raise, on the configuration the spec above cannot reach.
+    # `with_test_db` builds a file-backed database with an ordinary pool;
+    # `Database.in_memory` pins the pool to a **single connection**, which
+    # is what burl runs on for a never-written file -- the state the app's
+    # own footer calls `unsaved -- never written`.
+    #
+    # It matters here specifically because the recovery `touch!` on the
+    # unwind path now fires while the caller's transaction may still be
+    # settling, and `Merkle#touch!` opens a transaction of its own. On a
+    # one-connection pool that adjacency is the shape that deadlocks
+    # rather than misbehaving visibly -- the reason `#replace_all` runs
+    # its own `touch!` *after* its transaction and says so. A user typing
+    # into a brand-new unsaved note is in this configuration, so it is
+    # covered rather than reasoned about.
+    it "still hashes the note when the deferred write raises, on a one-connection pool" do
+      db = Burl::Database.in_memory(File.tempname("burl-spec-inmem", ".burl"))
+      begin
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Note", body: "one\ntwo")
+        blocks = notes.blocks
+
+        expect_raises(Burl::Blocks::Error, /not 1/) do
+          blocks.deferring_hash(note.id) do
+            blocks.replace_all(note.id, "one\ntwo\nthree")
+            blocks.rewrite_texts(note.id, ["a single line where three are"])
+          end
+        end
+
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo\nthree")
+        unless notes.merkle.consistent?
+          fail "a raise inside the window left notes #{notes.merkle.stale_notes} unhashed"
+        end
+        dangling_object_refs(db).should be_empty
+      ensure
+        db.close
+      end
+    end
+
     # The same, one layer up, on the production path `res-68` identified:
     # a note others link to, deleted and restored, where the restore's own
     # `#resync_referrers!` is inside the window.
