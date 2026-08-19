@@ -1,4 +1,45 @@
-# Handoff — 2026-08-18 (v1.3.1-rc1: the macOS save deadlock)
+# Handoff — 2026-08-19 (v1.4.1: spellcheck, and burl.app)
+
+**Next up: keyboard controls — #99 and #118.** The ask is Ctrl+A and
+Ctrl+C/X/V working on both macOS and Linux, and it splits cleanly in two:
+
+- **#99 (already filed)** — Ctrl+A selects nothing because `TextEditor`
+  has no `select_all` at all, on any platform. Same ticket carries
+  double-click-to-select-a-word, where most of the work already exists
+  (`TextEditor#select_word_at_primary` is written and private, with one
+  caller; `App#double_click?` exists and is token-based, so the body pane
+  needs a token identifying the *position*, not the pane).
+- **#118 (filed today)** — Command is not a modifier burl knows.
+  `app.cr:638` is the whole of it:
+
+      @ctrl_down = -> { LeftControl.down? || RightControl.down? }
+
+  No `Super` anywhere in the codebase, so on a Mac every chord is
+  reachable only by pressing Ctrl. Twelve keys go through that proc (C,
+  X, V, Z, Y, K, S, E, D, Comma, Backspace, Enter) and all of them are
+  affected — the clipboard three are just the ones noticed first.
+
+  **Ctrl+C/X/V are already bound and already work** (`app_body.cr:1011`);
+  the bug is which key reaches them. The clipboard *itself* needs no
+  seam — `Raylib.get_clipboard_text` is GLFW's, NSPasteboard on darwin,
+  and #94 is right to say so. `@ctrl_down` being a one-line `Proc(Bool)`
+  is the seam already; the rename to `@accel_down` is the part not to
+  skip, or the next reader believes the name.
+
+  Nothing scripted can cover it. `BURL_UI_SCRIPT` dispatches named
+  actions and never touches raylib's keyboard pipeline, so a chord bound
+  to nothing is indistinguishable from one that works. xdotool for
+  Linux; a real Mac and real fingers for the other half — which is how
+  every input bug in this file was found, including all three in #115.
+
+**v1.4.1 is tagged and pushed**, and 1.4.0 before it. Spellcheck is
+[ADR-0022](docs/adr/0022-spellcheck-is-a-layer-over-the-buffer.md) and
+burl.app is #112; both are detailed below. Confirmed on a real Mac:
+spellcheck works. Confirmed the hard way: `nix profile install` puts the
+bundle at `~/.nix-profile/Applications/burl.app` and **Finder does not
+look there** — `nix run .#install-macos-app` is the second half of a
+macOS install, and the README claiming otherwise is what sent somebody
+looking for an app that was already on their disk.
 
 **Every save on macOS hung forever, and the fix is
 [ADR-0021](docs/adr/0021-the-save-lock-moves-off-the-burl.md) (#110).**
