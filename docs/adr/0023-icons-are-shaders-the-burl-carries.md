@@ -1,0 +1,194 @@
+# 0023. Icons are shaders the `.burl` carries, and the default is not one
+
+## Status
+
+**Proposed — 2026-08-19.** Nothing is built. Filed as six landable
+units: **#120** (the marker becomes a slot — changes no pixels, and
+everything else waits on it), **#121** (schema v7 and the compile
+cache), **#122** (the uniform contract and the diamond), **#123** (the
+icon UI, which finally writes `notes.icon`), **#124** (a `.burl` must
+not run its shaders just because it has them) and **#125** (the bench
+before any of it becomes a default).
+
+The prototype this leans on (`shader-frame-effects`, `fe5b3af`) is a
+whole-frame post-process and answers none of the per-icon questions; it
+is prior art for *how raylib compiles a shader*, not for this feature.
+
+## Context
+
+The ask: a UI to set a note's icon, where an icon can be a **shader**, so
+the tree's expansion chevron can be a spinning three-dimensional diamond
+that spins faster when the row is open.
+
+Three questions decide what that costs — where the source lives, what
+compiles it, and what a shader is allowed to know. Four pieces of
+existing structure constrain the answers more than they look like they
+should.
+
+**There is no icon to replace.** The chevron is not drawn; it is
+*spelled*. `app_draw.cr:187` builds `marker = row.has_children ?
+(row.expanded ? "v " : "> ") : "  "`, concatenates it with the indent and
+the title, and hands the whole thing to one `DrawTextEx`. So the first
+piece of work is not a shader at all — it is making the marker into a
+thing that has a rectangle. Everything else waits on that.
+
+**`notes.icon` already exists and nothing writes it.** It is `TEXT` in
+`schema.sql:65`, it is on `Note`, `merkle_diff` compares it, and the
+`notes_au` trigger lists it among the columns that dirty a note's hash.
+A column with a reader, a hash contract, and no writer anywhere in
+`ui/src`. The icon UI has a field waiting for it, and anything stored
+there is already part of what a note hashes to — which is correct, since
+two notes that differ only by icon are genuinely different notes.
+
+**The goldens stay on the default.** The default marker is text and stays
+text; a shader icon is opt-in customisation. So the 111 render scenarios
+do not move, no golden is re-recorded, and the thing that has to be
+asserted about the marker is **where you can click it**, not what it
+looks like. That is a much cheaper contract to hold, and it is the reason
+this feature does not drag the render harness behind it.
+
+**A GL shader has no compiled artifact worth keeping.** This one killed
+the original framing of the feature, and §1 is about it.
+
+## Decision
+
+### 1. The `.burl` is the only home, and the config directory gets nothing
+
+Shaders live in the `.burl`, in a new `shaders` table under schema v7.
+Nothing goes in `~/.config/burl`.
+
+The feature was first described as shaders living in the config directory
+*and* in the `.burl`, with the config directory holding compiled output.
+**There is no compiled output to hold.** raylib compiles GLSL at runtime
+through `LoadShaderFromMemory`, and the binding exposes no program-binary
+call of any kind — no `glGetProgramBinary`, no SPIR-V, checked across
+`raylib-cr` and found absent. Even where a driver offers one, a GL
+program binary is specific to that vendor, driver and version, and is
+explicitly not portable. A cache of them could never travel inside a
+`.burl`, which is the one property ADR-0010 exists to protect.
+
+So the choice is not "where to cache" but "cache what": a sub-millisecond
+GLSL compile that happens once per icon per process. Caching it would buy
+nothing measurable and would introduce an invalidation problem
+(source changed? driver upgraded? theme colours changed?) in exchange.
+
+The corollary is that authoring happens through burl — a shader is a row
+in the database, not a file you point an editor at. `burl-mcp` (ADR-0015)
+already gives an assistant tools against an open `.burl`, and a shader
+is text, so "have Claude write me a diamond" is a `burl_note_set_body`
+shaped problem that mostly already works. A shader editor inside burl is
+a separate ticket and not a blocker: burl is a text editor.
+
+### 2. What compiles it, and what happens when it does not compile
+
+`LoadShaderFromMemory(nil, source)` — fragment shader only, with raylib's
+default vertex shader, exactly as the frame-effects prototype does it.
+`IsShaderValid` decides. On failure the slot falls back to the text
+marker, the log line is kept and surfaced in the icon UI next to the
+shader that produced it, and **nothing is fatal**. A `.burl` whose author
+had a newer driver must still open.
+
+Compilation is once per distinct source per process, keyed by a content
+hash, not once per row and not once per frame. Twenty visible rows using
+one icon is one compiled program.
+
+### 3. The uniform contract — the "upload it to the app" half
+
+A fixed set, so an icon is portable between notebooks and between burl
+versions. Beyond raylib's own `texture0`/`colDiffuse`/`fragTexCoord`/
+`finalColor`:
+
+| uniform | type | what it is |
+|---|---|---|
+| `frame` | `float` | frames since launch — deterministic, survives a scripted capture |
+| `time` | `float` | seconds — smooth across frame-rate changes, *not* reproducible |
+| `resolution` | `vec2` | the icon's own rect in pixels, not the window's |
+| `open` | `float` | 0 collapsed → 1 expanded, **smoothed, not boolean** |
+| `phase` | `float` | per-row seed |
+| `fg`, `bg`, `accent` | `vec4` | theme colours, so an icon can belong to the theme |
+
+Two of those carry the actual request. **`open` is what makes the diamond
+spin faster**, and it is a ramp rather than a flag on purpose: a boolean
+makes the spin rate snap the instant a row expands, which reads as a
+glitch, where a value easing 0→1 over a few frames reads as the thing
+speeding up. **`phase`** exists because without it every diamond in a
+twenty-row tree spins in perfect lockstep, which looks like a screensaver
+rather than a set of independent objects.
+
+Both `frame` and `time` are offered rather than one, because the
+prototype's reasoning for `frame` — reproducibility under
+`BURL_UI_SCREENSHOT_FRAMES` — no longer binds now that the default is not
+a shader. `frame` stays the recommended one for anything that might ever
+be captured; `time` is correct for anything that should look the same at
+30fps and 60.
+
+### 4. The marker becomes a slot, and the slot's rectangle is the contract
+
+Split the marker out of the row string so the row draws as `[slot][title]`
+with the title's x unchanged. The slot has a rect whether it paints two
+characters of text or a rotating solid.
+
+`app_manifest.cr` then records the slot's rect and its icon id beside the
+`marker` string it already records, and the `.rules` files assert those.
+That is the whole test story for this feature: **the hit region is
+asserted, the picture is not.** Seventeen `.rules` files currently assert
+`row N marker >`; they keep passing unchanged, because the default keeps
+spelling the marker exactly the way it does today.
+
+### 5. A shader inside a document is executable content, and this is the uncomfortable part
+
+Opening a `.burl` someone sent you would otherwise compile and run their
+GLSL on your GPU. GLSL cannot read your files or reach the network, so
+this is not the usual macro-virus shape — but a fragment shader with an
+unbounded loop can hang the GPU, and the modern outcome of that is the
+driver resetting and taking the compositor (every window on the desktop)
+with it. That is a denial of service delivered by a note file.
+
+So: **a `.burl` does not run its shaders because it has them.** Shader
+icons render for a file the user has trusted, and an untrusted file draws
+the default text markers with a visible, dismissible offer to enable
+them. Trust is per file and explicit. This is deliberately stricter than
+"warn once", because the failure mode takes out the whole session and the
+user cannot inspect GLSL to make an informed choice anyway.
+
+## Consequences
+
+**A per-row shader is a state change per row.** `BeginShaderMode` per
+visible row is twenty binds and twenty quads a frame where there is
+currently one `DrawTextEx` per row. That is almost certainly fine and it
+is exactly the kind of "almost certainly fine" this project has been
+wrong about twice this month (#65's blob walk, the frame pacer's residual
+spin). It gets a bench under `ui/bench/` before it gets a default, and
+the number goes in the ticket.
+
+**Schema v7 costs every existing file a save.** Same as v6 did — an
+additive migration still rebuilds ADR-0011's lean tail, so the first open
+after upgrading writes the whole file. Two consecutive releases doing
+that is worth noticing, and is an argument for landing any other pending
+schema change in the same version rather than a third one after it.
+
+**`notes.icon` becomes hashed state that a user edits.** It always was
+hashed; nothing wrote it. Once the UI does, changing an icon dirties the
+note, syncs as a change, and shows up in `merkle_diff` — which is right,
+and worth saying out loud because "it's just chrome" is exactly the
+reasoning that would justify excluding it, and excluding it would make
+two notebooks that look different compare equal.
+
+**The default path must stay reachable forever.** Every fallback in §2
+lands on the text marker, so the text marker is not a legacy path to be
+cleaned up later — it is the failure mode for compile errors, untrusted
+files, missing GL features and headless runs, and it is what the 111
+goldens photograph.
+
+## More information
+
+- Prior art: `shader-frame-effects` (`fe5b3af`) — `ui/src/burl_ui/shaders.cr`,
+  458 lines, raylib GL 3.3, `#version 330`, and the frame-count clock.
+  It is a whole-frame post-process and shares no per-icon machinery, but
+  it is a working answer to "does raylib compile a shader from a string
+  and can we drive uniforms into it", which is not a question this ADR
+  needs to re-open.
+- ADR-0010 (single portable file) is what forces §1.
+- ADR-0011 (the lean tail) is what makes §"schema v7 costs a save" true.
+- ADR-0015 (`burl-mcp`) is what makes authoring-inside-the-`.burl`
+  tolerable rather than hostile.
