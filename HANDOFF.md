@@ -86,6 +86,53 @@ place (the worktree copy fixes a header still saying `100k rows` where
 differs. If that header nit is worth fixing it is a one-line fix on
 `perf-80`.
 
+### The idle CPU was still half clock-polling, and `ps` could not see it
+
+Found by running the thing rather than building it — the observation
+that started it was "cpu still seems a little high", made while the app
+was on screen. `nix build` and the render harness both pass without ever
+pacing a real frame.
+
+`3c3aeff` fixed the ~100% pin by disabling raylib's
+SUPPORT_BUSY_WAIT_LOOP and landed on the *partial*-busy pacer, which
+sleeps ~95% of each frame and spins the last 5%. `perf record` on an
+idle window over an empty `.burl`: **57.2% of all samples in
+`WaitTime`**, 36.0% in `__vdso_clock_gettime` alone, against ~17% for
+the rest of `EndDrawing`, ~6% for glyph drawing and ~3% for SQLite. A
+pacer that sleeps 95% of every frame can still own the profile, because
+the 5% is 5% of the *wait* and an idle text editor has almost no work.
+Disabling SUPPORT_PARTIALBUSY_WAIT_LOOP too takes idle from 7.1-7.9% of
+a core to 3.0-3.4% with the frame rate unmoved (600 frames in 10.33s
+either way, 58.1 fps against 58.1) — `567204f`, and `flake.nix` carries
+the reading.
+
+**`ui.cr`'s "~2.5-6% of one core" did not reproduce, and nothing had
+regressed.** The binary built from `3c3aeff` itself measures 6.5-6.6%
+today against master's 6.4-6.9% — sampled simultaneously, which is the
+only way to compare on a box carrying other load. Two builds agreeing
+means the old *figure* is out, not the code. That comment read like a
+target; chasing it would have been chasing nothing, and it is corrected
+in place.
+
+Three method notes, each of which cost time:
+
+- **`ps`/`top` `%CPU` is an average over process lifetime**, so it
+  reports startup forever and cannot A/B anything. Sample `utime`+`stime`
+  from `/proc/<pid>/stat` across a fixed interval.
+- **`perf` works here despite `perf_event_paranoid=2`** (user-space
+  sampling of your own process is what that setting allows), and the nix
+  build strips with `-S`, so Crystal method names still resolve.
+- **Backgrounding the launch through an agent's task runner kills the
+  app when the task is reaped** — it exits cleanly, so the log says
+  `Window closed successfully` and looks like a graceful quit rather
+  than a kill. `setsid ... < /dev/null & disown`.
+
+And the input caveat HANDOFF already gives, confirmed again: `xdotool
+key --window` against an unfocused window silently did nothing, so three
+"different view" measurements were three samples of one unchanged view.
+The screenshot is what caught it. Read the state, not the command's exit
+code.
+
 ### Re-recording goldens across a merge, which is where the time went
 
 #65's branch re-recorded 101 goldens against `d45d8ae`. Master had since
