@@ -1,3 +1,98 @@
+# Handoff — 2026-08-19 (the perf cluster lands: #65 and #68)
+
+**Both surviving perf branches are merged into `master` and neither is
+pushed.** `2ef4091` (#68) and `de2391a` (#65) sit on top of `a503ad0`,
+tree clean, `nix flake check` green. Push is the human's call, and it is
+the push that closes both tickets — each merge commit carries an
+`Implements:` trailer, verified with `git log -1 --format='%(trailers)'`
+rather than eyeballed.
+
+**#68's branch commits deliberately carry non-closing `References:`, so
+the closing trailer is on the merge commit alone.** That was the wave's
+design — an agent commits in its own worktree, and a trailer should only
+fire once a human has merged. It means the note in the old handoff that
+"#68 will need a manual `update-status`" is discharged: the merge closes
+it on push, and a hand-closed ticket would now be closed twice.
+
+**Both were re-scoped away from what their tickets asked for, and in
+both cases the ticket's premise was the thing that was wrong.** The
+merge messages carry the full argument; the short version:
+
+- **#65** asked to memoise `refresh_attachments` behind
+  `#context_links_key`. That would have hidden a 44 ms frame behind a
+  cache rather than removing it. `Attachments#list` never selects
+  `data` — which is exactly why nobody looked — but `sqlar.created_at`
+  is declared *after* it, and SQLite reaches a column behind an
+  oversized value by walking the blob's whole overflow-page chain.
+  **Position, not size, is what costs.** The fix is `sqlar_list_idx`
+  covering that arm (schema v6, `to_v6`), and the per-frame query
+  stays. `attachments_spec.cr` asserts `EXPLAIN QUERY PLAN` says
+  `USING COVERING INDEX` against the same `LIST_SQL` constant the app
+  runs, because adding one uncovered column to that SELECT restores the
+  44 ms with every other test still green.
+- **#68** asked for `OR IGNORE` on the `object_edges` INSERT. Measured:
+  the second pass wrote no edges at all — `#store`'s `rows_affected`
+  guard already skipped them — so `OR IGNORE` was redundant. The real
+  cost was a doubled `Merkle#recompute!` at six call sites, now a
+  note-keyed hash deferral (`Blocks#deferring_hash` /
+  `#touch_or_defer!`). Block SHA-256 calls 2000 → 1000 on a 1000-line
+  note with one line retyped.
+
+**The four `LEAVE-IT` verdicts stay unmerged, and three of them are the
+only copy of their own evidence.** `perf-66`, `perf-67` and `perf-80`
+are one bench file each and no source change; #53's artifact
+(`ui/bench/draw_text_bench.cr`) was already in the tree, so `perf-53`
+correctly holds zero commits. All four tickets are closed `WONT_FIX`
+with the reading in a comment. **Deleting those three branches deletes
+the benches that make three `WONT_FIX` closures re-derivable** — merge
+them or accept that.
+
+**Still open from the wave's routed findings:** #105 (`Notes#all` at
+15 068us, three hot paths call it), #106 (the 65 535-note ZIP ceiling),
+#107 (`burl-ui-render` is not bit-reproducible — one scenario log
+captures a `File.tempname` path; no PNG differs).
+
+Every earlier section here saying the perf cluster "needs re-scoping
+before anyone implements against those tickets" is discharged by this
+one. The re-scoping happened; its verdicts are above.
+
+Twelve worktrees under `~/repos/worktrees/burl-{base,perf}-NN` are still
+on disk at `d45d8ae`, and the tmux session `burlperf` is gone.
+
+### Re-recording goldens across a merge, which is where the time went
+
+#65's branch re-recorded 101 goldens against `d45d8ae`. Master had since
+moved the renderer *and* added six scenarios, so only 13 of them
+conflicted — and a non-conflicting binary merge silently takes the
+branch's file. **Taking 88 goldens recorded against the old renderer is
+the failure mode here, and git reports it as a clean merge.** The fix is
+to not merge goldens at all: `git checkout HEAD -- ui/spec/render/golden/`
+after the merge resolves, then re-record on the merged tree, so every
+golden is a product of the tree it ships with.
+
+Two things make that safe rather than a rubber stamp:
+
+- **Run the check *before* re-recording and read the pixel counts.** 20
+  pixels moved per frame (the footer's `202.1 KB` becoming `210.1 KB` as
+  the index grows the fixture), 41 on `footer-writing` which prints the
+  size twice, and 0 on the four scenarios showing no file size. Every
+  rule passed at that point, which is what proves the branch's `.rules`
+  edits are right on *this* tree. Re-recording first would have thrown
+  that evidence away.
+- **Ignore `diff bbox`.** It reads `781x440+10+5` — very nearly the
+  whole frame — on a 20-pixel difference, because the diff image keeps
+  the original faded underneath and the trim finds that, not the changed
+  pixels. The pixel count is the number to read.
+
+And the mechanics, both of which fail quietly:
+`env -u DISPLAY nix run .#update-render-golden` (with `DISPLAY` inherited
+it dies claiming Xvfb has no GLX, which is not the real problem), and
+the harness **refuses to record a golden whose rules already fail** while
+still exiting 0 — so `.rules` go first or those scenarios are skipped in
+silence.
+
+---
+
 # Handoff — 2026-08-19 (v1.5.0: keyboard controls; v1.4.x: spellcheck and burl.app)
 
 **#118 and #99 are built** — the accelerator modifier and the two
