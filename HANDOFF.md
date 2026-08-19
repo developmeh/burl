@@ -1,4 +1,42 @@
-# Handoff — 2026-08-16 (v1.3.0 tagged, and a rich-text plan)
+# Handoff — 2026-08-18 (v1.3.1-rc1: the macOS save deadlock)
+
+**Every save on macOS hung forever, and the fix is
+[ADR-0021](docs/adr/0021-the-save-lock-moves-off-the-burl.md) (#110).**
+The symptom was a beachball on the first save that never came back;
+Linux was and is unaffected, which is exactly why it survived to a
+release. `#with_exclusive_file` took its `flock` on the `.burl` itself,
+and burl's own WAL connection holds a **POSIX read lock on that same
+file** for as long as it is open (SQLite's SHARED region,
+`PENDING_BYTE 0x40000000 + 2`, 510 bytes — read straight out of
+`/proc/locks` against an idle connection). Linux keeps `flock` and
+`fcntl` locks in separate namespaces and grants the exclusive lock
+instantly. BSD kernels, macOS among them, keep one namespace with
+different owners, so the save waited on a lock it held itself and could
+not release. The lock now lives under `$XDG_CACHE_HOME/burl/locks/`,
+keyed by a hash of the `.burl`'s `realpath`.
+
+Two things worth carrying forward from it:
+
+- **The old comment was right and still lost.** It scoped its safety
+  argument to Linux in writing — "advisory and, *on Linux*, an entirely
+  separate mechanism from the `fcntl` record locks SQLite itself uses" —
+  and that hedge was the whole bug. A correctly-scoped claim is not a
+  guard; nothing runs it.
+- **The guard cannot observe the deadlock**, because Linux will not
+  produce it. `concurrency_spec.cr` pins the property that makes it
+  impossible instead: an `flock` held on the `.burl` itself must not
+  block a save. Verified in both directions — put the lock back and that
+  spec fails on Linux immediately (3 failures), take it off and the suite
+  is 337/0.
+
+**`meta.platforms` now claims `aarch64-darwin`.** Not decoration: without
+it `nix profile install` refuses on a Mac with "not available on the
+requested hostPlatform", which is a hard stop. It is a weaker claim than
+the rest of `meta` — the render goldens are pinned to llvmpipe and cannot
+run on darwin at all, so `nix run .#verify-render` on a real Mac is that
+path's only coverage. The rest of the macOS gaps below (hardcoded
+`xdg-open`, XDG-only config dir) are untouched.
+
 
 **`v1.3.0` is tagged and pushed**, a minor: the `.burl` format is
 untouched but strikethrough, hard line breaks and a real bold face are

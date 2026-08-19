@@ -107,10 +107,12 @@ describe "two writers on one .burl" do
         saved = false
         failure = nil.as(Exception?)
 
-        File.open(db.path, "r+") do |holder|
-          # Stand in for the other process mid-save. `flock` is held per
-          # open file description, so this excludes `#save`'s own handle
-          # exactly as a second process would.
+        File.open(Burl::Database.lock_path_for(db.path), "a") do |holder|
+          # Stand in for the other process mid-save, on the lock the
+          # other process would actually take (ticket #110 moved it off
+          # the `.burl` itself). `flock` is held per open file
+          # description, so this excludes `#save`'s own handle exactly as
+          # a second process would.
           holder.flock_exclusive
 
           spawn do
@@ -145,7 +147,7 @@ describe "two writers on one .burl" do
         Burl::Notes.new(db.db).create(nil, "Note")
 
         compacted = false
-        File.open(db.path, "r+") do |holder|
+        File.open(Burl::Database.lock_path_for(db.path), "a") do |holder|
           holder.flock_exclusive
           spawn { db.compact!; compacted = true }
           3.times { sleep 40.milliseconds }
@@ -161,6 +163,48 @@ describe "two writers on one .burl" do
 
         20.times { break if compacted; sleep 40.milliseconds }
         compacted.should be_true
+      end
+    end
+
+    # The macOS deadlock, as a spec that fails on Linux (ticket #110).
+    #
+    # An `flock` on the `.burl` itself must not block a save, because
+    # burl's own SQLite connection holds a POSIX read lock on that file
+    # for as long as it is open (WAL's SHARED region) — and on BSD
+    # kernels, macOS among them, `flock` and `fcntl` locks share one
+    # namespace. An exclusive `flock` on `@path` therefore waited on a
+    # lock the saving process itself held and never released: every save
+    # on a Mac hung forever, with Linux unaffected because it keeps the
+    # two namespaces separate.
+    #
+    # So this cannot be tested by *observing* the deadlock here — Linux
+    # will not produce it. What it pins instead is the property that
+    # makes the deadlock impossible: nothing burl locks is on the `.burl`
+    # itself. Move the mutex back and this fails on Linux, immediately,
+    # rather than on somebody's Mac after a release.
+    it "does not take its lock on the .burl itself (#110)" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Note")
+
+        saved = false
+        failure = nil.as(Exception?)
+
+        File.open(db.path, "r+") do |holder|
+          holder.flock_exclusive
+          spawn do
+            begin
+              db.save
+              saved = true
+            rescue e
+              failure = e
+            end
+          end
+
+          20.times { break if saved || failure; sleep 40.milliseconds }
+          raise failure.not_nil! if failure
+          saved.should be_true
+          holder.flock_unlock
+        end
       end
     end
   end

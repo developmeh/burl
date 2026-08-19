@@ -22,6 +22,7 @@
 | [0018](0018-remove-nuklear-two-toolkits-not-three.md) | Remove Nuklear: two toolkits, not three | **Accepted** — done (#70/#71/#72) |
 | [0019](0019-a-window-layer-inside-one-window.md) | A window layer, inside the one window burl is allowed | **Rejected** — the OS opens the file instead (#87/#93) |
 | [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — nothing built (#98–#102) |
+| [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

@@ -452,12 +452,20 @@
           homepage = "https://git.sr.ht/~ninjapanzer/burl";
           license = lib.licenses.mit;
           mainProgram = "burl-ui";
-          # Not `lib.platforms.all`: the GL wrapper above is Linux-only
-          # (`isLinux`), and while the build itself is expected to work
-          # on aarch64-darwin, nobody has run it there. Claiming a
-          # platform this has never been built on is the kind of thing
-          # `meta` should not do.
-          platforms = lib.platforms.linux;
+          # The GL vendor-path wrapper above is `isLinux`-gated and simply
+          # does not apply on darwin, where raylib goes through Cocoa
+          # (`ui/gl.nix`). aarch64-darwin is claimed here so that
+          # `nix profile install` will resolve at all on a Mac — without
+          # it nix refuses with "not available on the requested
+          # hostPlatform", which is a hard stop rather than a warning.
+          #
+          # This is a weaker claim than the rest of `meta`: the darwin
+          # build has been exercised, but the render goldens are pinned to
+          # llvmpipe and cannot run there (ui/spec/render/README.md), so
+          # `nix run .#verify-render` on a real Mac is the only coverage
+          # that path has. x86_64-darwin stays out for the separate
+          # nixpkgs reason the root flake gives.
+          platforms = lib.platforms.linux ++ [ "aarch64-darwin" ];
         };
       };
 

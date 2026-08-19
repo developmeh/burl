@@ -1,5 +1,6 @@
 require "sqlite3"
 require "db"
+require "digest/sha256"
 require "uri"
 require "./zip_writer"
 require "./sql_export"
@@ -227,25 +228,108 @@ module Burl
     # `flock` rather than anything SQLite offers, because the dangerous
     # steps are the ones SQLite cannot see: `File#truncate` and the
     # append are raw file operations on bytes SQLite has no lock on and
-    # no opinion about. It is advisory and, on Linux, an entirely
-    # separate mechanism from the `fcntl` record locks SQLite itself
-    # uses — so taking it cannot deadlock against or interfere with
-    # SQLite's own locking, which is the property that makes locking the
-    # `.burl` itself safe.
-    #
-    # And the `.burl` itself rather than a sidecar `<path>.lock`: a lock
-    # file next to the database would be a second file to leave behind,
-    # to clean up, and to explain, against ADR-0010's whole premise that
-    # a `.burl` is one portable file you can mail to somebody.
+    # no opinion about.
     #
     # Blocking, deliberately. The peer holds this for a few milliseconds
     # (`backend/db/save_perf_bench.cr`), and the alternative — skip the
     # save when it is contended — is a silent lie: the caller believes
     # the file was written.
+    #
+    # ## Why the lock is not on the `.burl` itself (ticket #110)
+    #
+    # It was, and that deadlocked every save on macOS — a permanent
+    # beachball on the first one, with Linux entirely unaffected.
+    #
+    # A connection in WAL mode holds a **POSIX read lock on the database
+    # file** for as long as it is open: SQLite's SHARED region,
+    # `PENDING_BYTE 0x40000000 + 2`, 510 bytes. So burl asking for
+    # `flock(LOCK_EX)` on `@path` is asking for an exclusive lock over a
+    # region its own SQLite connection already holds. On Linux `flock`
+    # and `fcntl` locks are separate namespaces and the request is
+    # granted instantly, which is what the old comment here asserted —
+    # while explicitly scoping the claim to Linux. BSD kernels, macOS
+    # among them, put both in **one** namespace with different owners
+    # (the process for `fcntl`, the open file description for `flock`),
+    # so they conflict and the blocking flock waits forever on a lock
+    # that is only released when the database closes.
+    #
+    # The lock therefore has to live on a descriptor SQLite never touches.
+    # It stays `flock` on a real file rather than becoming an `fcntl`
+    # range lock on some byte SQLite reserves but never uses, because
+    # POSIX record locks are dropped when the process closes *any*
+    # descriptor to that file — and SQLite opens and closes descriptors
+    # to a `.burl` on its own schedule, so that lock could evaporate
+    # mid-save with nothing to observe it.
+    #
+    # ## What the key has to preserve
+    #
+    # Two `Database` handles must exclude each other exactly when they
+    # are on the same file, whether they are in two processes (burl and
+    # `burl-mcp`, the pair ADR-0015 exists for) or in one — the latter
+    # being what `backend/spec/concurrency_spec.cr` leans on to test the
+    # cross-process case honestly, and it holds here for the same reason
+    # it held before: `flock` is per open file description, and each
+    # `#with_exclusive_file` opens its own.
+    #
+    # Hence keying on `File.realpath` rather than on `@path`: two
+    # openers that reached one file by different names, or through a
+    # symlink, have to land on one lock. What that does *not* cover is
+    # two hard links to one inode, which the kernel would treat as one
+    # file and this treats as two — the honest key is device+inode, and
+    # Crystal's `File::Info` does not expose either.
+    #
+    # ## What this gives up
+    #
+    # A lock on the `.burl` was reachable by anybody who could open the
+    # file. A lock under `$XDG_CACHE_HOME` is per user, so two *different*
+    # users with the same `.burl` open no longer serialise. That is a real
+    # narrowing and it is deliberate: ADR-0015's scenario is one person's
+    # burl and one person's assistant on one machine, and the alternative
+    # on offer — a sidecar `<path>.lock` next to the database — is what
+    # ADR-0010 rules out, a second file to leave behind, clean up and
+    # explain beside a `.burl` that is meant to be one file you can mail.
     private def with_exclusive_file(&)
-      File.open(@path, "r+") do |file|
-        file.flock_exclusive { yield file }
+      File.open(lock_path, "a") do |lock|
+        lock.flock_exclusive do
+          File.open(@path, "r+") { |file| yield file }
+        end
       end
+    end
+
+    # The lock file for this database, created on first use.
+    #
+    # `realpath` needs the file to exist; both callers already refuse
+    # (with `NotFoundError`) before they get here, so a raise from this
+    # would mean a caller that skipped that check.
+    private def lock_path : String
+      self.class.lock_path_for(@path)
+    end
+
+    # Where the mutex for a given `.burl` lives — public because a peer
+    # that wants to take it has to be able to ask rather than assume,
+    # which is exactly what `backend/spec/concurrency_spec.cr` does when
+    # it stands in for the other writer. Hardcoding the derivation in the
+    # spec instead would let the two drift apart in the one direction
+    # that matters: a spec still passing while excluding nothing.
+    def self.lock_path_for(path : String) : String
+      dir = lock_dir
+      Dir.mkdir_p(dir) unless Dir.exists?(dir)
+      key = Digest::SHA256.hexdigest(File.realpath(path))[0, 32]
+      File.join(dir, "#{key}.lock")
+    end
+
+    # Deliberately the same `XDG_CACHE_HOME`-or-`~/.cache` shape
+    # `Settings` uses for `XDG_CONFIG_HOME`, rather than a second
+    # convention. HANDOFF.md records that macOS wants
+    # `~/Library/Application Support` and `~/Library/Caches` instead, and
+    # that burl does not do that anywhere yet; when it does, this moves
+    # with the rest rather than having already moved on its own.
+    #
+    # Two burl versions that disagree about this directory would not
+    # exclude each other, so it is a compatibility surface, not a detail.
+    def self.lock_dir : String
+      base = ENV["XDG_CACHE_HOME"]?.presence || File.join(Path.home.to_s, ".cache")
+      File.join(base, "burl", "locks")
     end
 
     # ADR-0011's three steps, on an already-locked handle.
