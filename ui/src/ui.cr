@@ -162,9 +162,21 @@ end
 # `while (GetTime() < target) {}` spin -- no sleep at all, vsync
 # irrelevant. Fixed by a raylib overlay in flake.nix
 # (-DSUPPORT_BUSY_WAIT_LOOP=FALSE), which restores raylib's default
-# partial-busy pacer (nanosleep ~95% of the wait, spin the last ~5%);
-# measured afterwards at ~2.5-6% of one core, same `ps`/`top` method.
-# VSyncHint stays: still correct to request for tearing, does no harm.
+# partial-busy pacer (nanosleep ~95% of the wait, spin the last ~5%).
+#
+# That fix recorded "~2.5-6% of one core" here, and **the number is not
+# reproducible** — the binary built from that very commit measures
+# 6.5-6.6% today, alongside 6.4-6.9% for master, so the two builds agree
+# and it is the old figure that is out. Treat it as taken under
+# conditions nobody wrote down rather than as a target to chase; there
+# was no regression to find between them.
+#
+# What the fix did leave on the table was the residual 5% spin, which
+# `perf` puts at 57.2% of all samples on an idle window. The overlay now
+# disables SUPPORT_PARTIALBUSY_WAIT_LOOP too, taking idle to 3.0-3.4%
+# with the frame rate unchanged at 58.1 fps — flake.nix carries the
+# reading. VSyncHint stays: still correct to request for tearing, does
+# no harm.
 Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFlags::VSyncHint).value)
 Raylib.init_window(800, 450, "burl")
 

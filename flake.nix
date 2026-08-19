@@ -66,13 +66,32 @@
         # raylib's own default pacer (SUPPORT_PARTIALBUSY_WAIT_LOOP, also
         # on via INCLUDE_EVERYTHING): nanosleep ~95% of the wait, spin
         # only the last 5% for precision.
+        #
+        # **That remaining 5% spin was itself most of the idle cost, and
+        # the first fix stopped one step short of it.** `perf record` on
+        # an idle window over an empty `.burl`: 57.2% of all samples in
+        # WaitTime, 36.0% of them in __vdso_clock_gettime alone, against
+        # ~17% for the rest of EndDrawing and ~6% for glyph drawing. A
+        # pacer that sleeps 95% of a frame can still dominate a profile,
+        # because the app has almost nothing else to do — the 5% is 5% of
+        # the *wait*, not of the work.
+        #
+        # So the second flag turns that off too and WaitTime becomes one
+        # nanosleep (checked the same way the first fix was: WaitTime now
+        # disassembles to a single nanosleep call and a ret, with no
+        # GetTime at all). Idle goes 7.1-7.9% of a core -> 3.0-3.4%,
+        # measured on both binaries over the same intervals, and the
+        # frame rate does not move: 600 frames in 10.33s either way,
+        # 58.1 fps against 58.1. The precision the spin buys is real and
+        # is worth nothing here — vsync is already requested, and burl
+        # draws text.
         _module.args.pkgs = import inputs.nixpkgs {
           inherit system;
           overlays = [
             (final: prev: {
               raylib = prev.raylib.overrideAttrs (old: {
                 cmakeFlags = (old.cmakeFlags or [ ])
-                  ++ [ "-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE" ];
+                  ++ [ "-DSUPPORT_BUSY_WAIT_LOOP:BOOL=FALSE" "-DSUPPORT_PARTIALBUSY_WAIT_LOOP:BOOL=FALSE" ];
               });
             })
           ];
