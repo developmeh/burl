@@ -105,18 +105,25 @@ Point an MCP client at `burl-mcp /path/to/notes.burl`. The database is
 chosen in the client's config; there is deliberately no tool that opens
 another file.
 
-Pin a release rather than tracking `master` with
-`?ref=refs/tags/v1.3.0`. **The full `refs/tags/` path is required** —
-nix's git fetcher prepends `refs/heads/` to any `ref` that doesn't
-already start with `refs/`, so the shorter `?ref=v1.3.0` fails with
-`couldn't find remote ref refs/heads/v1.3.0`, having looked for a branch
-by that name.
+Pin a release rather than tracking `master`:
+
+    nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.4.1'
+
+**The full `refs/tags/` path is required** — nix's git fetcher prepends
+`refs/heads/` to any `ref` that doesn't already start with `refs/`, so
+the shorter `?ref=v1.4.1` fails with `couldn't find remote ref
+refs/heads/v1.4.1`, having looked for a branch by that name.
+
+**And the quotes are not decoration**: `?` is a glob character, and zsh —
+a Mac's default shell — errors on a glob matching nothing, so the
+unquoted form dies with `zsh: no matches found:` before nix runs at all.
+bash expands nothing here and works either way.
 
 For home-manager, add the flake as an input and take `packages.default`
 (it is `burl-ui`, and carries `meta.mainProgram`, so `lib.getExe` works):
 
     # flake.nix
-    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.3.0";
+    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.4.1";
     inputs.burl.inputs.nixpkgs.follows = "nixpkgs";
 
     # home.nix — `burl` passed through as a specialArg / module argument
@@ -132,30 +139,44 @@ a 1024px-capable `burl.icns`, and the binary at `Contents/MacOS/burl`.
 launch is the *same* bundled app — with burl's name and icon in the Dock,
 and a window that takes focus on the first click.
 
-Getting it into `/Applications` is a copy, and there is a command for it:
+Installing it is **two commands**, and the second one is the one people
+miss:
 
-    nix run git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app
-    nix run .#install-macos-app -- ~/Applications      # per-user instead
+    nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl'
+    nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app'
 
-**`nix profile install` alone is not enough, and this is the step that
-surprises people.** It does install the bundle — a profile symlinks every
-top-level directory of the output, so it lands at
-`~/.nix-profile/Applications/burl.app` and `burl-ui` works on your `PATH`
-immediately. But **Finder, Spotlight and the Dock do not look in
-`~/.nix-profile`**, so nothing about it appears in Launchpad or in
-`/Applications`, and the install reads as "CLI only". `ls
-~/.nix-profile/Applications` is how to see it is there. The `nix run`
-above is what puts it somewhere macOS looks.
+The quotes are habit rather than necessity *here* — a `#` opens a comment
+only at the start of a word, so this pair survives unquoted in both bash
+and zsh. They stop being optional the moment you pin a release, for the
+`?`-is-a-glob reason above.
 
-(If you manage your Mac with nix-darwin or home-manager, both have their
-own mechanism for surfacing a profile's applications where Finder can see
-them; consult their options rather than this README, which has already
-been wrong about it once.)
+The first command installs a working `burl-ui` on your `PATH` and puts
+the bundle at `~/.nix-profile/Applications/burl.app` — a profile
+symlinks every top-level directory of an output, so it really is there:
+
+    ls ~/.nix-profile/Applications
+
+**But Finder, Spotlight and the Dock do not look in `~/.nix-profile`.**
+Nothing appears in Launchpad or in `/Applications`, and an install that
+stops after the first command reads as "CLI only" even though the app
+was built and is on disk. The second command is what puts it somewhere
+macOS looks; it defaults to `/Applications` and takes a destination if
+that is not writable or you would rather keep it per-user:
+
+    nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app' -- ~/Applications
+
+From a checkout, `.#install-macos-app` is the same thing and needs no
+quoting.
 
 It copies rather than symlinks on purpose: macOS reads a bundle as a unit,
 so a symlink into `/nix/store` would make the app's identity the store
 path and every rebuild would register as a *different* application. The
 cost is that upgrading means running `install-macos-app` again.
+
+(If you manage your Mac with nix-darwin or home-manager, both have their
+own mechanism for surfacing a profile's applications where Finder can see
+them; consult their options rather than this README, which has already
+been wrong about this once.)
 
 Double-clicking a `.burl` in Finder does **not** open it in burl, and that
 is deliberate rather than missing. macOS delivers a document to a bundled
