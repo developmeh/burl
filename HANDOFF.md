@@ -38,12 +38,21 @@ merge messages carry the full argument; the short version:
   `#touch_or_defer!`). Block SHA-256 calls 2000 → 1000 on a 1000-line
   note with one line retyped.
 
-**The four `LEAVE-IT` verdicts stay unmerged, and three of them are the
-only copy of their own evidence.** `perf-66`, `perf-67` and `perf-80`
-are one bench file each and no source change. All four tickets are
-closed `WONT_FIX` with the reading in a comment. **Deleting those three
-branches deletes the benches that make three `WONT_FIX` closures
-re-derivable** — merge them or accept that.
+**All four `LEAVE-IT` verdicts now have their evidence on `master`.**
+`perf-66`, `perf-67` and `perf-80` are merged (`85f7051`, `5ca8e71`,
+`2900b37`) — one bench file each, no source change, no ticket trailer,
+following the branch commits' own choice: all four tickets are already
+closed `WONT_FIX` with the reasoning in a tracker comment, and a
+push-time trailer would only comment on a closed ticket. A `LEAVE-IT`
+still costs a merge, because the bench is the whole product and a branch
+is not an archive.
+
+What the three of them say, since a `WONT_FIX` is only as good as its
+number: #66's N+1 is real and is the *smaller* half (`WikiLinks.distinct`
+is 52-62% of a 1.67 ms method, and no query rewrite touches it). #67's
+missing `UPDATE OF` list is a real defect worth ~0.1 ms. #80's
+"per-frame table scan" is a covering-index scan costing 0.054% of a
+frame, bounded across the entire range the file format permits.
 
 **#53's artifact was in no commit at all**, and this is the shape to
 watch for. `perf-53` holds zero commits, which is *correct* for a ticket
