@@ -493,10 +493,18 @@
           # directories: the launcher, the icon and the type declaration
           # all live *inside* burl.app, and that bundle directory is the
           # only thing the system is ever told about. So nothing goes into
-          # $out/share here, and $out/Applications is not a nix invention
-          # -- it is the path `nix profile install` links into
-          # ~/Applications, and the one nix-darwin and home-manager's
-          # `targets.darwin.linkApps` collect from.
+          # $out/share here, and $out/Applications is the conventional
+          # place for it -- a profile symlinks every top-level directory
+          # of the output, so this lands at
+          # ~/.nix-profile/Applications/burl.app.
+          #
+          # **That is not the same as being installed**, and an earlier
+          # version of this comment claimed it was: Finder, Spotlight and
+          # the Dock do not look in ~/.nix-profile, so a plain `nix
+          # profile install` on a Mac gives a working `burl-ui` on PATH
+          # and nothing a person can double-click. `nix run
+          # .#install-macos-app` is the step that closes that gap, and it
+          # exists precisely because nix has no story here.
           app=$out/Applications/burl.app
           mkdir -p $app/Contents/MacOS $app/Contents/Resources
 

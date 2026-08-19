@@ -137,12 +137,25 @@ Getting it into `/Applications` is a copy, and there is a command for it:
     nix run git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app
     nix run .#install-macos-app -- ~/Applications      # per-user instead
 
+**`nix profile install` alone is not enough, and this is the step that
+surprises people.** It does install the bundle — a profile symlinks every
+top-level directory of the output, so it lands at
+`~/.nix-profile/Applications/burl.app` and `burl-ui` works on your `PATH`
+immediately. But **Finder, Spotlight and the Dock do not look in
+`~/.nix-profile`**, so nothing about it appears in Launchpad or in
+`/Applications`, and the install reads as "CLI only". `ls
+~/.nix-profile/Applications` is how to see it is there. The `nix run`
+above is what puts it somewhere macOS looks.
+
+(If you manage your Mac with nix-darwin or home-manager, both have their
+own mechanism for surfacing a profile's applications where Finder can see
+them; consult their options rather than this README, which has already
+been wrong about it once.)
+
 It copies rather than symlinks on purpose: macOS reads a bundle as a unit,
 so a symlink into `/nix/store` would make the app's identity the store
 path and every rebuild would register as a *different* application. The
-cost is that upgrading means running it again — which
-`nix profile install`, which links `$out/Applications` into
-`~/Applications` for you, avoids.
+cost is that upgrading means running `install-macos-app` again.
 
 Double-clicking a `.burl` in Finder does **not** open it in burl, and that
 is deliberate rather than missing. macOS delivers a document to a bundled

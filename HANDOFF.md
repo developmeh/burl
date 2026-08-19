@@ -85,7 +85,18 @@ Four things worth carrying forward:
   key off it; changing it later reads as a different application that has
   none of the old one's permissions.
 
-**None of this has been run on a Mac yet.** What is verified is the
+**Verified on a Mac after v1.4.0: spellcheck works.** The bundle half is
+still only half-confirmed — `nix profile install` was reported as
+installing "no app, all cli", which turned out to be true-as-stated and
+not a build failure: a profile does symlink `$out/Applications` (checked
+on Linux against a throwaway profile — every top-level output directory
+comes through), so the bundle is at `~/.nix-profile/Applications/burl.app`,
+and **Finder does not look there**. `nix run .#install-macos-app` is the
+step that closes it. The README claimed `nix profile install` linked into
+`~/Applications` by itself; it does not, and that wrong sentence is what
+set the expectation. Fixed.
+
+**The rest has not been run on a Mac yet.** What is verified is the
 Linux-observable half: the plist parses, the icns is structurally sound
 and its lengths agree, the darwin derivation evaluates
 (`nix eval .#packages.aarch64-darwin.burl-ui.drvPath`), and the generated
