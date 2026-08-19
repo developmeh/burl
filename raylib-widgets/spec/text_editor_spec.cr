@@ -1627,5 +1627,75 @@ describe RaylibWidgets::TextEditor do
         ed.line_ids.should eq(["id0", "id2", nil, "id3"])
       end
     end
+
+    # --- ticket #99: select all, and the word under the caret ---------
+    describe "#select_all" do
+      it "selects the whole buffer, anchor at the start and caret at the end" do
+        ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+        ed.select_all
+        ed.selected_text.should eq("alpha\nbeta\ngamma")
+        from, to = ed.selection_range.not_nil!
+        from.should eq(Pos.new(0, 0))
+        to.should eq(Pos.new(2, 5))
+      end
+
+      it "collapses several carets to one" do
+        # Not tidiness: "select all" names a single range, and three
+        # carets each holding a copy of it would edit at three places
+        # inside one selection on the very next keystroke.
+        ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+        ed.add_cursor_at(Pos.new(1, 0))
+        ed.cursors.size.should eq(2)
+        ed.select_all
+        ed.cursors.size.should eq(1)
+      end
+
+      it "leaves the caret where Shift+Left can shrink the selection" do
+        ed = RaylibWidgets::TextEditor.new("alpha")
+        ed.select_all
+        ed.move_left(extending: true)
+        ed.selected_text.should eq("alph")
+      end
+
+      it "selects nothing in an empty buffer" do
+        # A zero-width range at {0,0} would make `#selecting?` true with
+        # nothing selected, and every consumer would have to know.
+        ed = RaylibWidgets::TextEditor.new("")
+        ed.select_all
+        ed.selection_range.should be_nil
+        ed.selecting?.should be_false
+      end
+
+      it "selects a one-line buffer including its last character" do
+        ed = RaylibWidgets::TextEditor.new("hi")
+        ed.select_all
+        ed.selected_text.should eq("hi")
+      end
+    end
+
+    describe "#select_word_at_primary" do
+      it "selects the word the caret is inside" do
+        ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+        ed.move_to(Pos.new(0, 8))
+        ed.select_word_at_primary
+        ed.selected_text.should eq("beta")
+      end
+
+      it "selects the word the caret is resting just past" do
+        # Where a double-click leaves the caret, and the reason the scan
+        # expands in both directions.
+        ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+        ed.move_to(Pos.new(0, 10))
+        ed.select_word_at_primary
+        ed.selected_text.should eq("beta")
+      end
+
+      it "selects nothing between two words" do
+        ed = RaylibWidgets::TextEditor.new("alpha  beta")
+        ed.move_to(Pos.new(0, 6))
+        ed.select_word_at_primary
+        ed.selection_range.should be_nil
+      end
+    end
   end
 end

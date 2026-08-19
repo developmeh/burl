@@ -1,7 +1,57 @@
 # Handoff — 2026-08-19 (v1.4.1: spellcheck, and burl.app)
 
-**Next up: keyboard controls — #99 and #118.** The ask is Ctrl+A and
-Ctrl+C/X/V working on both macOS and Linux, and it splits cleanly in two:
+**#118 and #99 are built** — the accelerator modifier and the two
+selection gestures. What is *not* done is confirming the Command half on
+a Mac; everything below the horizontal rule is the argument, and this
+paragraph is the state.
+
+- **#118 — Command is an accelerator now.** `@ctrl_down` became
+  `@accel_down` (the rename is the point: the name is what a reader
+  trusts about which key this is) and on darwin it accepts Super as well
+  as Control. Both, not either, so muscle memory from Linux still works.
+  `--help` names the right one via a new `Burl::UI::ACCEL`.
+- **#99 — `TextEditor#select_all` and `#word_range_at`** are new, specced
+  (`raylib-widgets/spec`, 279 examples, no display needed), and wired:
+  Ctrl+A/Cmd+A through a `"select-all"` action, and double-click through
+  `App#select_word_on_double_click!`. The double-click token is the
+  **word's start column**, not the pixel — two clicks inside one word
+  pair up however far apart they land, and two clicks on different words
+  never do.
+
+**Verified:** the unit specs; `select-all` and double-click end to end
+through render goldens; Ctrl+K and Ctrl+A through a *real* X11 keypress.
+**Not verified:** anything with Command, which needs a Mac.
+
+### The headless keyboard harness half-works, and knowing how saves an hour
+
+Mouse clicks under Xvfb never reach the app at all — a left click
+squarely inside the text does not move the caret, so a click test there
+proves nothing (this is what made #115's bugs invisible to me). **Keys
+are different: they do arrive**, via `xdotool key --window <id>`.
+
+But a chord sent as one token races the frame loop:
+
+    xdotool key --window $w ctrl+a      # unreliable: Ctrl is up again
+                                        # before the 60fps poll reads it
+
+so the key registers unmodified, or not at all. Holding the modifier
+across separate frames is much better:
+
+    xdotool keydown --window $w ctrl; sleep 0.25
+    xdotool key     --window $w a;    sleep 0.25
+    xdotool keyup   --window $w ctrl; sleep 0.4
+
+...and is still flaky — the identical sequence selected the whole buffer
+in one run and did nothing in the next. Treat a *positive* result as
+proof and a negative one as inconclusive, and reach for a scripted
+action or a unit spec whenever the behaviour can be expressed as one.
+The real display with a window manager remains the only trustworthy
+place for input work, which is what HANDOFF has said all along.
+
+---
+
+**The ask was Ctrl+A and Ctrl+C/X/V on both platforms**, and it split in
+two:
 
 - **#99 (already filed)** — Ctrl+A selects nothing because `TextEditor`
   has no `select_all` at all, on any platform. Same ticket carries

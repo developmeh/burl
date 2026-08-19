@@ -944,11 +944,11 @@ module Burl
             @body_editor.move_end(@body_wrap_columns, extending)
           end
         end
-        # `!@ctrl_down.call`, because Ctrl+Enter is D7's follow-the-link
+        # `!@accel_down.call`, because Ctrl+Enter is D7's follow-the-link
         # binding down in the Ctrl chain below: without this guard it
         # would split the line *and* jump, leaving a stray newline in a
         # note the user has just navigated away from.
-        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@ctrl_down.call
+        @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
         # The four motions above and these two deletions all repeat while
         # held (`App#key_repeated?`, ticket #32) -- "I have to press
         # backspace repeatedly instead of holding it" is the report that
@@ -991,7 +991,7 @@ module Burl
           # two were asked for; the scripted `"add-cursor:"` step
           # cannot see it, because a script step is a single frame and
           # this bug needs the second one.
-          if @ctrl_down.call
+          if @accel_down.call
             add_body_cursor(mx, my) if clicking
           else
             position_body_cursor(mx, my, extending: dragging)
@@ -1003,11 +1003,18 @@ module Burl
         wheel = Raylib.get_mouse_wheel_move
         @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
 
-        if @ctrl_down.call
+        if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
             @shift_down.call ? @body_editor.redo : @body_editor.undo
           elsif Raylib::KeyboardKey::Y.pressed?
             @body_editor.redo
+          elsif Raylib::KeyboardKey::A.pressed?
+            # Select all (ticket #99), through the action table like
+            # Ctrl+V beside it and for the same two reasons: a scenario
+            # can then reach it (a scripted step cannot manufacture a
+            # keypress), and there is exactly one `"select-all"` for a
+            # future menu entry or keybinding to name.
+            @actions["select-all"].call
           elsif Raylib::KeyboardKey::C.pressed?
             @body_editor.copy
           elsif Raylib::KeyboardKey::X.pressed?
@@ -1748,6 +1755,30 @@ module Burl
             Spell.misspelled(line, tokens, speller)
           end
         end
+      end
+
+      # Double-click in the body selects the word under the caret
+      # (ticket #99). Called straight after the click has positioned the
+      # caret, so "the word under the pointer" and "the word under the
+      # caret" are the same word by construction.
+      #
+      # **The token is the word, not the pixel.** `App#double_click?`
+      # compares tokens for equality, and a real double-click's two
+      # presses are rarely on the identical pixel or even the identical
+      # column -- so a position token would miss the gesture roughly as
+      # often as it caught it. Keying on the word's start column instead
+      # means any two clicks inside the same word pair up, and two clicks
+      # on *different* words never do, which is the failure the ticket
+      # called out.
+      #
+      # Asked with `#word_range_at` rather than by selecting and looking:
+      # a single click must not leave a selection behind, and this runs
+      # on every click.
+      private def select_word_on_double_click! : Nil
+        pos = @body_editor.cursor
+        return unless range = @body_editor.word_range_at(pos)
+        return unless double_click?("body-word:#{pos.row}:#{range[0]}")
+        @body_editor.select_word_at_primary
       end
 
       # Shared empties, so the two "there is nothing here" paths above

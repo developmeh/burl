@@ -72,7 +72,7 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
       -v, --version   print the version and exit
       -h, --help      print this and exit
 
-    Keys: F10 system menu, Ctrl-K find, Ctrl-, settings, Ctrl-S save.
+    Keys: F10 menu, #{Burl::UI::ACCEL}-K find, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save.
     USAGE
   exit 0
 end

@@ -22,5 +22,19 @@ module Burl
     # `env()` returns nil rather than failing. A build that says `dev` is
     # exactly what an unpackaged build should say.
     VERSION = {{ env("BURL_VERSION") || "dev" }}
+
+    # What to call the accelerator modifier when telling a person which
+    # key to press (ticket #118).
+    #
+    # `App`'s `@accel_down` accepts Command *and* Control on macOS, so
+    # both work there -- but a help line has to name one, and on a Mac
+    # the one to name is the one every other application prints.
+    #
+    # Here beside `VERSION` because it is the same kind of thing: a
+    # compile-time constant that exists so a user-facing string does not
+    # have to be assembled at the point it is printed. It is a label
+    # only; nothing dispatches on it, and the modifier itself is decided
+    # in `App`.
+    ACCEL = {{ flag?(:darwin) ? "Cmd" : "Ctrl" }}
   end
 end

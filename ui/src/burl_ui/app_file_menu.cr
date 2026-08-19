@@ -803,7 +803,7 @@ module Burl
           # sometimes writes a file would be one keystroke away from
           # writing in the wrong place. The chord is the same "hold the
           # modifier" shape every other Ctrl binding here uses.
-          confirming = @browse_purpose.destination? && @ctrl_down.call
+          confirming = @browse_purpose.destination? && @accel_down.call
           @actions[confirming ? "browse-confirm" : "browse-open"].call
           # Opening (or creating) a database leaves `Mode::Tree` behind
           # it (see `#reset_to!`), and doing anything else to a browser

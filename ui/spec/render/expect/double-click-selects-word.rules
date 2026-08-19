@@ -1,0 +1,8 @@
+# `alpha` selected, and only it. The click at x=440 lands inside the
+# first word; the band is one row's worth and stops well short of
+# `beta`, which is what says the word scan bounded it rather than the
+# selection running to the click.
+mode EditBody
+body_text alpha beta gammaStart here.
+body_selection 1
+body_selection_covers 410 14

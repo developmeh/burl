@@ -636,23 +636,69 @@ module RaylibWidgets
       @active = 0
     end
 
-    private def select_word_at_primary : Nil
+    # Select the whole buffer (ticket #99).
+    #
+    # **Collapses to one cursor**, which is a decision rather than a
+    # convenience: "select all" names a single range, and leaving three
+    # carets alive each holding their own copy of it would mean the very
+    # next keystroke edited at three places inside one selection. The
+    # anchor goes to the start and the caret to the end, so Shift+Left
+    # shrinks the selection from the end the way it does after any other
+    # selection gesture.
+    #
+    # An empty buffer selects nothing rather than an empty range at
+    # {0,0}: `#selection_range` returning a zero-width range would make
+    # `#selecting?` true with nothing selected, and every consumer would
+    # have to special-case it. One line, no characters, no selection.
+    def select_all : Nil
+      last_row = @lines.size - 1
+      return if last_row < 0
+      last_col = @lines[last_row].size
+      return if last_row == 0 && last_col == 0
+      @cursors = [CursorState.new(Pos.new(last_row, last_col), Pos.new(0, 0))]
+      @active = 0
+      @last_action = nil
+    end
+
+    # The word under the primary caret, as a selection (ticket #99).
+    #
+    # Public because a double-click needs it and `#select_next_occurrence`
+    # is no longer the only caller. The behaviour is unchanged and the
+    # note below is the reason it is worth having exactly one of.
+    def select_word_at_primary : Nil
       state = @cursors[0]
-      line = @lines[state.cursor.row]
-      from = state.cursor.col
-      to = state.cursor.col
-      # Expands in both directions, so a cursor resting just past the
-      # end of a word still selects that word rather than nothing --
-      # which is where the caret lands after double-clicking or after
-      # typing one, and the single most common place Ctrl+D is pressed.
+      return unless range = word_range_at(state.cursor)
+      from, to = range
+      @cursors[0] = CursorState.new(Pos.new(state.cursor.row, to), Pos.new(state.cursor.row, from))
+    end
+
+    # The `[from, to)` columns of the word at `pos`, or nil if `pos` is
+    # not in or beside one.
+    #
+    # Public and separate from the selection above because a caller can
+    # need the *bounds* without wanting the selection: a double-click
+    # detector has to answer "is this the same word as the last click"
+    # before it knows whether the gesture is a double-click at all, and
+    # asking by selecting would be a side effect on a single click
+    # (ticket #99).
+    #
+    # Expands in both directions, so a cursor resting just past the end
+    # of a word still finds that word rather than nothing -- which is
+    # where the caret lands after double-clicking or after typing one,
+    # and the single most common place Ctrl+D is pressed.
+    def word_range_at(pos : Pos) : {Int32, Int32}?
+      return nil unless line = @lines[pos.row]?
+      col = pos.col.clamp(0, line.size)
+      from = col
+      to = col
       while from > 0 && word_char?(line[from - 1])
         from -= 1
       end
       while to < line.size && word_char?(line[to])
         to += 1
       end
-      return if from == to
-      @cursors[0] = CursorState.new(Pos.new(state.cursor.row, to), Pos.new(state.cursor.row, from))
+      return nil if from == to
+      {from, to}
     end
 
     private def word_char?(ch : Char) : Bool

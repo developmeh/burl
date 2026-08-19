@@ -389,7 +389,7 @@ module Burl
       getter? saving : Bool
       @save_announced_frame : Int32
 
-      @ctrl_down : Proc(Bool)
+      @accel_down : Proc(Bool)
       @shift_down : Proc(Bool)
       # Alt, the third modifier, added for Alt+Up/Alt+Down (reorder
       # within siblings). Both physical keys, like the two above: the
@@ -635,7 +635,40 @@ module Burl
         @footer_save_text = ""
         @footer_chip = Footer::NAV
 
-        @ctrl_down = -> { Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down? }
+        # The accelerator modifier -- Ctrl everywhere, and Command as
+        # well on macOS (ticket #118).
+        #
+        # It was `@ctrl_down` and hardcoded to Control alone, which made
+        # every one of burl's twelve chords reachable on a Mac only by
+        # pressing a key no Mac user's hands go to. The rename is not
+        # cosmetic: the name is what a reader trusts about which physical
+        # key this is, and "ctrl" stopped being the answer here.
+        #
+        # **Both, not either.** Command is what macOS expects and Control
+        # is what somebody arriving from Linux will press; accepting both
+        # costs one `||` and no ambiguity, because burl binds nothing to
+        # Control on darwin that Command should not also reach.
+        #
+        # A compile-time `flag?(:darwin)` rather than a runtime check,
+        # for the reason every other platform decision here is
+        # compile-time: this runs inside the per-frame input poll.
+        #
+        # No character can leak past this. GLFW only fires its character
+        # callback when the keypress is "plain", and both backends
+        # exclude exactly these modifiers -- `!(mods & GLFW_MOD_SUPER)`
+        # in `cocoa_window.m`, `!(mods & (GLFW_MOD_CONTROL |
+        # GLFW_MOD_ALT))` in `x11_window.c`, with `input.c` gating the
+        # callback on it. So the `else` branches that drain
+        # `GetCharPressed` cannot receive a chord's letter and no
+        # defensive drain is needed here. Read out of the GLFW raylib
+        # bundles, not assumed -- it was the open question on #118.
+        @accel_down = -> {
+          {% if flag?(:darwin) %}
+            return true if Raylib::KeyboardKey::LeftSuper.down? ||
+                           Raylib::KeyboardKey::RightSuper.down?
+          {% end %}
+          Raylib::KeyboardKey::LeftControl.down? || Raylib::KeyboardKey::RightControl.down?
+        }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
         @alt_down = -> { Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
         @actions = build_actions
@@ -1492,6 +1525,11 @@ module Burl
           # table that grew and shrank would be a table nothing could
           # dispatch against by name.
           "spell-learn"          => ->{ learn_spell_word! },
+          # Ctrl+A / Cmd+A in the body editor (ticket #99). Registered
+          # unconditionally like every other entry; it is the *binding*
+          # that is mode-gated, in `#update_edit_body`, exactly as the
+          # clipboard verbs are.
+          "select-all"           => ->{ @body_editor.select_all },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # D5's attachment threshold, in the same stepping-verb shape as
           # the autosave interval above. Here for the same reason all of
@@ -1990,6 +2028,7 @@ module Burl
             # reintroduce.
             @mode = Mode::EditBody
             position_body_cursor(px, py, extending: false)
+            select_word_on_double_click!
           end
         else
           handle_tree_click(px, py)
@@ -3002,7 +3041,7 @@ module Burl
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
         # is not text.
-        if @ctrl_down.call
+        if @accel_down.call
           # Ctrl+V (ticket #16), dispatched through the table like every
           # other binding here. Ctrl+C/Ctrl+X are deliberately *not*
           # bound -- see `#rename_paste!`/`App#paste_from_clipboard!` and
@@ -3130,7 +3169,7 @@ module Burl
         wheel = Raylib.get_mouse_wheel_move
         @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && mx >= @body_pane_x
 
-        if @ctrl_down.call
+        if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
             @shift_down.call ? @actions["redo"].call : @actions["undo"].call
           elsif Raylib::KeyboardKey::Y.pressed?

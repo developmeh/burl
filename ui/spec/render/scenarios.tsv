@@ -1288,3 +1288,17 @@ spell-menu-open	edit-body,type:teh recieve. ,right-click:405:17
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
 # in the body.
 spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-suggest:0
+
+# Ticket #99's two selection gestures, neither of which burl had.
+#
+# `select-all` goes through the action table rather than being bound
+# straight to the editor, for the reason every binding here does: a
+# scripted step cannot manufacture a keypress, so an action is the only
+# way this frame exists at all. The real Ctrl+A/Cmd+A dispatches the
+# same entry (`app_body.cr`).
+select-all-in-body	edit-body,type:hello world,select-all
+# Two clicks at one point, which `App#double_click?` pairs by *token*
+# and not by pixel -- the token here is the word's start column, so the
+# two clicks agree even when they land on different characters of the
+# same word. A click on a different word never pairs.
+double-click-selects-word	edit-body,type:alpha beta gamma ,click:440:17,click:440:17

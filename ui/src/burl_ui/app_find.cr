@@ -369,7 +369,7 @@ module Burl
         # nothing else for Tab to mean.
         @actions["find-scope-next"].call if Raylib::KeyboardKey::Tab.pressed?
 
-        if @ctrl_down.call
+        if @accel_down.call
           # Ctrl-K again closes, the same "a trigger that cannot undo
           # itself is one people press twice" reasoning the footer's menu
           # button already documents.
