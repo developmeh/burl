@@ -1,0 +1,9 @@
+# The same buffer as `spellcheck-squiggle`, with the setting off. The
+# rules cannot see a squiggle -- there is no manifest region for one,
+# and adding one would be a region declared by the same code that draws
+# it, which asserts nothing. So this pair's assertion lives in the two
+# golden images: identical frames apart from the waves.
+rows 2
+selected 0
+mode EditBody
+body_text teh recieve adn.Start here.

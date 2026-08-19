@@ -119,6 +119,12 @@ module Burl
         # pane's edge is clipped rather than becoming ink outside a
         # declared region -- which fails every render scenario at once.
         draw_link_picker
+        # The spell menu (#115), inside the same scissor and for the
+        # identical reason the link picker is: it is anchored under a
+        # pointer that may be near the pane's right edge, and the scissor
+        # rectangle is what makes the "body" region a true statement
+        # about where these pixels can land.
+        draw_spell_menu if @mode == Mode::SpellMenu
         Raylib.end_scissor_mode
 
         # The third column, after the body pane it now bounds and before
@@ -274,6 +280,8 @@ module Burl
           popup_bounds(@file_menu)
         when Mode::ContextMenu
           popup_bounds(@context_menu)
+        when Mode::SpellMenu
+          popup_bounds(@spell_menu)
         when Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of

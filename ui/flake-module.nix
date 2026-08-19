@@ -13,6 +13,7 @@
       # config on every Linux distro that isn't NixOS.
       glLibPath = import ./gl.nix { inherit lib pkgs; };
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
+      isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
       # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
       # path rather than a .ttf committed into this repo, for the same
@@ -45,6 +46,33 @@
       # pointing burl at a different family means editing two obviously
       # paired lines rather than discovering the second one later.
       uiBoldFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Bold.ttf";
+
+      # The spellcheck dictionary (ADR-0022, ticket #113), baked into the
+      # binary as a compile-time env var on exactly the pattern the two
+      # font paths above use -- the store path becomes a string literal
+      # in the executable, nix's reference scanner finds it there, and
+      # `hunspellDicts.en_US` therefore lands in `burl-ui`'s runtime
+      # closure and cannot be garbage-collected away from an installed
+      # copy.
+      #
+      # The *base* path, without an extension: `Hunspell_create` takes
+      # the `.aff` and the `.dic` as two arguments and `Spell::Checker`
+      # appends them. Confirmed by listing the package rather than
+      # guessed -- it installs the pair under both `share/hunspell/` and
+      # `share/myspell/dicts/`, and this is the former.
+      #
+      # `en_US` alone is a decision, not an oversight: `hunspellDicts`
+      # has ~100 languages and the binding takes a path, but each one is
+      # another store path in every user's closure. See ticket #117.
+      hunspellDictPath = "${pkgs.hunspellDicts.en_US}/share/hunspell/en_US";
+
+      # `.out` has the library and `.dev` has the header and, more to the
+      # point, `hunspell.pc`. Both are named explicitly because the
+      # default output of `pkgs.hunspell` is **`bin`** -- so a bare
+      # `${pkgs.hunspell}/lib` is a path that does not exist, which is
+      # the kind of thing that fails as a link error three layers away
+      # from its cause.
+      hunspellInputs = [ pkgs.hunspell.out pkgs.hunspell.dev ];
 
       # --- headless render harness (ADR-0013) ---------------------------
       #
@@ -291,6 +319,11 @@
     {
       devShells.ui = pkgs.mkShell ({
         packages = with pkgs; [ crystal shards raylib raygui sqlite cmark-gfm pkg-config ]
+          # hunspell for `crystal spec`/`crystal run` in this shell
+          # (ADR-0022): `spell.cr` links it through pkg-config, so the
+          # `.dev` output carrying `hunspell.pc` has to be here and not
+          # just the library.
+          ++ hunspellInputs
           # Headless verification tooling (ADR-0013), so the render
           # harness can also be driven by hand here rather than only
           # through `nix run`. Same set the harness itself gets.
@@ -314,6 +347,10 @@
         # build.
         BURL_UI_FONT_PATH = uiFontPath;
         BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
+        # Same one-variable-covers-both arrangement as the fonts: read at
+        # compile time by the `{{ env(...) }}` macro in burl_ui/spell.cr,
+        # and at runtime by `Spell.default_path`.
+        BURL_UI_DICT_PATH = hunspellDictPath;
       } // lib.optionalAttrs isLinux {
         # A `crystal run src/ui.cr` in this shell needs the same vendor
         # library the wrapped package gets, or it dies at InitWindow.
@@ -331,9 +368,13 @@
         src = ./.;
         # `librsvg` is build-only: the installPhase rasterises the icon
         # into hicolor's fixed sizes, and nothing needs it at run time.
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ]
+        # `pkg-config` is how `spell.cr`'s `@[Link]` finds hunspell --
+        # nixpkgs ships no unversioned `libhunspell.so`, so the bare
+        # library name does not link and `hunspell.pc` is what knows the
+        # versioned one.
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
-        buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ];
+        buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
         C_INCLUDE_PATH = "${pkgs.cmark-gfm}/include";
         buildPhase = ''
@@ -355,6 +396,12 @@
           # Unset outside nix on purpose -- an unpackaged `crystal build`
           # reports `dev`, which is true.
           export BURL_VERSION=${burlVersion}
+          # Read by `{{ env("BURL_UI_DICT_PATH") }}` in burl_ui/spell.cr,
+          # on the same compile-time terms as the fonts above (ADR-0022).
+          # Unset outside nix on purpose: `Spell::Checker.open` answers
+          # nil for an empty path and burl runs with no spellcheck rather
+          # than refusing to start.
+          export BURL_UI_DICT_PATH=${hunspellDictPath}
           crystal build src/ui.cr -o burl-ui --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the
@@ -390,8 +437,8 @@
         # rather than assume.
         installPhase = ''
           mkdir -p $out/bin
-          cp burl-ui $out/bin/
         '' + lib.optionalString isLinux ''
+          cp burl-ui $out/bin/
           wrapProgram $out/bin/burl-ui \
             --prefix LD_LIBRARY_PATH : "${glLibPath}" \
             --set LC_ALL C
@@ -436,6 +483,53 @@
           # file its own icon rather than SQLite's generic one.
           install -Dm644 assets/burl-mime.xml \
             $out/share/mime/packages/burl.xml
+        '' + lib.optionalString isDarwin ''
+          # The macOS counterpart of the XDG block above -- a different
+          # shape rather than a translation of the same one. Linux
+          # scatters desktop integration across the prefix
+          # (share/applications for the launcher, share/icons for the
+          # artwork, share/mime for the type) and a session daemon
+          # collects it. macOS has no equivalent of any of those
+          # directories: the launcher, the icon and the type declaration
+          # all live *inside* burl.app, and that bundle directory is the
+          # only thing the system is ever told about. So nothing goes into
+          # $out/share here, and $out/Applications is not a nix invention
+          # -- it is the path `nix profile install` links into
+          # ~/Applications, and the one nix-darwin and home-manager's
+          # `targets.darwin.linkApps` collect from.
+          app=$out/Applications/burl.app
+          mkdir -p $app/Contents/MacOS $app/Contents/Resources
+
+          # The binary lives in the bundle and $out/bin points *at* it,
+          # not the reverse. macOS decides whether a running process is an
+          # application by walking up from its executable's resolved path
+          # looking for Contents/Info.plist -- so with the real file here,
+          # `burl-ui` typed at a terminal is still the bundled app (its
+          # own name and icon in the Dock and the menu bar, and a window
+          # that can take keyboard focus on the first click), while a
+          # bundle whose MacOS/burl was a symlink back into $out/bin would
+          # be none of those things.
+          cp burl-ui $app/Contents/MacOS/burl
+
+          install -Dm644 assets/Info.plist $app/Contents/Info.plist
+          substituteInPlace $app/Contents/Info.plist \
+            --subst-var-by version ${burlVersion}
+          install -Dm644 ${config.packages.burl-icns} \
+            $app/Contents/Resources/burl.icns
+
+          # Eight bytes of 1990s Mac OS that LaunchServices still reads
+          # before it parses the plist. Modern macOS does not need it, a
+          # few archive and file-copy paths still notice its absence, and
+          # it costs nothing.
+          printf 'APPL????' > $app/Contents/PkgInfo
+
+          # Both names, for the same reason the Linux block makes a `burl`
+          # symlink beside `burl-ui`: the -ui suffix is a flake-internal
+          # distinction from burl-backend and burl-mcp. `burl-ui` stays
+          # because it is what meta.mainProgram names and what every
+          # script in this repo calls.
+          ln -s ../Applications/burl.app/Contents/MacOS/burl $out/bin/burl-ui
+          ln -s ../Applications/burl.app/Contents/MacOS/burl $out/bin/burl
         '';
 
         # `meta` exists for the consumer, not for this repo: without
@@ -478,6 +572,94 @@
         type = "app";
         program = lib.getExe config.packages.burl-ui;
       };
+
+      # burl.app's icon, built on every system rather than only on darwin
+      # -- it is rsvg and shell, it depends on nothing Apple, and building
+      # it from Linux is the only way the format can be checked at all on
+      # the machine this flake is mostly developed on. See ui/icns.nix for
+      # why the container is assembled by hand instead of with png2icns.
+      packages.burl-icns = import ./icns.nix {
+        inherit lib pkgs;
+        svg = ./assets/burl.svg;
+        version = burlVersion;
+      };
+
+      # `nix build` leaves burl.app in the store, which is read-only and
+      # is not a directory Finder, Spotlight or the Dock look in. Getting
+      # it into /Applications is a copy, and this is that copy:
+      #
+      #   nix run .#install-macos-app                 # /Applications
+      #   nix run .#install-macos-app -- ~/Applications
+      #
+      # A copy rather than a symlink on purpose. macOS reads a bundle as a
+      # unit -- Finder's icon, Spotlight's index, LaunchServices' registry
+      # -- and a symlink into /nix/store makes the app's identity the
+      # store path, so every rebuild registers a *different* application
+      # and the old one lingers in "Open With". The cost is that upgrading
+      # means running this again, which `nix profile install` (which links
+      # $out/Applications into ~/Applications for you) avoids.
+      #
+      # Not gated on isDarwin: an app that only exists on darwin cannot be
+      # listed, evaluated or read from Linux, and one `uname` line buys
+      # back a clear message instead of a missing attribute.
+      apps.install-macos-app.program = lib.getExe (pkgs.writeShellApplication {
+        name = "burl-install-macos-app";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          if [ "$(uname -s)" != "Darwin" ]; then
+            echo "install-macos-app installs a macOS .app bundle; this is $(uname -s)." >&2
+            echo "On Linux the desktop entry is already in the package -- see share/applications." >&2
+            exit 1
+          fi
+
+          src=${config.packages.burl-ui}/Applications/burl.app
+          dest="''${1:-/Applications}"
+          target="$dest/burl.app"
+
+          if [ ! -d "$dest" ]; then
+            echo "$dest does not exist." >&2
+            exit 1
+          fi
+          if [ ! -w "$dest" ]; then
+            echo "$dest is not writable. Either run this with sudo, or install per-user:" >&2
+            echo "  nix run .#install-macos-app -- ~/Applications" >&2
+            exit 1
+          fi
+
+          if [ -e "$target" ]; then
+            # Anything at that path that is not recognisably a burl.app is
+            # somebody else's, and this is running as whoever can write to
+            # /Applications.
+            if [ ! -f "$target/Contents/MacOS/burl" ]; then
+              echo "$target exists and does not look like burl -- refusing to replace it." >&2
+              exit 1
+            fi
+            echo "replacing $target"
+            # The previous copy came out of the store read-only, so its
+            # own permissions are what would make `rm -rf` prompt.
+            chmod -R u+w "$target"
+            rm -rf "$target"
+          fi
+
+          cp -R "$src" "$target"
+          # Everything in the store is read-only and `cp -R` carries that
+          # through. An unwritable bundle is not a launch problem, but it
+          # is an uninstall problem and it makes Finder's "Move to Trash"
+          # ask for a password.
+          chmod -R u+w "$target"
+
+          # Registering explicitly rather than waiting for the system to
+          # notice: a fresh copy into /Applications is picked up
+          # eventually, and "eventually" is what makes people conclude the
+          # install did not work.
+          lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          if [ -x "$lsregister" ]; then
+            "$lsregister" -f "$target"
+          fi
+
+          echo "installed $target -- $("$target/Contents/MacOS/burl" --version)"
+        '';
+      });
 
       # The region-rule checker (ADR-0013). Its own package rather than a
       # second binary in burl-ui, because it deliberately shares nothing
@@ -592,6 +774,44 @@
       });
 
       checks = {
+        # The two files that only a Mac reads, checked on whatever system
+        # runs `nix flake check` — which is overwhelmingly Linux, and is
+        # the point. Both fail *silently* on the platform that consumes
+        # them: macOS rejects a malformed Info.plist wholesale, so the
+        # symptom is a bundle that will not launch with the parse error
+        # nowhere a person would look, and a malformed .icns degrades to
+        # the generic document icon with no error at all.
+        #
+        # This is not hypothetical. Writing the plist with this repo's
+        # usual double-hyphen dashes produced a file XML rejects outright
+        # (a comment may not contain one), and xmllint here is what caught
+        # it before it reached a Mac.
+        burl-macos-bundle = pkgs.runCommand "burl-macos-bundle-check"
+          { nativeBuildInputs = [ pkgs.libxml2 ]; } ''
+          # --nonet because the DOCTYPE names Apple's DTD by URL, and a
+          # build sandbox has no network: without this xmllint tries to
+          # fetch it and fails on the fetch rather than on the document.
+          xmllint --noout --nonet ${./assets/Info.plist}
+
+          # The icns container ui/icns.nix assembles by hand: magic, then
+          # a length that has to be the whole file. A wrong length is the
+          # failure mode of writing this format yourself, and it is the
+          # one macOS does not report.
+          icns=${config.packages.burl-icns}
+          [ "$(head -c 4 "$icns")" = "icns" ] || {
+            echo "icns: bad magic" >&2; exit 1; }
+          # `od -tu1` and shell arithmetic rather than `od --endian=big`,
+          # which is GNU-only and this check also runs on darwin.
+          # shellcheck disable=SC2046
+          set -- $(od -An -tu1 -N4 -j4 "$icns")
+          declared=$(( $1 * 16777216 + $2 * 65536 + $3 * 256 + $4 ))
+          actual=$(wc -c < "$icns")
+          [ "$declared" = "$actual" ] || {
+            echo "icns: header says $declared bytes, file is $actual" >&2; exit 1; }
+
+          touch $out
+        '';
+
         # burl's own editing/undo/autosave logic (EditController, Autosaver)
         # — the actual widget algorithms (tree flattening, text cursor/
         # selection/wrap) moved to raylib-widgets/ and are checked by
@@ -608,7 +828,8 @@
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
           src = ./.;
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm ];
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config ]
+            ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
             mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
@@ -618,6 +839,12 @@
             cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
             cp -r ${cmark-gfm-src}/. lib/cmark/
             ${vendorCmarkArchives}
+            # spell_spec.cr's Checker examples need a real dictionary;
+            # without one they skip themselves and the interesting half
+            # (`Spell.words`) still runs. Setting it means the suite
+            # actually exercises the binding rather than only the
+            # word-splitting around it.
+            export BURL_UI_DICT_PATH=${hunspellDictPath}
             crystal spec --no-color
           '';
           installPhase = "touch $out";

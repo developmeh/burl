@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The macOS half of what assets/burl.desktop and assets/burl-mime.xml do
+  on Linux: this is the file that makes the built binary an *application*
+  rather than a command, and it is read from inside burl.app/Contents/
+  by Finder, the Dock, LaunchServices and Spotlight.
+
+  `burl`, not `burl-ui`, everywhere a person sees it — the same rule the
+  .desktop entry follows. The `-ui` suffix distinguishes this package
+  from burl-backend and burl-mcp inside the flake and means nothing
+  outside it, so the bundle is burl.app and its executable is
+  Contents/MacOS/burl.
+
+  @version@ is substituted at install time from VERSION, the same single
+  source every derivation's `version` comes from.
+
+  Em dashes rather than the double hyphen this repo writes everywhere
+  else: an XML comment may not contain one, and macOS rejects the whole
+  plist rather than the comment — which presents as a bundle that will
+  not launch, with the parse error nowhere a person would look. Caught
+  here by xmllint before it ever reached a Mac.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleName</key>
+  <string>burl</string>
+  <key>CFBundleDisplayName</key>
+  <string>burl</string>
+  <key>CFBundleExecutable</key>
+  <string>burl</string>
+  <key>CFBundleIconFile</key>
+  <string>burl.icns</string>
+  <!--
+    Reverse-DNS from the project's home (git.sr.ht/~ninjapanzer/burl).
+    This string is an identity, not a label: LaunchServices, the Dock,
+    window-state restoration and TCC (screen recording, accessibility,
+    file-access grants) all key off it, so changing it later reads as a
+    *different application* and silently drops whatever permissions and
+    preferences the old one accumulated. Pick once.
+  -->
+  <key>CFBundleIdentifier</key>
+  <string>ht.sr.ninjapanzer.burl</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@version@</string>
+  <key>CFBundleVersion</key>
+  <string>@version@</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <!--
+    11.0 is where aarch64-darwin starts; nixpkgs targets no lower on
+    Apple Silicon, and x86_64-darwin is out of the flake entirely (see
+    the note in the root flake.nix).
+  -->
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <!--
+    Without this the window is scaled up from a 1x backing store and
+    every glyph is soft on a Retina display — which is every Mac this
+    flake builds for.
+  -->
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <!--
+    The `.burl` type itself, declared so the extension means something to
+    the system: this is the counterpart of burl-mime.xml's
+    `application/x-burl`, and `public.database` is the counterpart of its
+    `sub-class-of application/vnd.sqlite3` — a .burl really is a SQLite
+    database (ADR-0011).
+
+    Note what is deliberately *not* here: CFBundleDocumentTypes, the key
+    that would make burl the handler a double-clicked .burl opens in.
+    macOS hands a bundled app its documents as an 'odoc' Apple Event to
+    the NSApplication delegate, never as argv — and the delegate here is
+    GLFW's, inside raylib, which implements applicationShouldTerminate,
+    applicationDidFinishLaunching and applicationDidHide and no
+    application:openFile: at all (checked in raylib's bundled
+    src/external/glfw/src/cocoa_init.m, not assumed). Claiming the type
+    would therefore make a double-click open burl on an empty in-memory
+    database while the file the user clicked sat untouched — worse than
+    not claiming it, because it looks like data loss. Use ☰ > Open
+    database, or `burl file.burl`, until burl can receive that event.
+  -->
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>ht.sr.ninjapanzer.burl.database</string>
+      <key>UTTypeDescription</key>
+      <string>burl knowledge base</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.database</string>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>burl.icns</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>burl</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

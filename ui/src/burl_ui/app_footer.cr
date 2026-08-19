@@ -229,9 +229,16 @@ module Burl
       private def mode_chip : String
         return Footer::MOVE if @drag_item_id
         case @mode
-        when Mode::EditBody then Footer::SRC
-        when Mode::Find     then Footer::FIND
-        else                     Footer::NAV
+        # `SpellMenu` reads as `src` alongside `EditBody`, and that is
+        # the rule above rather than an exception to it: the `else` is
+        # for overlays *over the tree*, where the keyboard has left the
+        # body. This one opens over the body from inside the editor, the
+        # caret is still sitting in the text behind it, and Escape puts
+        # you back there -- so a footer saying `nav` would be describing
+        # a place the keyboard is not (#115).
+        when Mode::EditBody, Mode::SpellMenu then Footer::SRC
+        when Mode::Find                      then Footer::FIND
+        else                                      Footer::NAV
         end
       end
 

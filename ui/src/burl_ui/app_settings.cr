@@ -107,7 +107,15 @@ module Burl
       # behaviour someone can point at, it arrives as a real second
       # option and this row ships with it.
       SETTINGS_ROW_ATTACH_THRESHOLD = 4
-      SETTINGS_FORM_ROWS            = 5
+      # Spellcheck (ADR-0022, ticket #117), appended for exactly the
+      # reason the attachment row above was: every row before it already
+      # has committed goldens, and slotting this one next to the other
+      # checkbox would move three rows and re-record five frames to say
+      # nothing about spellcheck. It also has to stay below row 3, whose
+      # *open* wrap dropdown reaches y=260 and would paint over anything
+      # sharing its columns.
+      SETTINGS_ROW_SPELLCHECK       = 5
+      SETTINGS_FORM_ROWS            = 6
 
       # --- settings: one committing path per value ---------------------
       #
@@ -144,6 +152,29 @@ module Burl
         return if value == @settings.save_on_close
         @settings.save_on_close = value
         @settings.save
+      end
+
+      # Spellcheck, with the live half the autosave interval's setter
+      # already establishes is the point: a setting that only took effect
+      # on the next launch is indistinguishable from one that does
+      # nothing.
+      #
+      # Turning it *on* opens the dictionary if it is not already open --
+      # deferred until now rather than at startup, so a session that
+      # never switches it on never pays for it. Turning it off drops the
+      # checker and the memoised misspellings with it, which is what
+      # makes "off" mean the work does not happen rather than that its
+      # results are not drawn.
+      private def set_spellcheck!(value : Bool) : Nil
+        return if value == @settings.spellcheck
+        @settings.spellcheck = value
+        @settings.save
+        if value
+          @speller ||= Spell::Checker.open
+        else
+          @speller.try(&.close)
+          @speller = nil
+        end
       end
 
       private def set_wrap_at_index!(index : Int32) : Nil
@@ -192,7 +223,8 @@ module Burl
         # The checkbox is square: raygui draws a check inside whatever
         # box it is given, so a 140px-wide one would be a 140px-wide
         # check rather than a wide checkbox.
-        width = row == SETTINGS_ROW_SAVE_ON_CLOSE ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
+        checkbox = row == SETTINGS_ROW_SAVE_ON_CLOSE || row == SETTINGS_ROW_SPELLCHECK
+        width = checkbox ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
         Raylib::Rectangle.new(
           x: (SETTINGS_PANEL_X + SETTINGS_LABEL_W).to_f32,
           y: (SETTINGS_PANEL_Y + row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2).to_f32,
@@ -414,6 +446,15 @@ module Burl
           Pointer(LibC::Char).null, pointerof(threshold),
           Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
         set_attachment_link_threshold_mb!(threshold)
+
+        # Same read-back-and-compare as "Save on close" above, and for
+        # the same raygui reason: `GuiCheckBox` returns 0 unconditionally
+        # and toggles through the pointer.
+        draw_settings_label("Spellcheck", SETTINGS_ROW_SPELLCHECK)
+        spellcheck = @settings.spellcheck
+        Raygui.check_box(settings_control_bounds(SETTINGS_ROW_SPELLCHECK),
+          Pointer(LibC::Char).null, pointerof(spellcheck))
+        set_spellcheck!(spellcheck)
 
         # The menu rows are drawn *before* the dropdown, so an open list
         # covers them instead of being covered by them -- and so is the

@@ -118,6 +118,19 @@ module Burl
       # building a `Raylib::Color` here rather than taking a named one.
       LINK_DANGLING = Raylib::Color.new(r: 120_u8, g: 140_u8, b: 170_u8, a: 255_u8)
 
+      # The spellcheck squiggle (ADR-0022, #114). Red, because every
+      # editor a person is arriving from draws this in red and there is
+      # nothing to gain by being interesting about it -- and a darker
+      # red than raylib's own `RED`, which vibrates against white.
+      MISSPELLED = Raylib::Color.new(r: 200_u8, g: 40_u8, b: 40_u8, a: 255_u8)
+
+      # One period of the wave, as vertical offsets in pixels. A
+      # triangle rather than a sine: this is rasterised a pixel column at
+      # a time, so the "curve" is four numbers either way, and four
+      # numbers that are obviously periodic are four numbers nobody has
+      # to trust a comment about.
+      SQUIGGLE_WAVE = {0, 1, 2, 1}
+
       # --- ticket #17: clicking a `[[link]]` ---------------------------
       #
       # **The rule: a click follows a link in the read-only body, and
@@ -238,6 +251,35 @@ module Burl
       # anywhere in them.
       @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), Nil).new
 
+      # The misspelled spans of every logical line (ADR-0022, #114), one
+      # entry per line so `misspellings[wl.logical_row]` sits beside
+      # `line_tokens[wl.logical_row]` and is read the same way.
+      #
+      # Memoised for the reason ticket #34 established next door and one
+      # step more so: this walks every *word* of every line and asks a C
+      # library about each, where the tokeniser only walks characters.
+      #
+      # The key is `{rich, generation}`, and both fields are there
+      # because dropping either renders a stale frame:
+      #
+      #   - `rich` because a richtext body is checked with no tokens at
+      #     all (its colours come from `rich_spans`, and a stray `*` in
+      #     it is a literal asterisk), so the same characters have
+      #     different prose spans depending on the format.
+      #   - `generation` is `Checker`'s learned-word counter. It is what
+      #     makes "Add to dictionary" (#115/#116) recompute *without*
+      #     anyone remembering to invalidate anything -- the rule this
+      #     memo's own class comment states: if you find yourself calling
+      #     `forget!` from a mutation site, the key is missing a field.
+      #
+      # Whether spellcheck is *on* is deliberately not in the key.
+      # `#body_misspellings` returns early with no lines when there is no
+      # checker, so an off session never reads the cache -- and a value
+      # cached before it was switched off is still the right answer when
+      # it is switched back on, because the buffer and the dictionary are
+      # what it was computed from.
+      @misspellings_memo = BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
+
       # `#structured_body_lines`' laid-out read-only view (ticket #33).
       #
       # The key is everything that pass reads *other than* the buffer,
@@ -336,6 +378,32 @@ module Burl
       # click into? Both halves matter: with nothing selected there is no
       # body pane at all, and a click in that empty space must not put
       # the caret into an editor bound to no note.
+      # Is the body editor the thing on screen?
+      #
+      # **Not `@mode == Mode::EditBody`**, and the difference is the
+      # whole reason this predicate exists. `Mode::SpellMenu` (#115) is
+      # an overlay opened *from inside* the editor: the caret has not
+      # moved, the buffer is still the editable source, and the frame
+      # behind the menu must be the identical frame that was there
+      # before the right-click.
+      #
+      # That did not happen when the mode was added, and the symptom is
+      # worth recording because it is what a missed site here looks
+      # like: the body pane swapped to its read-only structural
+      # rendering, the rich-text toolbar's reserved strip vanished, and
+      # so the text re-wrapped and *slid around* under the open menu --
+      # reported as "the text slides around, maybe the wordwrap
+      # changes", which is exactly what it was. Every site that means
+      # "the editor is up" asks this instead, so the next mode with the
+      # same property is one line rather than eight.
+      #
+      # Sites that genuinely mean `Mode::EditBody` and not this keep
+      # asking for it directly -- notably the link picker's sync (a
+      # sub-state of the editor proper) and the paste dispatch.
+      private def editing_body? : Bool
+        @mode == Mode::EditBody || @mode == Mode::SpellMenu
+      end
+
       private def in_body_pane?(px : Int32, py : Int32) : Bool
         # `py < footer_y` for the same reason the other two halves are
         # here: the footer runs the full width of the window, so without
@@ -420,7 +488,7 @@ module Burl
         # The editor owns the caret, so it owns the click -- the whole
         # of the gesture rule, in one line, in the one place both
         # renderers and both callers pass through.
-        return false if @mode == Mode::EditBody
+        return false if editing_body?
         return false unless ref = body_link_at(px, py)
         # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
         # authoritative and the text is presentation, so after a rename
@@ -795,6 +863,22 @@ module Burl
             raise "burl: toolbar button #{button.action.inspect} has no matching action"
           end
           act.call
+          return
+        end
+        # The spellcheck menu's trigger (#115), and it has to be polled
+        # *here* rather than only in `#update_tree`.
+        #
+        # `#update_tree` is where every other right-click is read, and it
+        # runs only in `Mode::Tree` -- so in the editor the right button
+        # was never polled at all and `#handle_right_click`'s new body
+        # arm was unreachable by mouse. `BURL_UI_SCRIPT`'s
+        # `right-click:x:y` step calls that method directly and was
+        # perfectly happy, which is HANDOFF.md's standing warning about
+        # scripted scenarios in its exact shape: they are only evidence
+        # about the real path where they take it. Found with xdotool
+        # against the running binary, which is the pass that finds these.
+        if Raylib::MouseButton::Right.pressed? && in_body_pane?(mx, my)
+          handle_right_click(mx, my)
           return
         end
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
@@ -1306,7 +1390,7 @@ module Burl
         # selection redraws sixty times a second like every other one.
         # Only in `EditBody` -- the structural views draw no caret, and a
         # band with no caret in it is a highlight nothing explains.
-        selections = if @mode == Mode::EditBody
+        selections = if editing_body?
                        @body_editor.selection_ranges.map { |(a, b)| {display_pos(a), display_pos(b)} }
                      else
                        [] of {RaylibWidgets::TextEditor::Pos, RaylibWidgets::TextEditor::Pos}
@@ -1328,6 +1412,12 @@ module Burl
         # line further down, because that is the half carrying the id
         # that decides where the link goes.
         line_tokens = rich ? [] of Array(RaylibWidgets::SyntaxHighlighter::Token) : body_line_tokens(layout)
+        # Spellcheck (ADR-0022), from the same `layout` the tokens come
+        # from so the columns agree, and computed only in the mode that
+        # draws it -- viewing a note runs no dictionary at all, which is
+        # the same "skipped rather than run and discarded" trade the
+        # `rich` line above makes for the tokeniser.
+        misspellings = editing_body? ? body_misspellings(layout, rich) : NO_MISSPELLINGS
         # The body pane drew every wrapped line unconditionally before
         # this session -- harmless with the demo seed's short bodies, a
         # real bug the moment a body actually grew past the window. Now
@@ -1385,7 +1475,7 @@ module Burl
                 x: band_x, y: y - 2, w: band_end - band_x, h: ROW_HEIGHT)
             end
           end
-          if @mode == Mode::EditBody
+          if editing_body?
             # One caret per cursor, each measured against the actual
             # glyphs raylib is about to draw on the next line -- same
             # font, same size, same spacing, because both go through
@@ -1494,9 +1584,56 @@ module Burl
               target: ref.target, x: run_x, y: y,
               w: measure_text(run_text, @settings.font_size), h: ROW_HEIGHT)
           end
+
+          # The squiggles, after the glyphs so the wave is not painted
+          # over by the text it belongs to, and only while actually
+          # editing.
+          #
+          # `Mode::EditBody` for exactly the reason the selection band a
+          # hundred lines up carries the same gate: a mark in a pane with
+          # no caret in it is something nothing on screen explains, and
+          # the one thing a person can *do* about a misspelling (#115's
+          # right-click suggestions) is an editing action. The structural
+          # views are further out still -- they return before this loop,
+          # which is ADR-0022's "the rendered views are out of scope"
+          # holding by construction rather than by remembering.
+          if editing_body? && (line_misspellings = misspellings[wl.logical_row]?)
+            line_misspellings.each do |word|
+              # Segment-local columns, clipped: a soft wrap can cut a
+              # word in half, and half a squiggle under each half is
+              # what a person would draw by hand.
+              from = (word.start_col - wl.start_col).clamp(0, wl.text.size)
+              to = (word.end_col - wl.start_col).clamp(0, wl.text.size)
+              next if to <= from
+              # Both edges measured as a *prefix* of the drawn row, the
+              # identical call the caret and the selection band use --
+              # `#measure_text` adds inter-character spacing, so
+              # measuring the slice instead would put the squiggle a
+              # fraction off the word on every row but the first.
+              x0 = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
+              x1 = @body_pane_x + measure_text(wl.text[0, to], @settings.font_size)
+              draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
+            end
+          end
         end
 
         draw_rich_toolbar if rich_toolbar_visible?
+      end
+
+      # A wavy underline from `x0` to `x1`, its topmost pixel at `top`.
+      #
+      # One 1x1 `draw_rectangle` per pixel column, and that is not
+      # laziness: `draw_line` rasterises differently between hardware GL
+      # and llvmpipe (HANDOFF records the diagonal that cost a golden),
+      # and the render suite compares images at `MAX_DIFF_PIXELS=0`. A
+      # rectangle is the same rectangle everywhere, so a wave built from
+      # rectangles is the same wave everywhere.
+      private def draw_squiggle(x0 : Int32, x1 : Int32, top : Int32) : Nil
+        x = x0
+        while x < x1
+          Raylib.draw_rectangle(x, top + SQUIGGLE_WAVE[(x - x0) % SQUIGGLE_WAVE.size], 1, 1, MISSPELLED)
+          x += 1
+        end
       end
 
       # The structural lines this frame would draw, or nil for "the
@@ -1536,7 +1673,7 @@ module Burl
       # the view being hit-tested" true by identity rather than by
       # determinism.
       private def structured_body_lines : Array(StyledLine)?
-        return nil if @mode == Mode::EditBody
+        return nil if editing_body?
         return nil unless @body_note_id
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links}
@@ -1588,6 +1725,35 @@ module Burl
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, nil) { |lines| BodyTokens.for_lines(lines) }
       end
+
+      # The misspelled spans of each logical line of `editor`, or an
+      # empty list when there is no spellchecker.
+      #
+      # `editor` is the *drawn* buffer (`#body_layout`), not
+      # `@body_editor`, for the reason ticket #42 gives about the tokens:
+      # with an id hidden the two disagree about what column a word is
+      # in, and a squiggle placed in the buffer's coordinates would sit
+      # a wikilink's worth of characters away from the word it marks.
+      private def body_misspellings(editor : RaylibWidgets::TextEditor,
+                                    rich : Bool) : Array(Array(Spell::Word))
+        speller = @speller
+        return NO_MISSPELLINGS unless speller
+        # Asked outside the block so the tokens memo is consulted even on
+        # a hit here, which is the cheap case -- and so the two memos
+        # cannot end up keyed on different buffers.
+        line_tokens = rich ? nil : body_line_tokens(editor)
+        @misspellings_memo.get(editor, {rich, speller.generation}) do |lines|
+          lines.map_with_index do |line, i|
+            tokens = line_tokens ? line_tokens[i] : NO_TOKENS
+            Spell.misspelled(line, tokens, speller)
+          end
+        end
+      end
+
+      # Shared empties, so the two "there is nothing here" paths above
+      # allocate nothing per frame.
+      private NO_MISSPELLINGS = [] of Array(Spell::Word)
+      private NO_TOKENS       = [] of RaylibWidgets::SyntaxHighlighter::Token
 
       # `{from, to, kind}` runs covering one wrapped segment completely,
       # in segment-local columns, with the gaps between tokens filled in

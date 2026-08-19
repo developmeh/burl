@@ -20,6 +20,7 @@ require "./burl_ui/app_find"
 require "./burl_ui/app_link_picker"
 require "./burl_ui/app_manifest"
 require "./burl_ui/app_context_menu"
+require "./burl_ui/app_spell_menu"
 require "./burl_ui/app_file_menu"
 require "./burl_ui/app_rich_text"
 

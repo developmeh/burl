@@ -37,6 +37,190 @@ run on darwin at all, so `nix run .#verify-render` on a real Mac is that
 path's only coverage. The rest of the macOS gaps below (hardcoded
 `xdg-open`, XDG-only config dir) are untouched.
 
+**burl is an application on macOS now, not just a binary.** On darwin
+`packages.burl-ui` builds `$out/Applications/burl.app` — `Contents/Info.plist`
+(`ui/assets/Info.plist`), `Contents/Resources/burl.icns` (built from the
+same `assets/burl.svg` the Linux hicolor icons come from), the executable
+at `Contents/MacOS/burl`, and `$out/bin/burl-ui`/`$out/bin/burl` as
+symlinks *into* the bundle. That direction matters: macOS decides whether
+a process is an application by walking up from its executable's resolved
+path looking for `Contents/Info.plist`, so the real file has to be in the
+bundle for a terminal launch to get the icon, the menu-bar name and
+first-click focus. `nix run .#install-macos-app [dest]` copies it to
+`/Applications` (or anywhere), because the store is read-only and not
+somewhere Finder looks. This is the macOS counterpart of the XDG block,
+not a port of it — there is no `share/applications`, `share/icons` or
+`share/mime` equivalent; all three live inside the bundle.
+
+Four things worth carrying forward:
+
+- **`png2icns` (libicns) is the wrong tool, and says so in its own
+  output.** It writes `Using icns type 'ic08' (ARGB)` — but ic07 through
+  ic10 are defined as PNG payloads. `ui/icns.nix` assembles the container
+  by hand instead (magic, `uint32be` total, then type/length/payload
+  triples, every length counting its own 8-byte header). It is ~15 lines
+  of `rsvg-convert` and `printf`, depends on nothing Apple, and therefore
+  **builds and can be checked from Linux** — verified here: 10 elements,
+  every payload a PNG at the size its type claims, ending exactly at EOF.
+- **An XML comment may not contain a double hyphen.** The plist was first
+  written with this repo's usual `--` dashes, which makes a file macOS
+  rejects *wholesale* — the symptom is a bundle that will not launch, with
+  the parse error nowhere a person would look. `checks.burl-macos-bundle`
+  now xmllints it and asserts the icns header length equals the file size,
+  on whatever system runs `nix flake check`, which is the point: both
+  files only fail on the platform that reads them.
+- **A double-clicked `.burl` cannot reach burl, so the bundle does not
+  claim the type.** macOS delivers documents as an `'odoc'` Apple Event to
+  the `NSApplication` delegate, never as `argv`, and that delegate is
+  GLFW's inside raylib — `applicationShouldTerminate`,
+  `applicationDidFinishLaunching`, `applicationDidHide`, and no
+  `application:openFile:` (read out of raylib's bundled
+  `src/external/glfw/src/cocoa_init.m`, not assumed; there is no file-drop
+  handling in burl either). `CFBundleDocumentTypes` would therefore open
+  burl on an empty in-memory database while the clicked file sat
+  untouched. `UTExportedTypeDeclarations` declares the type without
+  claiming to handle it. Ticket #111.
+- **`CFBundleIdentifier` is `ht.sr.ninjapanzer.burl` and should not
+  churn.** LaunchServices, the Dock, window restoration and TCC grants all
+  key off it; changing it later reads as a different application that has
+  none of the old one's permissions.
+
+**None of this has been run on a Mac yet.** What is verified is the
+Linux-observable half: the plist parses, the icns is structurally sound
+and its lengths agree, the darwin derivation evaluates
+(`nix eval .#packages.aarch64-darwin.burl-ui.drvPath`), and the generated
+darwin `installPhase` was extracted from the `.drv` and executed against a
+fake `$out` — bundle laid out correctly, `@version@` substituted, both
+symlinks resolving into `Contents/MacOS/burl`. What that cannot tell you
+is whether Finder shows the icon, whether the Dock name is right, or
+whether `lsregister` behaves.
+
+One specific thing to watch on that first Mac build: the binary moved out
+of `$out/bin` and into the bundle, and nixpkgs' strip phase only walks
+`bin sbin lib libexec`. So the darwin binary is no longer stripped, which
+means the ad-hoc signature the linker applies at link time is also no
+longer invalidated and re-applied. That should be strictly safer on Apple
+Silicon, where an unsigned binary will not run at all — but it is a change
+in behaviour, and "it launched" is the only way to know.
+
+## Spellcheck, end to end bar the dictionary
+
+[ADR-0022](docs/adr/0022-spellcheck-is-a-layer-over-the-buffer.md).
+**#113, #117, #114 and #115 have landed** — the checker, the setting,
+the red wave under a misspelled word, and a right-click menu of
+hunspell's suggestions over it. `ui/src/burl_ui/spell.cr` is a
+libhunspell binding plus the raylib-free half of the policy, with
+`ui/spec/spell_spec.cr` beside it; `ui/src/burl_ui/app_spell_menu.cr` is
+the menu. Still open: **#116**, persisting learned words in the `.burl`
+— "Add to dictionary" works and forgets at the end of the session.
+
+**Three bugs in #115, and two of them existed only in the real input
+path.** This is HANDOFF's standing warning about scripted scenarios
+paying out three times in one afternoon, so they are worth naming:
+
+- **The right button was never polled in the editor.**
+  `#handle_right_click` is called from `#update_tree`, which runs only in
+  `Mode::Tree`, so the new body arm was unreachable by mouse — while
+  `BURL_UI_SCRIPT`'s `right-click:x:y` step, which calls the handler
+  directly, was perfectly happy. `#update_edit_body` now polls it too.
+- **`#close_spell_menu` cleared the target the action needed.**
+  `#update_spell_menu` closes the menu *before* dispatching the entry
+  (the ordering `#update_context_menu` argues for at length), so every
+  clicked suggestion silently did nothing. The target now outlives the
+  close and `#replace_word!` guards instead, by checking the buffer still
+  reads the word it is about to replace.
+- **A new mode has to be recognised by everything that asks "am I
+  editing".** `Mode::SpellMenu` is not `Mode::EditBody`, and
+  `#structured_body_lines` returns nil only for the latter — so opening
+  the menu swapped the body pane to its read-only structural rendering
+  and the text **re-wrapped and slid around underneath it**. The caret,
+  the selection band and the squiggles went with it. Reported from the
+  outside as "the text slides around, maybe the wordwrap changes", which
+  is exactly what it was.
+
+  The fix is `App#editing_body?`, one predicate, used by every site that
+  means "the editor is up" — the view/source swap, the caret, the
+  selection band, the squiggles, the rich-text toolbar, the
+  external-reload guard, the body-link click guard. Sites that genuinely
+  mean the mode itself (the link picker's sync, the paste dispatch) still
+  compare it directly. **The next mode opened over the editor is one line
+  here rather than eight scattered comparisons** — that is the whole
+  point of the predicate, and the reason its comment records the symptom.
+
+All three were found by a person clicking, not by anything in this repo.
+`spell-menu-open` and `spell-suggestion-applied` are the goldens that
+would now catch the third one.
+
+The decision that shapes the rest is that spellcheck is a **layer over
+the buffer, not a token kind**. `SyntaxHighlighter` tokens are
+non-overlapping by contract, and `## Teh heading` is a heading token
+*and* a misspelling in the same three columns — a `:misspelled` kind
+would either break that invariant for every consumer or drop every
+misspelling inside a heading, a link or a bold run, which is most of
+them.
+
+Four things found by measuring rather than reading, all of which
+contradict something that sounds obvious:
+
+- **`@[Link("hunspell")]` does not link.** nixpkgs ships
+  `libhunspell-1.7.so` with no unversioned symlink beside it, so the
+  bare name fails at `ld`. `@[Link(pkg_config: "hunspell", lib:
+  "hunspell-1.7")]` is what works; `hunspell.pc` lives in the **dev**
+  output, which is also why `hunspellInputs` names `.out` and `.dev`
+  explicitly — `pkgs.hunspell` alone is the **bin** output, so
+  `${pkgs.hunspell}/lib` is a path that does not exist.
+- **Affixes are per entry, not per rule.** `burl` is in the dictionary;
+  `burl's` is not, because that entry does not carry the possessive flag
+  while `note`'s does. The first draft of this asserted `burl's` passed
+  — it does under the 2018 wordlist and not under the 2026 one the flake
+  now pins, and the spec caught it. Both facts are pinned in
+  `spell_spec.cr` so the next person meets them together.
+- **`Hunspell_add` copies no affix flags.** After learning `zzzqqq`,
+  `Zzzqqq` passes (hunspell's own capitalisation rule) and `zzzqqqs` and
+  `zzzqqq's` do not. #116 has to decide whether a learned word takes
+  endings; that is `Hunspell_add_with_affix` and an example word to copy
+  from, deliberately not bound yet.
+- **The two-stage word split is load-bearing.** Chunk on whitespace
+  first, reject the chunk *whole*, and only then split into letters —
+  because `https://example.com` reduces to `https`, `example` and `com`
+  if you go straight to letters, all three correctly spelled and none of
+  them a word anyone wrote. Same for `body_tokens`, `v1.3.0`, `+project`
+  and `me@example.com`.
+
+**The goldens were re-recorded, and the harness was deliberately not
+configured around this.** The tempting cheap move was to have the harness
+write `{"spellcheck": false}` for every scenario so no existing golden
+moved. That is ticket #74's mistake in a new costume: #74 was the harness
+*rasterising* differently from what users get, and a harness
+*configuring* differently from what users get is the same divergence one
+layer up — the render suite would then cover a configuration nobody runs.
+So spellcheck is on in the goldens because it is on for users.
+
+The bill was smaller than that argument makes it sound: **13 of 105
+scenarios moved**, seven of them the settings panel growing a row (#117)
+and six of them squiggles, at 24–28 pixels each. The re-record wrote all
+107 and changed exactly those 13, which is also the check that nothing
+drifted — a re-record that touches a scenario you cannot explain is the
+thing to stop and look at.
+
+`spellcheck-squiggle` and `spellcheck-off` are a matched pair: the same
+buffer, the same script, the setting the only difference, so the two
+images differ in exactly the 104 pixels of three waves. Their fixture ends
+in a full stop and that is load-bearing — typing goes in at the top of
+the seeded body, so `type:teh recieve adn` runs the last word into the
+body's own first word as `adnStart`, which `Spell.words` skips as camel
+case. The scenario would have quietly asserted two misspellings instead
+of three.
+
+**Speed is not the problem it looks like.** Every keystroke invalidates
+the memo and re-checks the whole buffer, which sounds alarming for a
+60 KB note. Measured against the pinned dictionary: 12 000 words is
+1.9 ms all-known, 3.0 ms with a tenth of them wrong. That is a keystroke
+frame, not a per-frame cost, and it is well inside the budget — the word
+*extraction* is the same order as the tokenise that already happens
+there. No ticket; if this ever does show up it will be in
+`ui/bench/body_frame_bench.cr`, where the numbers above belong.
+
 
 **`v1.3.0` is tagged and pushed**, a minor: the `.burl` format is
 untouched but strikethrough, hard line breaks and a real bold face are

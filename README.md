@@ -17,7 +17,7 @@ Monorepo, one nix flake:
 
 `backend/` and `ui/` are working software, not stubs — a tree pane, a
 multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
-wikilinks and export, covered by 105 golden render scenarios. See
+wikilinks and export, covered by 109 golden render scenarios. See
 [`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
 Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
@@ -122,10 +122,38 @@ For home-manager, add the flake as an input and take `packages.default`
     # home.nix — `burl` passed through as a specialArg / module argument
     home.packages = [ burl.packages.${pkgs.system}.default ];
 
-Linux only for now: `meta.platforms` is `linux` because the GL vendor-path
-wrapper (ADR-0013) is Linux-only and nobody has built this on
-aarch64-darwin. The build is expected to work there — expected, not
-verified, which is why `meta` doesn't claim it.
+### macOS
+
+`meta.platforms` claims `aarch64-darwin` (Intel Macs are out — see the
+note at the top of `flake.nix`), and on darwin the package builds a real
+application bundle: `$out/Applications/burl.app`, with `Contents/Info.plist`,
+a 1024px-capable `burl.icns`, and the binary at `Contents/MacOS/burl`.
+`$out/bin/burl-ui` and `$out/bin/burl` are symlinks into it, so a terminal
+launch is the *same* bundled app — with burl's name and icon in the Dock,
+and a window that takes focus on the first click.
+
+Getting it into `/Applications` is a copy, and there is a command for it:
+
+    nix run git+https://git.sr.ht/~ninjapanzer/burl#install-macos-app
+    nix run .#install-macos-app -- ~/Applications      # per-user instead
+
+It copies rather than symlinks on purpose: macOS reads a bundle as a unit,
+so a symlink into `/nix/store` would make the app's identity the store
+path and every rebuild would register as a *different* application. The
+cost is that upgrading means running it again — which
+`nix profile install`, which links `$out/Applications` into
+`~/Applications` for you, avoids.
+
+Double-clicking a `.burl` in Finder does **not** open it in burl, and that
+is deliberate rather than missing. macOS delivers a document to a bundled
+app as an Apple Event, never as `argv`, and the delegate here is GLFW's
+inside raylib, which implements no `application:openFile:`. Claiming the
+type would open burl on an empty in-memory database while the clicked file
+sat untouched, which looks like data loss. The bundle declares the `.burl`
+type without claiming to handle it; use `☰ > Open database`, or
+`burl file.burl`. What still doesn't work on macOS is listed in
+`HANDOFF.md` (attachments shell out to `xdg-open`, and the config dir is
+XDG rather than `~/Library`).
 
 ## Quick start
 
@@ -143,7 +171,7 @@ verified, which is why `meta` doesn't claim it.
 
 ## Verifying a change
 
-    nix flake check             # all five suites + the 105 golden renders
+    nix flake check             # all five suites, the 109 golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
 `crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
@@ -153,7 +181,11 @@ cmake-builds cmark-gfm, so a plain checkout's `lib/cmark/ext/*.a` is
 missing and `require "cmark"` fails. Run those two under nix.
 
 The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
-`pglite-embed-spec` and `burl-ui-render`.
+`pglite-embed-spec`, `burl-ui-render` and `burl-macos-bundle` — the last
+one xmllints the bundle's `Info.plist` and asserts the `.icns` container's
+header length matches the file, on whatever system runs the check. Both of
+those files are only read by macOS and both fail silently there, so
+checking them from Linux is the whole point.
 
 Two traps worth knowing before you spend an afternoon on either:
 

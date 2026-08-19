@@ -12,6 +12,7 @@ require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
 require "./settings"
+require "./spell"
 require "./footer"
 require "./find"
 require "./link_picker"
@@ -76,6 +77,13 @@ module Burl
         EditBody
         Settings
         ContextMenu
+        # The body pane's right-click menu: hunspell's suggestions for
+        # the misspelled word under the pointer (ADR-0022, #115). Its own
+        # mode rather than a second `ContextMenu` state because it leaves
+        # back to `EditBody` rather than to `Tree` -- it is opened from
+        # inside the editor and the caret has not gone anywhere. See
+        # `app_spell_menu.cr`.
+        SpellMenu
         # The system menu (new/open/save/save a copy/settings/export/
         # quit), and the file browser four of its entries lead to. Both
         # are modal overlays over the tree exactly the way `Settings`
@@ -499,6 +507,15 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
+        # The spellchecker (ADR-0022), opened only if the setting says
+        # so -- a session with it off never loads a dictionary, which is
+        # what makes "off" mean the work does not happen. `.open` answers
+        # nil when no dictionary was baked in (a `crystal build` outside
+        # nix) or the files are gone, and every reader below treats nil
+        # as "no spellcheck" rather than as an error: a notebook that
+        # refuses to start because a word list moved would be a poor
+        # trade for a squiggle.
+        @speller = @settings.spellcheck ? Spell::Checker.open : nil
         # Wider than `PopupMenu`'s 160px default so both blocks of the
         # settings panel share one edge -- the form block's labels and
         # controls need the room, and a popup narrower than the form
@@ -1165,7 +1182,11 @@ module Burl
         # `#sync_body_to_selection!` documents, is exactly what stops
         # being true when a second writer exists. This is where it gets
         # put back.
-        reload_body_from_tree! unless @mode == Mode::EditBody
+        # `editing_body?`, so an open spell menu is as protected from an
+        # external reload as the editor under it is: the buffer behind
+        # the menu is unsaved editing state, and #115's menu holds
+        # columns into it.
+        reload_body_from_tree! unless editing_body?
 
         # Find results carry titles and ids copied out of the database
         # when the query was last run, so an open find panel would go on
@@ -1380,7 +1401,13 @@ module Burl
           "nav-back"    => ->{ navigate_back! },
 
           "escape" => ->{
-            flush_body! if @mode == Mode::EditBody
+            # `SpellMenu` alongside `EditBody`: this action is the global
+            # "back to the tree", and leaving the editor is leaving the
+            # editor whether or not a suggestion menu happens to be open
+            # over it. The menu's *own* Escape is `#update_spell_menu`'s
+            # and returns to the body instead (#115).
+            flush_body! if @mode == Mode::EditBody || @mode == Mode::SpellMenu
+            close_spell_menu if @mode == Mode::SpellMenu
             if @mode == Mode::Settings
               @settings_menu.close
               # Leaving the panel with the dropdown still flagged open
@@ -1457,6 +1484,14 @@ module Burl
             set_autosave_interval!(@settings.autosave_interval_seconds - 1)
           },
           "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
+          "spellcheck-toggle"    => ->{ set_spellcheck!(!@settings.spellcheck) },
+          # #115's menu entries. `MAX_SPELL_SUGGESTIONS` of them,
+          # registered unconditionally, exactly as the recent-files list
+          # registers `MAX_RECENT_PATHS` `open-recent:n` entries: the
+          # *contents* vary per open, the length does not, and an action
+          # table that grew and shrank would be a table nothing could
+          # dispatch against by name.
+          "spell-learn"          => ->{ learn_spell_word! },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # D5's attachment threshold, in the same stepping-verb shape as
           # the autosave interval above. Here for the same reason all of
@@ -1769,6 +1804,13 @@ module Burl
           actions["open-recent:#{i}"] = ->{ open_recent!(i); nil }
         end
 
+        # #115's suggestion entries, on exactly the pattern above and
+        # bounded the same way -- `MAX_SPELL_SUGGESTIONS` names, whatever
+        # hunspell happens to return for a given word.
+        MAX_SPELL_SUGGESTIONS.times do |i|
+          actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
+        end
+
         actions
       end
 
@@ -1971,6 +2013,13 @@ module Burl
       def handle_right_click(px : Int32, py : Int32) : Nil
         if px >= @context_pane_x
           handle_context_right_click(px, py)
+        elsif px >= @body_pane_x
+          # The body pane's arm (#115). It was the third case all along
+          # and used to fall through to `#open_context_menu_at`, whose
+          # own `in_tree_pane` guard then declined it -- so a right-click
+          # in the body did nothing, which is still what happens here for
+          # a click that is not on a misspelled word.
+          open_spell_menu_at(px, py)
         else
           open_context_menu_at(px, py)
         end
@@ -2635,6 +2684,8 @@ module Burl
           update_settings
         when Mode::ContextMenu
           update_context_menu
+        when Mode::SpellMenu
+          update_spell_menu
         when Mode::FileMenu
           update_file_menu
         when Mode::FileBrowser

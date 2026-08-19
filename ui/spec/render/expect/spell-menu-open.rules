@@ -1,0 +1,6 @@
+# The buffer is untouched by opening a menu over it -- the same
+# `body_text` `spellcheck-squiggle` asserts, which is the point: this
+# frame differs from that one by the menu and by nothing else.
+rows 2
+selected 0
+body_text teh recieve.Start here.

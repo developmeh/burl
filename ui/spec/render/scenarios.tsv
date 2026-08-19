@@ -1237,3 +1237,54 @@ markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain
 # 4 selected and land in EditBody, which is precisely what it did before
 # this ticket.
 richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:40
+
+# Spellcheck (ADR-0022, tickets #114 and #117). `teh`, `recieve` and
+# `adn` are the three most-typed English misspellings and all three are
+# ordinary prose, so nothing here leans on the not-prose rules that
+# `ui/spec/spell_spec.cr` covers directly -- this pair is about the
+# *pixels*: that a squiggle appears under each wrong word and under
+# nothing else, and that the setting really turns the drawing off.
+#
+# The trailing full stop is load-bearing. Typing inserts at the caret,
+# which starts at the top of the seeded body, so without it the last
+# word runs straight into the body's own first word as `adnStart` --
+# camel case, which `Spell.words` skips as an identifier, so the third
+# squiggle would silently not be there and the scenario would quietly
+# assert two misspellings instead of three.
+#
+# Squiggles are drawn only in `Mode::EditBody`, which is why both
+# scripts end in the editor rather than looking at a body from the tree.
+# That gate is the selection band's, for the reason the band's own
+# comment gives: a mark in a pane with no caret in it is something
+# nothing on screen explains.
+spellcheck-squiggle	edit-body,type:teh recieve adn.
+# The same text with spellcheck off. It is the same frame as
+# `typed-text` modulo the words, and that is the assertion: off means no
+# squiggle, not a fainter one. `spellcheck-toggle` is dispatched without
+# opening the panel first -- the named actions are the value path, and
+# the panel is one of two callers of it (see the settings block above).
+spellcheck-off	spellcheck-toggle,edit-body,type:teh recieve adn.
+
+# The spellcheck suggestion menu (#115). Right-click lands on `teh` at
+# the very start of the body, which is column 0 of the first row -- x=405
+# is five pixels into the body pane, and the pane starts at 400.
+#
+# The trailing space in `type:teh recieve. ` does *not* survive:
+# `#run_script` calls `step.strip` on every step, so a `type:` step can
+# never end in one. The body reads `teh recieve.Start here.`, and the
+# period is what keeps `recieve` from running into the seeded body's
+# `Start` as camel case, which `Spell.words` skips as an identifier.
+#
+# What this pins beyond "a menu opens": that the frame *behind* the menu
+# is the editing view it was opened from. `Mode::SpellMenu` is not
+# `Mode::EditBody`, and every site that means "the editor is up" asks
+# `App#editing_body?` rather than comparing the mode -- when they did
+# not, the body pane swapped to its read-only structural rendering the
+# instant this menu opened and the text re-wrapped underneath it. A
+# golden is the only thing that would have caught that, and this is it.
+spell-menu-open	edit-body,type:teh recieve. ,right-click:405:17
+# ...and the entry doing its job. The action closes the menu itself, so
+# this is the frame a user actually ends on after clicking a suggestion:
+# `teh` replaced by hunspell's first answer, squiggle gone, caret still
+# in the body.
+spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-suggest:0

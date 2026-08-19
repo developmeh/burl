@@ -106,6 +106,29 @@ module Burl
       MIN_ATTACHMENT_LINK_THRESHOLD_MB     =  1
       MAX_ATTACHMENT_LINK_THRESHOLD_MB     = 64
 
+      # Whether the body editor checks spelling (ADR-0022, ticket #117).
+      #
+      # On by default: a spellchecker nobody switches on is a dependency
+      # with no feature attached, and every editor a person is coming to
+      # burl from has one on.
+      #
+      # Off means the check never *runs* -- `App` drops the `Checker`
+      # and the per-line word walk with it, rather than computing
+      # squiggles and drawing them in a transparent colour. That is the
+      # whole cost being avoided: hunspell answers a word in
+      # microseconds, but the walk is over every word of every line of
+      # the buffer, and #34 already established that buffer-wide work
+      # per frame is what a body pane cannot afford.
+      #
+      # *Which* dictionary is deliberately not a setting yet.
+      # `hunspellDicts` has ~100 languages and `Spell::Checker.open`
+      # takes a path, so the code side is already language-agnostic --
+      # but each language is another store path in every user's closure,
+      # and which ones ship is a packaging decision nobody has made.
+      # `BURL_UI_DICT_PATH` in the environment is the override until
+      # then.
+      DEFAULT_SPELLCHECK = true
+
       # How many recently-opened databases are remembered (ticket #11).
       #
       # Bounded on *both* sides of the file, deliberately.
@@ -171,6 +194,7 @@ module Burl
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      property spellcheck : Bool = DEFAULT_SPELLCHECK
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -185,7 +209,8 @@ module Burl
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,
                      @wrap_at : String = DEFAULT_WRAP_AT,
-                     @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB)
+                     @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
+                     @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
 
       # `BURL_UI_SETTINGS` overrides the real path the same way

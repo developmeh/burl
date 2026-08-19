@@ -140,7 +140,7 @@ module Burl
       # markdown note's source would produce styling its own format
       # can't represent and `#flush_body!` deliberately won't store.
       def rich_toolbar_visible? : Bool
-        @mode == Mode::EditBody && rich_toolbar_reserved?
+        editing_body? && rich_toolbar_reserved?
       end
 
       # Where the body pane's first line of text starts.
