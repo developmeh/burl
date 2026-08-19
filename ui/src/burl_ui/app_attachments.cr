@@ -173,11 +173,45 @@ module Burl
       # would have to be invalidated from every place that can add or
       # remove one, which is precisely the "the one call site nobody
       # remembered" shape of bug this codebase keeps finding by hand.
-      # Affordable for a reason of its own too -- `Attachments#list`'s
-      # three-way `UNION ALL` selects `sz`/`size_raw` and never `data`,
-      # so listing a note with a 60 MiB attachment reads the same handful
-      # of bytes as listing one with none. Nothing here ever touches a
-      # blob; that is `#open_bytes`, which only a click calls.
+      # It used to say here that this was "affordable for a reason of its
+      # own too -- `Attachments#list`'s three-way `UNION ALL` selects
+      # `sz`/`size_raw` and never `data`, so listing a note with a 60 MiB
+      # attachment reads the same handful of bytes as listing one with
+      # none." **That was false, and it is worth keeping the sentence that
+      # was wrong** (ticket #65): not selecting a blob is not the same as
+      # not paying for one. `sqlar.created_at` is declared *after* `data`,
+      # SQLite lays a record's values out in declaration order, and it
+      # reaches a column behind an oversized value by walking the blob's
+      # whole overflow-page chain. Listing one 60 MB attachment cost 44 ms
+      # -- 264% of a 60 fps frame -- against 5.87 us for a note with none.
+      # Selecting such a note ran the real binary at 39-43 fps where it now
+      # runs at 56-59, indistinguishable from the same file with the blob
+      # present but not selected.
+      #
+      # **An earlier draft of this comment said "fell from 60 fps to ~30 on
+      # a 16 MB one", and that was wrong** -- it was measured under a load
+      # average of 28, and on a quiet box every 16 MB arm holds 60 fps. The
+      # cost there is real (~4 ms a frame, and ~5.5 ms of kernel time per
+      # frame removed) but it fits inside the 16.67 ms budget when nothing
+      # else is competing. Frames drop once this plus the rest of the frame
+      # exceeds that budget, which 60 MB does on any box and 16 MB does
+      # only under load. The size at which it bites is a property of the
+      # machine, not of the file alone.
+      #
+      # The knee is the page cache, not the file size: below
+      # `PRAGMA cache_size`'s 2 MB the chain stays resident and the walk is
+      # memory-only, above it every frame re-reads it. Since
+      # `Settings::DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB` is 50, `+ add file`
+      # embeds anything up to 50 MB by default, so an ordinary 8 MB PDF sat
+      # squarely in the pathological range. Attachment *count* -- the axis
+      # #65 assumed -- is the minor one: one 4 MB file cost 7x what fifty
+      # 1 KiB files did.
+      #
+      # It is affordable now because `sqlar_list_idx` covers that arm and
+      # the row is never fetched (`db/schema.sql`), which is a property of
+      # the index rather than of the query -- if the SELECT grows a column
+      # the index does not carry, the walk comes back. Nothing here ever
+      # touches a blob; that is `#open_bytes`, which only a click calls.
       #
       # It lives in this file rather than beside `#refresh_backlinks`
       # because it is now the front of this file's own pipeline (query,

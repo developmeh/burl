@@ -436,6 +436,31 @@ CREATE TABLE sqlar (
 
 CREATE INDEX sqlar_note_id_idx ON sqlar (note_id);
 
+-- Covers `Attachments#list`'s tier-1 arm: every column that query selects,
+-- in the order it wants them. Not a lookup optimisation -- the index above
+-- already answers `WHERE note_id = ?` -- but a *fetch* one, and it is
+-- load-bearing rather than tuning.
+--
+-- A row of this table is mostly `data`, and `created_at` is declared after
+-- it. SQLite lays a record's values out in declaration order and reaches an
+-- oversized one through a singly-linked chain of overflow pages, so reading
+-- any column positioned behind the blob walks that whole chain: listing one
+-- 60 MB attachment cost 44 ms -- 264% of a 60 fps frame -- against 5.87 us
+-- for a note with none (ticket #65). The query never selects `data`, which
+-- is precisely why this went unread for so long: the ticket, its comments
+-- and `app_attachments.cr` all argued that not selecting the blob meant not
+-- paying for it. Position, not size, is what costs.
+--
+-- Covering the arm means the row is never visited and the chain never
+-- walked. `filename` sits second so rows also arrive in the order the outer
+-- `ORDER BY filename` wants, which drops that arm's temp B-tree.
+--
+-- **`EXPLAIN QUERY PLAN` must report `USING COVERING INDEX`.** Add a column
+-- to the SELECT without adding it here and the planner falls back to the
+-- table, restoring the 44 ms with every existing test still green --
+-- `attachments_spec.cr` asserts the plan itself for that reason.
+CREATE INDEX sqlar_list_idx ON sqlar (note_id, filename, mime_type, sz, created_at);
+
 -- ---- tier 2: large attachments, chunked + content-hash deduped
 
 CREATE TABLE files (
@@ -635,4 +660,4 @@ CREATE TABLE merkle_roots (
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

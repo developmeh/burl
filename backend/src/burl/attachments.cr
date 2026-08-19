@@ -263,6 +263,32 @@ module Burl
         SQL
     end
 
+    # The query `#list` runs, as a constant so a spec can ask SQLite to
+    # `EXPLAIN QUERY PLAN` the *same* string the app executes.
+    #
+    # That indirection earns itself: the tier-1 arm's cost depends on the
+    # planner choosing `sqlar_list_idx` and covering it (ticket #65 --
+    # reaching `created_at` past `data` otherwise walks the blob's overflow
+    # chain, 44 ms for one 60 MB attachment). A spec holding its own copy
+    # of this SQL would keep passing while the real query drifted out of
+    # the index's coverage, which is precisely the regression worth
+    # catching.
+    LIST_SQL = <<-SQL
+      SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
+             created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
+      FROM sqlar WHERE note_id = :note_id
+      UNION ALL
+      SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+             nf.created_at, f.id, NULL, NULL
+      FROM note_files nf JOIN files f ON f.id = nf.file_id
+      WHERE nf.note_id = :note_id
+      UNION ALL
+      SELECT 'shortcut', note_id, filename, NULL, NULL,
+             created_at, NULL, id, external_path
+      FROM shortcuts WHERE note_id = :note_id
+      ORDER BY filename
+      SQL
+
     # Every attachment of `note_id`, all three storage shapes in one list,
     # ordered by filename so the CONTEXT column's ATTACHMENTS section has a
     # stable order across refreshes regardless of which table a row is in.
@@ -274,21 +300,7 @@ module Burl
     # appears three times but binds once -- see the note atop
     # backend/db/queries.sql.
     def list(note_id : Int64) : Array(Attachment)
-      rows(<<-SQL, note_id)
-        SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
-               created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
-        FROM sqlar WHERE note_id = :note_id
-        UNION ALL
-        SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
-               nf.created_at, f.id, NULL, NULL
-        FROM note_files nf JOIN files f ON f.id = nf.file_id
-        WHERE nf.note_id = :note_id
-        UNION ALL
-        SELECT 'shortcut', note_id, filename, NULL, NULL,
-               created_at, NULL, id, external_path
-        FROM shortcuts WHERE note_id = :note_id
-        ORDER BY filename
-        SQL
+      rows(LIST_SQL, note_id)
     end
 
     # The original bytes of an embedded attachment, decompressed.
