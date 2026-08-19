@@ -69,6 +69,13 @@ module Burl
     # produced where they met, arriving through a write path neither of
     # them had.
     #
+    # Spelled `#touch_or_defer!` since ticket #68, which changed who
+    # answers rather than whether it is asked. A `Burl::Notes` method
+    # that writes blocks *and* hashes afterwards wraps the write in
+    # `#deferring_hash`, and the mutator's own rehash -- an entire second
+    # `Merkle#recompute!` over every block of the note, thrown away by
+    # the `touch!` that follows it -- is left to that caller.
+    #
     # `Merkle#consistent?` recomputes the whole tree from the rows, and
     # `backend/spec/blocks_spec.cr` asks it after every method here.
     getter merkle : Merkle
@@ -84,6 +91,7 @@ module Burl
     def initialize(@db : DB::Database, @device_id : String = DeviceId.current,
                    merkle : Merkle? = nil)
       @merkle = merkle || Merkle.new(@db)
+      @hash_deferred = Set(Int64).new
     end
 
     # ------------------------------------------------------------------
@@ -172,13 +180,13 @@ module Burl
     def set_text(stable_id : String, text : String) : Nil
       note_id = note_id_of(stable_id)
       @db.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     def set_rich_spans(stable_id : String, json : String?) : Nil
       note_id = note_id_of(stable_id)
       @db.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     # The note a block belongs to, raising rather than returning nil: a
@@ -205,7 +213,7 @@ module Burl
         INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
         VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
         SQL
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
       find(stable_id) || raise Error.new("block #{stable_id} vanished on insert")
     end
 
@@ -218,7 +226,7 @@ module Burl
     def delete(stable_id : String) : Nil
       note_id = note_id_of(stable_id)
       @db.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     # Moves a block into the gap between two ordinals. A reorder is a new
@@ -231,7 +239,7 @@ module Burl
       ordinal = SortKey.key_between(after, before, @device_id)
       @db.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
         ordinal, stable_id
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     # The largest ordinal in a note, or nil for a note with no blocks --
@@ -272,6 +280,83 @@ module Burl
         end
         materialise!(conn, note_id)
       end
+    end
+
+    # `#deferring`'s twin one layer up: suppress the per-mutator
+    # `#touch!` for the length of a composite write and leave the caller
+    # to hash once on the way out.
+    #
+    # `Burl::Notes` is the caller that needs it. `#set_body` is
+    # `replace_all`, then `sync_links!`, then its own `touch!` -- so the
+    # mutator's rehash is thrown away by the one that follows it, and
+    # thrown away is not free. `Merkle#recompute!` re-reads every block
+    # row of the note, SHA-256s each of them, re-sends all N block texts
+    # to `store_leaves` and rebuilds the whole note object before
+    # discovering nothing moved. `#touch!` walks up, so every ancestor
+    # pays for the second pass too (ticket #68).
+    #
+    # This does **not** weaken the invariant at the top of this class.
+    # Every mutator still asks to rehash; this is only what answers, and
+    # the one answer it gives is "not yet, your caller will". A note left
+    # unhashed is precisely the silent bug that invariant exists to
+    # prevent, which is why the deferral is scoped to a block and
+    # restored in an `ensure` rather than being a flag anyone can set.
+    #
+    # Per note id rather than one flag on this instance, and that is not
+    # symmetry with `blocks_deferred` for its own sake. A single flag
+    # would suppress the rehash of *every* note for as long as it was
+    # held, so two fibers sharing one `Blocks` -- Crystal's DB layer can
+    # yield on IO -- would let one composite write swallow an unrelated
+    # note's `touch!` and leave it silently unhashed. Keyed by note, the
+    # only hash a deferral can suppress is the one its own caller has
+    # undertaken to discharge.
+    #
+    # No transaction of its own, deliberately, and that is the difference
+    # from `#deferring` rather than an omission: the `touch!` being
+    # deferred is the one `#replace_all` takes care to run *after* its
+    # transaction, for the deadlock its comment spells out.
+    def deferring_hash(note_id : Int64, &)
+      fresh = !@hash_deferred.includes?(note_id)
+      @hash_deferred << note_id
+      begin
+        yield
+      rescue ex
+        # The suppressed rehash still has to happen. `#replace_all`
+        # commits its rows and only then touches -- deliberately, see its
+        # own comment -- so on the way out of a failed write the rows are
+        # already durable and the caller's trailing `touch!` is precisely
+        # what the raise skips. Without this, deferring turns "the raise
+        # cost you the links" into "the raise cost you the hash", which
+        # is a worse trade and a silent one.
+        #
+        # The key comes off first, or the `touch!` below would be
+        # suppressed by the very window it is unwinding.
+        @hash_deferred.delete(note_id) if fresh
+        begin
+          @merkle.touch!(note_id) if fresh
+        rescue
+          # A recovery hash that cannot itself run leaves the tree
+          # exactly where the pre-#68 code left it when `#replace_all`'s
+          # own post-transaction `touch!` hit the same problem -- stale,
+          # and repaired by `Merkle#rebuild!`. What it must never do is
+          # replace the error the caller is actually trying to report:
+          # the likeliest trigger here is a second writer holding the
+          # database (`burl-mcp` is a supported one), and that would take
+          # a legible "database is locked" and hand back whatever the
+          # second failure looked like instead.
+        end
+        raise ex
+      ensure
+        # Idempotent by way of `Set#delete`, and still needed: the rescue
+        # above only runs on the raising path.
+        @hash_deferred.delete(note_id) if fresh
+      end
+    end
+
+    # What every mutator in this class ends in: rehash now, unless a
+    # `#deferring_hash` caller has undertaken to do it itself.
+    private def touch_or_defer!(note_id : Int64) : Nil
+      @merkle.touch!(note_id) unless @hash_deferred.includes?(note_id)
     end
 
     # The materialisation, spelled the same way the triggers spell it.
@@ -388,7 +473,7 @@ module Burl
       # pooled connection outside the transaction that is holding the
       # deferral row -- which for a `Database.in_memory` (pool pinned to
       # one connection) does not merely misbehave, it deadlocks.
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
       of(note_id)
     end
 
@@ -525,7 +610,7 @@ module Burl
       end
       # Outside the transaction, for the reason `#replace_all` spells out
       # at the same point: `Merkle#touch!` opens its own.
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
       ids.map(&.not_nil!)
     end
 
@@ -560,7 +645,7 @@ module Burl
           conn.exec "UPDATE blocks SET text = :text WHERE id = :id", texts[i], block.id
         end
       end
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     # Reinserts blocks exactly as they were, ids and ordinals included --
@@ -577,7 +662,7 @@ module Burl
             SQL
         end
       end
-      @merkle.touch!(note_id)
+      touch_or_defer!(note_id)
     end
 
     private def insert_row(conn : DB::Connection, note_id : Int64,

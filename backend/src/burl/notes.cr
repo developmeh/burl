@@ -153,13 +153,18 @@ module Burl
       # the column. One of the two places `notes.body` is still written
       # directly, and the only order that can work: a block references a
       # note, so the note has to exist first.
-      @blocks.replace_all(note.id, body)
-      # Both directions of D7, and both are real here: a note can be
-      # created with a body already full of links (undo/redo, an import,
-      # a template), and its *title* can be what a dozen other notes
-      # have been writing `[[...]]` at all along.
-      sync_links!(note.id, body)
-      resync_referrers!(title)
+      # One window, closed after the last thing that can raise before the
+      # hash is due -- `#set_body` explains why the boundary sits there
+      # rather than around the block write alone.
+      @blocks.deferring_hash(note.id) do
+        @blocks.replace_all(note.id, body)
+        # Both directions of D7, and both are real here: a note can be
+        # created with a body already full of links (undo/redo, an import,
+        # a template), and its *title* can be what a dozen other notes
+        # have been writing `[[...]]` at all along.
+        sync_links!(note.id, body)
+        resync_referrers!(title)
+      end
       @merkle.touch!(note.id)
       note
     end
@@ -204,19 +209,27 @@ module Burl
         VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id)
         #{RETURNING_NOTE}
         SQL
-      if blocks
-        @blocks.restore_all(restored.id, blocks)
-      else
-        @blocks.replace_all(restored.id, restored.body)
+      # The window runs to the end of `#resync_referrers!`, which is the
+      # reachable case rather than a theoretical one: that call reaches
+      # `#bind_link_ids!` -> `Blocks#rewrite_texts`, which raises by
+      # design when a binding changes a line count. With the window
+      # closed before it, that raise would skip the `touch!` below and
+      # leave a restored note whose rows are back and whose hash is not.
+      @blocks.deferring_hash(restored.id) do
+        if blocks
+          @blocks.restore_all(restored.id, blocks)
+        else
+          @blocks.replace_all(restored.id, restored.body)
+        end
+        # Undoing a delete has to give back the *edges* too, and both
+        # directions of them were cascaded away with the row: the links
+        # this note made (rebuilt from its own body) and the links other
+        # notes made to it (rebuilt from theirs). Rebuilding rather than
+        # remembering is what makes this correct without `delete` having
+        # had to capture anything -- ticket #10.
+        sync_links!(restored.id, restored.body)
+        resync_referrers!(restored.title)
       end
-      # Undoing a delete has to give back the *edges* too, and both
-      # directions of them were cascaded away with the row: the links
-      # this note made (rebuilt from its own body) and the links other
-      # notes made to it (rebuilt from theirs). Rebuilding rather than
-      # remembering is what makes this correct without `delete` having
-      # had to capture anything -- ticket #10.
-      sync_links!(restored.id, restored.body)
-      resync_referrers!(restored.title)
       # A restored note comes back with its original `stable_id`, so it
       # hashes to exactly what it hashed to before the delete -- an undo
       # puts the tree back byte for byte rather than producing a new
@@ -297,8 +310,24 @@ module Burl
     # is left only for the three whole-body callers above, where there is
     # no better information to be had.
     def set_body(id : Int64, body : String) : Nil
-      @blocks.replace_all(id, body)
-      sync_links!(id, body)
+      # Deferred, because `#replace_all` ends in a `touch!` of its own
+      # and the one below would throw that hash away -- a whole second
+      # `Merkle#recompute!` over every block of this note, and over every
+      # ancestor, to arrive at the hash the first pass already computed
+      # (ticket #68). The obligation below is unchanged; this only stops
+      # it being discharged twice.
+      #
+      # `#sync_links!` is *inside* the window rather than after it, and
+      # that is the whole safety argument rather than tidiness: the rows
+      # are committed by the time it runs, so a raise here with the
+      # window already closed would skip the `touch!` below and leave the
+      # note unhashed. Inside, `#deferring_hash` discharges the hash as
+      # it unwinds. Links are not in the note's hash, so nothing about
+      # the ordering changes.
+      @blocks.deferring_hash(id) do
+        @blocks.replace_all(id, body)
+        sync_links!(id, body)
+      end
       @merkle.touch!(id)
     end
 
@@ -317,13 +346,20 @@ module Burl
     # its buffer -- see `Blocks#reconcile` for what the ids mean and
     # `ui/src/burl_ui/body_blocks.cr` for the cycle they close.
     def set_body_lines(id : Int64, lines : Array({String?, String})) : Array(String)
-      ids = @blocks.reconcile(id, lines)
-      # From the same array the blocks were written from, not from a
-      # re-read of `notes.body`: they are equal by the materialisation's
-      # definition, and deriving it here keeps this method's cost
-      # independent of the note's size in the way the whole ticket is
-      # about.
-      sync_links!(id, Blocks.join(lines.map(&.[1])))
+      # One window over both writes, for the reason `#set_body` spells
+      # out: `#reconcile` commits before it would have hashed, so a raise
+      # from `#sync_links!` outside the window would skip the `touch!`
+      # below and leave the note's rows ahead of its hash.
+      ids = @blocks.deferring_hash(id) do
+        written = @blocks.reconcile(id, lines)
+        # From the same array the blocks were written from, not from a
+        # re-read of `notes.body`: they are equal by the materialisation's
+        # definition, and deriving it here keeps this method's cost
+        # independent of the note's size in the way the whole ticket is
+        # about.
+        sync_links!(id, Blocks.join(lines.map(&.[1])))
+        written
+      end
       @merkle.touch!(id)
       ids
     end
@@ -828,12 +864,21 @@ module Burl
       #
       # One transaction and every statement through `tx.connection`, for
       # the reason `#sync_links!` documents just above.
-      @blocks.rewrite_texts(id, Blocks.split(bound))
-      @db.transaction do |tx|
-        conn = tx.connection
-        conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
-          RichSpans.shift(spans, insertions), id
-        conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
+      # The `rich_spans` write below is *inside* the window on purpose,
+      # and it is the one site where the boundary genuinely matters:
+      # `rich_spans` is covered by `Merkle.serialize_note`, so it is
+      # hashed state changing after the blocks and before the `touch!`.
+      # Closing the window earlier and hashing there would record the
+      # note without its shifted spans; closing it here keeps the single
+      # `touch!` below as the one that sees everything.
+      @blocks.deferring_hash(id) do
+        @blocks.rewrite_texts(id, Blocks.split(bound))
+        @db.transaction do |tx|
+          conn = tx.connection
+          conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+            RichSpans.shift(spans, insertions), id
+          conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
+        end
       end
       # This note's *body* just changed, so its hash has to follow --
       # and the `touch!` belongs here rather than in the two callers
