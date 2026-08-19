@@ -107,12 +107,12 @@ another file.
 
 Pin a release rather than tracking `master`:
 
-    nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.4.1'
+    nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.5.0'
 
 **The full `refs/tags/` path is required** — nix's git fetcher prepends
 `refs/heads/` to any `ref` that doesn't already start with `refs/`, so
-the shorter `?ref=v1.4.1` fails with `couldn't find remote ref
-refs/heads/v1.4.1`, having looked for a branch by that name.
+the shorter `?ref=v1.5.0` fails with `couldn't find remote ref
+refs/heads/v1.5.0`, having looked for a branch by that name.
 
 **And the quotes are not decoration**: `?` is a glob character, and zsh —
 a Mac's default shell — errors on a glob matching nothing, so the
@@ -123,7 +123,7 @@ For home-manager, add the flake as an input and take `packages.default`
 (it is `burl-ui`, and carries `meta.mainProgram`, so `lib.getExe` works):
 
     # flake.nix
-    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.4.1";
+    inputs.burl.url = "git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.5.0";
     inputs.burl.inputs.nixpkgs.follows = "nixpkgs";
 
     # home.nix — `burl` passed through as a specialArg / module argument

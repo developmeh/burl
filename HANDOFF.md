@@ -1,4 +1,4 @@
-# Handoff — 2026-08-19 (v1.4.1: spellcheck, and burl.app)
+# Handoff — 2026-08-19 (v1.5.0: keyboard controls; v1.4.x: spellcheck and burl.app)
 
 **#118 and #99 are built** — the accelerator modifier and the two
 selection gestures. What is *not* done is confirming the Command half on
@@ -82,7 +82,8 @@ two:
   Linux; a real Mac and real fingers for the other half — which is how
   every input bug in this file was found, including all three in #115.
 
-**v1.4.1 is tagged and pushed**, and 1.4.0 before it. Spellcheck is
+**v1.5.0 is tagged and pushed** — the keyboard work above — with v1.4.1
+and v1.4.0 before it. Spellcheck is
 [ADR-0022](docs/adr/0022-spellcheck-is-a-layer-over-the-buffer.md) and
 burl.app is #112; both are detailed below. Confirmed on a real Mac:
 spellcheck works. Confirmed the hard way: `nix profile install` puts the
