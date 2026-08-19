@@ -40,12 +40,21 @@ merge messages carry the full argument; the short version:
 
 **The four `LEAVE-IT` verdicts stay unmerged, and three of them are the
 only copy of their own evidence.** `perf-66`, `perf-67` and `perf-80`
-are one bench file each and no source change; #53's artifact
-(`ui/bench/draw_text_bench.cr`) was already in the tree, so `perf-53`
-correctly holds zero commits. All four tickets are closed `WONT_FIX`
-with the reading in a comment. **Deleting those three branches deletes
-the benches that make three `WONT_FIX` closures re-derivable** — merge
-them or accept that.
+are one bench file each and no source change. All four tickets are
+closed `WONT_FIX` with the reading in a comment. **Deleting those three
+branches deletes the benches that make three `WONT_FIX` closures
+re-derivable** — merge them or accept that.
+
+**#53's artifact was in no commit at all**, and this is the shape to
+watch for. `perf-53` holds zero commits, which is *correct* for a ticket
+whose verdict is to take no fix — but the researcher's bench
+(`ui/bench/draw_text_bench.cr`, 537 lines, cited by name in #53's
+closing comment) was therefore never committed by anybody, and lived
+untracked in `~/repos/worktrees/burl-base-53`. A `LEAVE-IT` verdict is
+exactly the case where nothing lands, so it is exactly the case where
+the evidence has no branch to sit on. It is committed on `master` now
+(`f63c147`), unchanged from what was measured. Check every base worktree
+for untracked files before tearing a wave down.
 
 **Still open from the wave's routed findings:** #105 (`Notes#all` at
 15 068us, three hot paths call it), #106 (the 65 535-note ZIP ceiling),
@@ -56,8 +65,17 @@ Every earlier section here saying the perf cluster "needs re-scoping
 before anyone implements against those tickets" is discharged by this
 one. The re-scoping happened; its verdicts are above.
 
-Twelve worktrees under `~/repos/worktrees/burl-{base,perf}-NN` are still
-on disk at `d45d8ae`, and the tmux session `burlperf` is gone.
+All twelve `~/repos/worktrees/burl-{base,perf}-NN` worktrees are removed
+and the tmux session `burlperf` is gone; the `perf-NN` branches survive,
+since `git worktree remove` takes the checkout and not the ref. The one
+thing discarded with them is `burl-base-80`'s untracked copy of
+`note_count_bench.cr` — 43 lines of comment prose divergent from the
+committed one on `perf-80`, each correcting the other in a different
+place (the worktree copy fixes a header still saying `100k rows` where
+`SIZES` uses `CEILING = 65_534`; the committed one carries a `100x` →
+`32x` correction the worktree copy states differently). No measurement
+differs. If that header nit is worth fixing it is a one-line fix on
+`perf-80`.
 
 ### Re-recording goldens across a merge, which is where the time went
 
