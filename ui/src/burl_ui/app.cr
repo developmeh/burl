@@ -19,6 +19,7 @@ require "./link_picker"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
+require "./shader_cache"
 require "./shader_inventory"
 require "./shader_trust"
 
@@ -539,6 +540,15 @@ module Burl
         @shader_digest = nil.as(String?)
         @shaders_trusted = false
         @shader_offer_dismissed = false
+        # The compiled programs (ADR-0023 §2, ticket #121). One per
+        # process because a GL program belongs to one context, and burl
+        # has one -- so this outlives every database swap exactly as
+        # `@shader_trust` does, and for a different reason: the key is
+        # the source's content hash, so the identical diamond in two
+        # notebooks is one program either way. Its logfile path is
+        # resolved now, once, for the reason `@shader_trust_path` above
+        # is. Nothing compiles here; see `app_shader_icons.cr`.
+        @shader_cache = ShaderCache.new
         # The spellchecker (ADR-0022), opened only if the setting says
         # so -- a session with it off never loads a dictionary, which is
         # what makes "off" mean the work does not happen. `.open` answers
@@ -814,6 +824,11 @@ module Burl
         # would be a silent decision to run somebody else's GLSL. See
         # `app_shader_offer.cr`.
         refresh_shader_trust!
+        # And, for a file that *is* trusted, compiles what it carries --
+        # a no-op for every other file and for the launch path, which
+        # reaches here before there is a GL context. See
+        # `#warm_shader_cache!` for both.
+        warm_shader_cache!
         record_recent_database!
       end
 

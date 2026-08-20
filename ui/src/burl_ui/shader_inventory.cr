@@ -15,17 +15,23 @@ module Burl
     # of "what this file would run", and the trust digest would then be
     # computed over one of them while the renderer ran the other.
     #
-    # ## What #121 wires up
+    # ## What #121 wired up
     #
-    # `.sources` and nothing else. The shape of the answer — an array of
-    # the GLSL source strings, in any order, one per distinct shader the
-    # file carries — is fixed by what the digest needs (see
-    # `ShaderTrust.digest`) and is not expected to change. `TABLE` and
-    # `SOURCE_COLUMN` below are this file's *guess* at schema v7's
-    # spelling, made from ADR-0023 §1 rather than from the migration,
-    # which does not exist on this branch. #121 owns correcting them, and
-    # the guard in `#table_present?` is what makes a wrong guess a
-    # no-shaders answer rather than an exception on every file open.
+    # `.by_name` became the real reader — `Burl::Shaders#all` against
+    # schema v7, whose spelling this file previously *guessed* at from
+    # ADR-0023 §1 (the guess was right, and the guessed `SOURCE_COLUMN`
+    # constant is gone with it: the backend owns the column list now, so
+    # there is one definition of it rather than two that can drift).
+    # `.sources` is derived from `.by_name` and did not change shape,
+    # which is what keeps every trust record written before #121 valid.
+    #
+    # The names are new. The digest does not use them and must not — it
+    # is over what would *run* — but the compile cache needs them,
+    # because `notes.icon` names a shader and something has to resolve
+    # that to source. Reading them here rather than in a second query is
+    # the same one-reader rule stated above: two readers would be two
+    # definitions of what this file carries, and the digest would then be
+    # computed over one while the renderer ran the other.
     #
     # ## Every failure here fails closed
     #
@@ -38,10 +44,11 @@ module Burl
     # other direction is ADR-0023 §5's whole failure mode — a driver
     # reset taking the compositor down — so the asymmetry is not close.
     module ShaderInventory
-      # Schema v7's shader table, as ADR-0023 §1 describes it. A guess
-      # until #121 lands; see the module comment.
-      TABLE         = "shaders"
-      SOURCE_COLUMN = "source"
+      # Schema v7's shader table. Named here only so `#table_present?`
+      # can ask `sqlite_master` about it before `Burl::Shaders` is
+      # pointed at a file that may predate the migration; the columns
+      # themselves belong to the backend.
+      TABLE = "shaders"
 
       # A directory of GLSL files that stands in for the `shaders` table.
       #
@@ -56,64 +63,88 @@ module Burl
       # keyboard/mouse pipeline, which is exactly where a dismissible
       # offer lives.
       #
-      # Each regular file in the directory is one shader source. The file
-      # *names* mean nothing and are not part of the digest — the sources
-      # come back sorted by their own contents, exactly as the database
-      # path sorts them, so that a set reached one way and the same set
-      # reached the other hash identically. A directory rather than a delimited
-      # string in the variable itself because GLSL contains newlines,
-      # semicolons and colons, so every obvious delimiter is a character
-      # a real shader has in it.
+      # Each regular file in the directory is one shader source, and its
+      # **file name is the shader's name** — what a `notes.icon` would
+      # hold, extension included, since nothing strips one. The names are
+      # still not part of the digest, which is over what would run; they
+      # exist so that the same stand-in that made #124's offer reachable
+      # also makes #121's compile path reachable, in a running burl,
+      # against a real driver, before any `.burl` in existence carries a
+      # shader worth compiling.
+      #
+      # The sources come back sorted by their own contents, exactly as
+      # the database path sorts them, so that a set reached one way and
+      # the same set reached the other hash identically. A directory
+      # rather than a delimited string in the variable itself because
+      # GLSL contains newlines, semicolons and colons, so every obvious
+      # delimiter is a character a real shader has in it.
       #
       # It fabricates *executable content*, which sounds alarming and is
-      # not: nothing on this branch executes a shader at all, and once
-      # #122 does, sources reached this way go through the identical
-      # digest-and-trust path as sources from the file. The variable can
-      # outlive #121 as a test hook or be deleted with it; either is
-      # fine, and this comment is the whole of what a reader needs to
-      # decide.
+      # not: sources reached this way go through the identical
+      # digest-and-trust path as sources from the file, so an untrusted
+      # session compiles them exactly as often as it compiles a real
+      # file's — never.
       ENV_VAR = "BURL_UI_SHADER_SOURCES"
 
-      # Every distinct GLSL source `db` would run, or an empty array for
-      # a file that carries none.
+      # Every shader `db` would run, name => GLSL, or an empty map for a
+      # file that carries none.
       #
-      # Sorted, so that two readers of the same file agree byte for byte
-      # on what they hand the digest. The sort is here rather than in
-      # `ShaderTrust.digest` because this is the method that knows the
-      # order is arbitrary — a `SELECT` with no `ORDER BY` is entitled to
-      # any order it likes, and SQLite has changed its mind about that
-      # across versions for exactly this kind of query.
-      def self.sources(db : Burl::Database) : Array(String)
+      # The one read of the `shaders` table in the whole UI — see the
+      # module comment for why that is a rule and not a coincidence.
+      def self.by_name(db : Burl::Database) : Hash(String, String)
         if dir = ENV[ENV_VAR]?.presence
           return from_directory(dir)
         end
         from_database(db)
       end
 
-      private def self.from_directory(dir : String) : Array(String)
-        return [] of String unless Dir.exists?(dir)
-        Dir.children(dir).compact_map do |name|
-          path = File.join(dir, name)
-          File.file?(path) ? File.read(path) : nil
-        end.sort!
-      rescue ex : File::Error | IO::Error
-        STDERR.puts "burl: could not read #{ENV_VAR}=#{dir} (#{ex.message}); shader icons stay off"
-        [] of String
+      # Every distinct GLSL source `db` would run, or an empty array for
+      # a file that carries none. What `ShaderTrust.digest` is taken over.
+      def self.sources(db : Burl::Database) : Array(String)
+        sources_of(by_name(db))
       end
 
-      private def self.from_database(db : Burl::Database) : Array(String)
-        return [] of String unless table_present?(db)
-        db.db.query_all("SELECT #{SOURCE_COLUMN} FROM #{TABLE}", as: String).sort!
+      # The same answer for a caller that already has the map and does
+      # not want a second query for it (`App#refresh_shader_trust!`
+      # needs both halves and reads the table once).
+      #
+      # Sorted, so that two readers of the same file agree byte for byte
+      # on what they hand the digest. The sort is here rather than in
+      # `ShaderTrust.digest` because this is the module that knows the
+      # order is arbitrary — a `SELECT` is entitled to any order it
+      # likes, and SQLite has changed its mind about that across versions
+      # for exactly this kind of query.
+      def self.sources_of(by_name : Hash(String, String)) : Array(String)
+        by_name.values.sort!
+      end
+
+      private def self.from_directory(dir : String) : Hash(String, String)
+        found = {} of String => String
+        return found unless Dir.exists?(dir)
+        Dir.children(dir).sort!.each do |name|
+          path = File.join(dir, name)
+          found[name] = File.read(path) if File.file?(path)
+        end
+        found
+      rescue ex : File::Error | IO::Error
+        STDERR.puts "burl: could not read #{ENV_VAR}=#{dir} (#{ex.message}); shader icons stay off"
+        {} of String => String
+      end
+
+      private def self.from_database(db : Burl::Database) : Hash(String, String)
+        found = {} of String => String
+        return found unless table_present?(db)
+        Burl::Shaders.new(db.db).all.each { |shader| found[shader.name] = shader.source }
+        found
       rescue ex : Exception
         # A `shaders` table whose shape this build does not understand is
-        # a *build* mismatch — a `.burl` written by a newer burl, or this
-        # file's guess at the column name being wrong — and not anything
-        # the person who opened the file did. It is reported on stderr
-        # (`shaders.cr`'s "a display preference, and a typo in it should
-        # not stop someone opening their notes" precedent) and answered
-        # as "no shaders", which is the fail-closed direction.
+        # a *build* mismatch — a `.burl` written by a newer burl — and
+        # not anything the person who opened the file did. It is reported
+        # on stderr (`shaders.cr`'s "a display preference, and a typo in
+        # it should not stop someone opening their notes" precedent) and
+        # answered as "no shaders", which is the fail-closed direction.
         STDERR.puts "burl: could not read the #{TABLE} table (#{ex.message}); shader icons stay off"
-        [] of String
+        {} of String => String
       end
 
       # Whether this database has a `shaders` table at all.
