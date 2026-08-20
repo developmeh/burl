@@ -213,6 +213,54 @@ asserted, the picture is not.** Seventeen `.rules` files currently assert
 `row N marker >`; they keep passing unchanged, because the default keeps
 spelling the marker exactly the way it does today.
 
+#### The title's x does move after all — once, deliberately, for the gutter
+
+"With the title's x unchanged" was the right constraint for #120 and is
+the wrong one permanently, and the difference is worth being precise
+about. #120's job was to give the marker a rectangle **while changing
+zero pixels**, because that is what made 111 untouched goldens a proof
+that the split was sound. It was a constraint on that ticket, not an
+architectural commitment. Three things then showed up on the other side
+of it, and all three are the same fact:
+
+- **#134**: the slot runs from the marker's first glyph to the title's
+  first, and the marker is `"v "` on a parent and `"  "` on a leaf. Those
+  are not the same width in a proportional font — 13-14px against 9px at
+  the default size — so an icon's `resolution`, and its size on screen,
+  depends on whether a note happens to have children.
+- **#132**: an icon is drawn *instead of* the marker, so a collapsed
+  parent wearing a static built-in becomes indistinguishable from a leaf.
+  A shader escapes this because `open` carries the fact the chevron
+  carried; a glyph has nowhere to put it.
+- The titles were **already** misaligned by those same 4px, long before
+  icons existed. Nobody noticed because two spaces of indent look like
+  alignment until something with an edge is drawn in them.
+
+So the gutter becomes a fixed width that does not depend on the marker,
+with the chevron keeping a cell of its own beside the icon's. One change
+answers all three, and it answers the third one properly rather than
+preserving a misalignment out of respect for a constraint that has done
+its job.
+
+**This costs re-recording all 111 goldens, and that is the point of
+saying it here.** Every row in every scenario moves horizontally. It is
+the largest golden movement this project has taken, and it is affordable
+for exactly one reason: it is a *deliberate* geometry change with a
+stated expected diff, so "every row moved right by the same amount" is a
+verifiable claim rather than a shrug. Anything moving that is **not** a
+horizontal shift of the tree column is a bug, and the re-record has to
+prove that rather than assume it. The discipline is `16661a2`'s and
+`7f50ce1`'s: update the `.rules` first, because the harness silently
+skips a scenario whose rules already fail while still exiting 0.
+
+The hit region stays the contract, and it gets easier rather than harder:
+`#title_pen_x` already derives the click boundary from the same pen walk
+that draws the row (#126, where an "~8px/char" estimate against a real
+9px indent meant clicking the chevron did nothing and clicking the
+padding toggled). A gutter whose width is a constant rather than a
+measured string is one fewer place for the picture and the hit test to
+disagree.
+
 ### 5. A shader inside a document is executable content, and this is the uncomfortable part
 
 Opening a `.burl` someone sent you would otherwise compile and run their
