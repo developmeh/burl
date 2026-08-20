@@ -144,7 +144,10 @@ record Row,
   # emits it unconditionally: a missing slot is a structural fact about
   # three kinds of row, where "no icon" is an ordinary *value* and the
   # one worth being able to assert for the overwhelmingly common case.
-  icon : String
+  icon : String,
+  # What the frame put in the slot (ADR-0023 §3, ticket #122):
+  # "marker", "glyph", "shader", or "none" for a row with no slot.
+  slot_paint : String
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -285,7 +288,11 @@ class Manifest
         # Defaulted rather than required, so a manifest written by a
         # burl older than #123 still parses -- the same tolerance every
         # other optional key here gets.
-        icon: r["icon"]?.try(&.as_s) || "")
+        icon: r["icon"]?.try(&.as_s) || "",
+        # Defaulted for the same reason `icon` is: a manifest written by
+        # a burl older than #122 has no such key, and the chevron is what
+        # such a burl always drew.
+        slot_paint: r["slot_paint"]?.try(&.as_s) || "marker")
     end
   end
 
@@ -709,6 +716,8 @@ class Rules
   #   row 2 slot_bbox 19 54 13 18
   #   row 2 icon shader:diamond
   #   row 5 icon none
+  #   row 2 slot_paint shader
+  #   row 5 slot_paint marker
   #   row 2 text v Examples
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
@@ -1075,16 +1084,31 @@ class Rules
           # otherwise an invisible trailing token that is easy to write
           # by accident and impossible to read back.
           #
-          # This is deliberately not `marker`, and the pair is the scope
-          # line between #123 and #122: `marker` is what the slot
-          # painted, which is still the chevron for every row, and this
-          # is what the note carries. A rule can assert that an icon was
-          # written without asserting one pixel about what will
-          # eventually be made of it -- which is the whole test story
-          # ADR-0023 §4 asks for.
+          # This is deliberately not `marker`: `marker` is the chevron
+          # the row spells, and this is what the note carries. Since
+          # #122 there is a third, `slot_paint` below, for what the
+          # frame actually did with it. A rule can assert that an icon
+          # was written, and separately that it was *painted*, without
+          # asserting one pixel about what a GPU made of it -- which is
+          # the whole test story ADR-0023 §4 asks for.
           expected = want == "none" ? "" : want
           check "row #{index} icon: expected #{expected.inspect}, got #{row.icon.inspect}" do
             row.icon == expected
+          end
+        when "slot_paint"
+          # `row N slot_paint marker|glyph|shader|none` -- what went into
+          # the slot (ADR-0023 §3, ticket #122).
+          #
+          # The assertion that holds the shader boundary without a
+          # golden: `icon shader:diamond` plus `slot_paint marker` is a
+          # row burl declined to run GLSL for, which is every untrusted
+          # file, every shader a file has lost, and every source that
+          # would not compile. `slot_paint shader` is the opposite claim
+          # and is still not a claim about pixels -- a quad was queued
+          # and drawn under its own uniforms, and what it looks like is
+          # the shader author's business.
+          check "row #{index} slot_paint: expected #{want.inspect}, got #{row.slot_paint.inspect}" do
+            row.slot_paint == want
           end
         when "slot_bbox"
           # `row N slot_bbox x y w h` -- where the expansion marker was

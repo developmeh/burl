@@ -588,6 +588,8 @@ module Burl
             # field's comment in `app_draw.cr` gives -- an empty
             # rectangle at the origin is a claim, and a false one.
             slot: nil,
+            # No slot, so nothing painted into one.
+            slot_paint: "none",
             # ...and no icon reported either, for a reason of its own
             # rather than by extension: a find hit is a `Find::Row`, not
             # a `Note`, so this panel does not have the note's `icon`
