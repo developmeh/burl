@@ -415,7 +415,7 @@ module Burl
         # reason: the rows are virtualised, so without it a press on the
         # save-state text resolves to a scrolled-past result nobody can
         # see.
-        return if py >= footer_y
+        return if py >= content_h
         if py >= find_chips_y && py < find_chips_y + FIND_CHIP_H
           Find.scopes.each_with_index do |scope, i|
             x, y, w, h = find_chip_bounds(i)

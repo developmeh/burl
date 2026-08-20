@@ -78,12 +78,39 @@ module Burl
       # at all, which is where `#run_script` and `#build_actions` (the
       # menu's upward anchor) read them from.
 
+      # The bottom of where *content* is drawn: the window, less the
+      # footer, less whatever chrome is reserved above it.
+      #
+      # Today that chrome is the shader-trust offer (ADR-0023 §5, ticket
+      # #124) and nothing else, and `#shader_offer_h` is 0 on every frame
+      # the offer is not up -- which is every frame for every `.burl`
+      # that carries no shaders, including all 111 the render goldens
+      # were recorded from. So this is bit-for-bit the expression it has
+      # always been unless a file actually has GLSL in it, which is the
+      # property that lets a new bar exist at all without re-recording a
+      # single golden.
+      #
+      # Reserving rather than floating is the whole reason this is one
+      # subtraction in one method: every pane, the divider, `@visible_rows`
+      # and every hit test are already defined against `#content_h`, so
+      # nothing is drawn under the strip and nothing has to be described
+      # as occluded. See `app_shader_offer.cr`.
       def content_h : Int32
-        Math.max(@window_h - FOOTER_H, 1)
+        Math.max(footer_y - shader_offer_h, 1)
       end
 
+      # The footer's own top edge, which is a function of the window and
+      # `FOOTER_H` alone -- it is pinned to the bottom, so no amount of
+      # chrome above it moves it.
+      #
+      # This used to be defined as `#content_h` and the two used to be
+      # the same number. They stopped being the same number when
+      # something came to sit between them, and the pair is now the right
+      # way round: `#content_h` is derived from this, not this from
+      # `#content_h`, because `#shader_offer_h` is positioned against the
+      # footer.
       def footer_y : Int32
-        content_h
+        Math.max(@window_h - FOOTER_H, 1)
       end
 
       # The `☰ menu` trigger's rectangle. One definition, read by
