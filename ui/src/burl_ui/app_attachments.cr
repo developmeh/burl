@@ -421,7 +421,7 @@ module Burl
       # into a *tree* row and selected it. Clicking a backlink to select
       # an unrelated note was the behaviour that replaced.
       def handle_context_click(px : Int32, py : Int32) : Nil
-        return if py >= footer_y
+        return if py >= content_h
         # A left-click while something is armed spends itself on
         # disarming. Opening the file under the pointer instead would
         # mean the row that says `remove outline.md?` in red does
@@ -472,7 +472,7 @@ module Burl
       # coloured question in between. See this file's header for why not
       # a per-row `x`, not raygui and not a modal dialog.
       def handle_context_right_click(px : Int32, py : Int32) : Nil
-        return if py >= footer_y
+        return if py >= content_h
         index = attachment_row_at(px, py)
         # A right-click on anything else in the column -- the add row, a
         # backlink, the empty space -- disarms rather than being ignored,

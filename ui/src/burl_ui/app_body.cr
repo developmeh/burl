@@ -405,17 +405,21 @@ module Burl
       end
 
       private def in_body_pane?(px : Int32, py : Int32) : Bool
-        # `py < footer_y` for the same reason the other two halves are
+        # `py < content_h` for the same reason the other two halves are
         # here: the footer runs the full width of the window, so without
         # it a click on the save-state text would put the caret in the
-        # body's last line. The right-hand bound is the same fact
+        # body's last line. It was spelled `footer_y` until the
+        # shader-trust offer (ticket #124) gave the window a second strip
+        # of chrome the panes stop above -- the two numbers were equal
+        # then, and `#content_h` was always the thing this meant: "the
+        # bottom of where content is". The right-hand bound is the same fact
         # rotated: the CONTEXT column now owns the pixels past
         # `@body_pane_width`, and without it a click on a backlink would
         # put the caret at the end of whichever body line it was level
         # with -- the pane used to run to the window's edge, so an upper
         # bound cost nothing to leave out and now costs a wrong caret.
         !@body_note_id.nil? && px >= @body_pane_x && px < @body_pane_x + @body_pane_width &&
-          py >= TEXT_TOP && py < footer_y
+          py >= TEXT_TOP && py < content_h
       end
 
       # The `[[target]]` text under the pixel (`px`, `py`), or nil --

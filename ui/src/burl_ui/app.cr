@@ -19,6 +19,8 @@ require "./link_picker"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
+require "./shader_inventory"
+require "./shader_trust"
 
 module Burl
   module UI
@@ -515,6 +517,28 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
+        # Which `.burl` files this person has agreed to run GLSL from
+        # (ADR-0023 §5, ticket #124). Loaded once and outliving every
+        # database swap, exactly like `@settings` above and for the
+        # identical reason: it describes the person, not the document.
+        # See `shader_trust.cr` for why it is not a field on `Settings`.
+        #
+        # The path is captured here rather than re-read from the
+        # environment on every save, so a `BURL_UI_SHADER_TRUST` that
+        # changed mid-session could not make a grant land in one file and
+        # the next in another.
+        @shader_trust_path = ShaderTrust.default_path
+        @shader_trust = ShaderTrust::Store.load(@shader_trust_path)
+        # Per-database, recomputed by `#reset_to!`. Given values here
+        # because Crystal rejects indirect initialization, and given the
+        # *safe* values: no shaders known, nothing trusted. If
+        # `#refresh_shader_trust!` ever failed to run, this is the state
+        # it would be failing into, and it is the state where nothing
+        # executes.
+        @shader_count = 0
+        @shader_digest = nil.as(String?)
+        @shaders_trusted = false
+        @shader_offer_dismissed = false
         # The spellchecker (ADR-0022), opened only if the setting says
         # so -- a session with it off never loads a dictionary, which is
         # what makes "off" mean the work does not happen. `.open` answers
@@ -782,6 +806,14 @@ module Burl
         # undo stack that was just created.
         @db_data_version = db.data_version
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
+        # Whether *this* file's shaders may run, and whether to offer
+        # (ADR-0023 §5, ticket #124). Here for the same reason
+        # `#record_recent_database!` below is: this is the one choke
+        # point every way of coming to be looking at a database passes
+        # through, and a trust answer computed for the previous file
+        # would be a silent decision to run somebody else's GLSL. See
+        # `app_shader_offer.cr`.
+        refresh_shader_trust!
         record_recent_database!
       end
 
@@ -1483,6 +1515,23 @@ module Burl
           "follow-link" => ->{ follow_link_at_caret! },
           "nav-back"    => ->{ navigate_back! },
 
+          # The shader-trust boundary's three verbs (ADR-0023 §5, ticket
+          # #124). In the table rather than called from the strip's two
+          # buttons directly, for the reason everything else here is: a
+          # security decision reachable only through a mouse press is a
+          # security decision no spec and no render scenario can drive,
+          # and this is the last surface in the app that should be
+          # exercised by a path no user takes.
+          #
+          # `"untrust-shaders"` has no button and no key yet. The control
+          # belongs beside the icons it would switch off, which is #123 —
+          # but a trust boundary whose only door opens one way is not a
+          # boundary, and the entry costs a line. See
+          # `app_shader_offer.cr`.
+          "trust-shaders"        => ->{ trust_shaders! },
+          "dismiss-shader-offer" => ->{ dismiss_shader_offer! },
+          "untrust-shaders"      => ->{ revoke_shaders! },
+
           "escape" => ->{
             # `SpellMenu` alongside `EditBody`: this action is the global
             # "back to the tree", and leaving the editor is leaving the
@@ -1532,6 +1581,21 @@ module Burl
             # -- this is a two-field reset with no side effects, and
             # `Mode::Tree`'s Escape is already gated on the drag anyway.
             disarm_attachment!
+            # ...and waves away the shader-trust offer (ticket #124),
+            # which is the third state the app can *sit* in that no key
+            # otherwise left. Same "exactly one way back from every
+            # state" rule, and the reason it is not left to the strip's
+            # own "Not now" button: an offer reachable only by mouse is
+            # an offer somebody navigating by keyboard cannot get out
+            # from under, and it is sitting on top of nothing they can
+            # do about it.
+            #
+            # Unconditional, like `disarm_attachment!` above: it sets one
+            # boolean, it can never grant anything, and Escape from a
+            # mode that has its own cleanup is still Escape. The offer
+            # comes back on the next open of the file — nothing here is
+            # persisted (see `#dismiss_shader_offer!`).
+            dismiss_shader_offer!
             @mode = Mode::Tree
             nil
           },
@@ -2127,7 +2191,7 @@ module Burl
         # resolves a y inside the footer to a scrolled-past row that is
         # nowhere on screen -- selecting something the user cannot see by
         # clicking on a status bar.
-        return if py < PANEL_Y || py >= footer_y
+        return if py < PANEL_Y || py >= content_h
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
@@ -2193,7 +2257,7 @@ module Burl
       private def tree_item_at(px : Int32, py : Int32) : Int64?
         # Same footer guard, same reason as `#handle_tree_click` -- this
         # is the press half of the gesture that one is the click half of.
-        return nil if py < PANEL_Y || py >= footer_y
+        return nil if py < PANEL_Y || py >= content_h
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         @tree.visible_rows[row_index]?.try(&.item.id)
       end
@@ -2756,33 +2820,56 @@ module Burl
         refresh_links_out
         refresh_attachments
 
-        case @mode
-        when Mode::Rename
-          update_rename
-        when Mode::EditBody
-          # The wikilink dropdown (ticket #41) is a *sub-state* of this
-          # mode rather than a mode of its own, and this is the one place
-          # that decides which of the two owns a frame's input.
-          # `#update_link_picker` handles the four keys the list owns and
-          # then calls `#update_edit_body` itself, so typing never stops
-          # reaching the buffer -- the caret has not gone anywhere, which
-          # is exactly why the picker is not a mode. See
-          # `app_link_picker.cr`.
-          link_picker_open? ? update_link_picker : update_edit_body
-        when Mode::Settings
-          update_settings
-        when Mode::ContextMenu
-          update_context_menu
-        when Mode::SpellMenu
-          update_spell_menu
-        when Mode::FileMenu
-          update_file_menu
-        when Mode::FileBrowser
-          update_file_browser
-        when Mode::Find
-          update_find
-        else
-          update_tree
+        # The shader-trust offer (ticket #124) gets the frame's press
+        # before any mode does, and swallows the mode dispatch when it
+        # takes one.
+        #
+        # Swallowing is needed rather than tidy. The offer reserves a
+        # strip out of `#content_h` above the footer, and two of this
+        # app's hit tests are bounded in x only -- `#handle_tree_mouse`
+        # ("is the pointer left of the divider") and `#update_tree`'s
+        # CONTEXT column branch ("is it right of the column's edge") --
+        # so a press on either of the strip's buttons would otherwise
+        # *also* be a press in a pane, and clicking "Not now" would move
+        # the tree selection out from under the prompt that is asking
+        # the question. The pane-side guards that do have a vertical
+        # bound were spelling it `#footer_y` where they meant
+        # `#content_h`; those are corrected in the same change, which
+        # covers hover and drag, and this covers the press.
+        #
+        # Deliberately not an early `return`: the two autosave clocks at
+        # the bottom of this method run on every frame regardless of what
+        # the pointer did, and a frame that skipped them would push a due
+        # save out for as long as the offer stayed up.
+        unless update_shader_offer
+          case @mode
+          when Mode::Rename
+            update_rename
+          when Mode::EditBody
+            # The wikilink dropdown (ticket #41) is a *sub-state* of this
+            # mode rather than a mode of its own, and this is the one place
+            # that decides which of the two owns a frame's input.
+            # `#update_link_picker` handles the four keys the list owns and
+            # then calls `#update_edit_body` itself, so typing never stops
+            # reaching the buffer -- the caret has not gone anywhere, which
+            # is exactly why the picker is not a mode. See
+            # `app_link_picker.cr`.
+            link_picker_open? ? update_link_picker : update_edit_body
+          when Mode::Settings
+            update_settings
+          when Mode::ContextMenu
+            update_context_menu
+          when Mode::SpellMenu
+            update_spell_menu
+          when Mode::FileMenu
+            update_file_menu
+          when Mode::FileBrowser
+            update_file_browser
+          when Mode::Find
+            update_find
+          else
+            update_tree
+          end
         end
 
         # After the mode dispatch, because it describes what a click
@@ -3197,14 +3284,18 @@ module Burl
 
         # Escape, in `Tree` mode, means abandon whatever gesture is
         # half-finished: the drag in progress (the `esc cancels` the
-        # footer's status line promises), or an armed attachment removal
-        # (the CONTEXT column's red `remove ...?` row). Gated on one of
-        # them *being* in progress so that Escape with nothing happening
-        # stays the no-op it has always been here -- dispatching the
-        # action unconditionally would still be harmless today, but it
-        # would quietly make Tree mode a consumer of every side effect a
-        # future `"escape"` entry grows.
-        if Raylib::KeyboardKey::Escape.pressed? && (@drag_item_id || @armed_attachment)
+        # footer's status line promises), an armed attachment removal
+        # (the CONTEXT column's red `remove ...?` row), or the
+        # shader-trust offer (ticket #124, the one of the three that is
+        # not a gesture but is still a state the app sits in and that
+        # Escape is the only key for). Gated on one of them *being* in
+        # progress so that Escape with nothing happening stays the no-op
+        # it has always been here -- dispatching the action
+        # unconditionally would still be harmless today, but it would
+        # quietly make Tree mode a consumer of every side effect a future
+        # `"escape"` entry grows.
+        if Raylib::KeyboardKey::Escape.pressed? &&
+           (@drag_item_id || @armed_attachment || shader_offer_visible?)
           @actions["escape"].call
           return
         end

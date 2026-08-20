@@ -1,4 +1,5 @@
 require "./app"
+require "./app_shader_offer"
 
 module Burl
   module UI
@@ -165,6 +166,17 @@ module Burl
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
         draw_context_pane
+
+        # The shader-trust offer (ADR-0023 §5, ticket #124), in the strip
+        # `#content_h` reserved for it directly above the footer.
+        #
+        # Position in this list barely matters and that is the point: it
+        # is not an overlay. Nothing is drawn underneath it, because
+        # every pane above stopped at `#content_h` and `#content_h` is
+        # short by exactly this strip. It draws nothing at all -- and the
+        # strip does not exist -- for any file with no shaders in it,
+        # which is every fixture the 111 goldens were recorded against.
+        draw_shader_offer
 
         # After both panes and all three overlays, and before the file
         # browser: the footer owns pixels no other surface is allowed

@@ -1,0 +1,241 @@
+require "json"
+require "digest/sha256"
+
+module Burl
+  module UI
+    # Which `.burl` files this person has agreed to run GLSL from
+    # (ADR-0023 §5, ticket #124).
+    #
+    # ## What this is defending against, precisely
+    #
+    # Not a macro virus. GLSL cannot read a file, open a socket, or see
+    # anything outside the quad it is painting. What it *can* do is loop
+    # without bound, and a fragment shader that never returns hangs the
+    # GPU — whereupon a modern driver resets, and the compositor goes
+    # with it. Every window on the desktop, from opening a note file
+    # somebody mailed you. That is a denial of service with a document as
+    # its delivery mechanism, and it is why the default here is "no"
+    # rather than "warn once": the blast radius is the whole session, and
+    # a user handed a page of GLSL cannot make an informed choice about
+    # it anyway. There is no version of this where reading the shader is
+    # the answer.
+    #
+    # ## Why trust cannot live in the `.burl`
+    #
+    # A file that certifies itself is not a trust decision; it is a
+    # request rendered in the second person. Whatever a document says
+    # about its own trustworthiness was written by whoever sent it. So
+    # this lives in the user's own config directory, on exactly the line
+    # `Settings` draws in its header ("a setting should follow the
+    # person, not travel with whichever database they happen to have
+    # open") and `Burl::DeviceId` draws again for machine identity.
+    #
+    # ## Why a file of its own rather than a field on `Settings`
+    #
+    # `Settings` makes the opposite call for `recent_paths` and gives
+    # four reasons, all of which apply here too. The one that does not is
+    # decisive: `Settings` is a long-lived mutable object that six
+    # unrelated code paths call `#save` on — a font step, a wrap-column
+    # change, `#record_recent_database!` on every single launch — and
+    # each of those writes the *whole* file from whatever the in-memory
+    # object happens to hold. Trust records must be written at the moment
+    # of the decision and at no other moment, and must never be a side
+    # effect of something else being saved. A separate file with a
+    # separate write path is what makes "what can rewrite my trust
+    # decisions" a one-file answer. `Burl::DeviceId` is the precedent for
+    # a sibling file in the same directory with its own override, and it
+    # is the closer analogue anyway: neither is a preference.
+    module ShaderTrust
+      # The testability override, matching `BURL_UI_SETTINGS`. Not
+      # optional politeness: without it every spec that grants trust, and
+      # every render scenario that ever dispatches `"trust-shaders"`,
+      # would write into the developer's real `~/.config/burl`.
+      ENV_VAR = "BURL_UI_SHADER_TRUST"
+
+      # How many files stay trusted. Bounded for the same reason
+      # `Settings::MAX_RECENT_PATHS` is — nothing ever removes an entry,
+      # so an unbounded map grows for the life of the config file — and
+      # evicting is safe in a way evicting a recent path is not: the
+      # worst a dropped record can do is ask again.
+      #
+      # 64 rather than the recents list's 8 because this is not a menu
+      # and nothing renders it. It is about as many separate notebooks as
+      # anyone plausibly keeps shader icons in, and the file is a few
+      # kilobytes at that size.
+      MAX_RECORDS = 64
+
+      # Prefix folded into every digest, so that the hash of a shader set
+      # is not the hash of anything else that might one day be hashed the
+      # same way, and so that a future change to the canonical form can
+      # be told apart from this one instead of silently colliding with
+      # it. Bumping it invalidates every stored record, which re-prompts
+      # — the safe direction.
+      DIGEST_TAG = "burl-shader-set-v1"
+
+      # `${XDG_CONFIG_HOME:-~/.config}/burl/shader_trust.json`, the same
+      # directory `Settings` puts `settings.json` and `Burl::DeviceId`
+      # puts `device_id` in.
+      def self.default_path : String
+        ENV[ENV_VAR]?.presence || File.join(config_dir, "shader_trust.json")
+      end
+
+      private def self.config_dir : String
+        base = ENV["XDG_CONFIG_HOME"]?.presence || File.join(Path.home.to_s, ".config")
+        File.join(base, "burl")
+      end
+
+      # What identifies a `.burl` for trust purposes.
+      #
+      # `File.realpath`, exactly as `Burl::Database#lock_path` keys its
+      # mutex, and for a related reason: two openers that reached one
+      # file by different names, or through a symlink, are looking at one
+      # file and must get one answer. The same thing it gives up applies
+      # here as well — two hard links to one inode read as two files,
+      # because the honest key is device+inode and Crystal's `File::Info`
+      # exposes neither.
+      #
+      # Falls back to `File.expand_path` for a path with nothing at it
+      # yet (an in-memory session's notional path, which is never
+      # trusted anyway because it carries no shaders).
+      def self.file_key(path : String) : String
+        File.realpath(path)
+      rescue File::Error
+        File.expand_path(path)
+      end
+
+      # The digest of everything `sources` would run, or `nil` when it
+      # would run nothing.
+      #
+      # ## Why the digest is over the shaders and not over the file
+      #
+      # This is the whole design decision of ticket #124 and it has three
+      # candidate answers, two of which are traps.
+      #
+      # **A path alone** is trusted-forever. You trust a notebook in
+      # March; in August the sender mails you a new copy with a new icon
+      # in it, you save it over the old one, and it runs — you never
+      # agreed to *that* code, you agreed to the code that used to be at
+      # that path. The one decision this boundary exists to take is
+      # exactly the one it would stop taking.
+      #
+      # **A hash of the whole file** re-prompts constantly. burl rewrites
+      # a `.burl` on every autosave, and ADR-0011's lean tail is rebuilt
+      # each time, so the bytes move when a person types a word. A
+      # security prompt that fires on every edit is a security prompt
+      # people learn to click through, which is strictly worse than not
+      # asking.
+      #
+      # **A hash of the executable content**, which is what this is, asks
+      # exactly when there is new code and never otherwise. Edit your
+      # notes all day: the digest does not move. Add an icon, change an
+      # icon, or receive a file whose icons changed: it moves, and burl
+      # asks again. That is one prompt per genuinely new decision, which
+      # is the only rate at which a prompt carries information.
+      #
+      # The stored record is the **pair** (`file_key`, digest), not the
+      # digest alone — ADR-0023 §5 says trust is per file, and a bare
+      # digest would mean agreeing to a diamond in your own notebook
+      # silently agreed to the identical diamond in the next file anyone
+      # sends you. Same code, but not the same decision.
+      #
+      # ## The canonical form
+      #
+      # Sorted (by the caller, see `ShaderInventory.sources`), and each
+      # source length-prefixed. The length prefix is not decoration:
+      # without it, two shaders concatenated are indistinguishable from
+      # one shader containing the same bytes, and "add a shader whose
+      # source is the tail of the trusted one" would be a way to change
+      # what runs without changing the digest.
+      def self.digest(sources : Array(String)) : String?
+        return nil if sources.empty?
+        canonical = String.build do |io|
+          io << DIGEST_TAG << '\n'
+          sources.each do |source|
+            io << source.bytesize << '\n'
+            io << source << '\n'
+          end
+        end
+        Digest::SHA256.hexdigest(canonical)
+      end
+
+      # The stored records, as they ride on disk.
+      #
+      # A `Hash` from file key to digest, and its insertion order is
+      # load-bearing: Crystal's `Hash` preserves it, JSON objects
+      # preserve it, and `#trim!` evicts from the front. So the oldest
+      # decision is the one that goes when the cap is reached.
+      class Store
+        include JSON::Serializable
+
+        @[JSON::Field(key: "trusted")]
+        property trusted : Hash(String, String) = {} of String => String
+
+        def initialize
+          @trusted = {} of String => String
+        end
+
+        # A missing file (nobody has ever trusted anything), an
+        # unreadable one, or a corrupt one all read as "trust nothing".
+        #
+        # `Settings.load` extends the same tolerance to `settings.json`
+        # and calls it "losing a remembered font size is a minor
+        # annoyance". The reasoning is different here even though the
+        # code looks the same: falling back to empty is not a *tolerable*
+        # outcome, it is the *correct* one. Every way this file can fail
+        # to be understood is a way of not knowing what was agreed to,
+        # and the answer to not knowing is to ask.
+        def self.load(path : String = ShaderTrust.default_path) : Store
+          return new unless File.exists?(path)
+          from_json(File.read(path))
+        rescue JSON::ParseException | File::Error | IO::Error
+          new
+        end
+
+        # Nilable digest, because the caller's digest is nil for a file
+        # with no shaders and "no shaders" must never read as trusted —
+        # there would be nothing for the trust to be *of*, and a stored
+        # record matching `nil` would be a file trusted into the future
+        # for whatever it later grows.
+        def trusted?(file_key : String, digest : String?) : Bool
+          return false unless digest
+          @trusted[file_key]? == digest
+        end
+
+        # Deleted before it is inserted, so a re-grant moves the record
+        # to the back of the insertion order rather than leaving it where
+        # it first landed — otherwise `#trim!` would evict the file the
+        # person uses every day in favour of one they trusted once.
+        def trust!(file_key : String, digest : String) : Nil
+          @trusted.delete(file_key)
+          @trusted[file_key] = digest
+          trim!
+        end
+
+        def revoke!(file_key : String) : Nil
+          @trusted.delete(file_key)
+        end
+
+        private def trim! : Nil
+          while @trusted.size > MAX_RECORDS
+            break unless oldest = @trusted.first_key?
+            @trusted.delete(oldest)
+          end
+        end
+
+        # Written whole, at the moment of the decision. Unlike
+        # `#record_recent_database!`'s rescued write, a failure here is
+        # **not** swallowed by this method: granting trust is something
+        # the user just explicitly asked for, and silently not recording
+        # it would leave them re-answering the same prompt every launch
+        # with no idea why. The caller decides what to do with the
+        # exception (see `App#trust_shaders!`, which reports it and keeps
+        # the grant for the session).
+        def save(path : String = ShaderTrust.default_path) : Nil
+          dir = File.dirname(path)
+          Dir.mkdir_p(dir) unless Dir.exists?(dir)
+          File.write(path, to_json)
+        end
+      end
+    end
+  end
+end

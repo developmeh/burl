@@ -95,6 +95,22 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # bumped their own font size would silently bake it into every golden.
   settings="$(mktemp -d)/settings.json"
 
+  # And a fresh (nonexistent) shader-trust store, for the same reason
+  # one step further: `Burl::UI::ShaderTrust` records which `.burl`
+  # files the user has agreed to run GLSL from (ADR-0023 §5, ticket
+  # #124), it defaults to the real XDG config directory exactly the way
+  # `Settings` does, and a scenario dispatching `trust-shaders` would
+  # otherwise write a trust record into the config of whoever ran the
+  # harness. That direction of leak is worse than the font-size one:
+  # this is the file that decides whether somebody else's shaders run.
+  #
+  # It reads the other way too. Every scenario's `.burl` is a freshly
+  # created demo seed at a temp path nothing could have trusted, so the
+  # store being empty is already the answer -- but relying on that
+  # would make the isolation a property of the fixture rather than of
+  # the harness.
+  shader_trust="$(mktemp -d)/shader_trust.json"
+
   # A file to attach, for the one scenario whose script has to name a
   # real path on disk (`attach:`, D5). Everything else the harness hands
   # a scenario is a *fresh* temp path that no line in scenarios.tsv could
@@ -127,6 +143,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # the minute. See App::CLOCK_OVERRIDE.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" \
+       BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"

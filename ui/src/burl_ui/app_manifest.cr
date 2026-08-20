@@ -138,9 +138,62 @@ module Burl
                   bx, by, bw, bh = file_browser_bounds
                   emit_region.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
                 end
+                # The shader-trust offer's strip (ADR-0023 §5, ticket
+                # #124), declared on exactly the condition
+                # `#draw_shader_offer` paints on -- the same "declaring
+                # the region without drawing into it (or the reverse) is
+                # the manifest disagreeing with the pixels" rule the
+                # empty state's region above follows.
+                #
+                # Unlike every other conditional region here, this one is
+                # not conditional on a *mode*: the offer is a property of
+                # the file that is open, and it is up in whichever mode
+                # the user happens to be in. It is also the one region
+                # that no pane overlaps, because the panes' own regions
+                # stop at `#content_h` and this begins there.
+                if shader_offer_visible?
+                  sx, sy, sw, sh = shader_offer_bounds
+                  emit_region.call("shader_offer", sx, sy, sw, sh)
+                end
               end
             end
             j.field "mode", @mode.to_s
+            # The shader-trust boundary's model side (ADR-0023 §5, ticket
+            # #124). A manifest that predates it reads as "no shaders,
+            # not trusted, no offer", which is what every frame recorded
+            # before this meant.
+            #
+            # `enabled` is the fact with consequences and it is reported
+            # separately from `trusted` on purpose: they are the same
+            # boolean today only because a trusted file always has a
+            # digest, and a scenario asserting "may shaders run" should
+            # be asserting the gate `#122` reads rather than one of the
+            # two things it is made of.
+            j.field "shaders" do
+              j.object do
+                j.field "count", @shader_count
+                j.field "trusted", @shaders_trusted
+                j.field "enabled", shader_icons_enabled?
+                j.field "offer_visible", shader_offer_visible?
+                # The buttons as drawn, with the rectangles a click has
+                # to land in -- the same "the manifest cannot disagree
+                # with the pixels about *where* things are" contract the
+                # tree rows' own bboxes keep. Empty when the offer is
+                # down, rather than absent, so a rule can assert the
+                # emptiness.
+                j.field "offer_buttons" do
+                  j.array do
+                    @drawn_shader_offer_buttons.each do |b|
+                      j.object do
+                        j.field "label", b.label
+                        j.field "action", b.action
+                        j.field "bbox" { j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } } }
+                      end
+                    end
+                  end
+                end
+              end
+            end
             # The footer's three text zones, as `#draw_footer` recorded
             # them at the moment it drew them (the truncated file string,
             # not the one it started from). Model-side ground truth for a
