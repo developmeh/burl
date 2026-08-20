@@ -581,7 +581,13 @@ module Burl
             text_x: FIND_TEXT_X, text_y: y,
             text_w: measure_text(row.text, @settings.font_size),
             text_h: @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            # A result is a flat hit, not a tree node: it has no
+            # expansion marker (`marker: ""` above), so it has no slot
+            # either. `nil` rather than a zero rect for the reason the
+            # field's comment in `app_draw.cr` gives -- an empty
+            # rectangle at the origin is a claim, and a false one.
+            slot: nil)
         end
       end
     end

@@ -397,6 +397,30 @@ module Burl
                     j.field "band_bbox" do
                       j.array { [r.band_x, r.band_y, r.band_w, r.band_h].each { |v| j.number v } }
                     end
+                    # The marker's rectangle, beside the `marker` string
+                    # already emitted above (ADR-0023 §4, ticket #120).
+                    # That pair is the whole test story for icons: a
+                    # scenario can assert *where the marker is*, not only
+                    # what it says, and the hit region is what a shader
+                    # icon would inherit. The ADR also names an icon id;
+                    # there is nothing to emit for it yet (#121/#123).
+                    #
+                    # Rounded ints in `[x, y, w, h]`, exactly like
+                    # `text_bbox` and `band_bbox` -- one convention for
+                    # every rectangle this file reports.
+                    #
+                    # **Omitted entirely, not emitted as null or as a
+                    # zero rect, when the row drew no slot** (a find
+                    # result, a row being renamed). `rules.cr` turns a
+                    # missing key into a named failure for a `slot_bbox`
+                    # expectation; a zero rect would instead quietly
+                    # satisfy nothing and assert a rectangle at the
+                    # window's corner.
+                    if slot = r.slot
+                      j.field "slot_bbox" do
+                        j.array { [slot.x, slot.y, slot.w, slot.h].each { |v| j.number v } }
+                      end
+                    end
                   end
                 end
               end

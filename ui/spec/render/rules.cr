@@ -130,7 +130,13 @@ record Row,
   selected : Bool,
   rendered_as : String,
   text_bbox : Array(Int32),
-  band_bbox : Array(Int32)
+  band_bbox : Array(Int32),
+  # The expansion marker's own rectangle (ADR-0023 §4, ticket #120), or
+  # `nil` for a row that drew no marker -- a find result, or a row whose
+  # band is a rename text box. Nilable rather than defaulted because
+  # "this row has no slot" is a thing a rule should be able to fail on
+  # by name.
+  slot_bbox : Array(Int32)?
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -264,7 +270,10 @@ class Manifest
         selected: r["selected"].as_bool,
         rendered_as: r["rendered_as"].as_s,
         text_bbox: r["text_bbox"].as_a.map(&.as_i),
-        band_bbox: r["band_bbox"].as_a.map(&.as_i))
+        band_bbox: r["band_bbox"].as_a.map(&.as_i),
+        # Absent for a row with no marker; the manifest omits the key
+        # rather than writing a null or a zero rect.
+        slot_bbox: r["slot_bbox"]?.try(&.as_a.map(&.as_i)))
     end
   end
 
@@ -685,6 +694,7 @@ class Rules
   #   row 2 depth 1
   #   row 2 marker v
   #   row 5 marker none
+  #   row 2 slot_bbox 19 54 13 18
   #   row 2 text v Examples
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
@@ -1040,6 +1050,38 @@ class Rules
           expected = want == "none" ? "" : want
           check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
             row.marker == expected
+          end
+        when "slot_bbox"
+          # `row N slot_bbox x y w h` -- where the expansion marker was
+          # drawn (ADR-0023 §4, ticket #120). The companion of `marker`
+          # above, and the half of the pair a golden cannot make: a pixel
+          # diff can see that a chevron is present, and has no way to say
+          # which rectangle belongs to it. Once an icon can be a shader
+          # the rectangle is the *only* thing worth asserting, because
+          # the picture is deliberately not asserted at all.
+          #
+          # Exact, not a containment test. The slot's edges are computed
+          # from the same two floats the glyphs were drawn at, so they
+          # are reproducible to the pixel, and "roughly there" would let
+          # the marker drift a column at a time without ever failing.
+          want_rect = parts[3..].map(&.to_i?)
+          if want_rect.size != 4 || want_rect.any?(&.nil?)
+            @checked += 1
+            @failures << "#{path}:#{lineno}: slot_bbox wants four integers (x y w h), got #{parts[3..].join(' ').inspect}"
+            next
+          end
+          # A row that drew no slot fails by name rather than crashing on
+          # a nil: the find panel's results and a row being renamed both
+          # legitimately have none, so this is a rule aimed at the wrong
+          # row far more often than it is a bug in the drawing.
+          unless got_rect = row.slot_bbox
+            @checked += 1
+            @failures << "#{path}:#{lineno}: row #{index} drew no slot (marker #{row.marker.inspect}, rendered_as #{row.rendered_as.inspect})"
+            next
+          end
+          expected_rect = want_rect.map(&.not_nil!)
+          check "row #{index} slot_bbox: expected #{expected_rect.inspect}, got #{got_rect.inspect}" do
+            got_rect == expected_rect
           end
         when "rendered_as"
           # The one row field that is asserted *because* the invariants

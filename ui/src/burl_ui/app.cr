@@ -418,6 +418,14 @@ module Burl
         # doing what it was written to do, adds no hashing to the hot
         # path, and needed no change to the class.
         @bold_measure_cache = Fonts::MeasureCache.new
+        # And the pen-position memos behind `#pen_advance`, one per face
+        # for the same reason the measure caches are one per face. They
+        # are separate from those two on purpose: a measured width and a
+        # drawn pen position are different numbers (see
+        # `Fonts.pen_advance`), and merging the two memos would force one
+        # of them to be rounded on read.
+        @pen_cache = Fonts::PenCache.new
+        @bold_pen_cache = Fonts::PenCache.new
         # Key repeat's whole state (ticket #32). Nothing repeats until a
         # key is actually pressed, so the initial instant is never read.
         @repeat_key = nil
@@ -1285,6 +1293,48 @@ module Burl
         Raylib.draw_text_ex(bold ? @bold_font : @font, text,
           Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
           size.to_f32, Fonts::TEXT_SPACING, color)
+      end
+
+      # The same call with a `Float32` x, for the one caller that has a
+      # sub-pixel position worth keeping: a row split into
+      # `[slot][title]` places the title at
+      # `TEXT_X + pen_advance(prefix)`, and rounding that to an `Int32`
+      # here would move every title by up to half a pixel relative to the
+      # single `DrawTextEx` the split replaced. The render goldens run at
+      # `MAX_DIFF_PIXELS=0`; half a pixel is not a rounding preference,
+      # it is a failing test.
+      #
+      # A second method rather than an `x : Int32 | Float32` parameter or
+      # an overload of the name above, so the integer discipline the
+      # pair's comment describes stays visible at every call site:
+      # `draw_text` means "the layout math is in whole pixels", and
+      # `draw_text_at` means "this x came out of `#pen_advance` and is
+      # deliberately not whole". `y` stays `Int32` because row layout
+      # genuinely is integral, and `bold` is here for the same reason it
+      # is on the pair: whoever draws bold text must pen-walk it with the
+      # bold face too, and a parameter is what makes each call site say
+      # which it meant.
+      private def draw_text_at(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
+                               bold : Bool = false) : Nil
+        Raylib.draw_text_ex(bold ? @bold_font : @font, text,
+          Raylib::Vector2.new(x: x, y: y.to_f32),
+          size.to_f32, Fonts::TEXT_SPACING, color)
+      end
+
+      # Where the pen stands after `text` -- the companion of
+      # `#draw_text_at`, and the only correct way to ask "what x does the
+      # next glyph start at" for a string this app draws.
+      #
+      # Not `#measure_text`. `Fonts.pen_advance` carries the full
+      # argument for why those are different numbers; the short version
+      # is that a measured width is rounded and is computed by a
+      # different expression than the one `DrawTextEx` walks.
+      private def pen_advance(text : String, size : Int32, bold : Bool = false) : Float32
+        if bold
+          @bold_pen_cache.advance(@bold_font, text, size)
+        else
+          @pen_cache.advance(@font, text, size)
+        end
       end
 
       # Rounded, not truncated: this is a width in pixels, and
