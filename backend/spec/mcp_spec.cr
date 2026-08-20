@@ -13,6 +13,32 @@ require "../src/burl/mcp"
 # `rename`/`set_body`, and a stubbed `Notes` would assert the calls
 # happened rather than that they did anything.
 
+# Multi-line GLSL with the characters a round trip through a
+# newline-delimited transport mangles: a `#` directive in column one, real
+# line breaks, a tab, an embedded quote in a comment and a backslash. Used
+# by the framing spec below rather than a one-liner, because a one-liner
+# would pass the one assertion that matters here for the wrong reason.
+private SPINNING_DIAMOND = <<-GLSL
+  #version 330
+
+  in vec2 fragTexCoord;
+  out vec4 finalColor;
+
+  uniform float frame;
+  uniform float open;
+  uniform vec4 accent;
+
+  void main() {
+  \t// the "diamond", drawn as |x| + |y| < r \\ nothing else
+      float spin = frame * (0.02 + 0.08 * open);
+      vec2 p = fragTexCoord - vec2(0.5);
+      float c = cos(spin), s = sin(spin);
+      p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+      finalColor = abs(p.x) + abs(p.y) < 0.35 ? accent : vec4(0.0);
+  }
+
+  GLSL
+
 private def with_tools(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -114,6 +140,49 @@ describe Burl::MCP::Protocol do
           # ...and each one is a whole message, not a prefix of one.
           JSON.parse(response)["jsonrpc"].should eq("2.0")
         end
+      end
+    end
+
+    it "keeps a whole GLSL shader on one line, in and out" do
+      with_protocol do |protocol|
+        # The framing rule again, aimed at the tools most able to break
+        # it. Every other payload on this wire is prose that *might*
+        # contain a newline; a fragment shader is multi-line by
+        # construction -- there is no such thing as a one-line `#version`
+        # directive plus a `main()` -- so `burl_shader_set` and
+        # `burl_shader_list` carry a guaranteed newline in both
+        # directions, on the transport whose entire framing is newlines.
+        #
+        # Counting lines rather than only checking `should_not contain`,
+        # because the failure this guards is exactly "one response
+        # arrived as N lines" (see above), and the count is the shape the
+        # symptom takes.
+        source = SPINNING_DIAMOND.to_json # a JSON string literal, quotes included
+        [
+          %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"burl_shader_set","arguments":{"name":"diamond","source":#{source}}}}),
+          %({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"burl_shader_list","arguments":{"name":"diamond"}}}),
+          %({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"burl_shader_delete","arguments":{"name":"diamond"}}}),
+        ].each do |request|
+          response = protocol.handle_line(request).not_nil!
+          response.lines.size.should eq(1)
+          response.should_not contain('\n')
+          JSON.parse(response)["result"]["isError"].should be_false
+        end
+      end
+    end
+
+    it "gives the shader source back byte for byte through the envelope" do
+      with_protocol do |protocol|
+        # The other half of the rule: escaping the newlines is only
+        # correct if they come back. A transport that flattened them
+        # would satisfy the line count above and hand the user's GPU a
+        # shader whose `//` comment had swallowed the rest of the
+        # program.
+        protocol.handle_line(
+          %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"burl_shader_set","arguments":{"name":"diamond","source":#{SPINNING_DIAMOND.to_json}}}}))
+        read = protocol.handle_line(
+          %({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"burl_shader_list","arguments":{"name":"diamond"}}})).not_nil!
+        payload(read)["shaders"][0]["source"].should eq(SPINNING_DIAMOND)
       end
     end
 
@@ -529,6 +598,125 @@ describe Burl::MCP::Tools do
 
         notes.find(note.id).not_nil!.body.should eq("one\ntwo")
         (notes.blocks.of(note.id).map(&.stable_id) & before_ids).should be_empty
+      end
+    end
+  end
+
+  describe "shaders" do
+    it "creates on a new name and replaces on an existing one" do
+      with_tools do |tools|
+        created = JSON.parse(tools.call("burl_shader_set",
+          args(%({"name":"diamond","source":#{SPINNING_DIAMOND.to_json}}))))
+        created["created"].should be_true
+
+        # Create-or-update rather than a refusal, because iterating on a
+        # shader *is* writing the same name repeatedly, and the only
+        # alternative spelling -- delete then create -- is two writes,
+        # two saves, two trust-digest changes and a window with no
+        # shader in the file at all.
+        again = JSON.parse(tools.call("burl_shader_set",
+          args(%({"name":"diamond","source":"#version 330\\nvoid main() {}"}))))
+        again["created"].should be_false
+        again["content_hash"].should_not eq(created["content_hash"])
+      end
+    end
+
+    it "stores GLSL exactly as given, validating nothing" do
+      with_tools do |tools, notes, db|
+        # There is no GL context in this process and there never will be,
+        # so the only judge of a shader is a real compile on a real
+        # driver -- whose verdict depends on that driver. A source this
+        # machine would reject still has to round-trip untouched for the
+        # machine that wrote it (shader.cr, schema.sql).
+        tools.call("burl_shader_set", args(%({"name":"nonsense","source":"not glsl at all"})))
+        Burl::Shaders.new(db.db).find("nonsense").not_nil!.source.should eq("not glsl at all")
+      end
+    end
+
+    it "leaves sources out of a listing and puts them in a named read" do
+      with_tools do |tools, notes, db|
+        Burl::Shaders.new(db.db).create("diamond", SPINNING_DIAMOND)
+        Burl::Shaders.new(db.db).create("bullet", "#version 330\nvoid main() {}")
+
+        listed = JSON.parse(tools.call("burl_shader_list", args("{}")))
+        listed["count"].should eq(2)
+        # Orientation, not programs: `burl_tree`'s argument one level
+        # over, and sharper -- a shader is a whole GLSL program and a
+        # file's entire library as one tool result is the wrong
+        # granularity for "what is in here".
+        listed["shaders"].as_a.each { |s| s.as_h.has_key?("source").should be_false }
+        listed["shaders"].as_a.map { |s| s["name"] }.should eq(["bullet", "diamond"])
+
+        one = JSON.parse(tools.call("burl_shader_list", args(%({"name":"diamond"}))))
+        one["shaders"].as_a.size.should eq(1)
+        one["shaders"][0]["source"].should eq(SPINNING_DIAMOND)
+      end
+    end
+
+    it "counts the notes wearing a shader" do
+      with_tools do |tools, notes, db|
+        Burl::Shaders.new(db.db).create("diamond", SPINNING_DIAMOND)
+        wearing = notes.create(nil, "Wearing one")
+        notes.create(nil, "Wearing none")
+        notes.set_icon(wearing.id, "shader:diamond")
+
+        listed = JSON.parse(tools.call("burl_shader_list", args("{}")))
+        listed["shaders"][0]["used_by"].should eq(1)
+      end
+    end
+
+    it "deletes without touching a single note, and hands back the undo" do
+      with_tools do |tools, notes, db|
+        Burl::Shaders.new(db.db).create("diamond", SPINNING_DIAMOND)
+        wearing = notes.create(nil, "Wearing one")
+        notes.set_icon(wearing.id, "shader:diamond")
+        before_root = notes.merkle.root_hash
+
+        deleted = JSON.parse(tools.call("burl_shader_delete", args(%({"name":"diamond"}))))
+        deleted["used_by"].should eq(1)
+        deleted["source"].should eq(SPINNING_DIAMOND)
+        Burl::Shaders.new(db.db).find("diamond").should be_nil
+
+        # The whole reason `notes.icon` carries no foreign key: the icon
+        # is left exactly as it was, so not one note is rewritten and not
+        # one note's hash moves. A cascade would surface on the next sync
+        # as an edit nobody made.
+        notes.find(wearing.id).not_nil!.icon.should eq("shader:diamond")
+        notes.merkle.root_hash.should eq(before_root)
+
+        # And the payload is the undo, which here restores the icons too:
+        # putting the source back under the same name is all it takes.
+        tools.call("burl_shader_set", args(%({"name":"diamond","source":#{deleted["source"].to_json}})))
+        Burl::Shaders.new(db.db).find("diamond").not_nil!.source.should eq(SPINNING_DIAMOND)
+      end
+    end
+
+    it "refuses to read or delete a shader that is not here" do
+      with_tools do |tools|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No shader named/) do
+          tools.call("burl_shader_list", args(%({"name":"absent"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No shader named/) do
+          tools.call("burl_shader_delete", args(%({"name":"absent"})))
+        end
+      end
+    end
+
+    it "saves the file after writing a shader" do
+      with_tools do |tools, notes, db|
+        # The shader tools are in `MUTATING` for the same reason every
+        # note write is: with WAL auto-checkpointing off (ADR-0015), a
+        # write that only reached SQLite leaves the committed rows in the
+        # `-wal` sidecar rather than in the one portable file ADR-0010
+        # promises -- and a shader that is not in the `.burl` is a shader
+        # that does not travel with it, which is the whole of ADR-0023 §1.
+        tools.call("burl_shader_set", args(%({"name":"diamond","source":#{SPINNING_DIAMOND.to_json}})))
+        reopened = Burl::Database.open(db.path)
+        begin
+          Burl::Shaders.new(reopened.db).find("diamond").not_nil!.source.should eq(SPINNING_DIAMOND)
+        ensure
+          reopened.close
+        end
       end
     end
   end
