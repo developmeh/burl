@@ -98,9 +98,7 @@ a GLSL *compile* error — `id` stays 0 — but not a *link* error, where
 `rlLoadShaderProgram` substitutes raylib's own default program id and the
 gate passes on a shader that is not yours. The icon then paints a default
 quad with no error state, which is precisely the silent-wrong-picture the
-fallback exists to prevent. Link failure is a live case for fragment-only
-icons: declaring an `in` that the default vertex shader does not emit is a
-link error, not a compile error. So the gate is both conditions:
+fallback exists to prevent. So the gate is both conditions:
 
     require "raylib-cr/rlgl"
     ok = Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
@@ -113,6 +111,17 @@ have compiled.)
 The frame-effects prototype has this hole, and its comment shows the
 author believed it did not — so anyone copying that guard inherits the
 bug.
+
+**Link failure is a live case for fragment-only icons, but not for the
+reason this section first gave.** It claimed that declaring an `in` the
+default vertex shader does not emit would link-fail. It does not: on Mesa
+25.2.6 an unmatched fragment input links cleanly and is simply left
+undefined, which #121 found by writing one rather than reasoning about
+it. What reliably link-fails is **redeclaring an input the vertex stage
+*does* emit with a different type** — `in vec3 fragTexCoord` against
+raylib's `vec2`. That is also the likelier authoring mistake, since it is
+what someone writes when adapting a shader from a different vertex
+contract, so the case survives; only the example was wrong.
 
 **The compile log cannot be surfaced beside the shader, and this section
 originally required it.** raylib reads the log with `glGetShaderInfoLog`,
