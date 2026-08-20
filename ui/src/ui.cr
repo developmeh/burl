@@ -8,6 +8,7 @@ require "./burl_ui/clipboard"
 require "./burl_ui/app"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_shader_offer"
+require "./burl_ui/app_shader_icons"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
@@ -227,6 +228,19 @@ app.bold_font = Burl::UI::Fonts.load_bold || app.font
 # editing and never learns where the text came from.
 Burl::UI::Clipboard.install!
 
+# The icon shaders of a file this person has already trusted, compiled
+# here for the same reason the font above is loaded here: `rlLoadShader`
+# needs a live GL context and bails with "GPU is not ready to load data"
+# without one. `App#reset_to!` already called this once, during
+# `App.new` and therefore before `init_window`, where it correctly did
+# nothing and cached nothing -- this is the call that actually compiles
+# at launch.
+#
+# A no-op, and specifically a no-op that touches no driver, for an
+# untrusted file and for every `.burl` that carries no shaders at all
+# (ADR-0023 §5). That is what keeps the 111 render goldens still.
+app.warm_shader_cache!
+
 Raylib.set_target_fps(60)
 # A floor the layout math in `app.cr` doesn't have to defend itself
 # against -- panes/rows would start overlapping well before this, but
@@ -287,6 +301,13 @@ end
 # this window (ADR-0018 removed the last one); it is now only a database
 # flush, so the order is a habit worth keeping rather than a constraint.
 app.shutdown!
+# This one *is* a constraint again, which is what ticket #121 put back.
+# The compile cache holds GL programs, and a program belongs to the
+# context that created it: `UnloadShader` after `CloseWindow` is
+# undefined behaviour rather than a late free. Kept as its own line
+# rather than folded into `#shutdown!` so the ordering is visible at the
+# only place that could get it wrong.
+app.unload_shader_cache!
 Raylib.close_window
 
 # Written after the loop, from the records captured on the frame that was

@@ -225,7 +225,13 @@ module Burl
       # away — the one state this whole feature exists to prevent
       # somebody arriving at without noticing.
       private def refresh_shader_trust! : Nil
-        sources = ShaderInventory.sources(@db)
+        # One read of the table, two consumers: the digest wants the
+        # sources in canonical order, and the compile cache wants them by
+        # name (`app_shader_icons.cr`). Two queries would be two answers
+        # to "what does this file carry", which is the single thing
+        # `ShaderInventory`'s comment forbids.
+        @shader_sources = ShaderInventory.by_name(@db)
+        sources = ShaderInventory.sources_of(@shader_sources)
         @shader_count = sources.size
         @shader_digest = ShaderTrust.digest(sources)
         @shaders_trusted = @shader_trust.trusted?(shader_trust_key, @shader_digest)
@@ -271,6 +277,13 @@ module Burl
           STDERR.puts "burl: could not record shader trust for #{@db.path} (#{ex.message}); " \
                       "shaders are enabled for this session only"
         end
+        # The yes is the moment the compile is allowed to happen, and
+        # this is the only place other than `#reset_to!` where
+        # `#shader_icons_enabled?` goes from false to true. Doing it here
+        # rather than waiting for a draw is what gives the icon UI and
+        # the logfile the *whole* list of what did not build, rather than
+        # whichever rows happened to be on screen.
+        warm_shader_cache!
       end
 
       # "Not now": the user's not-yet.

@@ -209,13 +209,47 @@ describe Burl::UI::ShaderTrust do
 end
 
 describe Burl::UI::ShaderInventory do
-  it "finds no shaders in a database that has no shaders table" do
-    # Every `.burl` in existence, until schema v7 lands (#121). This is
-    # what makes the offer invisible for every render fixture, and it is
-    # the case the 111 goldens depend on.
+  it "finds no shaders in a file that carries none" do
+    # Schema v7 has landed, so a fresh `.burl` has an *empty* `shaders`
+    # table rather than none at all -- and the answer has to be the same
+    # either way. This is what makes the offer invisible for every render
+    # fixture, what stops the compile cache touching a driver on those
+    # runs, and it is the case the 111 goldens depend on.
     with_test_db do |db|
       Burl::UI::ShaderInventory.sources(db).should eq([] of String)
+      Burl::UI::ShaderInventory.by_name(db).should be_empty
       Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
+    end
+  end
+
+  it "reads the shaders a file really carries, by name" do
+    # The half #121 added: the digest is over what would run, but the
+    # compile cache has to resolve a `notes.icon` *name* to source, and
+    # both come from this one read of the table.
+    with_test_db do |db|
+      shaders = Burl::Shaders.new(db.db)
+      shaders.create("diamond", "#version 330\n// diamond")
+      shaders.create("flame", "#version 330\n// flame")
+      by_name = Burl::UI::ShaderInventory.by_name(db)
+      by_name.keys.sort.should eq ["diamond", "flame"]
+      by_name["diamond"].should eq "#version 330\n// diamond"
+      Burl::UI::ShaderInventory.sources(db).should eq [
+        "#version 330\n// diamond", "#version 330\n// flame",
+      ]
+    end
+  end
+
+  it "keeps both copies when two shaders share a source" do
+    # The digest is length-prefixed per source, so two names holding
+    # identical GLSL must contribute twice -- collapsing them would make
+    # "delete one of the two" invisible to the trust boundary. (The
+    # compile cache does the opposite on purpose: one content hash, one
+    # program.)
+    with_test_db do |db|
+      shaders = Burl::Shaders.new(db.db)
+      shaders.create("a", "#version 330\n// same")
+      shaders.create("b", "#version 330\n// same")
+      Burl::UI::ShaderInventory.sources(db).size.should eq 2
     end
   end
 
@@ -224,6 +258,16 @@ describe Burl::UI::ShaderInventory do
       with_shader_sources(["#version 330\n// a", "#version 330\n// b"]) do
         Burl::UI::ShaderInventory.sources(db).size.should eq 2
         Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should_not be_nil
+      end
+    end
+  end
+
+  it "names a stand-in shader after its file" do
+    # So the stand-in can drive the compile path too, not only the trust
+    # offer: `notes.icon` would hold exactly this string.
+    with_test_db do |db|
+      with_shader_sources(["#version 330\n// a"]) do
+        Burl::UI::ShaderInventory.by_name(db).keys.should eq ["s0.frag"]
       end
     end
   end
