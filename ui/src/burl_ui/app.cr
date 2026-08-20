@@ -547,6 +547,14 @@ module Burl
         @shader_digest = nil.as(String?)
         @shaders_trusted = false
         @shader_offer_dismissed = false
+        # The strip's height is latched once per frame rather than read
+        # live, so that a shader arriving mid-frame cannot resize every
+        # pane between the hit tests and the draw (ticket #129). False
+        # here, and false is also the safe value: `#settle_shader_offer!`
+        # runs from `#recompute_layout!` before the first frame is drawn,
+        # so the only thing this default decides is that a window which
+        # somehow never laid out reserves nothing.
+        @shader_offer_shown = false
         # The compiled programs (ADR-0023 §2, ticket #121). One per
         # process because a GL program belongs to one context, and burl
         # has one -- so this outlives every database swap exactly as
@@ -1222,15 +1230,35 @@ module Burl
         version = @db.data_version
         return if version == @db_data_version
         @db_data_version = version
-        return unless reload_from_disk!
+        # The write may have been to `shaders` rather than to `notes`,
+        # and `#reload_from_disk!` below compares notes -- so it would
+        # answer "nothing differed" for a shader that had just been
+        # added, edited or deleted, and the session would go on running
+        # (or go on ignoring) the set it had at open. That is ticket
+        # #129, and it is a trust gap rather than a stale picture: a
+        # shader is executable content, the digest is what the user's
+        # yes was recorded against, and new GLSL has to expire that yes
+        # and ask again.
+        #
+        # First, so that one frame sees one file: `#reload_from_disk!`
+        # can re-snapshot the tree, and a row drawn from the new notes
+        # against the old shader set would be a row whose icon and whose
+        # title came from two different moments.
+        shaders_moved = refresh_shader_trust_if_changed!
+        notes_moved = reload_from_disk!
 
-        # Only once the reload found a real difference. An undo stack
-        # whose closures predate somebody else's edit does not fail
-        # loudly when replayed -- it silently writes captured rows back
-        # over their work (see `EditController#clear_history!`) -- and
-        # announcing a change that did not reach the screen would be
-        # noise.
-        @ctl.clear_history!
+        # Only once one of the two found a real difference. Announcing a
+        # change that did not reach the screen would be noise.
+        #
+        # The undo stack is cleared for the notes half alone. An undo
+        # whose closures predate somebody else's *note* edit does not
+        # fail loudly when replayed -- it silently writes captured rows
+        # back over their work (see `EditController#clear_history!`) --
+        # but nothing on that stack has ever touched the `shaders`
+        # table, so throwing the user's undo away because an assistant
+        # saved an icon would be a cost with nothing bought by it.
+        @ctl.clear_history! if notes_moved
+        return unless notes_moved || shaders_moved
         @external_change_frame = @frame
       end
 
@@ -2774,6 +2802,14 @@ module Burl
       private def recompute_layout! : Nil
         @window_w = Raylib.get_screen_width
         @window_h = Raylib.get_screen_height
+        # Before `content_h` is read below, which is the first thing the
+        # shader-trust strip's reserved 28 pixels come out of. The strip
+        # is the one piece of chrome whose height can change because
+        # *another process* wrote to the file (ticket #129), so it is
+        # settled here, once, rather than asked live — a frame that
+        # hit-tested against one height and drew at another would put a
+        # tree row underneath it. See `#settle_shader_offer!`.
+        settle_shader_offer!
         @tree_pane_width = @splitter.position
         @panel_w = @tree_pane_width - 8
         # `content_h`, not `@window_h`: the footer owns the bottom

@@ -23,12 +23,15 @@ module Burl
     # the program built from the bytes that are gone.
     #
     # The lifetime is the GL context's, which for burl is the process's.
-    # Nothing here is evicted: each entry is one program plus one
+    # Nothing is evicted by *size*: each entry is one program plus one
     # `RL_MAX_SHADER_LOCATIONS` int array, a file has a handful of
-    # shaders, and nothing accumulates per frame. What it does need is
-    # `#unload_all` **before `Raylib.close_window`** — the programs
-    # belong to the context, and outliving it is undefined rather than
-    # merely untidy. `ui.cr` calls it there.
+    # shaders, and nothing accumulates per frame. It is evicted by
+    # *reference* — `#release_except` lets go of what the open file no
+    # longer carries, which is what stops a shader edited under a live
+    # session leaving every one of its revisions resident (ticket #129).
+    # And it needs `#unload_all` **before `Raylib.close_window`** — the
+    # programs belong to the context, and outliving it is undefined
+    # rather than merely untidy. `ui.cr` calls it there.
     #
     # ## The gate is two conditions and everybody writes one
     #
@@ -137,6 +140,47 @@ module Burl
 
       def size : Int32
         @entries.size
+      end
+
+      # Drops every entry whose source is no longer one of `live`,
+      # unloading the program behind it, and answers how many went.
+      #
+      # Not an eviction policy -- there is no size to bound. It exists
+      # because a `.burl` can change *under a live session* (ticket
+      # #129): `burl-mcp` rewrites a shader, or the icon picker installs
+      # one, and the revision that arrives is different bytes and so a
+      # different key rather than a replacement of the old entry.
+      # Without this the superseded program stays resident for the life
+      # of the process -- one GL program plus one
+      # `RL_MAX_SHADER_LOCATIONS` int array per revision, which is a slow
+      # leak rather than a crash right up until somebody spends an
+      # afternoon iterating on a diamond.
+      #
+      # `live` is content hashes and not names, because that is what the
+      # entries are keyed by; see the class comment for why the name
+      # would be the wrong key in both directions. A failure is dropped
+      # on the same terms as a program, and recompiled on its own merits
+      # if those bytes ever come back.
+      #
+      # **A caller holding anything keyed by program id must forget it.**
+      # GL is entitled to hand the next `glCreateProgram` the id it just
+      # freed, so a uniform-location table keyed by that id would go on
+      # answering -- with locations that are merely plausible, which is
+      # the kind of wrong that paints a picture rather than raising.
+      # `App#release_unreferenced_shaders!` is the one caller and is
+      # where that is done.
+      def release_except(live : Set(String)) : Int32
+        stale = @entries.keys.reject { |key| live.includes?(key) }
+        stale.each do |key|
+          next unless entry = @entries.delete(key)
+          # Only a success has anything to unload: `#fail` unloaded its
+          # own at the moment it failed, which is what stops this
+          # double-freeing one.
+          if shader = entry.shader
+            Raylib.unload_shader(shader)
+          end
+        end
+        stale.size
       end
 
       # Called once, before `Raylib.close_window`, from `ui.cr`.

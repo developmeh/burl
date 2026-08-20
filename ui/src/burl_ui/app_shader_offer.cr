@@ -115,12 +115,61 @@ module Burl
 
       # Is the offer on screen this frame?
       #
+      # **The latch, not the question.** `#shader_offer_wanted?` is the
+      # question; this is the answer as of the top of this frame, and
+      # everything that reads it — `#shader_offer_h`, and therefore
+      # `#content_h` and therefore every pane's height, plus the strip's
+      # own hit test and its draw — gets one answer for the whole frame.
+      #
+      # That was free while only a button press could change it (#124):
+      # the offer's state moved between frames, because the only things
+      # that moved it were `#reset_to!` and two actions dispatched from
+      # its own buttons. Ticket #129 makes the *file* able to move it —
+      # `burl-mcp` writes a shader, the icon picker installs one — and
+      # that happens in the middle of `#update_after_layout`, after
+      # `#recompute_layout!` has already turned `#content_h` into
+      # `@visible_rows` and `@panel_h`. Without the latch that frame
+      # would hit-test against a layout 28 pixels taller than the one it
+      # then drew, and draw its last tree row underneath the strip —
+      # ink outside a declared region, which fails every render scenario
+      # at once.
+      def shader_offer_visible? : Bool
+        @shader_offer_shown
+      end
+
+      # Should it be?
+      #
       # Three conditions, in the order they became false:
       # there is something to offer (`@shader_digest`), it has not
       # already been agreed to, and it has not been waved away this
       # session.
-      def shader_offer_visible? : Bool
+      private def shader_offer_wanted? : Bool
         !@shader_digest.nil? && !@shaders_trusted && !@shader_offer_dismissed
+      end
+
+      # Settles the latch, from `#recompute_layout!` — first thing in a
+      # frame, before anything reads `#shader_offer_h`.
+      #
+      # **Opening the strip is deferred while the caret is in the body.**
+      # It reserves 28 pixels out of `#content_h`, so every pane
+      # narrows or shortens the moment it appears: the tree loses a row,
+      # the body pane re-wraps, and a caret two thirds of the way down a
+      # paragraph moves under the hand that is typing. That is an
+      # acceptable interruption when the user has just opened a file and
+      # a poor one when somebody else's write arrived mid-sentence, and
+      # nothing is lost by waiting — the file is *already* untrusted by
+      # then (see `#refresh_shader_trust_if_changed!`), so no new GLSL
+      # is running while the offer waits for a gap to appear in.
+      #
+      # Closing is never deferred. It is always the consequence of a
+      # click the user just made in the strip itself, and a security
+      # prompt that lingered after being answered would be worse than a
+      # pane that resized.
+      private def settle_shader_offer! : Nil
+        wanted = shader_offer_wanted?
+        return if wanted == @shader_offer_shown
+        return if wanted && editing_body?
+        @shader_offer_shown = wanted
       end
 
       # How many shaders the file carries — the number the strip quotes.
@@ -219,23 +268,92 @@ module Burl
       # particular bug would be silent and would run somebody else's
       # GLSL.
       #
+      # A *different* file is the only thing it answers for.
+      # `#refresh_shader_trust_if_changed!` below is the same file
+      # changing underneath the session, which is a separate question
+      # with a separate answer about the dismissal — see there.
+      #
       # The dismissal is cleared here too. It is a *session* fact about
       # one open file, and carrying it across a file swap would mean
       # opening a shader-carrying `.burl` with the offer already waved
       # away — the one state this whole feature exists to prevent
       # somebody arriving at without noticing.
       private def refresh_shader_trust! : Nil
-        # One read of the table, two consumers: the digest wants the
-        # sources in canonical order, and the compile cache wants them by
-        # name (`app_shader_icons.cr`). Two queries would be two answers
-        # to "what does this file carry", which is the single thing
-        # `ShaderInventory`'s comment forbids.
-        @shader_sources = ShaderInventory.by_name(@db)
+        adopt_shader_sources!(ShaderInventory.by_name(@db))
+        @shader_offer_dismissed = false
+      end
+
+      # The same recomputation for a file that is **already open**
+      # (ticket #129), answering whether the shader set actually moved.
+      #
+      # `#refresh_shader_trust!` above runs in `#reset_to!` and nowhere
+      # else, which was right while nothing could write `shaders` — and
+      # became a hole the moment something could. `burl-mcp` is ADR-0015's
+      # whole premise (an assistant working on a `.burl` its owner has
+      # open) and ADR-0023 §1 makes "have Claude write me a diamond" the
+      # *expected* way to author an icon, so a shader arriving under a
+      # live session is the ordinary case rather than the exotic one.
+      #
+      # **It is a trust question and not only a staleness one.** The
+      # digest is over the sources, so new sources are new executable
+      # content and the yes recorded against the old digest simply is not
+      # the one being asked about — `Store#trusted?` compares the pair
+      # and answers no, with no branch here to get wrong. That is the
+      # drop back to untrusted, and it is why this is safe to run at any
+      # point in a frame: its effect on what may execute is only ever
+      # subtractive, and the compile cache is keyed off `@shader_sources`
+      # so nothing new can reach a driver before `#warm_shader_cache!`
+      # below is allowed to ask for it.
+      #
+      # The *offer* is a different matter, because it resizes every pane;
+      # see `#settle_shader_offer!` for when that lands.
+      #
+      # Guarded on the sources rather than on the digest, because they
+      # answer different questions and both matter. A rename leaves the
+      # digest exactly where it was (names are deliberately not in it)
+      # while changing what `notes.icon` can resolve to, so it has to be
+      # adopted; and comparing the maps is what keeps the ordinary
+      # "somebody wrote a note" frame down to one `SELECT` and a hash
+      # compare rather than a re-decision about trust.
+      private def refresh_shader_trust_if_changed! : Bool
+        found = ShaderInventory.by_name(@db)
+        return false if found == @shader_sources
+        was = @shader_digest
+        adopt_shader_sources!(found)
+        # A dismissal is "not this code, not now". It survives a change
+        # that leaves the code alone — renaming a shader must not
+        # resurrect a strip the user has already waved away this session
+        # — and does not survive one that does not, because then it is
+        # an answer to a question about bytes that are gone.
+        @shader_offer_dismissed = false if @shader_digest != was
+        # ...and for a file that is *still* trusted after all that (the
+        # rename case, or a digest the user happens to have agreed to
+        # before), compiles whatever is new. A no-op otherwise, and
+        # specifically a no-op that touches no driver — the guard is
+        # `#shader_icons_enabled?`, the same one every other path uses.
+        warm_shader_cache!
+        true
+      end
+
+      # What both of the above do with the answer.
+      #
+      # One read of the table, two consumers: the digest wants the
+      # sources in canonical order, and the compile cache wants them by
+      # name (`app_shader_icons.cr`). Two queries would be two answers
+      # to "what does this file carry", which is the single thing
+      # `ShaderInventory`'s comment forbids.
+      private def adopt_shader_sources!(found : Hash(String, String)) : Nil
+        @shader_sources = found
         sources = ShaderInventory.sources_of(@shader_sources)
         @shader_count = sources.size
         @shader_digest = ShaderTrust.digest(sources)
         @shaders_trusted = @shader_trust.trusted?(shader_trust_key, @shader_digest)
-        @shader_offer_dismissed = false
+        # Whatever the *previous* contents of that map had compiled is
+        # now unreferenced — the file just closed, or the revision just
+        # superseded. See `#release_unreferenced_shaders!`; it is here
+        # rather than at either caller so that no future third way of
+        # replacing `@shader_sources` can forget it.
+        release_unreferenced_shaders!
       end
 
       # The identity half of the stored record — see

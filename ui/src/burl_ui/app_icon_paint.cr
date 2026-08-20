@@ -391,6 +391,20 @@ module Burl
         @icon_open.clear
         @icon_queue.clear
       end
+
+      # Dropped whenever a program is unloaded, from
+      # `App#release_unreferenced_shaders!` (ticket #129).
+      #
+      # Wholesale rather than by id, because the id is precisely what
+      # cannot be trusted afterwards: GL may hand the next
+      # `glCreateProgram` the one it has just freed, and a surviving
+      # entry would then answer for a program that is gone with
+      # locations that look entirely reasonable. Eight
+      # `glGetUniformLocation` per live program to build it again, once,
+      # on a change somebody just made.
+      protected def forget_icon_uniforms! : Nil
+        @icon_uniforms.clear
+      end
     end
   end
 end

@@ -21,7 +21,11 @@ describe Burl::UI::IconPicker do
   it "offers None and the built-ins for a file with no shaders" do
     with_test_db do |db|
       list = entries(db)
-      labels(list).should eq(["None"] + Burl::UI::Icon::BUILTINS.map(&.label))
+      # ...and burl's own library on the end, since #133: a file with no
+      # shaders is exactly the file that has never been offered one.
+      labels(list).should eq(
+        ["None"] + Burl::UI::Icon::BUILTINS.map(&.label) +
+          Burl::UI::IconShaders::LIBRARY.map(&.label))
       # Exactly one row is ever current, and for a note with no icon it
       # is None -- which is the state every note in existence was in
       # before this ticket shipped a writer.
@@ -120,6 +124,76 @@ describe Burl::UI::IconPicker do
     end
   end
 
+  # Ticket #133: burl's own shader library, offered so that a `.burl`
+  # can be given the diamond from inside burl rather than through an
+  # `INSERT` against a file burl does not have open.
+  describe "burl's built-in library" do
+    it "offers the library after the file's own shaders" do
+      with_test_db do |db|
+        Burl::Shaders.new(db.db).create("ring", "// ring")
+
+        list = entries(db)
+        shipped = list.select { |e| e.kind.library? }
+        shipped.map(&.label).should eq(Burl::UI::IconShaders::LIBRARY.map(&.label))
+        # After the file's own, because what a `.burl` carries is the
+        # answer to "what icons does this notebook have" and these are
+        # the rows that are not in it yet.
+        list.index { |e| e.kind.shader? }.not_nil!
+          .should be < list.index { |e| e.kind.library? }.not_nil!
+      end
+    end
+
+    it "carries the source to install and the `shader:` the note will wear" do
+      with_test_db do |db|
+        diamond = entries(db).find! { |e| e.kind.library? }
+        diamond.value.should eq("shader:diamond")
+        # The bytes go in the file: ADR-0023 §1 gives a shader exactly
+        # one home, and a row that named the library instead of carrying
+        # it would be an icon that lived outside the `.burl`.
+        diamond.install.should eq(Burl::UI::IconShaders::DIAMOND)
+        diamond.detail.should eq(Burl::UI::IconPicker::LIBRARY_DETAIL)
+        # It cannot be what the note is wearing: a library row exists
+        # only where the file has no shader under that name.
+        diamond.current.should be_false
+      end
+    end
+
+    it "stops offering a library shader the file already carries" do
+      with_test_db do |db|
+        # Somebody's own `diamond`, which is emphatically not burl's.
+        # Offering to install over it would be the picker editing a
+        # document to satisfy a menu.
+        Burl::Shaders.new(db.db).create("diamond", "// mine")
+
+        list = entries(db)
+        list.none? { |e| e.kind.library? }.should be_true
+        list.find! { |e| e.value == "shader:diamond" }.kind
+          .should eq(Burl::UI::IconPicker::Kind::Shader)
+      end
+    end
+
+    it "installs nothing from any other row" do
+      with_test_db do |db|
+        Burl::Shaders.new(db.db).create("ring", "// ring")
+        # The `install` field is the whole difference between a row that
+        # writes one table and a row that writes two, so nothing else in
+        # the list may carry one.
+        entries(db).reject(&.kind.library?).map(&.install).uniq.should eq([nil])
+      end
+    end
+
+    it "offers the diamond alongside the unresolved row for a file that lost it" do
+      with_test_db do |db|
+        # The note wears `shader:diamond` and this file has no diamond.
+        # Both facts get a row, and they are different rows: what it is
+        # wearing, and the thing that would put it back.
+        list = entries(db, "shader:diamond")
+        list.find!(&.current).kind.should eq(Burl::UI::IconPicker::Kind::Unresolved)
+        list.find! { |e| e.kind.library? }.value.should eq("shader:diamond")
+      end
+    end
+  end
+
   # The seam #121 wires up (`App#shader_status`). What is asserted here
   # is the *display* contract, which is this ticket's half: four states,
   # two of which draw a badge.
@@ -155,7 +229,11 @@ describe Burl::UI::IconPicker do
     it "still offers a shader that will not compile" do
       with_test_db do |db|
         Burl::Shaders.new(db.db).create("broken", "not glsl")
-        broken = entries(db, status: Burl::UI::IconPicker::Status::CompileFailed).last
+        # By kind rather than by position: since #133 the library rows
+        # sit after the file's own, so the last row of this list is
+        # burl's diamond and not this file's broken shader.
+        broken = entries(db, status: Burl::UI::IconPicker::Status::CompileFailed)
+          .find! { |e| e.kind.shader? }
         broken.value.should eq("shader:broken")
         # Picking one is not an error: `notes.icon` records the choice,
         # the row falls back to its text marker, and a corrected source

@@ -47,4 +47,37 @@ describe Burl::UI::IconShaders do
       Burl::UI::IconShaders::DIAMOND.should contain("SPIN_IDLE + SPIN_OPEN * open")
     end
   end
+
+  # Ticket #133: the diamond shipped with a spec on it and no way for a
+  # user to end up wearing it, because nothing in burl wrote the
+  # `shaders` table. The library is what the icon picker copies from.
+  describe "LIBRARY" do
+    it "ships the diamond under the name a notes.icon reaches it by" do
+      shipped = Burl::UI::IconShaders::LIBRARY.find! { |s| s.name == Burl::UI::IconShaders::DIAMOND_NAME }
+      # The bytes, not a copy of them or a path to them: what the picker
+      # writes into the file is exactly what `icon_shaders_spec.cr`'s
+      # other assertions are about, so a library that drifted from the
+      # constant would be a shipped shader nothing had checked.
+      shipped.source.should eq(Burl::UI::IconShaders::DIAMOND)
+    end
+
+    it "names every entry uniquely, because the name is a primary key" do
+      # `shaders.name` is the primary key and `Shaders#create` raises on
+      # a collision, so two library rows spelling one name would be a
+      # picker offering a row that cannot be accepted.
+      names = Burl::UI::IconShaders::LIBRARY.map(&.name)
+      names.uniq.size.should eq(names.size)
+    end
+
+    it "carries a source every entry can actually be installed from" do
+      Burl::UI::IconShaders::LIBRARY.each do |shipped|
+        shipped.name.should_not be_empty
+        shipped.label.should_not be_empty
+        # Line 1 or it will not compile: raylib prepends nothing. The
+        # same rule the diamond is held to above, held to the whole
+        # library, so a second built-in cannot arrive without it.
+        shipped.source.lines.first.should eq("#version 330")
+      end
+    end
+  end
 end
