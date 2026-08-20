@@ -587,7 +587,13 @@ module Burl
             # either. `nil` rather than a zero rect for the reason the
             # field's comment in `app_draw.cr` gives -- an empty
             # rectangle at the origin is a claim, and a false one.
-            slot: nil)
+            slot: nil,
+            # ...and no icon reported either, for a reason of its own
+            # rather than by extension: a find hit is a `Find::Row`, not
+            # a `Note`, so this panel does not have the note's `icon`
+            # column to report. Reporting one would mean a second query
+            # per drawn row for a field this panel does not paint.
+            icon: nil)
         end
       end
     end

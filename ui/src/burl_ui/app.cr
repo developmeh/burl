@@ -113,6 +113,13 @@ module Burl
         # it), while every overlay above still falls to `nav`. Leaves by
         # the same one `"escape"` action every other mode leaves by.
         Find
+        # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
+        # finally writes `notes.icon`. A modal overlay in the tree pane,
+        # the same shape `ContextMenu` and `Settings` are, opened from
+        # the tree's own context menu and acting on the note that menu
+        # selected. See `app_icon_picker.cr`, including for why it is a
+        # mode where the wikilink dropdown deliberately is not.
+        IconPicker
       end
 
       ROW_HEIGHT = 22
@@ -742,6 +749,14 @@ module Burl
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
+        # The icon picker's rows are `shaders` rows and a `notes.icon`
+        # from the file being closed, and `@icon_picker_note_id` is a
+        # rowid that means something else (or nothing) in the one being
+        # opened -- the same class of stale-index bug the attachment
+        # arming and the nav history below are cleared for. The mode
+        # reset above already stops it drawing; this is what stops a
+        # write landing on whatever note inherited that id.
+        close_icon_picker!
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil
         @body_format = nil
@@ -1907,6 +1922,29 @@ module Burl
           # in the body. Being in this table is what makes adding one
           # later a one-line change -- and what makes the switch
           # scriptable, and therefore photographable, today.
+          # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
+          # finally writes `notes.icon`. See `app_icon_picker.cr`.
+          #
+          # `"icon"` *does* open it, unlike the wikilink dropdown three
+          # screens up which deliberately has no opening action: that
+          # list has no trigger (it is a fact about the text under the
+          # caret), where this one is opened by a deliberate act and is
+          # otherwise unreachable. It is what the context menu's
+          # `"Icon..."` entry dispatches, and it is how a render scenario
+          # or a spec would reach the panel at all.
+          "icon"                => ->{ open_icon_picker! },
+          "icon-picker-up"      => ->{ move_icon_picker_selection(-1) },
+          "icon-picker-down"    => ->{ move_icon_picker_selection(1) },
+          # Enter, and a click on a row. One entry for both, so the write
+          # cannot be reached one way and not the other -- the same rule
+          # `"link-picker-accept"` follows for its create-on-miss path.
+          "icon-picker-accept"  => ->{ accept_icon_picker! },
+          # Escape, and a click away. Its own entry rather than a branch
+          # inside `"escape"`: this mode has nothing to land, and folding
+          # it in would grow that action a fifth mode's worth of
+          # special-casing for no behaviour.
+          "icon-picker-dismiss" => ->{ close_icon_picker! },
+
           "set-format-plain"    => ->{ set_selected_format!("plain") },
           "set-format-markdown" => ->{ set_selected_format!("markdown") },
           "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
@@ -2874,6 +2912,8 @@ module Burl
             update_settings
           when Mode::ContextMenu
             update_context_menu
+          when Mode::IconPicker
+            update_icon_picker
           when Mode::SpellMenu
             update_spell_menu
           when Mode::FileMenu
@@ -3334,6 +3374,22 @@ module Burl
             @actions["edit-body"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
+          elsif Raylib::KeyboardKey::I.pressed?
+            # Ctrl-I: the icon picker (ADR-0023 §4, ticket #123). Beside
+            # Ctrl-E and Ctrl-, for the reason Ctrl-K is -- it is the same
+            # kind of binding, "go to that surface", and one `if` chain
+            # is what keeps the keyboard model readable in one place.
+            #
+            # A chord rather than the tree's context menu, which is where
+            # this verb actually belongs and where the mockups would put
+            # it: three render goldens photograph that menu open at zero
+            # allowed differing pixels, so a fifth row moves all three.
+            # `app_context_menu.cr` has the full argument and the ticket.
+            # This binding is not a workaround for that -- a per-note verb
+            # deserves a chord regardless, the same way "rename" has F2
+            # as well as its menu entry -- but it is why the chord is
+            # currently the only way in.
+            @actions["icon"].call
           elsif Raylib::KeyboardKey::K.pressed?
             # Ctrl-K: find-as-you-type (mockup rev 2, frame 4). Beside
             # Ctrl-E and Ctrl-, because it is the same kind of binding --

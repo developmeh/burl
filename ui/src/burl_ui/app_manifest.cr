@@ -306,6 +306,44 @@ module Burl
                 end
               end
             end
+            # The icon picker (ADR-0023 §4, ticket #123), on the same
+            # contract the two objects above keep and needing it for the
+            # same reason: the panel has no column of its own, so its
+            # rows are not in `@drawn_rows` and nothing but a golden
+            # could otherwise say which icons a file offered.
+            #
+            # Emitted on every frame, closed or open, exactly as `find`
+            # and `link_picker` are -- "a rule that only exists on some
+            # frames is a rule nobody can rely on". Closed is `open:
+            # false` with an empty list, which is every frame of all 111
+            # scenarios.
+            #
+            # A row is rendered as `[x] Label` / `[ ] Label` plus its
+            # detail, which is what the panel draws -- the `[x]` is the
+            # assertion that matters, since it is the *only* place the
+            # note's current icon is visible until #122 paints the slot.
+            j.field "icon_picker" do
+              j.object do
+                j.field "open", @mode == Mode::IconPicker
+                j.field "selected", @icon_picker_selected
+                # Which note the write would land on. A rowid rather
+                # than a title because it is the thing
+                # `#accept_icon_picker!` actually captured, and the
+                # point of reporting it is that it may differ from the
+                # tree's selection (see `@icon_picker_note_id`).
+                j.field "note_id", @icon_picker_note_id
+                j.field "rows" do
+                  j.array do
+                    @icon_picker_entries.each do |entry|
+                      mark = entry.current ? ICON_PICKER_ON : ICON_PICKER_OFF
+                      row = "#{mark}#{entry.label}"
+                      row = "#{row}#{Find::SEPARATOR}#{entry.detail}" unless entry.detail.empty?
+                      j.string row
+                    end
+                  end
+                end
+              end
+            end
             # The system menu's rows, as it is currently open, in drawn
             # order -- empty when it is closed, which is every frame
             # outside `Mode::FileMenu`.
@@ -455,8 +493,9 @@ module Burl
                     # That pair is the whole test story for icons: a
                     # scenario can assert *where the marker is*, not only
                     # what it says, and the hit region is what a shader
-                    # icon would inherit. The ADR also names an icon id;
-                    # there is nothing to emit for it yet (#121/#123).
+                    # icon would inherit. The ADR also names an icon id,
+                    # and since ticket #123 there is one: see `icon`
+                    # below, emitted from the same `DrawnRow`.
                     #
                     # Rounded ints in `[x, y, w, h]`, exactly like
                     # `text_bbox` and `band_bbox` -- one convention for
@@ -474,6 +513,23 @@ module Burl
                         j.array { [slot.x, slot.y, slot.w, slot.h].each { |v| j.number v } }
                       end
                     end
+                    # What the note wears (ADR-0023 §4, ticket #123) --
+                    # `notes.icon` exactly as stored, so a rule reads the
+                    # namespace `Burl::UI::Icon` defines rather than some
+                    # resolved form this file would have to keep in step
+                    # with it.
+                    #
+                    # **Emitted as `""` for a note with no icon, not
+                    # omitted**, and that is the opposite call from
+                    # `slot_bbox` directly above on purpose. A missing
+                    # slot means the row drew no marker at all, which is
+                    # a structural fact about three different kinds of
+                    # row; a missing icon would mean only "this note has
+                    # the default", which is the overwhelmingly common
+                    # case and is a *value* worth asserting. Omitting it
+                    # would make `row 0 icon` unassertable for exactly
+                    # the state 111 scenarios are in.
+                    j.field "icon", r.icon || ""
                   end
                 end
               end
