@@ -23,22 +23,27 @@ module Burl
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
     class App
-      # The rectangle the expansion marker was drawn into (ADR-0023 §4,
-      # ticket #120).
+      # The rectangle an icon is drawn into (ADR-0023 §4, tickets #120,
+      # #132 and #134).
       #
       # The marker used to be *spelled*, not drawn: one `DrawTextEx` took
       # indent + marker + title and no part of that string had a
       # rectangle of its own. This is that rectangle, and it is the whole
       # contract the icon work rests on -- an icon that is a shader
       # rather than two characters of text needs somewhere to paint, and
-      # a rule needs somewhere to point at. Deliberately a rect and
-      # nothing else: ADR-0023 also mentions an icon id, which does not
-      # exist yet (#121/#123).
+      # a rule needs somewhere to point at.
       #
-      # It runs from the marker's first glyph to the title's first glyph,
-      # so `x + w` *is* the title's x -- the marker string carries its
-      # own trailing space, and the gap between chevron and title is part
-      # of what an icon would be allowed to fill.
+      # **It is the gutter's icon cell, not the marker's extent.** #120
+      # ran it from the marker's first glyph to the title's first, which
+      # made `x + w` the title's x -- and made its *width* the marker's
+      # width, so `"v "` on a parent and `"  "` on a leaf gave the same
+      # icon two different rectangles, two different `resolution`
+      # uniforms and two visibly different sizes (#134). It also meant an
+      # icon painted *over* the chevron, so a collapsed parent wearing a
+      # built-in read as a leaf (#132). Since the gutter (see
+      # `#icon_pen_x`) the chevron has a cell of its own beside this one,
+      # this one is a constant square, and neither fact depends on
+      # whether the note happens to have children.
       #
       # `Int32`, rounded, matching `DrawnRow`'s `text_*`/`band_*`
       # convention and the manifest's. The float the title is actually
@@ -276,7 +281,7 @@ module Burl
           next if i < scroll_offset || i >= scroll_offset + @visible_rows
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
           indent = "  " * row.depth
-          marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
+          marker = row.has_children ? (row.expanded ? MARKER_EXPANDED : MARKER_COLLAPSED) : MARKER_LEAF
           # Still assembled, because the manifest reports it and 111
           # goldens photograph the glyphs it describes -- but no longer
           # what gets drawn. See the `[slot][title]` split below.
@@ -297,28 +302,27 @@ module Burl
             end
           end
           renaming = @mode == Mode::Rename && i == selected
-          # The row draws as `[slot][title]` (ADR-0023 §4, ticket #120),
-          # where it used to draw as one `DrawTextEx` over
-          # indent + marker + title. **This changes no pixels**, and that
-          # is a claim the 111 goldens make rather than a hope:
+          # The row draws as `[indent][chevron][icon][title]` (ADR-0023
+          # §4, tickets #120, #132 and #134), where it used to draw as
+          # one `DrawTextEx` over indent + marker + title.
           #
-          #   - the marker's glyphs land bit-identically. Its first glyph
-          #     was already at `TEXT_X + <pen after the indent>`, and
-          #     `#pen_advance` accumulates the same float32 adds in the
-          #     same order from the same zero, so the two positions are
-          #     the same bits, not merely the same value.
-          #   - the title's glyphs move by at most one ULP (~7.6e-6 px).
-          #     Before, glyph k sat at `TEXT_X + (prefix + a1 + ... + ak)`;
-          #     now it sits at `(TEXT_X + prefix) + (a1 + ... + ak)`.
-          #     That is float addition re-associated, which is
-          #     unavoidable in *any* split, and is some six orders of
-          #     magnitude below what a rasteriser can resolve.
+          # #120 made that split while changing **zero pixels**, which is
+          # what let 111 untouched goldens prove it was sound. That was a
+          # constraint on that ticket and not a permanent one, and the
+          # gutter is where it is deliberately spent: every title in
+          # every scenario moves right by the icon cell's width, the
+          # chevron gets a cell that no longer varies with which chevron
+          # it is, and leaves stop starting 4px left of their sibling
+          # parents. See `#icon_pen_x` for the widths and why.
           #
-          # What would *not* survive is placing the title with
-          # `#measure_text`: that is a rounded `Int32` computed by a
-          # different expression than the one `DrawTextEx` walks, off by
-          # up to half a pixel, against a harness that allows zero
-          # differing pixels. `Fonts.pen_advance` exists for that reason
+          # What still holds, and is the reason the pen is walked rather
+          # than measured: placing anything here with `#measure_text`
+          # would be a rounded `Int32` computed by a different expression
+          # than the one `DrawTextEx` walks, off by up to half a pixel,
+          # against a harness that allows zero differing pixels. A
+          # deliberate 26px shift is a re-record; half a pixel of
+          # disagreement between the pen and the ruler is a bug that only
+          # some rows have. `Fonts.pen_advance` exists for that reason
           # alone and its comment has the full argument.
           slot = nil
           # What the slot actually painted (ADR-0023 §3, ticket #122):
@@ -341,25 +345,42 @@ module Burl
             # the marker is part of the row being dragged.
             ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
             font_size = @settings.font_size
-            slot_x = TEXT_X.to_f32 + pen_advance(indent, font_size)
+            # The three gutter cells, all derived from `#icon_pen_x` and
+            # `#title_pen_x` so the picture and the hit test cannot
+            # disagree about where any of them ends (see those two).
+            chevron_x = gutter_pen_x(row, font_size)
+            icon_x = icon_pen_x(row, font_size)
             title_x = title_pen_x(row, font_size)
-            # Rounded to the pixel grid once, from the same two floats
-            # the glyphs were drawn at, so the slot's right edge is the
-            # title's left edge by construction rather than by a second
-            # width calculation that could disagree with it.
+            # Rounded to the pixel grid once, from the same floats the
+            # glyphs are drawn at.
             #
             # Built *before* the slot is painted, because #122's icons
             # paint into it: an icon's quad is this rectangle, and an
-            # icon's `resolution` uniform is this rectangle's size.
+            # icon's `resolution` uniform is this rectangle's size. Its
+            # width is `#icon_cell_w` rounded rather than
+            # `title_x - icon_x`, which is the same number said the way
+            # that keeps every row's icon the same size: a difference of
+            # two rounded floats would wobble by a pixel with the indent
+            # underneath it, which is the shape of the bug #134 reported
+            # one level up.
             slot = Slot.new(
-              x: slot_x.round.to_i, y: y,
-              w: title_x.round.to_i - slot_x.round.to_i, h: font_size)
-            # The marker, a built-in glyph, or a queued shader quad --
-            # `app_icon_paint.cr` decides, and for the default icon that
-            # every note has today it is the same `draw_text_at(marker,
-            # ...)` this line used to be, called from one level down.
-            slot_paint = paint_slot(row, slot, slot_x, y, font_size, ink,
-              marker, i == selected && !dragging_this_row)
+              x: icon_x.round.to_i, y: y,
+              w: icon_cell_w(font_size).round.to_i, h: font_size)
+            # The chevron, in its own cell, on **every** row -- including
+            # rows wearing an icon. That is #132: a `marker:` built-in is
+            # a static glyph with nowhere to put the expansion state, so
+            # drawing it *instead of* the chevron made a collapsed parent
+            # indistinguishable from a leaf. Unconditional rather than
+            # `if row.has_children`, because a childless row spells its
+            # marker as two spaces and drawing those is exactly what this
+            # line did before the gutter existed.
+            draw_text_at(marker, chevron_x, y, font_size, ink)
+            # A built-in glyph or a queued shader quad, into the icon
+            # cell beside the chevron -- `app_icon_paint.cr` decides, and
+            # for the default icon that every note has today it paints
+            # nothing at all and says `"marker"`.
+            slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
+              i == selected && !dragging_this_row)
             draw_text_at(row.item.title, title_x, y, font_size, ink)
           end
 
@@ -409,8 +430,90 @@ module Burl
         end
       end
 
-      # Where a row's title starts, which is also where its marker slot
-      # ends: `TEXT_X` plus the pen walk over the indent and the marker.
+      # The three markers the tree can spell, and the set of them.
+      #
+      # Named rather than written inline in `#draw_tree_column` because
+      # `#chevron_cell_w` sizes the chevron's cell from *all* of them:
+      # the two have to be the same three strings or the cell is sized
+      # for a chevron that is not the one drawn, which is a one-character
+      # edit away from being the bug #134 reported. Referencing the same
+      # constants is what makes that impossible rather than merely
+      # unlikely.
+      #
+      # `MARKER_COLLAPSED` is the wide one at the default face (17px
+      # against `MARKER_EXPANDED`'s 14 and a leaf's 9), but that is a
+      # fact about a font and not about the design, so `#chevron_cell_w`
+      # takes the max rather than hard-coding which.
+      MARKER_EXPANDED  = "v "
+      MARKER_COLLAPSED = "> "
+      MARKER_LEAF      = "  "
+      MARKER_SPELLINGS = {MARKER_EXPANDED, MARKER_COLLAPSED, MARKER_LEAF}
+
+      # The tree's left gutter is `[indent][chevron cell][icon cell]`,
+      # and the two cells are constants: **neither depends on the row**
+      # (ADR-0023 §4, tickets #132 and #134).
+      #
+      # Before this, the gutter *was* the marker string, so it was
+      # 13-14px on a parent and 9px on a leaf. Three things came out of
+      # that, and they are one fact:
+      #
+      #   - an icon's rect, and so its `resolution` uniform, and so its
+      #     size on screen, depended on whether the note happened to have
+      #     children (#134);
+      #   - an icon was drawn *instead of* the marker, so a collapsed
+      #     parent wearing a static built-in had nowhere left to say it
+      #     had children (#132). A shader escapes this -- `open` carries
+      #     exactly what the chevron carried -- and a glyph cannot;
+      #   - the titles were already misaligned by those same 4px, long
+      #     before icons existed. Two spaces of indent look like
+      #     alignment right up until something with an edge is drawn in
+      #     them.
+      #
+      # Where the row's gutter starts: `TEXT_X` plus the pen walk over
+      # the indent. The one part that is still measured rather than
+      # constant, because the indent genuinely is a string.
+      private def gutter_pen_x(row, font_size : Int32) : Float32
+        TEXT_X.to_f32 + pen_advance("  " * row.depth, font_size)
+      end
+
+      # The chevron's cell: as wide as the widest marker the tree can
+      # spell, so a parent, a collapsed parent and a leaf all hand the
+      # icon cell the same x. Measured (the glyphs are still text and
+      # still scale with the face) but **not from this row's marker**,
+      # which is the whole difference.
+      #
+      # The trailing space each spelling carries is what separates the
+      # chevron from the icon, so there is no third padding constant.
+      private def chevron_cell_w(font_size : Int32) : Float32
+        MARKER_SPELLINGS.map { |m| pen_advance(m, font_size) }.max
+      end
+
+      # The icon's cell: a square of the font's size.
+      #
+      # Square on purpose and not "as wide as a chevron": `resolution` is
+      # a vec2 an icon divides by, so a square is the one rect an author
+      # can write against without fitting code, and the shipped diamond's
+      # bounding-box fit stops being a workaround for a rect that varied.
+      # The font size rather than a fixed pixel count because everything
+      # else in this column scales with the face and a gutter that did
+      # not would break at the other end of the settings slider.
+      #
+      # **Reserved on every row, including rows with no icon and files
+      # with none at all.** Collapsing it when absent would give rows
+      # with icons a different title x from rows without -- a worse
+      # misalignment than the one being fixed -- and would make the whole
+      # column jump sideways the moment somebody set an icon.
+      private def icon_cell_w(font_size : Int32) : Float32
+        font_size.to_f32
+      end
+
+      # Where a row's icon cell starts, which is where its chevron cell
+      # ends.
+      private def icon_pen_x(row, font_size : Int32) : Float32
+        gutter_pen_x(row, font_size) + chevron_cell_w(font_size)
+      end
+
+      # Where a row's title starts, which is where the gutter ends.
       #
       # **Shared with `#handle_tree_click` on purpose, and that sharing is
       # a bug fix rather than tidiness** (ticket #126). The hit test used
@@ -423,15 +526,22 @@ module Burl
       # (#122) made it obvious immediately, because a spinning diamond
       # invites the click that a `>` does not.
       #
-      # Two things follow from deriving it here instead. The region now
-      # ends exactly where the title begins, so every pixel of the slot is
-      # live whatever the depth or the font size. And there is one
-      # expression rather than two, so the next change to the indent
-      # cannot move the picture without moving the hit region with it.
+      # The gutter makes that sharing cheaper rather than more expensive,
+      # which is what ADR-0023 §4 predicted: the boundary is now one
+      # measured term plus two constants, and it no longer depends on
+      # `expanded` or `has_children` at all -- so toggling a row can no
+      # longer move its own hit region out from under the pointer.
+      #
+      # **The icon cell toggles expansion too**, because this is the
+      # whole gutter's boundary and not the chevron cell's. Three reasons
+      # agreeing: it is what #126 landed (every pixel of the rect an icon
+      # paints into is live, and a spinning diamond invites the click far
+      # more than a `>` does); there is no competing action wanting those
+      # pixels, since an icon is set from the context menu and never by
+      # clicking one; and a dead stripe between two live ones is exactly
+      # the kind of second boundary #126 was about not having.
       private def title_pen_x(row, font_size : Int32) : Float32
-        indent = "  " * row.depth
-        marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
-        TEXT_X.to_f32 + pen_advance(indent + marker, font_size)
+        icon_pen_x(row, font_size) + icon_cell_w(font_size)
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared

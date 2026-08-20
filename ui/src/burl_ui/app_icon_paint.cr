@@ -7,41 +7,48 @@ require "./app_shader_icons"
 
 module Burl
   module UI
-    # Painting the slot (ADR-0023 §3, ticket #122): the half of the icon
-    # feature that finally puts something other than a chevron in the
-    # rectangle #120 carved out.
+    # Painting the icon cell (ADR-0023 §3, ticket #122): the half of the
+    # icon feature that finally puts something other than a chevron in
+    # the rectangle #120 carved out.
     #
     # `icon.cr` decides what a `notes.icon` string *means*;
     # `app_shader_icons.cr` decides whether there is a compiled program
     # behind one and is the only place trust is applied. What is here is
-    # what the frame does with those two answers: the decision about the
-    # chevron, the eight uniforms, and the draw order that keeps the
-    # cost where #125 said it has to be.
+    # what the frame does with those two answers: the glyph, the eight
+    # uniforms, and the draw order that keeps the cost where #125 said it
+    # has to be.
     #
-    # ## The chevron: an icon replaces the marker, and nothing else does
+    # ## The chevron: an icon sits *beside* it, and always did not
     #
     # #123 left this open on purpose, for shaders *and* built-ins
-    # together, because both have to answer it and two tickets would
-    # have answered it twice. One rule, both kinds:
+    # together, because both have to answer it and two tickets would have
+    # answered it twice. #122 answered it one way and #132/#134 answered
+    # it the other, and the reversal is worth keeping written down
+    # because the first answer is the obvious one.
     #
-    # **A note that wears an icon draws the icon in the slot instead of
-    # the marker; a note that does not is untouched, down to the bit.**
+    # #122's rule was **an icon draws in the slot instead of the
+    # marker**, on the grounds that squeezing an icon into the marker's
+    # trailing space would halve a 20px slot into a 10px smudge and would
+    # make an icon's aspect ratio depend on whether the row happened to
+    # have children. Both objections were right. Neither was an argument
+    # for overwriting the chevron -- they were arguments against
+    # subdividing a slot that was too small and the wrong shape, which is
+    # a fact about *that* slot.
     #
-    # The alternative -- keeping the chevron and squeezing the icon into
-    # the marker's trailing space -- was rejected on the geometry: the
-    # slot is two character cells (about 20px at the default font), so
-    # half of it is a 10px square, and an icon drawn at 10px in a tree
-    # whose rows are 18px tall is not an icon, it is a smudge. Worse, it
-    # would make the icon's aspect ratio depend on whether the row
-    # happens to have children, so an author would have to write every
-    # shader twice.
+    # What it cost: a *collapsed* row with children wearing an icon lost
+    # the one cue that said it was hiding something (#132). A shader
+    # escapes that, because `open` is exactly the fact the chevron
+    # carried and the diamond spins slower for it; a built-in is a static
+    # glyph with nowhere to put it. And the slot's width was the marker's
+    # width, so the same icon was visibly bigger on a parent than on a
+    # leaf (#134).
     #
-    # The cost is real and worth naming: a *collapsed* row with children
-    # wearing an icon loses the one cue that says it is hiding
-    # something. For a shader that cue is not lost but moved -- `open`
-    # is exactly this fact, and the diamond spins slowly for it -- but a
-    # built-in marker is a static glyph and has nowhere to put it. That
-    # is filed rather than papered over.
+    # So the tree grew a gutter instead (`App#icon_pen_x`), and the rule
+    # is now: **the chevron always draws, in a cell of its own; an icon
+    # draws beside it, in a constant square cell that is reserved whether
+    # or not the note wears one.** The 10px-smudge objection does not
+    # apply -- the icon cell is a full font-size square, wider than the
+    # whole old slot was on a leaf.
     #
     # ## Draw order: grouped by program, flushed per quad
     #
@@ -172,18 +179,30 @@ module Burl
       # for the reason the programs are: it belongs to the context.
       @icon_quad_tex : Raylib::Texture2D? = nil
 
-      # What the slot painted for this row, as the manifest reports it:
-      # `"marker"` (the chevron, or the two spaces a childless row
-      # spells), `"glyph"` (a built-in), `"shader"` (a quad).
+      # What the icon cell painted for this row, as the manifest reports
+      # it: `"glyph"` (a built-in), `"shader"` (a quad), or `"marker"`
+      # for a row whose gutter shows only the chevron the caller already
+      # drew -- which is every row of every fixture, and every row of
+      # every file that predates the icon picker.
       #
-      # Draws the text kinds and *queues* the shader kind -- see the
+      # `"marker"` kept its #122 spelling deliberately, even though this
+      # method no longer draws the marker: it still means "the chevron is
+      # what this row's gutter shows," and it is still the value that
+      # holds the boundary worth asserting. An untrusted file, a shader
+      # this `.burl` has lost, a `marker:` id this build does not ship,
+      # GLSL that would not compile -- all of them wear an `icon` and
+      # report `"marker"`, and a rule can say so without a golden having
+      # to photograph a GPU.
+      #
+      # Draws the glyph kind and *queues* the shader kind -- see the
       # draw-order note above. The row's title is drawn by the caller
-      # either way, and its x does not depend on the answer: the slot's
-      # width is the marker's width whatever goes in it, so choosing an
-      # icon never moves the text.
-      protected def paint_slot(row, slot : Slot, slot_x : Float32, y : Int32,
+      # either way, and its x does not depend on the answer, because
+      # since #134 the icon cell is a constant square that is reserved
+      # whether or not anything lands in it. Choosing an icon never moves
+      # a title, and neither does losing one.
+      protected def paint_slot(row, slot : Slot, icon_x : Float32, y : Int32,
                                font_size : Int32, ink : Raylib::Color,
-                               marker : String, selected : Bool) : String
+                               selected : Bool) : String
         icon = row.item.icon
         unless Icon.default?(icon)
           if name = Icon.shader_name(icon)
@@ -192,25 +211,30 @@ module Burl
             # gate. Nil here has four causes the caller cannot tell
             # apart -- untrusted file, no such shader, would not build,
             # no context yet -- because the answer to all four is the
-            # same text marker.
+            # empty icon cell and the chevron beside it.
             if shader = icon_shader(name)
               queue_icon(shader, row, slot, ink, selected)
               return "shader"
             end
           elsif builtin = Icon.builtin(icon)
-            # Drawn at the marker's own x, in the row's own ink, so a
-            # built-in is exactly the chevron's replacement and not a
-            # second column.
-            draw_text_at(builtin.glyph, slot_x, y, font_size, ink)
+            # Drawn at the icon cell's own x, in the row's own ink,
+            # *beside* the chevron the caller drew rather than over it.
+            # That is #132: the glyph is static and has nowhere to put
+            # the expansion state, so replacing the chevron with it left
+            # a collapsed parent with no cue at all that it had children.
+            draw_text_at(builtin.glyph, icon_x, y, font_size, ink)
             return "glyph"
           end
           # Anything else -- an unknown scheme from a newer burl, a
           # `marker:` id this build does not ship, a shader this file has
-          # lost -- falls through to the chevron. ADR-0023 §2's fallback
-          # is not a legacy path: it is where compile errors, untrusted
-          # files, missing GL and every future unknown all land.
+          # lost -- falls through to an empty icon cell, leaving the
+          # chevron the caller drew as the whole gutter. ADR-0023 §2's
+          # fallback is not a legacy path: it is where compile errors,
+          # untrusted files, missing GL and every future unknown all
+          # land. Since the gutter it costs nothing to fall back into --
+          # the cell stays reserved, so a shader that stops compiling
+          # empties a square instead of moving a column.
         end
-        draw_text_at(marker, slot_x, y, font_size, ink)
         "marker"
       end
 
