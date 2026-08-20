@@ -128,6 +128,19 @@ module Burl
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
       def draw : Nil
+        # Drawn regions are per-frame and cleared here rather than beside
+        # each `record_region` call (ticket #140).
+        #
+        # Deliberately *not* on the `@drawn_rows` pattern, which clears
+        # inside `#draw_tree_column` and again inside `#draw_find_panel`
+        # because those two are alternatives filling the same column.
+        # Regions are contributed by every pass in the frame -- the tree,
+        # the body, the footer -- so a clear inside any one of them would
+        # discard the others' work depending on draw order, which is the
+        # kind of bug that shows as "the footer is only decoratable in
+        # Find mode".
+        clear_drawn_regions
+
         # The outline column has exactly two possible contents, and this
         # is where that is decided: the tree, or -- while `Mode::Find` is
         # up -- the query field, the scope chips and the results
@@ -664,6 +677,14 @@ module Burl
         w = @tree_pane_width - TEXT_X - 10
         Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
         Raylib.draw_rectangle_lines(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+        # Ticket #140. The field's own box, which is the one it fills and
+        # outlines above -- not the text inside it, and not the row it
+        # replaces. A rename field is up for a few seconds at a time, so
+        # this is a region that exists on very few frames; that is fine
+        # and is the same conditional-declaration rule `empty_state` and
+        # `file_browser` already follow. A decoration bound to it simply
+        # has nothing to paint on the frames where nobody is renaming.
+        record_region("tree.rename_field", TEXT_X, y - 2, w, ROW_HEIGHT)
 
         text_x = TEXT_X + 4
         text_w = measure_text(@rename_text, @settings.font_size)

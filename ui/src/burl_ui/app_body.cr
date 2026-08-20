@@ -1509,6 +1509,18 @@ module Burl
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
               caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+              # Ticket #140, and the region that made a target id name a
+              # *set* of rectangles rather than one.
+              #
+              # This is inside the cursor loop deliberately: every caret
+              # on screen records its own rectangle under the one name,
+              # so `body.caret` is one binding drawn N times. Hoisting it
+              # out to record only the primary cursor would make a shader
+              # bound here decorate the first caret and silently skip
+              # every Ctrl+click one, which is exactly the kind of
+              # half-working that looks like a shader bug rather than a
+              # binding bug.
+              record_region("body.caret", caret_x, y - 2, 2, ROW_HEIGHT)
             end
           end
           # One `draw_text` per coloured run rather than one per line --

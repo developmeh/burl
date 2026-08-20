@@ -1,0 +1,183 @@
+require "./regions"
+
+module Burl
+  module UI
+    # **Where the frame's named rectangles come from** (ADR-0024 §1,
+    # ticket #140).
+    #
+    # This used to live inside `#write_manifest` as a closure that wrote
+    # JSON as it went, and that was the right shape while regions were
+    # only ever read by the render harness. They are not any more:
+    # ADR-0024 binds decoration to these names, so the list is needed on
+    # every frame of an ordinary run, and `app_manifest.cr` says of itself
+    # that it is "purely render-harness plumbing, not app behaviour".
+    # Regions stopped being that. Hence a file of their own.
+    #
+    # **The one thing to keep straight is *when* a rectangle is known**,
+    # because the two halves below answer it differently:
+    #
+    #   - **Layout regions** are derived from retained state
+    #     (`@tree_pane_width`, `@body_pane_x`, the current mode) and can
+    #     be recomputed at any time, including after `Raylib.close_window`
+    #     -- which is exactly what `ui.cr:317` does.
+    #   - **Drawn regions** are locals inside a draw routine and exist
+    #     only while it runs. The caret's rectangle is computed from
+    #     caret arithmetic in the body's row loop; the footer's zones are
+    #     computed from `MeasureText` on strings that were themselves
+    #     truncated to fit. Neither can be recovered afterwards, so they
+    #     are *recorded* as they are drawn.
+    #
+    # The second half is not a new contract, it is an existing one
+    # extended. `draw_footer` already records `@footer_file_text` -- the
+    # truncated string it actually drew, not the one it was asked for --
+    # so that the manifest cannot disagree with the pixels about what the
+    # footer *says*. `@drawn_regions` is the same promise about where
+    # things *are*.
+    class App
+      # Rectangles recorded by the draw pass for the current frame.
+      #
+      # Cleared at the top of `#draw` and appended to as things are
+      # painted, on the `@drawn_rows` idiom. Survives the last frame the
+      # way `@drawn_rows` does, which is what lets `#write_manifest` run
+      # after the window has closed.
+      @drawn_regions : Array(Regions::Region) = [] of Regions::Region
+
+      # Record a rectangle under a promised name.
+      #
+      # Takes the name as a plain `String` rather than an enum because
+      # the namespace has to tolerate a name this build does not know
+      # (ADR-0024 §1) on the *reading* side; making the writing side an
+      # enum and the reading side a string would be two vocabularies
+      # again, which is the thing §1 is against.
+      def record_region(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        @drawn_regions << Regions::Region.new(name, x, y, w, h)
+      end
+
+      def clear_drawn_regions : Nil
+        @drawn_regions.clear
+      end
+
+      # Every named rectangle this frame is allowed to have drawn into.
+      #
+      # The "no ink outside" rule in `rules.cr` tests against the union of
+      # these rather than one panel, because D4 made the window genuinely
+      # multi-pane. A new pane that forgets to declare itself here fails
+      # that rule, which is the intended pressure: regions are a claim
+      # about the layout, and the pixels are what audits the claim.
+      #
+      # **Promoting a sub-region does not weaken that rule**, which is
+      # worth stating because it is the obvious worry about #140. Every
+      # name added here sits *inside* a pane that was already declared --
+      # a caret inside `body`, a zone inside `footer` -- so the union is
+      # unchanged and the stray-ink check is exactly as tight as it was.
+      # A region that genuinely enlarged the union would be a different
+      # matter, and there is not one.
+      def frame_regions : Array(Regions::Region)
+        layout_regions + @drawn_regions
+      end
+
+      # The eight ADR-0013 declared, moved here verbatim from
+      # `#write_manifest` and deliberately not renamed or reordered:
+      # they are asserted by 111 scenarios' rules, and they are the names
+      # ticket #140 promises hardest, having been public in all but name
+      # for a year.
+      private def layout_regions : Array(Regions::Region)
+        out = [] of Regions::Region
+        emit = ->(name : String, x : Int32, y : Int32, w : Int32, h : Int32) do
+          out << Regions::Region.new(name, x, y, w, h)
+          nil
+        end
+
+        # `content_h`, not `@window_h`, for all three of these: the footer
+        # took the bottom `FOOTER_H` pixels, and a region still claiming
+        # them would let a pane draw over the footer with the "no ink
+        # outside" rule none the wiser -- which is the one rule that would
+        # otherwise have caught it.
+        emit.call("tree", 0, 0, @tree_pane_width, content_h)
+        # Two pixels wide for a one-pixel line: `draw_line(380, ...)`
+        # actually rasterises at x=379 here, and which side of the
+        # coordinate a thin line lands on is a GL/driver detail rather
+        # than something raylib pins down. Spanning both keeps the
+        # "divider is drawn" rule meaningful (it still fails outright if
+        # the line disappears) without asserting a rasterisation
+        # convention we do not control. Measured, not assumed.
+        emit.call("divider", @tree_pane_width - 1, 0, 2, content_h)
+        # The footer bar, declared unconditionally -- it is drawn on every
+        # frame in every mode, which is exactly what makes it assertable
+        # (see the ink rule in rules.cr).
+        emit.call("footer", 0, footer_y, @window_w, FOOTER_H)
+        # Declared whenever a note is selected, not only while the body
+        # has the caret -- `app_draw.cr` draws the body pane on exactly
+        # the same condition, and these two are one decision written
+        # twice: ink outside a declared region fails every scenario at
+        # once.
+        if @body_note_id
+          emit.call("body", @body_pane_x, 0, @body_pane_width, content_h)
+        end
+        # The CONTEXT column, declared unconditionally for the same reason
+        # the footer above is: it is chrome, drawn in every mode and with
+        # or without a selected note (`App#draw_context_pane` degrades to
+        # a header and an empty row, it does not disappear), which is
+        # exactly what makes it assertable. One pixel wider than the
+        # column on its left edge, for the vertical rule the same way the
+        # divider's own region allows for it: which side of the coordinate
+        # a thin line rasterises on is a GL/driver detail, not something
+        # raylib pins down.
+        emit.call("context", @context_pane_x - 1, 0,
+          @context_pane_width + 1, content_h)
+        # The empty state's right-hand placeholder
+        # (`app_empty_state.cr`), which occupies the rectangle the body
+        # pane would have if there were a note to select.
+        #
+        # A region of its own rather than "body" declared more often: the
+        # rules keyed to that name are about a text editor (they assert
+        # `body_lines > 0`), and there is no editor here to report a line
+        # from. Its presence is also what tells `rules.cr` that a frame
+        # with zero rows is a deliberate empty state rather than a tree
+        # that failed to draw -- see the invariant it gates there.
+        #
+        # `@mode != Mode::Find`, matching `#draw`'s own guard on
+        # `#draw_empty_state`: a zero-note database can still have Find
+        # open, and that frame's outline column belongs to the find panel,
+        # not this placeholder -- declaring the region without drawing
+        # into it (or the reverse) is exactly the "manifest disagrees with
+        # the pixels" case this whole idea exists to prevent.
+        if empty_tree? && @mode != Mode::Find
+          ex, ey, ew, eh = empty_state_bounds
+          emit.call("empty_state", ex, ey, ew, eh)
+        end
+        # The "Open database" browser is the first thing burl draws that
+        # is neither the tree pane nor the body pane: a modal panel
+        # centred over both, crossing the divider and the gap beside it,
+        # which belongs to no region. It gets its own, computed from the
+        # same `file_browser_bounds` `#draw_file_browser` paints, plus a
+        # pixel of slack on each side for the panel's own 1px border --
+        # which side of a coordinate a thin line lands on is a
+        # rasterisation detail, the same one the divider region above
+        # already allows for.
+        if @mode == Mode::FileBrowser
+          bx, by, bw, bh = file_browser_bounds
+          emit.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
+        end
+        # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
+        # declared on exactly the condition `#draw_shader_offer` paints on
+        # -- the same "declaring the region without drawing into it (or
+        # the reverse) is the manifest disagreeing with the pixels" rule
+        # the empty state's region above follows.
+        #
+        # Unlike every other conditional region here, this one is not
+        # conditional on a *mode*: the offer is a property of the file
+        # that is open, and it is up in whichever mode the user happens to
+        # be in. It is also the one region that no pane overlaps, because
+        # the panes' own regions stop at `#content_h` and this begins
+        # there.
+        if shader_offer_visible?
+          sx, sy, sw, sh = shader_offer_bounds
+          emit.call("shader_offer", sx, sy, sw, sh)
+        end
+
+        out
+      end
+    end
+  end
+end
