@@ -1,5 +1,6 @@
 require "./app"
 require "./app_shader_offer"
+require "./app_icon_picker"
 
 module Burl
   module UI
@@ -76,7 +77,27 @@ module Burl
         # whole band replaced by the text box. A zero rect would be a
         # claim about the origin; `nil` is the truth, and `rules.cr`
         # fails a `slot_bbox` expectation on it by name.
-        slot : Slot?
+        slot : Slot?,
+        # The note's `notes.icon`, exactly as stored (ADR-0023 §4,
+        # ticket #123). Nil for the default, which is every note in
+        # every render fixture and every note in existence before this
+        # ticket shipped a writer.
+        #
+        # Recorded on the `DrawnRow` rather than read back off
+        # `@tree.items` in `#write_manifest`, on that record's whole
+        # contract: the manifest reports the frame that was *drawn*, and
+        # `ui.cr` calls `#write_manifest` after `Raylib.close_window`
+        # against state a later edit could already have moved.
+        #
+        # It is deliberately *not* `marker`, and the difference is the
+        # whole scope line between this ticket and #122: `marker` is
+        # what the slot painted, which is still the chevron for every
+        # row, and this is what the note wears. They will still be
+        # different things after #122 paints -- a shader icon paints a
+        # quad and has no marker string at all -- so reporting both is
+        # what lets a rule say "this note carries the diamond" without
+        # asserting anything about what a GPU made of it.
+        icon : String?
 
       # Draws the tree pane, the divider, and -- whenever a note is
       # selected, in either mode -- the body pane, with a caret only when
@@ -136,6 +157,13 @@ module Burl
         draw_settings_panel if @mode == Mode::Settings
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
+        # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
+        # in this pane and drawn on the identical terms: gated on its own
+        # mode, so a run that never opens it draws not one pixel of it.
+        # That is what keeps the 111 goldens still -- no fixture has a
+        # shader, no scenario dispatches `"icon"`, and this line is
+        # unreached in every one of them.
+        draw_icon_picker if @mode == Mode::IconPicker
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -333,7 +361,7 @@ module Burl
             text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
-            slot: slot)
+            slot: slot, icon: row.item.icon)
         end
 
         if (target = @drag_target) && @drag_item_id
@@ -381,6 +409,14 @@ module Burl
           popup_bounds(@context_menu)
         when Mode::SpellMenu
           popup_bounds(@spell_menu)
+        when Mode::IconPicker
+          # Listed for the reason this method's comment insists every
+          # covering panel is listed regardless of whether it visually
+          # hides anything: the picker paints `BACKGROUND` over the tree
+          # rows behind it, so those rows really are covered and a rule
+          # asserting their own ink would be asserting the panel is
+          # see-through.
+          icon_picker_bounds
         when Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of

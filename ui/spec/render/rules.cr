@@ -136,7 +136,15 @@ record Row,
   # band is a rename text box. Nilable rather than defaulted because
   # "this row has no slot" is a thing a rule should be able to fail on
   # by name.
-  slot_bbox : Array(Int32)?
+  slot_bbox : Array(Int32)?,
+  # What the note wears in `notes.icon` (ADR-0023 §4, ticket #123), or
+  # `""` for the default -- which is every note in every fixture here.
+  #
+  # Not nilable, unlike `slot_bbox` directly above, because the manifest
+  # emits it unconditionally: a missing slot is a structural fact about
+  # three kinds of row, where "no icon" is an ordinary *value* and the
+  # one worth being able to assert for the overwhelmingly common case.
+  icon : String
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -273,7 +281,11 @@ class Manifest
         band_bbox: r["band_bbox"].as_a.map(&.as_i),
         # Absent for a row with no marker; the manifest omits the key
         # rather than writing a null or a zero rect.
-        slot_bbox: r["slot_bbox"]?.try(&.as_a.map(&.as_i)))
+        slot_bbox: r["slot_bbox"]?.try(&.as_a.map(&.as_i)),
+        # Defaulted rather than required, so a manifest written by a
+        # burl older than #123 still parses -- the same tolerance every
+        # other optional key here gets.
+        icon: r["icon"]?.try(&.as_s) || "")
     end
   end
 
@@ -695,6 +707,8 @@ class Rules
   #   row 2 marker v
   #   row 5 marker none
   #   row 2 slot_bbox 19 54 13 18
+  #   row 2 icon shader:diamond
+  #   row 5 icon none
   #   row 2 text v Examples
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
@@ -1050,6 +1064,27 @@ class Rules
           expected = want == "none" ? "" : want
           check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
             row.marker == expected
+          end
+        when "icon"
+          # `row N icon <value>` -- what `notes.icon` holds for the note
+          # on that row (ADR-0023 §4, ticket #123), as stored, in the
+          # `marker:`/`shader:` namespace `Burl::UI::Icon` defines.
+          #
+          # "none" spells the default, the same way it does for `marker`
+          # directly below, and for the same reason: the empty value is
+          # otherwise an invisible trailing token that is easy to write
+          # by accident and impossible to read back.
+          #
+          # This is deliberately not `marker`, and the pair is the scope
+          # line between #123 and #122: `marker` is what the slot
+          # painted, which is still the chevron for every row, and this
+          # is what the note carries. A rule can assert that an icon was
+          # written without asserting one pixel about what will
+          # eventually be made of it -- which is the whole test story
+          # ADR-0023 §4 asks for.
+          expected = want == "none" ? "" : want
+          check "row #{index} icon: expected #{expected.inspect}, got #{row.icon.inspect}" do
+            row.icon == expected
           end
         when "slot_bbox"
           # `row N slot_bbox x y w h` -- where the expansion marker was

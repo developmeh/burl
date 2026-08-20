@@ -373,6 +373,47 @@ module Burl
       @merkle.touch!(id)
     end
 
+    # Sets — or clears, with `nil` — the note's icon (ADR-0023 §4, ticket
+    # #123). **The writer `notes.icon` has never had.**
+    #
+    # The column is as old as the schema and has had a reader on `Note`,
+    # a comparison in `Burl::Merkle::Diff` and a place in
+    # `notes_set_updated_at`'s column list since ticket #60 put it inside
+    # the content hash. Nothing anywhere could change it, so none of that
+    # machinery had ever fired. This method is what starts it firing, and
+    # the consequence is worth stating here rather than leaving to be
+    # discovered from a sync log: **`@merkle.touch!` is not optional and
+    # not a copy-paste.** An icon is inside `Merkle.serialize_note`'s
+    # field list, so a note that changed icon hashes differently,
+    # `merkle_diff` reports it as `Modified` naming `icon`, and a peer
+    # receives it as a change. That is correct — two notebooks that look
+    # different must not compare equal — and it is precisely the
+    # conclusion "it is only chrome" would talk somebody out of.
+    #
+    # No validation of the value, on the same single-authority rule
+    # `set_format` states for its own: what an icon *means* belongs to
+    # the renderer (`Burl::UI::Icon`, which is where the `marker:`/
+    # `shader:` namespace is defined and where an unknown one falls back
+    # to the text marker), exactly as `rich_spans`' shape belongs to
+    # `ui/src/burl_ui/rich_text.cr`. `backend/` stores the string. The
+    # difference from `format` is only that there is no CHECK to defer to
+    # either — deliberately, since schema.sql argues at length that
+    # `notes.icon` must accept values this build has never heard of so a
+    # `.burl` written by a newer burl still opens.
+    #
+    # `String?` rather than `String`, because "no icon" is a real and
+    # reachable state (it is what every note in existence has today) and
+    # it has to be spellable *back to* from the picker. NULL and the
+    # empty string are not the same value to SQLite and would not be the
+    # same bytes to the hash, so the caller's `nil` lands as NULL —
+    # leaving the column exactly as an untouched note's, which is what
+    # makes "set an icon, then clear it" restore the note's original
+    # hash rather than merely something equivalent-looking.
+    def set_icon(id : Int64, icon : String?) : Nil
+      @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      @merkle.touch!(id)
+    end
+
     # Replaces a `"richtext"` note's styling runs. Mirrors `set_body`
     # exactly, including having no validation of its own: `json` is
     # `ui/src/burl_ui/rich_text.cr`'s serialisation and that module is the

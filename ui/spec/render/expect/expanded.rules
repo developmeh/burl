@@ -41,3 +41,25 @@ row 0 slot_bbox 10 10 14 18
 row 1 slot_bbox 19 32 9 18
 row 2 slot_bbox 19 54 13 18
 row 3 slot_bbox 28 76 9 18
+
+# What each note wears in `notes.icon` (ADR-0023 §4, ticket #123) -- the
+# column that had a reader, a hash contract and no writer anywhere until
+# the icon picker shipped one.
+#
+# `none` on every row, which is the assertion worth having rather than a
+# formality: it is the whole reason the 111 goldens did not move. The
+# fixtures carry no icons and no shaders, the default marker is still
+# spelled exactly the way it was, and this says so in the manifest
+# instead of leaving it to be inferred from a pixel diff that found
+# nothing.
+#
+# Paired with the `slot_bbox` block above on purpose. Those lines are
+# where an icon *would* paint; these are what the note actually carries;
+# and the two being independent is the scope line between #123, which
+# writes the column, and #122, which will paint from it.
+row 0 icon none
+row 1 icon none
+row 2 icon none
+row 3 icon none
+row 4 icon none
+row 5 icon none

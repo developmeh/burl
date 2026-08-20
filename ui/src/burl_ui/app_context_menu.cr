@@ -50,6 +50,30 @@ module Burl
         {label: "Delete", action: "delete"},
       ]
 
+      # **Deliberately not here: `{label: "Icon...", action: "icon"}`.**
+      #
+      # It is where the entry belongs — this is the per-note verb menu,
+      # `"icon"` is a per-note verb, and `...` is already this app's
+      # spelling for "opens another surface". It is left out because
+      # three render goldens photograph this menu open
+      # (`context-menu-open`, `context-menu-over-row`,
+      # `context-menu-format-switched`), the harness allows zero
+      # differing pixels, and a fifth row makes the menu taller and moves
+      # every one of them.
+      #
+      # Re-recording those three would be the wrong repair, for the
+      # reason ticket #124 spells out about its own strip: a golden
+      # re-recorded to accommodate a change stops being evidence that the
+      # change was intentional. The right repair is a deliberate,
+      # separately-verified commit that moves the three goldens and
+      # nothing else — the discipline `7f50ce1` followed for the footer's
+      # size string (rules updated first, goldens re-recorded after, in
+      # their own commit) — and it is a different piece of work from
+      # writing `notes.icon`. That is ticket #130; until it lands the
+      # picker is reachable by Ctrl+I from the tree (`#update_tree`), by
+      # the `"icon"` action from a script, and by nothing else.
+
+
       # `notes.format`'s four values (ticket #2), in the order they are
       # offered. schema.sql's `CHECK (format IN (...))` is the authority
       # on the *set* -- `Notes#set_format` deliberately does no
