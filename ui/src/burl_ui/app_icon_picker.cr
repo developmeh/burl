@@ -295,14 +295,72 @@ module Burl
         close_icon_picker!
         return unless entry && id
         return unless note = @notes.find(id)
-        # Step 1. `String?` on both sides, so "already has no icon"
-        # compares equal too.
-        return if note.icon == entry.value
 
-        flush_body! if id == @body_note_id && @body_autosaver.dirty?
-        @notes.set_icon(id, entry.value)
-        @tree.replace_items(@notes.all)
+        # Step 0, and new with #133: a library row copies burl's own
+        # GLSL into this file before any note can wear it, because
+        # ADR-0023 §1 gives a shader exactly one home and it is the
+        # `.burl`. Nothing else in the list writes to a second table.
+        #
+        # A failed install abandons the whole accept rather than
+        # continuing to the icon. Writing `shader:diamond` over a file
+        # that does not have a diamond is the picker's own
+        # `Kind::Unresolved` state, which is a thing to describe honestly
+        # when it happens and not a thing to put somebody in on purpose.
+        installed = false
+        if source = entry.install
+          return unless install_shader!(entry.value, source)
+          installed = true
+        end
+
+        # Step 1. `String?` on both sides, so "already has no icon"
+        # compares equal too. No longer an early `return`, because the
+        # install above may have been the only thing this accept had to
+        # do: a note already wearing `shader:diamond` in a file that had
+        # lost the diamond is exactly that row.
+        moved = note.icon != entry.value
+        if moved
+          flush_body! if id == @body_note_id && @body_autosaver.dirty?
+          @notes.set_icon(id, entry.value)
+          @tree.replace_items(@notes.all)
+        end
+        return unless installed || moved
         @tail_autosaver.edited
+        return unless installed
+        # There is new executable content in this file, so #124's digest
+        # has moved and the yes it was recorded against has expired: the
+        # offer strip comes back and asks about the code the user just
+        # added. That is the trust model working rather than a wrinkle
+        # in it.
+        #
+        # Done here rather than left to `#detect_external_change!`,
+        # which is ticket #129's near end: `PRAGMA data_version` is
+        # deliberately unchanged for commits made on the connection that
+        # made them, so our own write is the one write that loop is not
+        # guaranteed to see. Without this line the shader the user just
+        # installed stays invisible until the file is closed and
+        # reopened, which is the exact bug #129 is about.
+        refresh_shader_trust_if_changed!
+      end
+
+      # Copies burl's own GLSL into the open file under the name `value`
+      # spells, answering whether it landed (ticket #133).
+      #
+      # `Shaders#create` raises on the primary key if the name is taken,
+      # which `IconPicker.build` has already made unreachable — a
+      # library row is offered only where the file has nothing under that
+      # name. It is rescued anyway, and not out of habit: ADR-0015 is
+      # explicitly about `burl-mcp` and this app writing the same file,
+      # so between the open of this picker and this click an assistant
+      # may have created that very shader. Taking the process down over
+      # a lost race for an icon would cost somebody their unsaved notes.
+      private def install_shader!(value : String?, source : String) : Bool
+        return false unless name = Icon.shader_name(value)
+        Burl::Shaders.new(@db.db).create(name, source)
+        true
+      rescue ex : Exception
+        STDERR.puts "burl: could not install a shader into #{@db.path} (#{ex.message}); " \
+                    "the note keeps the icon it had"
+        false
       end
 
       # Arrow-key movement, through the same clamp every other list in

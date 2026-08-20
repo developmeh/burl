@@ -26,11 +26,18 @@ module Burl
     # ADR-0023 §1 is emphatic that the `.burl` is a shader's only home,
     # and this does not weaken that: what is here is the *text*, which
     # has to be copied into a file's `shaders` table before any note can
-    # wear it. Nothing in burl installs it, because nothing in burl can
-    # write that table yet — see the ticket. Until then a `.burl` gets
-    # this diamond the way it gets any other shader, which today means
-    # `Burl::Shaders#create` from Crystal or an `INSERT` at the
-    # `sqlite3` shell against a file burl does not have open.
+    # wear it. **The icon picker is what copies it** (ticket #133): a
+    # `LIBRARY` row is offered beside the file's own shaders, and
+    # picking one `INSERT`s these bytes into the open `.burl` before it
+    # writes the `notes.icon` that names them. So they land in the file,
+    # travel with it and hash into it, exactly as a shader an assistant
+    # wrote through `burl-mcp` does, and nothing burl renders is ever
+    # anything but a row of the open file.
+    #
+    # That was not true until #133. `Burl::Shaders#create` had two
+    # callers and both were specs, so wearing this diamond meant an
+    # `INSERT` at the `sqlite3` shell against a file burl did not have
+    # open — which is what #122's own live verification had to do.
     #
     # Raylib-free on purpose (the `icon.cr`/`icon_picker.cr` precedent):
     # this is a string, and `icon_shader_spec.cr` asserts the contract
@@ -215,6 +222,34 @@ module Burl
           finalColor = vec4(col, cov);
       }
       GLSL
+
+      # One shader burl ships, ready to be copied into a `.burl`.
+      #
+      # `name` is what it is installed *as* — the `shaders.name` primary
+      # key, and therefore the `shader:<name>` a `notes.icon` spells —
+      # while `label` is only ever drawn. Two fields rather than one
+      # because the picker lists the file's own shaders by their bare
+      # names, and a library row that read `diamond` in the same column
+      # would be indistinguishable from one already in the file.
+      record Library,
+        name : String,
+        label : String,
+        source : String
+
+      # **burl's built-in shader library** — what the icon picker offers
+      # to install, and the only path to wearing one of these for a user
+      # with no assistant (ticket #133).
+      #
+      # Deliberately not a set the app can grow at runtime and
+      # deliberately not searched by name: the picker offers a library
+      # row only where the open file has *no* shader under that name, so
+      # picking one can never overwrite somebody's own `diamond` with
+      # burl's. Editing a document to satisfy a menu is not a thing a
+      # picker gets to do, and it is the same restraint `Shaders#delete`
+      # shows in leaving a `notes.icon` naming what it just removed.
+      LIBRARY = [
+        Library.new(name: DIAMOND_NAME, label: "Diamond", source: DIAMOND),
+      ]
     end
   end
 end

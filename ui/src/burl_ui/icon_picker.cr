@@ -1,6 +1,7 @@
 require "burl-backend/burl"
 require "./shader_log"
 require "./icon"
+require "./icon_shaders"
 
 module Burl
   module UI
@@ -123,6 +124,18 @@ module Burl
         Builtin
         # A row of the `shaders` table.
         Shader
+        # A shader burl ships (`IconShaders::LIBRARY`) that this file
+        # does **not** carry -- so picking it copies the GLSL into the
+        # file first and then writes the icon (ticket #133).
+        #
+        # Its own kind rather than a `Shader` row with a source attached,
+        # because it is the one row in this list whose acceptance writes
+        # to a second table, changes the trust digest (#124) and makes
+        # burl ask the user whether to run the code it has just put
+        # there. `Kind` is what the drawing and the accepting agree on,
+        # and a row that quietly did all of that under `Shader` would be
+        # the kind of surprise a picker should not contain.
+        Library
         # The note's current icon, which resolves to nothing in this
         # file: a `shader:` naming a shader that was deleted or that
         # never travelled with the note (`shaders` is not in the Merkle
@@ -155,21 +168,47 @@ module Burl
         detail : String,
         # Is this what the note wears right now? Exactly one entry in a
         # list is ever true, by construction in `.build`.
-        current : Bool do
+        current : Bool,
+        # The GLSL to copy into the file before writing the icon, or
+        # `nil` for every row that installs nothing -- which is every
+        # row but a `Kind::Library` one (ticket #133).
+        #
+        # Carried on the entry rather than looked back up from the name
+        # at accept time, for the reason `value` is: the row *is* the
+        # decision, and a second lookup against a library that had moved
+        # underneath it would be a second definition of what this row
+        # does. Last in the record, and so the only field with a
+        # default, which is what keeps every existing construction of an
+        # `Entry` spelled the way it already was.
+        install : String? = nil do
         def default? : Bool
           kind.default?
         end
       end
 
+      # What a library row says about itself.
+      #
+      # An action rather than a state, unlike every other `detail` in
+      # this list ("did not compile", "not in this file"), because it is
+      # the only row whose acceptance writes something the user would
+      # want warned about: it copies GLSL into their document, which
+      # dirties the file, travels with it, and -- by design, #124 -- puts
+      # the trust strip back up asking whether to run the code they just
+      # added. "add to this file" is the whole of that in four words a
+      # person can act on. ASCII, like everything `Fonts.load` can draw.
+      LIBRARY_DETAIL = "add to this file"
+
       # The list, for a note whose icon is `icon`, against the shaders
       # `db` carries.
       #
       # Order: None, then the built-ins, then the shaders by name, then
-      # -- only when it exists -- the unresolved row for whatever the
-      # note actually wears. That last position is deliberate: it is the
-      # row nobody is choosing, it appears only in a broken state, and
-      # putting it first would push the eight ordinary choices down the
-      # list on exactly the files where the user most needs to find one.
+      # burl's own library for the names the file does not already have,
+      # then -- only when it exists -- the unresolved row for whatever
+      # the note actually wears. That last position is deliberate: it is
+      # the row nobody is choosing, it appears only in a broken state,
+      # and putting it first would push the eight ordinary choices down
+      # the list on exactly the files where the user most needs to find
+      # one.
       #
       # `Shaders#all` is `ORDER BY name`, the primary key's own order, so
       # the shader rows are stable across rebuilds of the file -- which
@@ -208,6 +247,37 @@ module Burl
             label: name, preview: nil,
             detail: (yield name).detail || "",
             current: current_shader == name)
+        end
+
+        # ...and then burl's own library, for the names this file does
+        # not already carry.
+        #
+        # After the file's shaders rather than among them, because these
+        # are the rows that are not in the document yet: what a `.burl`
+        # carries is the answer to "what icons does this notebook have",
+        # and a list that mixed the two would make the picker the place
+        # you find out what is in your file *and* an advert, in one
+        # column, with no way to tell which was which but a badge.
+        #
+        # **Skipped where the name is taken**, which is what makes
+        # accepting one an `INSERT` that cannot collide -- and, more to
+        # the point, what stops the picker offering to overwrite
+        # somebody's own `diamond` with burl's. A file that carries a
+        # shader under a library name has already answered this
+        # question.
+        IconShaders::LIBRARY.each do |shipped|
+          next if shaders.includes?(shipped.name)
+          entries << Entry.new(
+            kind: Kind::Library, value: Icon.shader_ref(shipped.name),
+            label: shipped.label, preview: nil,
+            detail: LIBRARY_DETAIL, install: shipped.source,
+            # Never. A library row is by definition one this file does
+            # not have, so a note cannot be wearing it -- and a note
+            # wearing `shader:diamond` in a file that lost the diamond
+            # gets the `Unresolved` row below *and* this one, which is
+            # exactly the pair of facts it needs: what it is wearing,
+            # and the thing that would put it back.
+            current: false)
         end
 
         # The note wears something, and nothing above claimed it.

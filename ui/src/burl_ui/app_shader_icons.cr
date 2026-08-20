@@ -24,7 +24,9 @@ module Burl
     # because it would.
     class App
       # Every shader *this* file carries, name => GLSL, refreshed by
-      # `#refresh_shader_trust!` on every database swap.
+      # `#refresh_shader_trust!` on every database swap — and, since
+      # ticket #129, whenever the open file's shader set moves under a
+      # live session.
       #
       # Held rather than queried per row per frame, which is the whole
       # reason it is an ivar: `#icon_shader` is on the draw path and a
@@ -100,6 +102,35 @@ module Burl
         @shader_cache.origin = @db.path
         return unless shader_icons_enabled?
         @shader_sources.each { |name, source| @shader_cache.entry(name, source) }
+      end
+
+      # Lets go of every compiled program `@shader_sources` no longer
+      # refers to (ticket #129).
+      #
+      # Called from `#adopt_shader_sources!`, the one place that map is
+      # replaced, so a single line covers both ways a program can be
+      # superseded: a database swap, where the file just closed would
+      # otherwise leave its programs resident for the rest of the run,
+      # and a shader rewritten under a live session, where *every*
+      # revision would. The cache keys on the source's content hash, so
+      # an edited shader is a new entry beside the old one rather than a
+      # replacement of it — which is right for the compile and is
+      # exactly why the old one needs saying goodbye to here.
+      #
+      # **The uniform table goes with them, wholesale rather than by
+      # id.** `@icon_uniforms` (`app_icon_paint.cr`) is keyed by GL
+      # program id, and GL is entitled to hand the next
+      # `glCreateProgram` the id it just freed — so a surviving entry
+      # could answer for a program that is gone, with locations that are
+      # merely plausible. That is the kind of wrong that paints a
+      # picture instead of raising. Rebuilding it is eight
+      # `glGetUniformLocation` per program, once, on a change the user
+      # just made.
+      protected def release_unreferenced_shaders! : Nil
+        live = Set(String).new
+        @shader_sources.each_value { |source| live << Burl::Shader.content_hash_of(source) }
+        return if @shader_cache.release_except(live).zero?
+        forget_icon_uniforms!
       end
 
       # Called from `ui.cr` immediately before `Raylib.close_window`.
