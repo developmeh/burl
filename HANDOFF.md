@@ -1,3 +1,140 @@
+# Handoff — 2026-08-20 (ADR-0023 ships whole; ADR-0024 is written and unbuilt)
+
+**`master` is at `4d419b5`, 37 commits ahead of `origin/master`, and
+`origin/master` is deliberately still `d024eb7` (1.6.0).** All of it is
+pushed to the branch **`adr-0023-shader-icons`**, which is exactly equal
+to local `master`. Keeping it off `master` was the human's explicit call.
+`nix flake check` is green on `4c11cce` (the last code commit); `4d419b5`
+on top of it is docs only.
+
+**Fourteen tickets landed: #120-#126, #128, #129, #130, #132, #133,
+#134.** ADR-0023 went from "nothing is built" to a working feature: a
+shader icon stored in the `.burl`, installable from the picker or by an
+assistant over MCP, gated behind per-file trust, drawn grouped by GL
+program, falling back to the text marker on every failure path.
+
+**Only #126 shows RESOLVED on the tracker, and that is not a bug.** See
+"the trailer gotcha" below.
+
+## What is true now that was not yesterday
+
+- **The marker is a slot with a rectangle** (#120), and the tree has a
+  **fixed-width gutter**: `[indent][chevron cell][icon cell][title]`,
+  both cells independent of the marker (#132, #134). That fixed a ~4px
+  title misalignment nobody had filed — a leaf's title used to start left
+  of its sibling parent's.
+- **Schema v7** carries a `shaders` table; **`notes.icon` finally has a
+  writer** (#123), spelled `shader:<name>` / `marker:<id>` / NULL.
+- **Trust is per file** (#124), keyed on
+  `(realpath, SHA-256 over the file's shader sources)`, revocable from
+  the settings panel (#128), and re-checked live when the shader set
+  changes (#129).
+- **`burl-mcp` has shader tools** (#133): `burl_shader_list`,
+  `burl_shader_set`, `burl_shader_delete`.
+- **A bench exists** (#125, `nix run .#shader-icon-bench`): a batch flush
+  costs 2-4 us CPU / 18-25 us frame time; per-row `BeginShaderMode`
+  interleaved costs +5.3% of a 60fps budget at 20 rows, +14.5% at 46,
+  +31.5% at 100. Grouping by program wins 2.1-2.4x.
+
+## ADR-0024 is written, proposed, and nothing is built
+
+`docs/adr/0024-decoration-binds-a-shader-to-a-named-region.md`. The ask
+was a UI to add shaders, clicking most elements to open it, theme import,
+and `burl-mcp` extracting a theme. Filed as **#140-#146**, and **#140 is
+the blocker everything else waits on**, the way #120 was for ADR-0023.
+
+The finding that shaped it: **the target-id namespace already exists.**
+`app_manifest.cr` emits named regions with rects at draw time (`tree`,
+`body`, `context`, `divider`, `footer`, `empty_state`, `file_browser`,
+`shader_offer`), populated from the same values the frame was drawn with
+and already asserted by the render rules across 111 scenarios. Decoration
+binds to those names. The granularity is coarse today; promoting the
+footer's zones and the buttons is additive and makes each assertable in
+the same edit.
+
+Two decisions in it are cheap now and expensive later, and are the reason
+it is a document rather than seven tickets:
+
+- **Trust needs an author** (#144). Every save from a shader editor moves
+  the digest, so under today's rule writing a shader revokes your own
+  trust and re-prompts you — which makes the editor unusable and pushes
+  people to switch the boundary off. Bytes from burl's own editor are
+  *authored* and update the digest in place; everything else stays
+  *received*. Provenance, not time.
+- **The compile log stops being optional** (#143), reversing ADR-0023 §2.
+  §2's "no compiler message" was right for installing a shader somebody
+  else had made work and is wrong when burl is the authoring tool.
+
+**#138 is promoted from nice-to-have to blocker**: no render scenario
+carries a shader at all, so the shader path has zero golden coverage and
+the live xdotool passes were the only check. Fine for a 17px icon nothing
+defaults to; not fine once shaders paint the chrome. It should land
+before #142.
+
+## The trailer gotcha, which is new and cost an investigation
+
+**Pushing to a non-default branch fires the sourcehut integration but
+skips merge commits.** Measured, 10 for 10: `Fixes:` on `2db44da` (one
+parent) closed #126; `Implements:` on nine *merge* commits closed
+nothing. The trailers parse correctly — checked with
+`git log -1 --format='%(trailers)'` before blaming the server, which is
+the check `CLAUDE.md` tells you to do first.
+
+`CLAUDE.md`'s advice to put the closing trailer on the merge commit still
+holds; it is conditional on the push reaching the **default branch**
+(`HANDOFF.md`'s own record of #65 and #68 closing on the v1.6.0 push is
+the other data point). **So the thirteen open tickets will close by
+themselves whenever this reaches `master`** — do not hand-close them, and
+do not read the open state as a malformed trailer.
+
+## Traps that cost real time in this wave
+
+- **Never re-record a golden to make a feature pass.** The 111 scenarios
+  moved exactly three times here, each deliberate and each *measured*:
+  3 for the context menu (#130), 7 for the settings panel (#128), 101 for
+  the gutter (#132/#134). Every time, `.rules` were updated **first** —
+  the harness silently skips a scenario whose rules already fail *while
+  still exiting 0*, so a golden recorded against failing rules proves
+  nothing and looks green. And every time the diff was bounded rather
+  than trusted: for the gutter, the rightmost changed pixel across all
+  101 was x=187 against a 380px tree pane.
+- **The gutter re-record is not a bit-exact translation and cannot be.**
+  The shift is not a whole number of pixels for every row, so titles
+  re-rasterise at a new sub-pixel phase and glyphs move by delta or
+  delta+1. A bit-exactness check fails on exactly the rows that are right.
+- **`crystal tool format` is poison here.** The host compiler is a
+  different version from whatever formatted this tree and rewrites ~200
+  unrelated lines. There is no format check in the flake, so nothing
+  would catch it.
+- **Always set all three env overrides** when running `burl-ui`:
+  `BURL_UI_SETTINGS`, `BURL_UI_SHADER_TRUST` **and
+  `BURL_UI_SHADER_LOG`**. An agent leaked a shader log into the real
+  `~/.local/state/burl/` by omitting the last. (#137 is the same gap in
+  `harness.sh`.)
+- **The user's display `:0` may be contended** — they are at the machine.
+  Spawn your own Xvfb for anything scripted. Four separate agents lost
+  rounds to: `import -window <id>` returning **stale pixels** for burl's
+  GL window (use `import -window root -crop`); `xdotool click`
+  press-releasing inside one raylib poll so the press is never seen (use
+  `mousedown`, sleep, `mouseup`); and `xdotool key --window` being
+  ignored by GLFW (use XTEST with the pointer inside the window).
+- **Do not run `sqlite3` against a `.burl` burl has open** — it silently
+  reverts the edits.
+- **When briefing a subagent, do not hand it a commit hash.** One was
+  fabricated in this wave and an agent lost time to it; `master` also
+  moved under two agents mid-task. Tell them to run
+  `git log --oneline -1` in the main checkout and rebase onto whatever it
+  actually reports.
+
+## Deliberately out of scope, so not ticketed
+
+- `origin/master` is untouched on purpose. Merging this wave to `master`
+  is the human's call and is the single action that closes the thirteen
+  tickets.
+- **#127 is decided but unbuilt, and that is correct**: ADR-0023 §6
+  answers all three of its questions, and the implementation cannot exist
+  until sync does. Left open deliberately.
+
 # Handoff — 2026-08-19 (the perf cluster lands: #65 and #68)
 
 **Both surviving perf branches are merged into `master` and neither is
