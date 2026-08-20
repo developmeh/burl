@@ -725,6 +725,66 @@
       apps.body-frame-bench.program =
         lib.getExe config.packages.burl-body-frame-bench;
 
+      # `nix run .#shader-icon-bench` — ticket #125 and ADR-0023's
+      # Consequences: what a per-row `BeginShaderMode` costs, measured
+      # before shader icons become anything's default.
+      #
+      # An app rather than a check, for the same reason as the bench
+      # above: a timing number is a measurement, not an assertion, and
+      # it does not belong in a gate that has to be green on a loaded
+      # builder. Unlike that one it **links raylib and needs a display**
+      # at run time — its whole subject is what the GL driver does when
+      # the bound program changes, and there is no honest way to measure
+      # that with no driver under it. Any X server will do
+      # (`DISPLAY=:99` against an `Xvfb` works), but llvmpipe's answer is
+      # llvmpipe's answer; the run prints the GL vendor and renderer at
+      # the top so the number is never read without knowing which one
+      # produced it.
+      #
+      # Vendored much more thinly than `packages.burl-ui`: this compiles
+      # `bench/` plus `burl_ui/fonts.cr` and `burl_ui/settings.cr`, which
+      # between them need raylib-cr and nothing else — no backend, no
+      # sqlite, no cmark, no hunspell. Listing them anyway would suggest
+      # the benchmark touches storage, and it deliberately does not.
+      packages.burl-shader-icon-bench = pkgs.stdenv.mkDerivation {
+        pname = "burl-shader-icon-bench";
+        version = burlVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ]
+          ++ lib.optionals isLinux [ pkgs.makeWrapper ];
+        buildInputs = [ pkgs.raylib ];
+        # `raygui` is pulled in because `Fonts.load` hands the loaded
+        # face to raygui's separate global font, and the bench goes
+        # through `Fonts.load` rather than around it — loading the font
+        # a second way here would be a second thing that could disagree
+        # with what the app draws.
+        LIBRARY_PATH = "${raygui-lib}/lib";
+        buildPhase = ''
+          export HOME=$TMPDIR
+          mkdir -p lib/raylib-cr
+          cp -r ${raylib-cr-src}/. lib/raylib-cr/
+          # Read by the `{{ env(...) }}` macros in burl_ui/fonts.cr
+          # *during* this compile, exactly as in packages.burl-ui. The
+          # bench's control arm is the text marker the tree draws today,
+          # so it has to be drawn with the app's real face and not
+          # raylib's built-in bitmap one, or the thing the shader is
+          # being compared against is not the thing it would replace.
+          export BURL_UI_FONT_PATH=${uiFontPath}
+          export BURL_UI_FONT_BOLD_PATH=${uiBoldFontPath}
+          crystal build bench/shader_icon_bench.cr -o shader-icon-bench --release
+        '';
+        installPhase = ''
+          mkdir -p $out/bin
+          cp shader-icon-bench $out/bin/
+        '' + lib.optionalString isLinux ''
+          wrapProgram $out/bin/shader-icon-bench \
+            --prefix LD_LIBRARY_PATH : "${glLibPath}"
+        '';
+        meta.mainProgram = "shader-icon-bench";
+      };
+      apps.shader-icon-bench.program =
+        lib.getExe config.packages.burl-shader-icon-bench;
+
       # `nix run .#verify-render` — the whole scenario harness, run on
       # this machine rather than in the build sandbox. The burl-ui-render
       # check below runs the identical harness hermetically, but only on
