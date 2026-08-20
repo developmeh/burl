@@ -129,28 +129,23 @@ module Burl
       # `[x]` the user was looking at came from *this* note's column.
       @icon_picker_note_id : Int64? = nil
 
-      # --- the seam #121 wires up ---------------------------------------
+      # --- where the picker meets #121's compile cache -------------------
 
-      # **The one method #121 replaces.** A shader's compile state, by
-      # name, for the picker to show beside it (ADR-0023 §2).
+      # A shader's compile state, by name, for the picker to show beside
+      # it (ADR-0023 §2).
       #
       # It is a method on `App` rather than a parameter threaded through
       # `IconPicker.build`'s caller because the answer is per-process
       # state — one compiled program per distinct source, keyed by
       # content hash, for the life of the run — and `App` is what owns
-      # per-process rendering state. #121 replaces the body with a lookup
-      # into that cache; nothing else in this file changes, and the
-      # display below is already written against all four values.
+      # per-process rendering state.
       #
-      # **`Unknown` unless the test hook says otherwise, and that is the
-      # honest answer today**, not a placeholder standing in for one.
-      # Nothing on this branch compiles a shader at all: `LoadShaderFromMemory`
-      # is not called anywhere in `ui/src`, deliberately, because #121 is
-      # being built in parallel with this and two compile caches would be
-      # one too many. A shader whose state nothing has asked about has no
-      # state, and `Status::Unknown` draws no badge — so an unwired seam
-      # looks like a list of shaders with nothing to report, which is
-      # exactly what it is.
+      # **The two nils below are different and the order matters.**
+      # `#icon_shader_failure` answers nil for *both* "compiled fine" and
+      # "nothing ever tried", so it cannot separate them on its own; the
+      # presence of a compiled program is what does. Get this backwards
+      # and an untrusted file — which compiles nothing at all, by #124's
+      # design — reports every shader as freshly verified.
       #
       # `shader_icons_enabled?` is deliberately *not* consulted here.
       # Whether a file's shaders may run is #124's question and belongs
@@ -158,7 +153,28 @@ module Burl
       # one, and folding them together would make an untrusted file's
       # every shader indistinguishable from a broken one.
       def shader_status(name : String) : IconPicker::Status
-        ICON_PICKER_STATUS_OVERRIDE[name]? || IconPicker::Status::Unknown
+        if override = ICON_PICKER_STATUS_OVERRIDE[name]?
+          return override
+        end
+        # The override wins, because it is how the failure badges stay
+        # reachable on a machine whose driver compiles everything this
+        # file contains -- see `ICON_PICKER_STATUS_OVERRIDE` above.
+        #
+        # Below it, the two halves of #121's answer. `icon_shader_failure`
+        # returns nil for both "compiled fine" and "nothing ever tried",
+        # which are the two states this surface must not confuse: a
+        # shader in an untrusted file has not failed, it has not been
+        # attempted, and a badge saying otherwise would accuse the author
+        # of a bug that is really a permission. So the presence of a
+        # *program* is what separates them, and `Unknown` remains the
+        # answer for anything that was never compiled.
+        if failure = icon_shader_failure(name)
+          IconPicker::Status.for_failure(failure)
+        elsif icon_shader(name)
+          IconPicker::Status::Ok
+        else
+          IconPicker::Status::Unknown
+        end
       end
 
       # A test hook for the failure display, on the exact precedent

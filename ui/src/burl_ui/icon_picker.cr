@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./shader_log"
 require "./icon"
 
 module Burl
@@ -27,12 +28,13 @@ module Burl
     # (raylib substitutes its own default program id) and the icon then
     # paints a default quad with no error state at all.
     #
-    # **`Status` below is that seam, and `App#shader_status(name)` is the
-    # method #121 fills in.** Nothing here compiles anything, nothing here
-    # calls `LoadShaderFromMemory`, and this module never asks a database
-    # for a shader's *source* -- it takes a status from its caller. #121
-    # owns `shader_inventory.cr` and the compile cache; this owns the
-    # display, and the two meet at one enum.
+    # **`Status` below is that seam, and `App#shader_status(name)` is
+    # where it meets #121's compile cache** -- wired once both tickets had
+    # landed. Nothing here compiles anything, nothing here calls
+    # `LoadShaderFromMemory`, and this module never asks a database for a
+    # shader's *source*: it takes a status from its caller. #121 owns
+    # `shader_inventory.cr` and the cache; this owns the display, and the
+    # two meet at one enum.
     module IconPicker
       # A shader's compile state, as far as this list is concerned.
       #
@@ -43,9 +45,11 @@ module Burl
       # untrusted file's every shader look freshly verified.
       enum Status
         # Nothing has tried to compile this yet, or shader icons are off
-        # for this file so nothing ever will. **The only value this
-        # ticket can produce**, since #121 owns compilation -- see
-        # `App#shader_status`.
+        # for this file so nothing ever will. **Not the same as a
+        # failure**, which is the distinction `App#shader_status` exists
+        # to preserve: an untrusted file's shaders have not broken, they
+        # have not been attempted, and a badge saying otherwise would
+        # accuse the author of a bug that is really a permission.
         Unknown
         # Compiled and linked, and it is really this shader's program
         # rather than raylib's default (ADR-0023 §2's two-part gate).
@@ -57,6 +61,26 @@ module Burl
         # vertex shader does not emit, and the case a naive
         # `IsShaderValid` check silently passes.
         LinkFailed
+
+        # #121's `ShaderFailure` in this enum's vocabulary.
+        #
+        # Here rather than beside its one caller in `app_icon_picker.cr`
+        # so that it is reachable without a GL context: every other path
+        # into `App#shader_status` needs a window, and a two-line
+        # translation between two enums is exactly the kind of thing that
+        # stays silently wrong in the arm no spec can run. `shader_log.cr`
+        # is raylib-free for the same reason this file is.
+        #
+        # Takes a `ShaderFailure` and not a `ShaderFailure?`, because nil
+        # is genuinely ambiguous at the call site -- it is both "compiled
+        # fine" and "nothing ever tried" -- and resolving that needs the
+        # cache, not this mapping.
+        def self.for_failure(failure : ShaderFailure) : Status
+          case failure
+          in ShaderFailure::Compile then CompileFailed
+          in ShaderFailure::Link    then LinkFailed
+          end
+        end
 
         # The `detail` text a failing shader's row carries, or `nil` for
         # a row with nothing to report.

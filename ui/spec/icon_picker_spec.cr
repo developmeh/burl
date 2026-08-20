@@ -165,3 +165,23 @@ describe Burl::UI::IconPicker do
     end
   end
 end
+
+# The seam #123 left for #121, wired once both had landed. A class
+# method precisely so this arm is reachable without a GL context: every
+# other path into `App#shader_status` needs a window, which is how a
+# two-line translation stays silently wrong in the arm nobody can run.
+describe "Burl::UI::IconPicker::Status.for_failure" do
+  it "maps a compile failure to the badge that names it" do
+    Burl::UI::IconPicker::Status.for_failure(Burl::UI::ShaderFailure::Compile)
+      .should eq(Burl::UI::IconPicker::Status::CompileFailed)
+  end
+
+  it "maps a link failure to its own badge, not to the compile one" do
+    # The distinction is the whole reason #121 classifies rather than
+    # reporting a bare failure: `Link` names the mistake an author is
+    # most likely to have made against a vertex stage they do not
+    # control, and collapsing the two would throw that away.
+    Burl::UI::IconPicker::Status.for_failure(Burl::UI::ShaderFailure::Link)
+      .should eq(Burl::UI::IconPicker::Status::LinkFailed)
+  end
+end
