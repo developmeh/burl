@@ -342,7 +342,7 @@ module Burl
             ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
             font_size = @settings.font_size
             slot_x = TEXT_X.to_f32 + pen_advance(indent, font_size)
-            title_x = TEXT_X.to_f32 + pen_advance(indent + marker, font_size)
+            title_x = title_pen_x(row, font_size)
             # Rounded to the pixel grid once, from the same two floats
             # the glyphs were drawn at, so the slot's right edge is the
             # title's left edge by construction rather than by a second
@@ -407,6 +407,31 @@ module Burl
         if (target = @drag_target) && @drag_item_id
           draw_drag_target(target, scroll_offset)
         end
+      end
+
+      # Where a row's title starts, which is also where its marker slot
+      # ends: `TEXT_X` plus the pen walk over the indent and the marker.
+      #
+      # **Shared with `#handle_tree_click` on purpose, and that sharing is
+      # a bug fix rather than tidiness** (ticket #126). The hit test used
+      # to compute its own `(row.depth + 1) * 2 * 8` on an "~8px/char"
+      # assumption, against a real indent of ~9px. At depth 0 that made
+      # the live region `px < 16` while the marker drew at x 10-24 — so
+      # clicking the chevron did not toggle it and clicking the empty
+      # padding at x 2 did. Nothing noticed for as long as the marker was
+      # two characters of grey text; painting an icon into the slot
+      # (#122) made it obvious immediately, because a spinning diamond
+      # invites the click that a `>` does not.
+      #
+      # Two things follow from deriving it here instead. The region now
+      # ends exactly where the title begins, so every pixel of the slot is
+      # live whatever the depth or the font size. And there is one
+      # expression rather than two, so the next change to the indent
+      # cannot move the picture without moving the hit region with it.
+      private def title_pen_x(row, font_size : Int32) : Float32
+        indent = "  " * row.depth
+        marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
+        TEXT_X.to_f32 + pen_advance(indent + marker, font_size)
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared
