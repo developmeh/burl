@@ -277,6 +277,65 @@ them. Trust is per file and explicit. This is deliberately stricter than
 "warn once", because the failure mode takes out the whole session and the
 user cannot inspect GLSL to make an informed choice anyway.
 
+### 6. What syncs, when sync exists — a shader is a shared resource, not part of a note
+
+No user can reach this today; sync is not shipped. It is decided here
+because the *shape* was fixed the moment #121 chose how to store a
+shader, and a decision already made implicitly is better made out loud
+(ticket #127).
+
+**A note's hash must not depend on its shader's bytes.** `notes.icon` is
+already inside the note hash — it is in `notes_au`'s column list and
+`MerkleDiff` compares it — so two notebooks whose notes differ only by
+icon compare as different, which §4 says is correct. Going one step
+further and folding the *shader source* into the hash of every note
+wearing it would mean retyping one line of GLSL rewrites fifty notes,
+which surfaces on the next sync as fifty edits nobody made. That is the
+same failure `#121` rejected a foreign key to avoid, and it is why a
+shader is a **shared resource** the way a font is, not a part of a note's
+content. The note references a name; the name is what travels in the
+note.
+
+So shaders travel as their own exchange rather than inside the note
+objects, and `burl-shader-v1` is a natural object tag when someone builds
+it: a shader is already content-addressed (`Shader#content_hash`, derived
+rather than stored — see #121 for why), which is exactly the property the
+object store wants.
+
+**Shaders are easier to sync than attachments, and that is not obvious.**
+`Merkle`'s own comment explains why attachments stayed out of the tree and
+why ticket #60 is still open for them: `sqlar` is keyed on the local
+rowid, so what identifies an attachment across devices is genuinely
+unsettled. **A shader has no such problem** — #121 made `name` the primary
+key precisely so that `notes.icon` would carry "something meaningful to
+`sqlite3` and to any file it is copied into". The identity is already
+portable. Whoever ships #60 should not assume shaders inherit its
+blocker; they do not.
+
+**A received shader is untrusted, and nothing new has to be built to make
+that true.** A shader arriving from a peer is executable content from
+someone else, which is precisely what §5 exists for — and the trust model
+#124 landed already answers it *automatically*, because trust is keyed on
+`(realpath, SHA-256 over the file's shader sources)`. New sources mean a
+digest that is not the one that was agreed to, so `#trusted?` answers no
+and the offer strip returns. #129 made that fire under a live session
+rather than only at open. **Sync therefore needs no trust machinery of its
+own**, and adding any would be a second answer to a question already
+answered. The one thing to preserve: whatever applies a sync must go
+through the same `#adopt_shader_sources!` path an external write does, or
+it will bypass the mechanism that makes this true.
+
+**An unresolved icon stays a text marker in the tree, and says so in the
+picker.** A note whose `shader:` names something this file does not carry
+— a deleted shader, or one that never travelled — draws the default
+marker, which is the same fallback §2 lands compile failure and untrusted
+files on, and it is right: a row is not the place to report a missing
+resource, and a broken-icon glyph on every affected row is noise in the
+one column the user reads most. The picker is the place, and #123 already
+does it, listing the orphan as `shader:gone — not in this file` rather
+than putting the checkmark on "None" and quietly lying about what the
+column holds.
+
 ## Consequences
 
 **A per-row shader is a state change per row.** `BeginShaderMode` per
