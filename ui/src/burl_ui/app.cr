@@ -780,6 +780,11 @@ module Burl
         @tail_autosaver.saved
         @drawn_rows.clear
         @body_lines = 0
+        # The `open` ramps are keyed by note id, and an id in the file
+        # being closed names something else (or nothing) in the one being
+        # opened -- the same stale-index rule the two scrollbars and the
+        # find results above follow. See `app_icon_paint.cr`.
+        clear_icon_state!
         # Backlinks and attachments both name rows of the file just
         # closed, and the ids in it mean something else (or nothing) in
         # the one being opened. `#update` recomputes all four on the next

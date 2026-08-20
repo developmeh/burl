@@ -530,6 +530,19 @@ module Burl
                     # would make `row 0 icon` unassertable for exactly
                     # the state 111 scenarios are in.
                     j.field "icon", r.icon || ""
+                    # And what the frame actually put in the slot
+                    # (ADR-0023 §3, ticket #122). Emitted unconditionally
+                    # for the same reason `icon` is: `"marker"` is the
+                    # answer for every row of every fixture here, and an
+                    # answer that common is exactly the one a rule needs
+                    # to be able to assert.
+                    #
+                    # This is the assertion that holds the trust boundary
+                    # without photographing a GPU: a row whose `icon`
+                    # names a shader and whose `slot_paint` is `"marker"`
+                    # is a row burl declined to run GLSL for, which is
+                    # the whole of ADR-0023 §5 stated in two fields.
+                    j.field "slot_paint", r.slot_paint
                   end
                 end
               end

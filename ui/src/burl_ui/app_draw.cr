@@ -1,6 +1,7 @@
 require "./app"
 require "./app_shader_offer"
 require "./app_icon_picker"
+require "./app_icon_paint"
 
 module Burl
   module UI
@@ -78,6 +79,20 @@ module Burl
         # claim about the origin; `nil` is the truth, and `rules.cr`
         # fails a `slot_bbox` expectation on it by name.
         slot : Slot?,
+        # What went into that rectangle (ADR-0023 §3, ticket #122):
+        # `"marker"` for the chevron the tree has always spelled,
+        # `"glyph"` for a built-in, `"shader"` for a quad, `"none"` for
+        # a row that has no slot.
+        #
+        # The pair with `icon` below is the whole test story for
+        # painting, and neither half implies the other: `icon` is what
+        # the note *wears*, and this is what the frame *did with it*.
+        # They disagree in exactly the cases worth asserting -- an
+        # untrusted file, a shader this file has lost, a `marker:` id
+        # this build does not ship, GLSL that would not compile -- all of
+        # which wear an icon and paint the chevron. A rule can hold that
+        # boundary without a golden having to photograph a GPU.
+        slot_paint : String,
         # The note's `notes.icon`, exactly as stored (ADR-0023 §4,
         # ticket #123). Nil for the default, which is every note in
         # every render fixture and every note in existence before this
@@ -89,14 +104,15 @@ module Burl
         # `ui.cr` calls `#write_manifest` after `Raylib.close_window`
         # against state a later edit could already have moved.
         #
-        # It is deliberately *not* `marker`, and the difference is the
-        # whole scope line between this ticket and #122: `marker` is
-        # what the slot painted, which is still the chevron for every
-        # row, and this is what the note wears. They will still be
-        # different things after #122 paints -- a shader icon paints a
-        # quad and has no marker string at all -- so reporting both is
-        # what lets a rule say "this note carries the diamond" without
-        # asserting anything about what a GPU made of it.
+        # It is deliberately *not* `marker`: `marker` is the chevron
+        # this row *spells* -- which is what decides where the title
+        # starts, icon or no icon -- and this is what the note wears.
+        # Since #122 the slot only actually paints that chevron when
+        # `slot_paint` above says `"marker"`, so all three fields are
+        # needed and none is derivable from the others: a rule can say
+        # "this note carries the diamond" and "the frame drew a quad for
+        # it" separately, without a golden having to assert anything
+        # about what a GPU made of it.
         icon : String?
 
       # Draws the tree pane, the divider, and -- whenever a note is
@@ -305,6 +321,13 @@ module Burl
           # differing pixels. `Fonts.pen_advance` exists for that reason
           # alone and its comment has the full argument.
           slot = nil
+          # What the slot actually painted (ADR-0023 §3, ticket #122):
+          # the chevron, a built-in glyph, or a shader's quad. `"none"`
+          # for a row that has no slot at all, which is the rename field
+          # replacing the whole band -- the same three-way distinction
+          # `slot` itself makes by being nilable, said in the vocabulary
+          # a rule can assert.
+          slot_paint = "none"
           if renaming
             # The rename text box replaces the whole row, marker
             # included, exactly as it did before the split -- so the slot
@@ -320,15 +343,24 @@ module Burl
             font_size = @settings.font_size
             slot_x = TEXT_X.to_f32 + pen_advance(indent, font_size)
             title_x = TEXT_X.to_f32 + pen_advance(indent + marker, font_size)
-            draw_text_at(marker, slot_x, y, font_size, ink)
-            draw_text_at(row.item.title, title_x, y, font_size, ink)
             # Rounded to the pixel grid once, from the same two floats
             # the glyphs were drawn at, so the slot's right edge is the
             # title's left edge by construction rather than by a second
             # width calculation that could disagree with it.
+            #
+            # Built *before* the slot is painted, because #122's icons
+            # paint into it: an icon's quad is this rectangle, and an
+            # icon's `resolution` uniform is this rectangle's size.
             slot = Slot.new(
               x: slot_x.round.to_i, y: y,
               w: title_x.round.to_i - slot_x.round.to_i, h: font_size)
+            # The marker, a built-in glyph, or a queued shader quad --
+            # `app_icon_paint.cr` decides, and for the default icon that
+            # every note has today it is the same `draw_text_at(marker,
+            # ...)` this line used to be, called from one level down.
+            slot_paint = paint_slot(row, slot, slot_x, y, font_size, ink,
+              marker, i == selected && !dragging_this_row)
+            draw_text_at(row.item.title, title_x, y, font_size, ink)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -361,8 +393,16 @@ module Burl
             text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
-            slot: slot, icon: row.item.icon)
+            slot: slot, slot_paint: slot_paint, icon: row.item.icon)
         end
+
+        # Every shader icon this frame queued, in one pass grouped by
+        # program (ADR-0023 §3, ticket #122). Here rather than inside the
+        # loop for two reasons that happen to agree: #125 measured the
+        # interleaved ordering at +14.5% of a 60fps budget at 46 rows,
+        # and a quad drawn after every band and title lands *over* the
+        # selection highlight, which is where an icon belongs.
+        draw_queued_icons
 
         if (target = @drag_target) && @drag_item_id
           draw_drag_target(target, scroll_offset)
