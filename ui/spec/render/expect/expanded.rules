@@ -15,32 +15,38 @@ row 4 depth 2
 row 5 title Second root note
 row 5 depth 0
 
-# The marker's rectangle, beside the marker strings above (ADR-0023 §4,
-# ticket #120). The rows were already drawn as `[slot][title]` before
-# these lines existed -- what they add is the half a golden cannot make:
-# a pixel diff sees that a chevron is present and has no way to say
-# which rectangle belongs to it.
+# The icon cell's rectangle, beside the marker strings above (ADR-0023
+# §4, tickets #120, #132 and #134). The rows were already drawn as
+# `[slot][title]` before these lines existed -- what they add is the half
+# a golden cannot make: a pixel diff sees that a chevron is present and
+# has no way to say which rectangle belongs to it.
 #
-# This scenario has every shape of slot in one frame, which is why the
-# assertions are here rather than spread thinner:
+# This scenario has every shape of row in one frame, which is why the
+# assertions are here rather than spread thinner -- and since the gutter
+# it is the *shapes* that vary while the rectangle does not:
 #
-#   - row 0 is a depth-0 parent, so its slot starts at TEXT_X itself and
-#     is as wide as `v ` draws;
-#   - row 2 is the same marker one level in -- same width give or take
-#     the pixel grid, shifted right by one indent;
+#   - row 0 is a depth-0 parent, so its cell starts at TEXT_X plus the
+#     chevron cell and nothing else;
+#   - row 2 is the same marker one level in -- shifted right by exactly
+#     one indent, and by nothing else;
 #   - rows 1 and 3 have no children, so their marker is two spaces: an
-#     empty slot that still has a rectangle, which is exactly what an
-#     icon would need in order to appear on a leaf later.
+#     empty chevron cell, and an icon cell that is the same size as
+#     everyone else's, which is what #134 asked for.
 #
-# Every one of these numbers was read off a real manifest. They are the
-# rounded ends of the same two floats the glyphs were drawn at (see
-# `App#draw_tree_column`), so computing them by hand from a nominal
-# advance width gets them wrong by a pixel -- as the difference between
-# row 0's 14 and row 2's 13 shows.
-row 0 slot_bbox 10 10 14 18
-row 1 slot_bbox 19 32 9 18
-row 2 slot_bbox 19 54 13 18
-row 3 slot_bbox 28 76 9 18
+# Read as a column, the `w` is 18 four times and the `x` takes exactly
+# two values, 27 at depth 0 and 36 at depth 1 -- where before the gutter
+# it took four widths (14, 9, 13, 9) and four x's. That collapse *is* the
+# fix: nothing in this rectangle depends any more on which marker the row
+# spells.
+#
+# Every one of these numbers was read off a real manifest. The indent is
+# still a proportional-font string, so its width is not a round number
+# and doubling one level's does not reproduce two -- 27, 36, 45 are 9
+# apart here only because that is what two spaces happen to measure.
+row 0 slot_bbox 27 10 18 18
+row 1 slot_bbox 36 32 18 18
+row 2 slot_bbox 36 54 18 18
+row 3 slot_bbox 45 76 18 18
 
 # What each note wears in `notes.icon` (ADR-0023 §4, ticket #123) -- the
 # column that had a reader, a hash contract and no writer anywhere until

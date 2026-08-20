@@ -2284,13 +2284,14 @@ module Burl
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
-        # Everything left of the title toggles: the indent and the marker
-        # slot. Derived from the same pen walk that *draws* the row rather
-        # than from an "~8px/char" estimate of it -- see `#title_pen_x`
-        # for what the estimate cost (ticket #126: at depth 0 the live
-        # region stopped at 16px while the marker drew out to 24, so
-        # clicking the chevron did nothing and clicking the padding at 2
-        # toggled).
+        # Everything left of the title toggles: the indent and both
+        # gutter cells, the chevron's and the icon's. Derived from the
+        # same expression that *draws* the row rather than from an
+        # "~8px/char" estimate of it -- see `#title_pen_x` for what the
+        # estimate cost (ticket #126: at depth 0 the live region stopped
+        # at 16px while the marker drew out to 24, so clicking the
+        # chevron did nothing and clicking the padding at 2 toggled), and
+        # for why the icon cell is deliberately live too (#132/#134).
         if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not

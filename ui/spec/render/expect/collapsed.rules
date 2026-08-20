@@ -25,11 +25,19 @@ backlinks none
 # other default-view fact is asserted on.
 attachments none
 
-# The marker's rectangle (ADR-0023 §4, ticket #120), on the frame the
-# default view is otherwise asserted on. The collapsed chevron is the
-# case `expanded.rules` cannot cover: `> ` is three pixels wider than
-# `v `, so a slot sized once for whichever glyph the author happened to
-# be looking at would be wrong for the other -- and this file is where
-# the app's opening frame gets pinned.
-row 0 slot_bbox 10 10 17 18
-row 1 slot_bbox 10 32 9 18
+# The icon cell's rectangle (ADR-0023 §4, tickets #120, #132 and #134),
+# on the frame the default view is otherwise asserted on.
+#
+# `> ` is the widest marker the tree can spell -- three pixels wider than
+# `v `, eight wider than a leaf's two spaces -- and that is now a fact
+# about the *chevron cell's* width rather than about either row's icon.
+# These two rows are a collapsed parent and a leaf, and they get
+# identical `x` and identical `w`, which is exactly what #134 said was
+# missing: before the gutter, row 0's slot was 17 wide and row 1's was 9,
+# so the same icon came out at two sizes in one column.
+#
+# `x` is 27 on both: TEXT_X (10) plus the widest marker (17), with no
+# indent at depth 0. `w` is 18 on both: the icon cell is a square of the
+# font size, reserved whether or not the note wears anything.
+row 0 slot_bbox 27 10 18 18
+row 1 slot_bbox 27 32 18 18
