@@ -1,0 +1,21 @@
+# The settings panel as it opens, and the first rules any settings
+# scenario has ever had.
+#
+# The shader-trust row (ticket #128) is what they are here for. It is
+# the panel's one row that is not a preference — it reports whether the
+# open `.burl`'s GLSL may run (ADR-0023 §5) — and both halves of what it
+# says are invisible to a golden:
+#
+#   - the sentence, because "No shaders in this file" and
+#     "2 shaders, not enabled" are a few pixels apart in a diff and
+#     opposite claims about the file;
+#   - the button, because "none" here is the security property. Trust is
+#     granted in front of the offer strip's warning and nowhere else, so
+#     an "Enable" button appearing in this panel would be a regression a
+#     pixel comparison would happily bless as an intended new golden.
+#
+# Every render fixture is a freshly seeded demo tree carrying no shaders
+# at all, which is exactly the case the row's wording was chosen for.
+mode Settings
+settings_shaders No shaders in this file
+settings_shader_button none

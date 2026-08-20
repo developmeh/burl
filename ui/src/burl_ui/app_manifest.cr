@@ -192,6 +192,33 @@ module Burl
                     end
                   end
                 end
+                # The settings panel's shader row (ticket #128), as it
+                # was drawn -- the truncated sentence, not the one it
+                # started from, on the same "report the frame that
+                # happened" contract the footer's text zones keep.
+                #
+                # Emitted only in `Mode::Settings`, which is the only
+                # mode that draws the panel, so these two can never be a
+                # frame older than this one: outside that mode the keys
+                # are absent rather than stale, and a rule asserting them
+                # against a frame with no panel in it fails loudly
+                # instead of matching whatever the panel last said.
+                if @mode == Mode::Settings
+                  j.field "settings_row" do
+                    j.object do
+                      j.field "message", @drawn_settings_shader_message
+                      if b = @drawn_settings_shader_button
+                        j.field "button" do
+                          j.object do
+                            j.field "label", b.label
+                            j.field "action", b.action
+                            j.field "bbox" { j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } } }
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
               end
             end
             # The footer's three text zones, as `#draw_footer` recorded

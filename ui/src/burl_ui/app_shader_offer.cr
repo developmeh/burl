@@ -419,15 +419,40 @@ module Burl
         @shader_offer_dismissed = true
       end
 
+      # The way back from a "not now" (ticket #128).
+      #
+      # The paragraph above says a session-scoped decline is a state
+      # with no way out of it *until some surface says "ask me again"*.
+      # The settings panel's shader row is that surface, and this is the
+      # verb behind its button — so the sentence naming the risk is
+      # still what a yes is given in front of. That is the whole reason
+      # this exists rather than the row simply dispatching
+      # `"trust-shaders"` itself: a grant made from a 140-pixel button in
+      # a preferences form is a grant made without
+      # `#shader_offer_message` on screen, and putting the confirming
+      # click somewhere the warning is not is exactly the failure the
+      # strip's own button order was chosen to avoid.
+      #
+      # Not a toggle. Waving the offer away again is what the strip's
+      # own "Not now" is for, and a button that both summoned and
+      # dismissed it would read as "shaders on/off" while doing neither.
+      def reoffer_shaders! : Nil
+        @shader_offer_dismissed = false
+      end
+
       # The way back from a yes.
       #
-      # No UI reaches this yet — the icon UI (#123) is where a "stop
-      # running this file's shaders" control belongs, next to the icons
-      # it would switch off. It is in `@actions` regardless, because a
-      # trust boundary with a one-way door is not a boundary, and
-      # because it is what lets a spec and a scripted scenario drive the
-      # decision in both directions through the same table the buttons
-      # use rather than through a private method.
+      # Reached from the settings panel's shader row (#128) and from the
+      # `@actions` table it dispatches through. It was in that table
+      # with no surface at all when #124 landed, because a trust
+      # boundary with a one-way door is not a boundary — and a door
+      # nothing opens is the same thing with extra steps, which is what
+      # #128 is about.
+      #
+      # Clearing the dismissal is what makes the door swing both ways
+      # rather than merely unlatch: the offer this file no longer
+      # answers comes straight back, so the same click that stops the
+      # shaders also restores the surface that would start them again.
       def revoke_shaders! : Nil
         @shaders_trusted = false
         @shader_offer_dismissed = false

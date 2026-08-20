@@ -229,6 +229,19 @@ class Manifest
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
   getter body_selection : Array(Array(Int32))
+  # The settings panel's shader-trust row (ticket #128): the sentence it
+  # drew, and its button's label, or "none" for the two states that draw
+  # no button. Empty/"none" for a manifest that predates the row, and for
+  # every frame not in `Mode::Settings` -- which is what those frames
+  # meant, the panel being the only thing that draws either.
+  #
+  # This is the assertion a golden cannot make. "No shaders in this
+  # file" and "2 shaders, not enabled" are the same handful of pixels
+  # wide to a diff and opposite claims about whether somebody else's
+  # GLSL is a keypress away, and the button's *label* is the whole of
+  # what the row lets you do.
+  getter settings_shader_message : String
+  getter settings_shader_button : String
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -268,6 +281,9 @@ class Manifest
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
+    settings_row = j["shaders"]?.try(&.["settings_row"]?)
+    @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
+    @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -719,6 +735,8 @@ class Rules
   #   row 2 slot_paint shader
   #   row 5 slot_paint marker
   #   row 2 text v Examples
+  #   settings_shaders No shaders in this file
+  #   settings_shader_button none
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
       line = line.strip
@@ -938,6 +956,27 @@ class Rules
         expected_picker = picker_rows_want.split(',').map(&.strip).reject(&.empty?)
         check "expected link picker rows #{expected_picker.inspect}, got #{@manifest.link_picker_rows.inspect}" do
           @manifest.link_picker_rows == expected_picker
+        end
+      when "settings_shaders"
+        # Rest of line, unquoted -- the sentence has spaces in it by
+        # nature. The row is drawn only in `Mode::Settings`, so a rule
+        # using this on any other scenario asserts against "" and says
+        # so, rather than quietly matching a stale frame.
+        shader_row_want = line.split(' ', 2)[1]? || ""
+        check "expected settings shader row #{shader_row_want.inspect}, " \
+              "got #{@manifest.settings_shader_message.inspect}" do
+          @manifest.settings_shader_message == shader_row_want
+        end
+      when "settings_shader_button"
+        # One token, and "none" for the two states that draw no button --
+        # which is the assertion worth having, since "there is no Enable
+        # button in the settings panel" is a security property (grants
+        # happen in front of the offer strip's warning, nowhere else)
+        # rather than a layout detail.
+        shader_btn_want = line.split(' ', 2)[1]? || "none"
+        check "expected settings shader button #{shader_btn_want.inspect}, " \
+              "got #{@manifest.settings_shader_button.inspect}" do
+          @manifest.settings_shader_button == shader_btn_want
         end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings

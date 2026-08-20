@@ -1586,13 +1586,16 @@ module Burl
           # and this is the last surface in the app that should be
           # exercised by a path no user takes.
           #
-          # `"untrust-shaders"` has no button and no key yet. The control
-          # belongs beside the icons it would switch off, which is #123 —
-          # but a trust boundary whose only door opens one way is not a
-          # boundary, and the entry costs a line. See
-          # `app_shader_offer.cr`.
+          # `"untrust-shaders"` had no button and no key when #124 landed
+          # — it was here because a trust boundary whose only door opens
+          # one way is not a boundary, and the entry cost a line. Ticket
+          # #128 gave it, and `"reoffer-shaders"` beside it, the settings
+          # panel's shader row (`app_settings.cr`); which is also why
+          # `"trust-shaders"` still has exactly one surface, the strip.
+          # See `app_shader_offer.cr`.
           "trust-shaders"        => ->{ trust_shaders! },
           "dismiss-shader-offer" => ->{ dismiss_shader_offer! },
+          "reoffer-shaders"      => ->{ reoffer_shaders! },
           "untrust-shaders"      => ->{ revoke_shaders! },
 
           "escape" => ->{
