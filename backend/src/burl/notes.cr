@@ -556,6 +556,25 @@ module Burl
       @db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
     end
 
+    # How many notes are wearing exactly this `notes.icon` string.
+    #
+    # Deliberately takes the **whole stored value**, not a shader name:
+    # `set_icon` above spends a paragraph on why what an icon *means*
+    # belongs to the renderer, and a method here that knew how to build a
+    # `shader:<name>` string would be that authority moving without the
+    # comment moving with it. This asks the one question the column can
+    # answer on its own — how many rows hold these bytes — and leaves the
+    # spelling to whoever knows it.
+    #
+    # `burl_shader_delete` is the caller: deleting a shader is safe and
+    # reversible precisely because it rewrites no note (see `Shaders`),
+    # but "and eleven notes are wearing it" is the sentence that makes
+    # that reversibility something the caller can act on rather than
+    # discover.
+    def count_with_icon(icon : String) : Int64
+      @db.scalar("SELECT COUNT(*) FROM notes WHERE icon = :icon", icon).as(Int64)
+    end
+
     # Descendants of `id`, within `depth` levels. Tree structure can't
     # cycle by construction (`would_cycle?` below is what enforces that
     # before a move), so `UNION ALL` is safe and faster than the `UNION`
