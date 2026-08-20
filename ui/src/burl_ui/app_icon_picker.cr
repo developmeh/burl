@@ -37,6 +37,11 @@ module Burl
     # no icons at all — see `Icon.glyph`'s comment for why painting the
     # slot is #122's ticket and not this one.
     #
+    # Three of them did move later, and not for anything in this file:
+    # ticket #130 gave the picker its `Icon...` row in the tree's context
+    # menu, and the three goldens that photograph *that menu* open grew
+    # 22px of it. The picker's own frame is still in no golden.
+    #
     # That leaves `notes.icon` as state the app writes, hashes and syncs
     # but does not yet draw in the tree, which is an odd-looking place to
     # stop and is the right one: #120 built the slot, #121 is building the
