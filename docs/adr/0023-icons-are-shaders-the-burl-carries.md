@@ -102,7 +102,13 @@ fallback exists to prevent. Link failure is a live case for fragment-only
 icons: declaring an `in` that the default vertex shader does not emit is a
 link error, not a compile error. So the gate is both conditions:
 
-    ok = Raylib.shader_valid?(shader) && shader.id != Raylib.get_shader_id_default
+    require "raylib-cr/rlgl"
+    ok = Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
+
+(`RLGL`, not `Raylib` — `get_shader_id_default` is in the separate
+`lib RLGL` at `raylib-cr/rlgl.cr:194` and needs its own `require`. An
+earlier revision of this paragraph spelled it `Raylib.` and would not
+have compiled.)
 
 The frame-effects prototype has this hole, and its comment shows the
 author believed it did not — so anyone copying that guard inherits the
@@ -157,6 +163,26 @@ glitch, where a value easing 0→1 over a few frames reads as the thing
 speeding up. **`phase`** exists because without it every diamond in a
 twenty-row tree spins in perfect lockstep, which looks like a screensaver
 rather than a set of independent objects.
+
+**And `open` and `phase` being per-row is what makes this the expensive
+case, which #125 measured after this section was written.** Uniforms are
+not per-draw state on rlgl's side: `SetShaderValue` issues its `glUniform`
+immediately, while the quads sit in a CPU-side buffer until something
+flushes them. So wrapping twenty rows in one `BeginShaderMode` does not
+give twenty rows their own uniforms — it gives all twenty the *twentieth*
+row's, and the naive grouping is wrong rather than merely suboptimal.
+Twenty rows that share an icon *and its uniform state* are free,
+indistinguishable from the text marker at every row count; twenty rows
+that each need their own `open` and `phase` are twenty flushes.
+
+That is the exact shape this ADR asked for. The diamond that spins faster
+when its row is open is the costly configuration, not the cheap one, and
+it is worth saying plainly rather than discovering it in a frame budget.
+It is still affordable — the correct grouping (`rlDrawRenderBatchActive`
+per quad) measures 2.1x better than interleaving the icons with the row
+text, so grouping by program is right from the first commit — but it does
+not buy what "twenty rows, one program, one bind" makes it sound like it
+buys.
 
 Both `frame` and `time` are offered rather than one, because the
 prototype's reasoning for `frame` — reproducibility under
@@ -215,6 +241,20 @@ breaks that. Grouping the shader-icon draws by program id is therefore a
 free optimisation, and the difference between the grouped and interleaved
 orderings is an axis the bench has to carry, alongside the row count and
 the distinct-icon count.
+
+**#125 measured it.** A batch flush costs 2-4 us of CPU and 18-25 us of
+frame time, and that one number predicts every arm. Per-row
+`BeginShaderMode` interleaved with the row text, against today's text
+marker: +2.2% of a 60fps budget at 10 rows, +5.3% at 20, **+14.5% at 46**
+(a maximised 1080p window) and +31.5% at 100. Grouping by program wins
+2.1-2.4x. It is the flush and not the bind — pushing §3's eight uniforms
+or pushing none is within noise.
+
+So: affordable as opt-in customisation, not affordable as a naive default
+at a large window, which is what this ADR already decided on other
+grounds and now has a number behind. See §3 for the sting in the tail —
+the per-row uniforms that make the diamond spin are what force the
+flushes, so the feature's own headline example is its expensive case.
 
 **Schema v7 costs every existing file a save.** Same as v6 did — an
 additive migration still rebuilds ADR-0011's lean tail, so the first open
