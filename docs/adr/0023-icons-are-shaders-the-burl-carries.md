@@ -83,14 +83,57 @@ a separate ticket and not a blocker: burl is a text editor.
 
 `LoadShaderFromMemory(nil, source)` — fragment shader only, with raylib's
 default vertex shader, exactly as the frame-effects prototype does it.
-`IsShaderValid` decides. On failure the slot falls back to the text
-marker, the log line is kept and surfaced in the icon UI next to the
-shader that produced it, and **nothing is fatal**. A `.burl` whose author
+In Crystal that null is `Pointer(UInt8).null`, not `nil`; the binding's
+parameter is `LibC::Char*` and will not coerce. On failure the slot falls
+back to the text marker and **nothing is fatal**. A `.burl` whose author
 had a newer driver must still open.
 
 Compilation is once per distinct source per process, keyed by a content
 hash, not once per row and not once per frame. Twenty visible rows using
 one icon is one compiled program.
+
+**`IsShaderValid` is not sufficient on its own, and this section said it
+was.** It checks `(shader.id > 0) && (shader.locs != NULL)`, which catches
+a GLSL *compile* error — `id` stays 0 — but not a *link* error, where
+`rlLoadShaderProgram` substitutes raylib's own default program id and the
+gate passes on a shader that is not yours. The icon then paints a default
+quad with no error state, which is precisely the silent-wrong-picture the
+fallback exists to prevent. Link failure is a live case for fragment-only
+icons: declaring an `in` that the default vertex shader does not emit is a
+link error, not a compile error. So the gate is both conditions:
+
+    ok = Raylib.shader_valid?(shader) && shader.id != Raylib.get_shader_id_default
+
+The frame-effects prototype has this hole, and its comment shows the
+author believed it did not — so anyone copying that guard inherits the
+bug.
+
+**The compile log cannot be surfaced beside the shader, and this section
+originally required it.** raylib reads the log with `glGetShaderInfoLog`,
+hands it to `TRACELOG`, and frees the buffer on the next line; no accessor
+exists. The one interception point, `SetTraceLogCallback`, is not bound by
+`raylib-cr` at all — and would not be worth binding, because `TraceLog`
+truncates every message to 256 bytes minus its level prefix, so a GLSL
+compile log routinely exceeds that and would arrive clipped mid-line.
+Capturing fd 1 around the compile call would work, for the same clipped
+result plus global process state for the duration.
+
+So the icon UI shows a compile **failure**, not a compiler message: which
+shader failed, and whether it failed to compile or failed to link — the
+latter being the more useful of the two, since it names the mistake the
+gate above exists to catch.
+
+The session's failures also go to a logfile, because the UI shows one
+shader at a time and "did three of my icons break, or one" is the question
+an author actually has. One file per process, appended, under
+`${XDG_STATE_HOME:-~/.local/state}/burl/`, named with the date and the pid
+so two burl sessions cannot interleave into one file. That is a third base
+directory alongside the `XDG_CONFIG_HOME` `Settings` uses and the
+`XDG_CACHE_HOME` `Database`'s lock uses, and it is the right one: the XDG
+spec names state for logs. **This does not contradict §1** — §1 keeps
+shader *sources and compiled artifacts* out of the config directory, and a
+regenerable diagnostic log is neither. Failing to write the log is itself
+never fatal.
 
 ### 3. The uniform contract — the "upload it to the app" half
 
@@ -161,6 +204,18 @@ wrong about twice this month (#65's blob walk, the frame pacer's residual
 spin). It gets a bench under `ui/bench/` before it gets a default, and
 the number goes in the ticket.
 
+It is worse than a bind, and by a knowable amount: `BeginShaderMode` is
+`rlSetShader`, which **flushes the entire pending render batch whenever
+the program id changes**, and `EndShaderMode` flushes again restoring the
+default. So N distinct icons on screen is 2N batch flushes a frame, not
+2N cheap state sets. The saving grace is that `rlSetShader` early-outs
+when the id is unchanged, so rows sharing an icon and drawn *consecutively*
+cost one flush pair between them — and a text row drawn in the middle
+breaks that. Grouping the shader-icon draws by program id is therefore a
+free optimisation, and the difference between the grouped and interleaved
+orderings is an axis the bench has to carry, alongside the row count and
+the distinct-icon count.
+
 **Schema v7 costs every existing file a save.** Same as v6 did — an
 additive migration still rebuilds ADR-0011's lean tail, so the first open
 after upgrading writes the whole file. Two consecutive releases doing
@@ -187,7 +242,25 @@ goldens photograph.
   It is a whole-frame post-process and shares no per-icon machinery, but
   it is a working answer to "does raylib compile a shader from a string
   and can we drive uniforms into it", which is not a question this ADR
-  needs to re-open.
+  needs to re-open. Read it for the mechanics and *not* for its validity
+  gate, which §2 above corrects. Its two most transferable scars: the
+  render target is y-flipped, found by rendering it rather than reasoning
+  about it ("the first version had every flame pouring down from the
+  ceiling") — which matters for any icon that is not vertically
+  symmetric, a chevron above all — and app text must never be run through
+  a texture-sampling shader, because a shader's own texture fetch softens
+  glyphs and this app is mostly small text. The icon slot is a shaded
+  quad *beside* the title, never a pass over the row.
+- The corrections in §2 and in the per-row cost above come from raylib
+  6.0's own source (`rlgl.h`, `rcore.c`) and from the `raylib-cr` binding
+  as pinned in `ui/shard.yml`, not from the prototype. Two facts that
+  version pins rather than negotiates: the build is `GRAPHICS_API_OPENGL_33`,
+  so **`#version 330` is the contract** and must be the first line of every
+  icon source (raylib prepends nothing); and a uniform the shader does not
+  declare — or that GLSL optimised away as unused — resolves to location
+  -1, which `SetShaderValue` skips silently. So §3's fixed set can be
+  pushed at every icon unconditionally, and an icon using two of the eight
+  costs six no-ops rather than six errors.
 - ADR-0010 (single portable file) is what forces §1.
 - ADR-0011 (the lean tail) is what makes §"schema v7 costs a save" true.
 - ADR-0015 (`burl-mcp`) is what makes authoring-inside-the-`.burl`
