@@ -6,6 +6,16 @@ require "./spec_helper"
 # pass or fail depending on where it was run from.
 SCHEMA_V0_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v0.sql") }}
 
+# And the schema as it shipped at version 6 — the last release before
+# `shaders`, read the same way and for the same reason.
+#
+# A second fixture rather than more examples over the first one, because
+# the two files ask different questions. `schema_v0.sql` proves the whole
+# ladder still runs; this one is the file actually on somebody's disk when
+# they upgrade, and it is the only fixture that reaches `to_v7` with
+# `user_version` genuinely reading 6 rather than 0.
+SCHEMA_V6_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v6.sql") }}
+
 # A `.burl` on the old schema with something of every kind in it: notes in
 # a tree, both directions of `links`, a small `sqlar` attachment, a large
 # chunked one across `files`/`file_chunks`/`note_files`, and a `shortcut`.
@@ -59,6 +69,42 @@ private def with_v0_db(&)
 
     db.exec "INSERT INTO shortcuts (id, note_id, filename, external_path) " \
             "VALUES (1, 2, 'talk.pdf', '/home/you/Documents/talk.pdf')"
+  ensure
+    db.close
+  end
+
+  begin
+    yield path
+  ensure
+    File.delete(path) if File.exists?(path)
+  end
+end
+
+# A real version-6 `.burl`: a file created by the previous release and
+# then *used*, which is a stronger fixture than a schema with rows poked
+# into it.
+#
+# The rows go in through `Burl::Notes` rather than through `INSERT`
+# statements, and that is the whole point of the helper. A v6 file on
+# somebody's disk has blocks for every note, a complete Merkle tree and
+# an FTS index, all built by the code that shipped — and a `to_v7` that
+# disturbed any of them would leave a fixture of bare `INSERT`s looking
+# perfectly fine, because there would have been nothing there to disturb.
+#
+# One note deliberately wears an icon naming a shader that this file has
+# no table to hold, which is what the version *before* shaders looks like
+# and is the case a foreign key would have made impossible to migrate
+# into.
+private def with_v6_db(&)
+  path = File.tempname("burl-spec-v6", ".burl")
+  replay_sql_script(SCHEMA_V6_SQL, into: path)
+
+  db = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?foreign_keys=1")
+  begin
+    notes = Burl::Notes.new(db)
+    root = notes.create(nil, "Welcome", body: "Start here.\n\nSecond paragraph.")
+    notes.create(root.id, "Wears an icon", body: "A note about pelicans.", icon: "diamond")
+    notes.create(nil, "Plain", body: "No icon at all.")
   ensure
     db.close
   end
@@ -502,6 +548,130 @@ describe Burl::Migrate do
         sqlar_step.not_nil!.should contain("USING COVERING INDEX sqlar_list_idx")
       ensure
         migrated.close
+      end
+    end
+  end
+
+  # ------------------------------------------------------------- v7
+  #
+  # ADR-0023 §1, ticket #121. These run against `schema_v6.sql` rather
+  # than against the v0 fixture, because "a 1.6.0 file opens in 1.7.0" is
+  # the claim, and a file that came in at 0 exercises six other steps
+  # before it ever reaches this one.
+
+  it "gives a v6 file the shaders table and leaves its rows alone (v7)" do
+    with_v6_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        # `CURRENT_VERSION` rather than the literal 7, for the reason the
+        # drift guard above spells out: pinning the number here would
+        # fail on the next bump for no reason and teach whoever bumps it
+        # to edit assertions. What makes this example v7-specific is the
+        # `shaders` table below, not the integer.
+        scalar_i(db.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+
+        notes = Burl::Notes.new(db.db)
+        notes.all.map(&.title).sort.should eq(["Plain", "Wears an icon", "Welcome"])
+        # The table arrives empty. A migration that *seeded* a default
+        # shader would be ADR-0023's "the default is not one" undone in
+        # the one place nobody would look for it.
+        Burl::Shaders.new(db.db).count.should eq(0)
+
+        # Nothing derived was disturbed. `to_v7` writes no row, so a tree
+        # that stopped being consistent, or blocks that stopped spelling
+        # their bodies, would mean the step touched something it has no
+        # business touching.
+        notes.merkle.consistent?.should be_true
+        notes.blocks.desynchronised.should be_empty
+        notes.search("pelicans").map(&.title).should eq(["Wears an icon"])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "keeps an icon that names a shader the file has never held (v7)" do
+    # The no-foreign-key decision, checked from the direction that would
+    # actually break a user's file: every icon in a v6 `.burl` names a
+    # shader that does not exist, because v6 had nowhere to put one. A
+    # `notes.icon REFERENCES shaders(name)` would make this file
+    # unmigratable rather than merely unadorned.
+    with_v6_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        wearer = notes.all.find { |n| n.title == "Wears an icon" }.not_nil!
+        wearer.icon.should eq("diamond")
+        # And it resolves to nothing, which is the caller's cue to draw
+        # the text marker — the same fallback §2 lands a compile failure
+        # on.
+        Burl::Shaders.new(db.db).find("diamond").should be_nil
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "lands a v6 file on exactly the schema a fresh database has (v7)" do
+    # The drift guard again, and this is the example that earns the v6
+    # fixture. `to_v7` writes its DDL out literally rather than slicing it
+    # out of `Database::SCHEMA_SQL`, so the two copies of `CREATE TABLE
+    # shaders` — and of `shaders_set_updated_at` — can silently disagree.
+    # The v0 fixture reaches the same end state, but only by running every
+    # step; a file at 6 runs *this* step and nothing else, so a failure
+    # here names v7 rather than leaving somebody bisecting seven of them.
+    with_v6_db do |path|
+      migrated = Burl::Database.open(path)
+      begin
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            schema_of(migrated.db).should eq(schema_of(fresh.db))
+            scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        migrated.close
+      end
+    end
+  end
+
+  it "rebuilds the lean tail for a v6 file, since additive DDL still grows it (v7)" do
+    # ADR-0011's iron rule, and ADR-0023's consequences paragraph made
+    # into an assertion: a `CREATE TABLE` writes no row but does grow the
+    # database, so `to_v7` has to report `true` and `Database.open` has to
+    # save. The fixture is written by `replay_sql_script` and therefore
+    # has no ZIP tail at all until that save happens, which is what makes
+    # this a proof rather than a restatement.
+    with_v6_db do |path|
+      before = File.read(path).to_slice
+      String.new(before[before.size - 22, 4]).should_not eq("PK\x05\x06")
+
+      db = Burl::Database.open(path)
+      db.close
+
+      bytes = File.read(path).to_slice
+      String.new(bytes[0, 15]).should eq("SQLite format 3")
+      String.new(bytes[bytes.size - 22, 4]).should eq("PK\x05\x06")
+    end
+  end
+
+  it "is a no-op the second time a v6 file is opened (v7)" do
+    with_v6_db do |path|
+      first = Burl::Database.open(path)
+      first.close
+
+      second = Burl::Database.open(path)
+      begin
+        # Already at 7, so nothing runs. The guard inside `to_v7` is the
+        # belt to this braces — it is what covers a file that has the
+        # table but not the version (a `Burl::SqlExport` recovery), which
+        # `shaders_spec.cr` exercises directly.
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
       end
     end
   end

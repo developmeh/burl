@@ -13,7 +13,7 @@ row 1 marker none
 # nav chip lit. Every other scenario asserts only whichever zone it is
 # actually about -- pinning the file's size in thirty expectation files
 # would make one schema change look like thirty regressions.
-footer_file scenario.burl - 210.1 KB - 6 notes
+footer_file scenario.burl - 218.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

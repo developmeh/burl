@@ -37,7 +37,7 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 6
+    CURRENT_VERSION = 7
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -112,6 +112,19 @@ module Burl
             # sets `migrated`, because it grows the file and ADR-0011's
             # lean tail has to be rebuilt even though no row moved.
             if version < 6 && to_v6(conn)
+              migrated = true
+            end
+            # v7 is additive DDL again, so v4's note applies to it
+            # unchanged -- including the part that matters: a new table
+            # grows the file, so ADR-0011's lean tail has to be rebuilt
+            # and this still sets `migrated` even though no row moved.
+            #
+            # Last, and independent of everything above it: `shaders` is
+            # referenced by nothing and references nothing (see its
+            # comment in schema.sql for why `notes.icon` carries no
+            # foreign key), so unlike v3/v5 there is no ordering
+            # constraint to get wrong here.
+            if version < 7 && to_v7(conn)
               migrated = true
             end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
@@ -549,6 +562,62 @@ module Burl
       return false if index?(conn, "sqlar_list_idx")
       conn.exec "CREATE INDEX sqlar_list_idx ON sqlar " \
                 "(note_id, filename, mime_type, sz, created_at)"
+      true
+    end
+
+    # 6 -> 7: the `shaders` table (ADR-0023 §1, ticket #121).
+    #
+    # Additive, like `to_v4` and `to_v6`: no row is read and no row is
+    # rewritten. Unlike those two it adds a *table*, so the guard is
+    # `table?` rather than `index?` — the same guard `to_v3` and `to_v5`
+    # take, and needed for the same reason they need one. A database
+    # recovered from `Burl::SqlExport` carries the current schema with no
+    # `user_version` behind it, and `CREATE TABLE shaders` against a file
+    # that already has one would fail on somebody's freshly recovered
+    # notes.
+    #
+    # **One guard covering both statements**, which is the opposite of
+    # what `to_v5` does and not an inconsistency: the trigger cannot exist
+    # without the table (SQLite drops a trigger with the table it is on,
+    # and `Burl::SqlExport` emits the two together), so the table's
+    # presence is a complete answer for both. `to_v5`'s three parts
+    # genuinely do arrive independently, which is the whole reason it
+    # spells out three separate checks.
+    #
+    # The DDL is written out literally rather than sliced out of
+    # `Database::SCHEMA_SQL`, exactly as every step above it is and for
+    # the same reason: a migration is a historical artifact and has to go
+    # on producing *version 7* long after schema.sql has moved on.
+    # `migrate_spec.cr` compares a migrated database's `sqlite_schema`
+    # against a freshly created one's, so the copy still agreeing is
+    # checked rather than trusted.
+    #
+    # Every existing `.burl` pays one whole-file save for this, precisely
+    # as it did for v6: `Database.open` runs
+    # `database.save if Migrate.run(...)` and ADR-0011's lean ZIP tail has
+    # to be rebuilt by any write that grows the database. Two consecutive
+    # releases charging that is called out in ADR-0023's consequences
+    # rather than avoided, because there is no additive DDL that does not
+    # — the only way to dodge it would be to not add the table.
+    private def self.to_v7(conn : DB::Connection) : Bool
+      return false if table?(conn, "shaders")
+      conn.exec <<-SQL
+        CREATE TABLE shaders (
+            name       TEXT PRIMARY KEY,
+            source     TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER shaders_set_updated_at
+            AFTER UPDATE OF source ON shaders
+            FOR EACH ROW
+            BEGIN
+                UPDATE shaders SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE name = NEW.name;
+            END
+        SQL
       true
     end
 
