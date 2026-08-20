@@ -19,3 +19,11 @@ row 4 title Another one
 row 4 depth 2
 mode Tree
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+
+# The deepest row's slot (ADR-0023 §4, ticket #120): two levels of
+# indent before a childless marker, which is the furthest right the
+# fixture's tree pushes one. Read off a real manifest, like every other
+# `slot_bbox` here -- the indent is two spaces per level in a
+# proportional font, so its width is not a round number and multiplying
+# one level's by two does not reproduce it.
+row 4 slot_bbox 28 98 9 18

@@ -277,6 +277,160 @@ module Burl
           width
         end
       end
+
+      # Where `DrawTextEx`'s pen ends up after drawing `text` -- the
+      # exact `Float32` x offset raylib itself would have accumulated,
+      # replicated operation for operation.
+      #
+      # **This exists because `MeasureTextEx` is the wrong number, and
+      # `App#measure_text` is the wrong number twice over.** Anybody
+      # looking at this and reaching for "simplify: just measure the
+      # prefix" is about to reintroduce a sub-pixel bug the render
+      # goldens will catch and nothing else will, so here is the whole
+      # argument in one place:
+      #
+      #   1. `BASE_FONT_SIZE == Settings::MAX_FONT_SIZE == 20` and the
+      #      default `font_size` is 18, so `scaleFactor` is 0.9 and
+      #      **every glyph advance is fractional**. A prefix's width is
+      #      not an integer at any size but the maximum.
+      #   2. `App#measure_text` rounds to `Int32` (it must -- see
+      #      `MeasureCache`, whose whole contract is that the cached
+      #      value is the exact integer the caller would have computed).
+      #      Placing the title at `TEXT_X + measure_text(prefix)` is
+      #      therefore off by up to **half a pixel**, and the golden
+      #      harness runs at `MAX_DIFF_PIXELS=0`.
+      #   3. Even unrounded it is the wrong float. `DrawTextEx`
+      #      accumulates `advanceX*scaleFactor + spacing` **per glyph**,
+      #      in float32, left to right. `MeasureTextEx` sums the
+      #      *unscaled* advances, scales the total once, and then adds
+      #      `spacing*(n-1)`. Different expression, different rounding,
+      #      and a different number of `spacing` terms. See
+      #      raylib's `src/rtext.c` -- `DrawTextEx` at the top of the
+      #      file's text section, `MeasureTextEx` a few functions below
+      #      it. `TEXT_SPACING` being 0 removes the second discrepancy
+      #      and not the first.
+      #
+      # So: replicate the pen, do not measure it. Splitting a row into
+      # `[marker][title]` and drawing the second piece at
+      # `x + pen_advance(prefix)` puts the marker's glyphs at
+      # bit-identical positions (same adds, same order, from the same
+      # zero) and the title's within one ULP of where the single
+      # `DrawTextEx` put them -- float addition re-associated, which is
+      # unavoidable in *any* split and is ~7.6e-6 px at these
+      # magnitudes.
+      #
+      # Returns the x offset only. A `'\n'` resets it to zero exactly as
+      # raylib does; the y offset raylib also tracks is not modelled,
+      # because nothing in this codebase draws a multi-line string
+      # through one `DrawTextEx` call.
+      #
+      # Iterates Crystal `Char`s where raylib iterates `GetCodepointNext`
+      # results. Identical for well-formed UTF-8, which a Crystal
+      # `String` is; the two disagree only on how they spell an invalid
+      # byte (U+FFFD here, `'?'` there), and both spellings land on
+      # whatever `GetGlyphIndex` falls back to.
+      def self.pen_advance(font : Raylib::Font, text : String, size : Int32) : Float32
+        return 0.0_f32 if text.empty?
+        # raylib's own first line: a font with no texture is silently
+        # swapped for the built-in one, whose advances are different.
+        # Drawing and pen-walking have to agree about which font that
+        # was, so the swap is replicated rather than assumed away.
+        font = Raylib.get_font_default if font.texture.id == 0
+
+        scale_factor = size.to_f32 / font.base_size.to_f32
+        offset_x = 0.0_f32
+        text.each_char do |ch|
+          codepoint = ch.ord
+          if codepoint == 0x0A # '\n'
+            offset_x = 0.0_f32
+            next
+          end
+          # Always a valid index: raylib returns the '?' glyph's index
+          # for anything the atlas does not carry, so `glyphs`/`recs`
+          # are never indexed out of range here.
+          index = Raylib.get_glyph_index(font, codepoint)
+          advance = font.glyphs[index].advance_x
+          # The zero-advance fallback is not hypothetical padding: a
+          # glyph rasterised from an image font carries no advance at
+          # all and raylib falls back to its atlas rectangle's width.
+          # Dropping this branch would silently collapse such a glyph to
+          # zero width here while raylib still advanced past it.
+          offset_x += if advance == 0
+                        font.recs[index].width * scale_factor + TEXT_SPACING
+                      else
+                        advance.to_f32 * scale_factor + TEXT_SPACING
+                      end
+        end
+        offset_x
+      end
+
+      # The memo in front of `pen_advance`, on exactly the pattern
+      # `MeasureCache` establishes -- and deliberately a **separate hash
+      # holding `Float32`**, not a second life for that one.
+      #
+      # `MeasureCache#measure` must keep caching the final `Int32`: its
+      # comment argues, correctly, that caching the float and rounding on
+      # read would be a second place for the drawn caret and the measured
+      # width to drift apart. That reasoning is untouched by this class
+      # existing. These are two different quantities -- "how wide does
+      # this string measure" and "where does the pen stand after it" --
+      # and they are cached separately because they *are* different
+      # numbers, which is the entire point of `pen_advance` above.
+      #
+      # It needs a memo for the same reason its neighbour does: the tree
+      # walks a prefix for every visible row, every frame, and
+      # `GetGlyphIndex` is a linear scan over the atlas (15.3% of all
+      # cycles in a profile of the *idle* app). The set of distinct
+      # prefixes is tiny -- tree depth times three markers times the font
+      # sizes a session uses -- so the bound below is generous rather
+      # than load-bearing.
+      class PenCache
+        # `MeasureCache`'s, not a copy: the thing being keyed on is the
+        # same font identity, for the same reason (raylib recycles GL
+        # texture names, so `texture.id` alone cannot tell two fonts
+        # apart).
+        alias FontToken = MeasureCache::FontToken
+
+        MAX_ENTRIES = 1_024
+
+        getter hits : Int64 = 0_i64
+        getter misses : Int64 = 0_i64
+
+        def initialize
+          @advances = Hash({String, Int32}, Float32).new
+          @token = nil.as(FontToken?)
+        end
+
+        def size : Int32
+          @advances.size
+        end
+
+        def clear : Nil
+          @advances.clear
+        end
+
+        def advance(font : Raylib::Font, text : String, size : Int32) : Float32
+          token = FontToken.new(font.texture.id, font.base_size, font.glyph_count)
+          if @token != token
+            @token = token
+            @advances.clear
+          end
+
+          key = {text, size}
+          # `0.0_f32` is truthy in Crystal, so an empty prefix's cached
+          # zero is returned as a hit rather than silently recomputed.
+          if cached = @advances[key]?
+            @hits += 1
+            return cached
+          end
+          @misses += 1
+
+          value = Fonts.pen_advance(font, text, size)
+          @advances.clear if @advances.size >= MAX_ENTRIES
+          @advances[key] = value
+          value
+        end
+      end
     end
   end
 end

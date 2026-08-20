@@ -20,6 +20,33 @@ module Burl
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
     class App
+      # The rectangle the expansion marker was drawn into (ADR-0023 §4,
+      # ticket #120).
+      #
+      # The marker used to be *spelled*, not drawn: one `DrawTextEx` took
+      # indent + marker + title and no part of that string had a
+      # rectangle of its own. This is that rectangle, and it is the whole
+      # contract the icon work rests on -- an icon that is a shader
+      # rather than two characters of text needs somewhere to paint, and
+      # a rule needs somewhere to point at. Deliberately a rect and
+      # nothing else: ADR-0023 also mentions an icon id, which does not
+      # exist yet (#121/#123).
+      #
+      # It runs from the marker's first glyph to the title's first glyph,
+      # so `x + w` *is* the title's x -- the marker string carries its
+      # own trailing space, and the gap between chevron and title is part
+      # of what an icon would be allowed to fill.
+      #
+      # `Int32`, rounded, matching `DrawnRow`'s `text_*`/`band_*`
+      # convention and the manifest's. The float the title is actually
+      # drawn at lives in `#draw_tree_column` and stays there; a hit
+      # region does not need a sub-pixel edge.
+      record Slot,
+        x : Int32,
+        y : Int32,
+        w : Int32,
+        h : Int32
+
       # One drawn tree row's ground truth, recorded at the moment it's
       # actually drawn -- what `app_manifest.cr` reports as the render
       # harness's manifest (ADR-0013), not reconstructed afterwards from
@@ -40,7 +67,15 @@ module Burl
         band_x : Int32,
         band_y : Int32,
         band_w : Int32,
-        band_h : Int32
+        band_h : Int32,
+        # Nilable, with no default, because two of the three ways a
+        # `DrawnRow` gets built have no slot at all and must say so
+        # rather than carry a meaningless rectangle: a find-panel result
+        # (`app_find.cr`) has no marker, and a row being renamed has its
+        # whole band replaced by the text box. A zero rect would be a
+        # claim about the origin; `nil` is the truth, and `rules.cr`
+        # fails a `slot_bbox` expectation on it by name.
+        slot : Slot?
 
       # Draws the tree pane, the divider, and -- whenever a note is
       # selected, in either mode -- the body pane, with a caret only when
@@ -184,8 +219,12 @@ module Burl
         rows.each_with_index do |row, i|
           next if i < scroll_offset || i >= scroll_offset + @visible_rows
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
+          indent = "  " * row.depth
           marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
-          text = "#{"  " * row.depth}#{marker}#{row.item.title}"
+          # Still assembled, because the manifest reports it and 111
+          # goldens photograph the glyphs it describes -- but no longer
+          # what gets drawn. See the `[slot][title]` split below.
+          text = "#{indent}#{marker}#{row.item.title}"
           # A row being dragged stays `@tree`'s selection throughout (see
           # `App#handle_tree_mouse`), but the ordinary filled selection
           # band would read as "this is what's selected," not "this is
@@ -201,10 +240,55 @@ module Burl
               Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
             end
           end
-          if @mode == Mode::Rename && i == selected
+          renaming = @mode == Mode::Rename && i == selected
+          # The row draws as `[slot][title]` (ADR-0023 §4, ticket #120),
+          # where it used to draw as one `DrawTextEx` over
+          # indent + marker + title. **This changes no pixels**, and that
+          # is a claim the 111 goldens make rather than a hope:
+          #
+          #   - the marker's glyphs land bit-identically. Its first glyph
+          #     was already at `TEXT_X + <pen after the indent>`, and
+          #     `#pen_advance` accumulates the same float32 adds in the
+          #     same order from the same zero, so the two positions are
+          #     the same bits, not merely the same value.
+          #   - the title's glyphs move by at most one ULP (~7.6e-6 px).
+          #     Before, glyph k sat at `TEXT_X + (prefix + a1 + ... + ak)`;
+          #     now it sits at `(TEXT_X + prefix) + (a1 + ... + ak)`.
+          #     That is float addition re-associated, which is
+          #     unavoidable in *any* split, and is some six orders of
+          #     magnitude below what a rasteriser can resolve.
+          #
+          # What would *not* survive is placing the title with
+          # `#measure_text`: that is a rounded `Int32` computed by a
+          # different expression than the one `DrawTextEx` walks, off by
+          # up to half a pixel, against a harness that allows zero
+          # differing pixels. `Fonts.pen_advance` exists for that reason
+          # alone and its comment has the full argument.
+          slot = nil
+          if renaming
+            # The rename text box replaces the whole row, marker
+            # included, exactly as it did before the split -- so the slot
+            # does not paint, and does not claim a rectangle either. A
+            # shader icon under a rename field would be painting into
+            # somebody else's control.
             draw_rename_field(y)
           else
-            draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
+            # One colour for both pieces: a dragged row is drawn GRAY
+            # rather than BLACK (see the outline treatment above), and
+            # the marker is part of the row being dragged.
+            ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
+            font_size = @settings.font_size
+            slot_x = TEXT_X.to_f32 + pen_advance(indent, font_size)
+            title_x = TEXT_X.to_f32 + pen_advance(indent + marker, font_size)
+            draw_text_at(marker, slot_x, y, font_size, ink)
+            draw_text_at(row.item.title, title_x, y, font_size, ink)
+            # Rounded to the pixel grid once, from the same two floats
+            # the glyphs were drawn at, so the slot's right edge is the
+            # title's left edge by construction rather than by a second
+            # width calculation that could disagree with it.
+            slot = Slot.new(
+              x: slot_x.round.to_i, y: y,
+              w: title_x.round.to_i - slot_x.round.to_i, h: font_size)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -213,7 +297,9 @@ module Burl
           # same band but look nothing alike, so a region rule that
           # assumed "text" (a highlight-filled band) for all of them
           # would assert the wrong thing about two thirds.
-          renaming = @mode == Mode::Rename && i == selected
+          #
+          # (`renaming` is computed above, where the draw branch needs
+          # it -- it used to be recomputed here.)
           rendered_as = if overlay && covers_row?(overlay, y)
                           # Drawn, then covered by a modal panel: the
                           # pixels in this band belong to that panel now,
@@ -234,7 +320,8 @@ module Burl
             text_x: TEXT_X, text_y: y,
             text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            slot: slot)
         end
 
         if (target = @drag_target) && @drag_item_id

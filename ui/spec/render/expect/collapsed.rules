@@ -24,3 +24,12 @@ backlinks none
 # Likewise ATTACHMENTS: "Welcome" has none, and this is the frame every
 # other default-view fact is asserted on.
 attachments none
+
+# The marker's rectangle (ADR-0023 §4, ticket #120), on the frame the
+# default view is otherwise asserted on. The collapsed chevron is the
+# case `expanded.rules` cannot cover: `> ` is three pixels wider than
+# `v `, so a slot sized once for whichever glyph the author happened to
+# be looking at would be wrong for the other -- and this file is where
+# the app's opening frame gets pinned.
+row 0 slot_bbox 10 10 17 18
+row 1 slot_bbox 10 32 9 18

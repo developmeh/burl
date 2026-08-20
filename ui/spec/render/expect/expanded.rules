@@ -14,3 +14,30 @@ row 4 title Another one
 row 4 depth 2
 row 5 title Second root note
 row 5 depth 0
+
+# The marker's rectangle, beside the marker strings above (ADR-0023 §4,
+# ticket #120). The rows were already drawn as `[slot][title]` before
+# these lines existed -- what they add is the half a golden cannot make:
+# a pixel diff sees that a chevron is present and has no way to say
+# which rectangle belongs to it.
+#
+# This scenario has every shape of slot in one frame, which is why the
+# assertions are here rather than spread thinner:
+#
+#   - row 0 is a depth-0 parent, so its slot starts at TEXT_X itself and
+#     is as wide as `v ` draws;
+#   - row 2 is the same marker one level in -- same width give or take
+#     the pixel grid, shifted right by one indent;
+#   - rows 1 and 3 have no children, so their marker is two spaces: an
+#     empty slot that still has a rectangle, which is exactly what an
+#     icon would need in order to appear on a leaf later.
+#
+# Every one of these numbers was read off a real manifest. They are the
+# rounded ends of the same two floats the glyphs were drawn at (see
+# `App#draw_tree_column`), so computing them by hand from a nominal
+# advance width gets them wrong by a pixel -- as the difference between
+# row 0's 14 and row 2's 13 shows.
+row 0 slot_bbox 10 10 14 18
+row 1 slot_bbox 19 32 9 18
+row 2 slot_bbox 19 54 13 18
+row 3 slot_bbox 28 76 9 18
