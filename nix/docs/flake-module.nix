@@ -16,7 +16,7 @@
 # definition, Markdown inside, backtick references like `Notes#set_body`
 # auto-linked to the entity they name. So this repo's house style was
 # already feeding the doc generator before anything here existed: at the
-# time this landed, `backend` had 252 documented public entities and
+# time this landed, `backend` had 236 documented public entities and
 # `raylib-widgets` 66, with **zero** undocumented between them. Nothing
 # was rewritten to get that.
 #

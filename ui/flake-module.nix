@@ -679,8 +679,8 @@
       #
       # Expect a lopsided result, and that is correct rather than a
       # shortfall: `crystal docs` documents public API only, and the
-      # `app_*.cr` files are roughly two-thirds `private def` (216
-      # against 136 at the time of writing). `App` has no external
+      # `app_*.cr` files are roughly two-thirds `private def` (189
+      # against 105 at the time of writing). `App` has no external
       # consumers -- everything reaches it through the frame loop in
       # `ui.cr` -- so what surfaces here is the genuinely public
       # surface: `Autosaver`, `EditController`, `Regions`, `RichText`,
