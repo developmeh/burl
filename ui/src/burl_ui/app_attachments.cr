@@ -432,6 +432,11 @@ module Burl
           disarm_attachment!
           return
         end
+        # #158's REFLOW buttons (`app_reflow.cr`), which are a fourth row
+        # grid in this column and are disjoint from the other three -- so
+        # the order between them is arbitrary, exactly as it is for the
+        # link sections below.
+        return if handle_reflow_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return

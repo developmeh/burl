@@ -582,6 +582,11 @@ module Burl
         draw_context_section(x, context_links_out_top, "LINKS OUT",
           links_out_rows, CONTEXT_LINK_OUT_MARKER,
           record: @drawn_links_out, dimmed_from: @links_out.size)
+        # #158's REFLOW controls (`app_reflow.cr`), last in the column
+        # and only for a markdown note being edited. Last is what lets it
+        # come and go with the mode without moving a single row above it;
+        # its own file for the reason the two above are in theirs.
+        draw_reflow_section(x) if reflow_section_visible?
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:

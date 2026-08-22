@@ -1,0 +1,12 @@
+# The inverse, at the default 72 columns: one long line becomes two, and
+# the break lands at the last space that fits rather than mid-word.
+#
+# `\n` in an expectation is a real newline (see rules.cr), which is the
+# only way this fixture can be written down -- and the only way the
+# difference between this frame and `reflow-unwrapped` is expressible at
+# all, since both draw as the same soft-wrapped paragraph.
+rows 6
+selected 2
+mode EditBody
+format markdown
+body_text Markdown source in the wild is hard-wrapped and this repo's own prose\nsits at seventy-two columns.

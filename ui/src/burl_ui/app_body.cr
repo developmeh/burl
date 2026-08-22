@@ -1080,6 +1080,26 @@ module Burl
           return
         end
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
+          # ...except the CONTEXT column's REFLOW controls (#158), which
+          # act on the buffer *being edited*. Leaving `EditBody` first
+          # would take their subject away and their geometry with it
+          # (`#reflow_section_visible?` is mode-gated), so the press
+          # would land on a section that no longer exists and do nothing
+          # at all -- and it would do nothing only for a real mouse: a
+          # scripted `click:x:y` calls `#handle_click` directly with the
+          # mode still `EditBody` and would work perfectly, which is
+          # HANDOFF.md's standing warning about scripted scenarios in
+          # its exact shape.
+          #
+          # `#in_reflow_controls?` is a pure geometry predicate and not a
+          # second dispatch: what happens to the click is still
+          # `#handle_click` -> `#handle_context_click` ->
+          # `#handle_reflow_click` -> `@actions[name]`, the identical
+          # path a scripted step takes.
+          if in_reflow_controls?(mx, my)
+            handle_click(mx, my)
+            return
+          end
           flush_body!
           @mode = Mode::Tree
           # ...and the CONTEXT column, which is the other side the body

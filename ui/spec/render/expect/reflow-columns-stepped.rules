@@ -1,0 +1,12 @@
+# Two presses of `-`: the readout reads 70 in the golden, and the body is
+# byte-for-byte what it was.
+#
+# That pairing is #158's whole rule. A number that decides where a
+# *later* fill breaks lines must not rewrite anything on its own -- the
+# same property `Settings#wrap_at` has and the reason the fill column is
+# a separate setting rather than a reading of it.
+rows 6
+selected 0
+mode EditBody
+format markdown
+body_text Start here.

@@ -1537,3 +1537,33 @@ url-refused-clicked-in-view	edit-body,type:see [bad](javascript:danger) now,esca
 # that a script cannot reach.
 url-ctrl-click-opens	edit-body,type:see https://ex.test/a here,add-cursor:480:21,type:X
 url-ctrl-click-outside-adds-caret	edit-body,type:see https://ex.test/a here,add-cursor:415:21,type:X
+
+# Ticket #158's REFLOW controls in the CONTEXT column, and the two
+# transforms behind them.
+#
+# The section is drawn only for a **markdown** note in `EditBody`
+# (`App#reflow_section_visible?`), which is why the negative evidence
+# costs nothing extra: `richtext-toolbar` above is EditBody on the
+# richtext fixture and its golden does not move, and every read-only
+# frame in this file is the other half of the same statement.
+#
+# It is also the *last* section in the column, under LINKS OUT, so
+# nothing above it moves when it appears -- the reason the four
+# `context-*` goldens are untouched by this.
+reflow-controls	expand-all,edit-body
+
+# Stepping the column, and the assertion that matters is in the .rules
+# rather than in the pixels: the readout goes 72 -> 70 and `body_text`
+# is unchanged. That is #158's central rule photographed -- a number
+# that decides where a *later* fill breaks lines is not a number that
+# rewrites anything by itself, exactly as `wrap-at` is not.
+reflow-columns-stepped	expand-all,edit-body,reflow-columns-decrease,reflow-columns-decrease
+
+# The two transforms, over the same sentence, on the empty markdown note
+# `Examples` (row 2 after expand-all) -- the fixture `markdown-table`
+# already uses, and for the same reason: a body nothing else asserts.
+#
+# Pasted rather than typed so the source is exact; `clipboard:`'s `\n`
+# is what makes a hard-wrapped fixture expressible at all.
+reflow-unwrapped	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is\nhard-wrapped and this repo's own\nprose sits at seventy-two columns.,paste,reflow-unwrap
+reflow-filled	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is hard-wrapped and this repo's own prose sits at seventy-two columns.,paste,reflow-fill
