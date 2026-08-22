@@ -3391,3 +3391,62 @@ boundary remains natural — revisit only if that stops being true.
   semantics, etc.) lives in `docs/adr/0009-wasm-embedded-postgres.md` and
   in `git log -p HANDOFF.md` for the sessions before the SQLite pivot.
   Only relevant if `pglite-embed/` research resumes.
+
+## #160's highlighting half landed; its schema half is a sequencing call
+
+A fenced block is coloured by its **tag** now, and a `.cr`/`.sql`/`.nix`/
+`.sh`/`.py` profile is what the tag resolves to
+(`SyntaxHighlighter::LANGUAGES`). A tag nothing recognises, and a bare
+fence, both resolve to `SHARED` — which is byte-for-byte the rules
+`tokenize_code` had before it took a language at all, so an unknown
+extension degrades to the old behaviour rather than to no highlighting.
+That is asserted, not assumed: `code-block-highlighted`'s golden did not
+move a pixel, and the spec has an example comparing a `"wombat"` tag
+against the no-argument call directly.
+
+**What did not land is `code` as a fifth `notes.format`, the extension
+column, and the CONTEXT pane control — and the reason is a version
+number, not the work.** The `format` column's `CHECK` names four values,
+so a fifth is a table rebuild, a `Burl::Migrate` step and a
+`PRAGMA user_version` bump. `master` is at 6 and
+`~/repos/burl-shaders` (`adr-0023-shaders-local`, unpushed) is at 7 with
+a `shaders` table — verified by reading both trees, not assumed.
+
+The trap that decided it is not the one the ticket names. Taking 8 here
+does not merely annoy #149/#153: it **strands the shader branch's 7**.
+`Migrate.run` is `version < N` per step, so a file this migrated to 8
+would skip a v7 step that arrives afterwards and never grow its
+`shaders` table — silently, since the probe beside it
+(`table?(conn, "shaders")`) is short-circuited by the version test it
+sits behind. Numbers are allocated by *landing order*, and 7 is already
+allocated by code that exists.
+
+So the sequencing, in the order it has to happen:
+
+1. Merge the shader branch, which takes **7**.
+2. Then #160's schema half takes **8** — one migration carrying both the
+   widened `CHECK` and an `extension TEXT` column appended **last** on
+   `notes` (the table is read positionally; `format`, `rich_spans` and
+   `stable_id` each say so where they were appended).
+3. #149 and #153 take 9 and up. Renumbering a step that has not landed
+   and whose owners have not agreed what a `merkle_roots` row means is
+   free; renumbering a 42-commit branch's is not.
+
+The extension goes in a **column**, not in the title. A title is what
+`[[Wiki links]]` resolve against and what `#resolve_title` indexes
+`COLLATE NOCASE`, so an extension in the title becomes part of every
+link to the note, and changing a note's language would rename it and
+break every inbound link — a data change wearing a display decision's
+clothes.
+
+**The editing view is still language-less**, and that is the one thing
+to watch on the way in. #157 is landing `tokenize_code` for lines
+`BodyTokens.for_lines` knows are inside a fence; that merge should pass
+the fence's language through, and
+`SyntaxHighlighter.fence_language(line)` exists for exactly that caller
+— it takes the fence line and returns the info string, so the editing
+view gets its tag from the same lexer that found the fence while the
+reading view gets its from cmark, and both hand it to
+`SyntaxHighlighter.language`. Two sources, one answer, the shape #156's
+two URL scanners already established. Skipping that at merge time
+re-opens the reading/editing drift #157 exists to close.

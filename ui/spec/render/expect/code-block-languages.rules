@@ -1,0 +1,17 @@
+# Two fenced code blocks holding the *same* two lines in `Examples`'
+# body, one tagged `sql` and one bare, drawn by the structural view
+# (ticket #160). `mode Tree` for the reason code-block-highlighted.rules
+# gives: the same buffer in `EditBody` is the raw source, and it is the
+# rendering that reads the tag.
+#
+# What this file can assert and the golden cannot is that the *text* is
+# identical in both blocks -- which is the whole comparison. If the two
+# blocks ever stopped saying the same thing, a colour difference between
+# them would prove nothing, and `body_text` is what pins that rather
+# than a reviewer's eye on a PNG.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text ```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSELECT id # a hash\n```
