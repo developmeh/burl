@@ -42,9 +42,11 @@ module Burl
       # is zero dependencies (raylib-cr included), so it deals in
       # `Symbol` kinds and column ranges and has never heard of
       # `Raylib::Color`. `:plain` keeps the body pane's original
-      # `DARKGRAY` exactly, so a note with no markdown in it renders
-      # pixel-identically to before this existed -- which is what lets
-      # every pre-existing golden stand unchanged.
+      # `DARKGRAY` exactly -- spelled `MD_TEXT` since #155, which *is*
+      # that `DARKGRAY` and is now the name it is said in -- so a note
+      # with no markdown in it renders pixel-identically to before this
+      # existed, which is what lets every pre-existing golden stand
+      # unchanged.
       # A `Hash`, not a `NamedTuple`: the kind arrives as a runtime
       # `Symbol` off a token, and a named tuple can only be indexed by a
       # literal known at compile time.
@@ -62,20 +64,65 @@ module Burl
       # together. `app_markdown.cr`'s `#code_spans` says the same thing
       # from the other end.
       #
+      # **That claim was true of three kinds out of eight until ticket
+      # #155**, which is a comment describing an intention rather than
+      # the code under it. The top of the map named its own colours --
+      # `:heading` DARKBLUE against `MD_HEADING` BLACK, `:code` MAROON
+      # against `MD_CODE` DARKGREEN, and one `:emphasis` standing in for
+      # both `MD_STRONG` and `MD_EMPHASIS` -- so pressing Enter on a
+      # markdown note recoloured nearly every styled run on screen. Two
+      # palettes for one document read as the document being replaced,
+      # which is not what a caret appearing should look like. Every kind
+      # is now the reading view's own constant, by reference and not by
+      # value: a copied colour is how these two drifted apart the first
+      # time.
+      #
       # `:string` and `:comment` are picked against `MD_CODE`
       # (`DARKGREEN`), the colour the *rest* of a fenced line is drawn
-      # in, not against `:plain`'s `DARKGRAY` -- that is the background
-      # they actually have to be legible against.
+      # in, not against `MD_TEXT`'s `DARKGRAY` -- that is the background
+      # they actually have to be legible against. They keep their own
+      # literals because they have no counterpart to agree with: nothing
+      # in `app_markdown.cr` colours a keyword except by reading this
+      # very map.
       TOKEN_COLORS = {
-        :heading  => Raylib::DARKBLUE,
-        :emphasis => Raylib::DARKPURPLE,
-        :code     => Raylib::MAROON,
-        :link     => Raylib::BLUE,
-        :plain    => Raylib::DARKGRAY,
+        :heading  => MD_HEADING,
+        :strong   => MD_STRONG,
+        :emphasis => MD_EMPHASIS,
+        :marker   => MD_MARKER,
+        :code     => MD_CODE,
+        :link     => MD_LINK,
+        :plain    => MD_TEXT,
         :keyword  => Raylib::DARKBLUE,
         :string   => Raylib::MAROON,
         :comment  => Raylib::GRAY,
       }
+
+      # The kinds drawn in `Fonts.load_bold`'s atlas rather than the
+      # regular one -- the weight half of #155, and the same two runs
+      # `app_markdown.cr` already passes `bold: true` for
+      # (`#append_block`'s heading, and `#inline_spans`' `**strong**`).
+      #
+      # A weight and not merely a colour because the reading view made
+      # that choice first, for a reason that survives the trip over
+      # here: at `MIN_FONT_SIZE` on a 2x-reduced atlas the colour is
+      # most of what a reader sees, and at `MAX_FONT_SIZE` the weight
+      # is. Matching one and not the other would leave the two views
+      # agreeing at one end of the settings range and not at the other.
+      #
+      # **Heading *size* is deliberately not here, and cannot be.**
+      # `HEADING_BUMP` works in the structural view because that view
+      # lays out its own `StyledLine`s and can give a taller line a
+      # taller row. This one draws on the fixed `ROW_HEIGHT` grid and
+      # wraps on `@body_wrap_columns`: `#body_position_at` divides a
+      # click's y by `ROW_HEIGHT`, `#draw_body_pane` multiplies a row
+      # index by it, and the caret is placed by the same arithmetic. A
+      # heading drawn two pixels taller would put the caret somewhere
+      # other than its glyphs -- the precise bug this pane's comments
+      # record being found by hand once already. Colour and weight are
+      # what close the gap without touching any of that, and the gap
+      # they leave (a heading is not *bigger* while you edit it) is the
+      # cost, stated rather than rediscovered.
+      TOKEN_BOLD = Set{:heading, :strong}
 
       # A `[[link]]` that points at nothing (ticket #42).
       #
@@ -1171,7 +1218,7 @@ module Burl
         # `wl.text` is what was drawn on that row -- ids already gone
         # (ticket #42) -- so the pixel arithmetic below is unchanged and
         # measures exactly the glyphs the pointer was over.
-        visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
+        visual_col = visual_column_for_pixel(wl, mx - @body_pane_x)
         # ...and the answer comes back in buffer columns, because that
         # is what every caller of this counts in. The conversion is the
         # boundary, and it is the only one.
@@ -1285,19 +1332,103 @@ module Burl
         true
       end
 
-      # The character column in `text` whose glyph boundary is closest
-      # to `target_px` pixels from the line's start, measured with
-      # `#measure_text` against the real font/size rather than a
-      # flat per-character divisor -- see the comment where this is
+      # Shared empty, so a segment with nothing bold in it -- almost
+      # every segment of almost every note -- allocates nothing per
+      # frame and takes `#prefix_width`'s single-measurement path.
+      private NO_BOLD_RANGES = [] of {Int32, Int32}
+
+      # Which of a segment's `#token_runs` are drawn in the bold atlas,
+      # as segment-local `[from, to)` ranges (ticket #155).
+      #
+      # Ascending and non-overlapping, inherited from `#token_runs`'
+      # own contract rather than re-established here -- which is what
+      # lets `#prefix_width` walk them in one pass.
+      private def bold_ranges(runs : Array({Int32, Int32, Symbol})) : Array({Int32, Int32})
+        bold = NO_BOLD_RANGES
+        runs.each do |(from, to, kind)|
+          next unless TOKEN_BOLD.includes?(kind)
+          bold = [] of {Int32, Int32} if bold.same?(NO_BOLD_RANGES)
+          bold << {from, to}
+        end
+        bold
+      end
+
+      # The same answer for a caller that has a segment and no runs --
+      # the click and right-click paths, which are not in the draw loop
+      # and so have nothing precomputed to hand. Recomputed rather than
+      # cached: `#body_line_tokens` is already memoised on the buffer,
+      # so this is a clip of tokens that are lying there, and a click is
+      # not sixty times a second.
+      private def segment_bold_ranges(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32})
+        return NO_BOLD_RANGES if @body_format == "richtext"
+        tokens = body_line_tokens(body_layout)[wl.logical_row]? || NO_TOKENS
+        bold_ranges(token_runs(wl, tokens))
+      end
+
+      # How many pixels of `text`'s first `col` characters are drawn,
+      # with `bold`'s ranges measured against the bold atlas (#155).
+      #
+      # **The one place the pane converts a column to an x**, and that
+      # is the whole design rather than tidiness: the caret, the
+      # selection band, each coloured run's origin, the misspelling
+      # squiggles and the click hit-test all come through here, so they
+      # agree about where a column is *by construction*. Two of them
+      # measuring differently is the exact bug this file's comments
+      # record being found by typing into the editor and looking at the
+      # result.
+      #
+      # With no bold ranges this is the identical single `#measure_text`
+      # call every one of those sites used to make, so a note with no
+      # heading and no `**strong**` in it is not merely close to what it
+      # was -- it is the same integer, and its golden does not move.
+      #
+      # With them it is a sum of slices, which is a real trade and worth
+      # naming: `Fonts::MeasureCache` rounds each answer to an integer,
+      # so k slices can carry up to k halves of a pixel that one
+      # measurement of the whole prefix would not. It is bounded by the
+      # number of bold runs on one wrapped row (one, for a heading --
+      # the whole row is a single slice and the sum is exact), it is the
+      # *same* rounding for every caller since they all come through
+      # here, and the alternative is glyphs and caret disagreeing by the
+      # several pixels a bold face is genuinely wider.
+      private def prefix_width(text : String, bold : Array({Int32, Int32}), col : Int32) : Int32
+        size = @settings.font_size
+        return measure_text(text[0, col], size) if bold.empty?
+        px = 0
+        at = 0
+        bold.each do |(from, to)|
+          break if at >= col
+          stop = {from, col}.min
+          px += measure_text(text[at...stop], size) if stop > at
+          at = stop
+          stop = {to, col}.min
+          px += measure_text(text[at...stop], size, true) if stop > at
+          at = stop
+        end
+        px += measure_text(text[at...col], size) if col > at
+        px
+      end
+
+      # The character column in `wl.text` whose glyph boundary is
+      # closest to `target_px` pixels from the line's start, measured
+      # with `#prefix_width` against the real font/size/face rather than
+      # a flat per-character divisor -- see the comment where this is
       # called for why that matters. A linear scan, not a binary search:
       # body lines are editor-buffer lines, not megabyte strings (the
       # same single-user-desktop scale `TreeView`/`Scrollbar` already
       # assume elsewhere), so this is microseconds, not a hot path worth
       # more machinery.
-      private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
+      #
+      # Takes the whole `WrappedLine` rather than its text since #155:
+      # which columns are bold is a property of the segment, and the
+      # pixel this is resolving was produced by a draw that knew it.
+      private def visual_column_for_pixel(wl : RaylibWidgets::TextEditor::WrappedLine,
+                                          target_px : Int32) : Int32
         return 0 if target_px <= 0
+        text = wl.text
+        bold = segment_bold_ranges(wl)
         0.upto(text.size) do |i|
-          return i if measure_text(text[0, i], @settings.font_size) >= target_px
+          return i if prefix_width(text, bold, i) >= target_px
         end
         text.size
       end
@@ -1443,6 +1574,50 @@ module Burl
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          # One `draw_text` per coloured run rather than one per line --
+          # markdown tokens for most notes, rich-text spans for a
+          # richtext one. Both branches produce the same
+          # `{from, to, colour}` shape so the placement arithmetic below
+          # is written once: whatever decided the colour, a run is
+          # positioned by measuring the segment's own prefix, the
+          # identical call the caret below uses, so a coloured run and
+          # the caret can never disagree about where a column is.
+          #
+          # The kind rides along as a fourth element rather than being
+          # thrown away with the colour lookup (ticket #17): a `:link`
+          # run is the one the pane has to *record* as well as draw,
+          # and recovering "was that blue a wikilink" from a
+          # `Raylib::Color` afterwards would be guessing -- rich-text
+          # spans can be any colour a swatch produces, this one
+          # included. Rich runs carry no kind, which is the truth: a
+          # richtext body's colours come from `rich_spans`, and D7
+          # colours no links in it.
+          #
+          # Computed *before* the caret and the selection band since
+          # ticket #155, where it used to sit between them and the
+          # glyphs. It is what says which columns are bold, and the
+          # caret standing after a `**strong**` run has to be placed
+          # past a bold run's width rather than a regular one's -- so
+          # the row's runs are now the first thing the row knows, and
+          # `#prefix_width` is the single conversion all four of the
+          # things below make.
+          kind_runs = rich ? nil : token_runs(wl, line_tokens[wl.logical_row])
+          bold = kind_runs ? bold_ranges(kind_runs) : NO_BOLD_RANGES
+          runs = if kind_runs
+                   kind_runs.map do |(from, to, kind)|
+                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain], kind.as(Symbol?)}
+                   end
+                 else
+                   # Rich runs used to carry no kind at all, on the
+                   # grounds that "a richtext body's colours come from
+                   # `rich_spans`, and D7 colours no links in it". The
+                   # first half is still true and is why the colour is
+                   # left alone below; the second was the bug (ticket
+                   # #77) -- a wikilink in a richtext note is in LINKS
+                   # OUT and follows with Ctrl+Enter, and this view was
+                   # the one place it was neither drawn nor recorded.
+                   rich_segment_link_runs(wl)
+                 end
           # The selection, under the caret and under the text (ticket
           # #82). First in the row, so it is a background and not a
           # coat of paint over the glyphs it is supposed to be behind --
@@ -1474,8 +1649,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # `measure(prefix) + measure(slice)` is a different and
               # slightly wrong number.
-              band_x = @body_pane_x + measure_text(wl.text[0, band_from], @settings.font_size)
-              band_end = @body_pane_x + measure_text(wl.text[0, band_to], @settings.font_size)
+              band_x = @body_pane_x + prefix_width(wl.text, bold, band_from)
+              band_end = @body_pane_x + prefix_width(wl.text, bold, band_to)
               band_end += eol_width if band_eol
               Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
               @drawn_body_selection << DrawnBand.new(
@@ -1503,43 +1678,10 @@ module Burl
               # conversion the caret needs, and it is a no-op for every
               # note with nothing hidden in it.
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
-              caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
+              caret_x = @body_pane_x + prefix_width(wl.text, bold, caret_col)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
             end
           end
-          # One `draw_text` per coloured run rather than one per line --
-          # markdown tokens for most notes, rich-text spans for a
-          # richtext one. Both branches produce the same
-          # `{from, to, colour}` shape so the placement arithmetic below
-          # is written once: whatever decided the colour, a run is
-          # positioned by measuring the segment's own prefix, the
-          # identical call the caret above uses, so a coloured run and
-          # the caret can never disagree about where a column is.
-          #
-          # The kind rides along as a fourth element rather than being
-          # thrown away with the colour lookup (ticket #17): a `:link`
-          # run is the one the pane has to *record* as well as draw,
-          # and recovering "was that blue a wikilink" from a
-          # `Raylib::Color` afterwards would be guessing -- rich-text
-          # spans can be any colour a swatch produces, this one
-          # included. Rich runs carry no kind, which is the truth: a
-          # richtext body's colours come from `rich_spans`, and D7
-          # colours no links in it.
-          runs = if rich
-                   # Rich runs used to carry no kind at all, on the
-                   # grounds that "a richtext body's colours come from
-                   # `rich_spans`, and D7 colours no links in it". The
-                   # first half is still true and is why the colour is
-                   # left alone below; the second was the bug (ticket
-                   # #77) -- a wikilink in a richtext note is in LINKS
-                   # OUT and follows with Ctrl+Enter, and this view was
-                   # the one place it was neither drawn nor recorded.
-                   rich_segment_link_runs(wl)
-                 else
-                   token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
-                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain], kind.as(Symbol?)}
-                   end
-                 end
           runs.each do |(from, to, color, kind)|
             # Which link, asked of the one scanner rather than parsed
             # back out of the drawn text -- a soft wrap can cut
@@ -1573,9 +1715,19 @@ module Burl
             # richtext note is not distinguished from a live one here,
             # the same limit the read-only half carries.
             color = LINK_DANGLING if ref && !rich && dangling_link?(ref)
-            run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
+            run_x = @body_pane_x + prefix_width(wl.text, bold, from)
             run_text = wl.text[from...to]
-            draw_text(run_text, run_x, y, @settings.font_size, color)
+            # The face, from the kind rather than from a fifth tuple
+            # element (ticket #155): a rich run's kind is nil or
+            # `:link`, so a richtext body asks for the bold atlas
+            # exactly never, which is the truth about it -- the B
+            # button still recolours rather than emboldening, and
+            # `RT_BOLD`'s own note is where that is filed. Read here
+            # and in `#bold_ranges` from the one map, so the glyphs
+            # drawn bold and the columns measured bold are the same
+            # question asked twice rather than two answers.
+            run_bold = !kind.nil? && TOKEN_BOLD.includes?(kind)
+            draw_text(run_text, run_x, y, @settings.font_size, color, run_bold)
             # What says "link" in a richtext body instead of the colour
             # the plain path uses: the same 1px rule the structural view
             # draws under one (`#draw_structured`), in the run's own
@@ -1584,12 +1736,12 @@ module Burl
             # hardware GL and llvmpipe and would cost the goldens.
             if rich && ref
               Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
-                measure_text(run_text, @settings.font_size), 1, color)
+                measure_text(run_text, @settings.font_size, run_bold), 1, color)
             end
             next unless ref
             @drawn_body_links << DrawnLink.new(
               target: ref.target, x: run_x, y: y,
-              w: measure_text(run_text, @settings.font_size), h: ROW_HEIGHT)
+              w: measure_text(run_text, @settings.font_size, run_bold), h: ROW_HEIGHT)
           end
 
           # The squiggles, after the glyphs so the wave is not painted
@@ -1617,8 +1769,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # measuring the slice instead would put the squiggle a
               # fraction off the word on every row but the first.
-              x0 = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
-              x1 = @body_pane_x + measure_text(wl.text[0, to], @settings.font_size)
+              x0 = @body_pane_x + prefix_width(wl.text, bold, from)
+              x1 = @body_pane_x + prefix_width(wl.text, bold, to)
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end

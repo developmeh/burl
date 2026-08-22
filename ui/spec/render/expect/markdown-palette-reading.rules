@@ -1,0 +1,21 @@
+# One half of ticket #155's pair: `Examples`' body drawn by the
+# structural view. `mode Tree` is what makes this the rendering rather
+# than the editor -- `markdown-palette-editing` is the identical body in
+# `EditBody`, and the two goldens beside each other are the assertion.
+#
+# `body_text` pins what was pasted, markers and fences and all, because
+# the structural view is drawn from the editor's buffer and never
+# replaces it (`markdown-view.rules` says the same of its own note). It
+# is also what holds the five constructs in place: a golden that lost
+# the fence or the list would otherwise still pass every rule here.
+#
+# What only the golden can say: the colours. `MD_HEADING`,
+# `MD_STRONG` + the bold atlas, `MD_EMPHASIS`, `MD_MARKER` and
+# `MD_CODE`, which since #155 is the one palette the editing frame uses
+# too.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text # Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n```crystal\ndef greet\nend\n```

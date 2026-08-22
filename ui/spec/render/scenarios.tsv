@@ -1315,3 +1315,37 @@ double-click-selects-word	edit-body,type:alpha beta gamma ,click:440:17,click:44
 # existed it had no way to *finish*, so no scenario could put a
 # title of its own choosing on a row.
 long-title-clipped	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit
+
+# The two frames ticket #155 is actually about, with one body between
+# them: the same note read and then edited, so the palettes can be
+# compared rather than described.
+#
+# The complaint was that pressing Enter on a markdown note recoloured
+# nearly every styled run on screen -- heading DARKBLUE against the
+# rendering's BLACK, fenced code MAROON against DARKGREEN, `**strong**`
+# and `*emphasis*` collapsed into one purple because the tokenizer
+# emitted one kind for both, and a list marker coloured as nothing at
+# all. Two palettes for one document, and no scenario in this file
+# photographed both, which is exactly how they drifted: every markdown
+# golden here ends in either `escape` or `edit-body`, never a pair.
+#
+# The fixture carries one of each construct in the measured table --
+# heading, strong, emphasis, a two-item list, and a fenced block with a
+# keyword in it -- because the assertion is that *every* row of that
+# table now agrees, and a frame with only a heading in it could not say
+# so.
+#
+# `Examples` (row 2 after expand-all) for the reason
+# `code-block-highlighted` gives: the one seeded note with an empty
+# body, so no other scenario's expectations move. `clipboard:`+`paste`
+# because `type:` has no newline escape, and no commas anywhere in the
+# pasted text because the script is one comma-separated line.
+#
+# What only the goldens can say, and do: that the two frames use one
+# palette, and that `# Heading` and `**strong**` are drawn in the bold
+# atlas on *both* sides of the pair. What they deliberately do not show
+# is a heading that is also *bigger* while it is being edited -- see
+# `TOKEN_BOLD` on why the fixed `ROW_HEIGHT` grid makes that a caret
+# bug rather than a feature.
+markdown-palette-reading	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n```crystal\ndef greet\nend\n```,paste,escape
+markdown-palette-editing	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n```crystal\ndef greet\nend\n```,paste
