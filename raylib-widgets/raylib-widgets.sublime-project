@@ -1,0 +1,25 @@
+// Open THIS, not the burl/ monorepo root.
+//
+// crystalline resolves exactly one project, from the LSP `rootUri`, and
+// Sublime sends the window's *first folder* as that. It ignores
+// `workspaceFolders` entirely (tested against 0.19.0), so a window
+// holding several shards does not get several servers -- it gets one,
+// anchored to whichever folder happens to be first.
+//
+// burl/ has no root `shard.yml`. Rooted there, crystalline finds a
+// project with no entry-point targets and every cross-file require goes
+// unresolved. Rooted here it finds this shard's targets and works.
+//
+// Zero dependencies, so there is no lib/ to install and `crystal spec` runs here outside nix.
+{
+	"folders": [
+		{
+			"path": ".",
+			// Vendored dependencies: real Crystal, and noise in Goto
+			// Anything / Find in Files. crystalline still reads them --
+			// this hides them from the sidebar and the fuzzy finder, it
+			// does not put them out of the analyser's reach.
+			"folder_exclude_patterns": ["lib", "bin", ".shards"]
+		}
+	]
+}

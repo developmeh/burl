@@ -28,6 +28,9 @@
         ./raylib-widgets/flake-module.nix
         ./ui/flake-module.nix
         ./pglite-embed/flake-module.nix
+        # Developer tooling rather than a burl component -- see the
+        # module's own header for why it exists at all.
+        ./nix/crystalline/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:
