@@ -60,14 +60,57 @@ describe Burl::UI::BodyTokens do
       end
 
       it "highlights a fence with no language tag, because the reading view does" do
-        # The decision in the ticket. `app_markdown.cr` deliberately does
-        # not consult `Markdown.code_language`, so an untagged fence is
-        # highlighted there; matching it is what stops the two views
-        # disagreeing, which is the entire point of #157.
+        # #157's decision, and the half of it ticket #160 did not
+        # change: an untagged fence is highlighted rather than left
+        # flat, because `app_markdown.cr` highlights it, and matching
+        # the reading view is the entire point.
+        #
+        # What #160 changed is *why* the two lines below are equal. It
+        # used to be that the tag was never consulted at all; it is now
+        # that `ruby` is not in `SyntaxHighlighter::LANGUAGES`, so it
+        # resolves to `SHARED` -- which is exactly the language-less rule
+        # set this comparison used to be about. That is the degradation
+        # promise stated as an assertion: an unrecognised tag colours a
+        # block the way every tag did before #160.
         tagged = Burl::UI::BodyTokens.for_lines(["```ruby", "def f", "```"])[1]
         untagged = Burl::UI::BodyTokens.for_lines(["```", "def f", "```"])[1]
         untagged.should eq tagged
         untagged.map(&.kind).should eq [:keyword, :code]
+      end
+
+      it "colours a fence by its tag when the tag names a language it knows" do
+        # The other side of #160, and the one that would have been
+        # impossible to write before it: `--` is a comment in SQL and
+        # prose in the fallback, so the same line inside two differently
+        # tagged fences is two different colourings. If this ever comes
+        # back equal, the editing view has stopped reading the tag and
+        # the reading view has not -- which is #157's drift again, one
+        # ticket later.
+        sql = Burl::UI::BodyTokens.for_lines(["```sql", "-- a note", "```"])[1]
+        bare = Burl::UI::BodyTokens.for_lines(["```", "-- a note", "```"])[1]
+        sql.map(&.kind).should eq [:comment]
+        bare.map(&.kind).should eq [:code]
+        sql.should_not eq bare
+      end
+
+      it "takes the tag off the fence line, which is all the editor has" do
+        # The reading view gets its tag from cmark's `fence_info`; there
+        # is no parse tree here, so it comes off the opening fence line
+        # itself. Both funnel into `SyntaxHighlighter.language`, so an
+        # indented fence and a tag with a modifier after it have to reach
+        # the same profile the parser would have found.
+        indented = Burl::UI::BodyTokens.for_lines(["  ```sql linenos", "-- a note", "```"])[1]
+        indented.map(&.kind).should eq [:comment]
+      end
+
+      it "resolves each fence's tag separately down one buffer" do
+        # The profile is threaded like `in_code_block` is, so a second
+        # block must not inherit the first one's language. Two fences,
+        # the same line, opposite answers.
+        lines = Burl::UI::BodyTokens.for_lines(
+          ["```sql", "-- a note", "```", "", "```", "-- a note", "```"])
+        lines[1].map(&.kind).should eq [:comment]
+        lines[5].map(&.kind).should eq [:code]
       end
 
       it "leaves the fence lines themselves as one :code run" do

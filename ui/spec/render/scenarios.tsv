@@ -1173,16 +1173,50 @@ richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see 
 # the only way to get a multi-line body in, since `type:` has no
 # newline escape and the script format is one comma-separated line.
 #
-# Three blocks in one frame because the *decision* is what needs
-# photographing, not just the mechanism: a `crystal` tag, no tag at
-# all, and a tag nothing has ever heard of, all highlighted identically.
-# `Markdown.code_language` is parsed and deliberately unread (see
-# `#append_block`), and three blocks that look the same is what says so
-# out loud. The recognisable tokens are one of each kind -- a `#`
-# comment, a `//` comment, `def`/`end`/`return` keywords, and two
-# strings -- so the golden asserts the colouring rather than merely
-# recording that something is green.
+# Three blocks in one frame because the mechanism is what needs
+# photographing across every shape of fence: a `crystal` tag, no tag at
+# all, and a tag nothing has ever heard of. The recognisable tokens are
+# one of each kind -- a `#` comment, a `//` comment, `def`/`end`/`return`
+# keywords, and two strings -- so the golden asserts the colouring
+# rather than merely recording that something is green.
+#
+# **All three still render identically, and since ticket #160 that is a
+# fact about this content rather than about the tag being unread.** It
+# used to be the latter: `Markdown.code_language` was parsed and
+# deliberately ignored, and three identical blocks were how that was
+# said out loud. The tag is read now, and these three agree anyway --
+# Crystal's rules and the shared fallback both take `#` as a comment and
+# `def`/`end` as keywords, and `wombat` resolves to the fallback. So not
+# a pixel of this golden moved, which is the *other* half of #160's
+# promise (an unrecognised tag degrades to exactly the old behaviour)
+# and is why this scenario was left alone rather than rewritten.
+# `code-block-languages` below is where the tag now makes a difference.
 code-block-highlighted	expand-all,down,down,edit-body,clipboard:```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```\n\n```\nend // plain\n```\n\n```wombat\nreturn "tagged"\n```,paste,escape
+
+# The fence's tag changes the colouring (ticket #160). The same two
+# lines twice, tagged `sql` and untagged, because the claim is
+# comparative and a single block could not make it: identical text has
+# to come out different colours or the language is not being read.
+#
+# The two lines are chosen so every difference is visible in one frame:
+#
+#   - `-- a comment` is a comment in SQL and prose in the fallback.
+#   - `# a hash` is prose in SQL -- its comment marker is `--` -- and a
+#     comment in the fallback, which is the same disagreement running
+#     the other way, so neither block is simply "more coloured".
+#   - `SELECT` is a keyword in SQL however it is shouted
+#     (`Language#case_insensitive`), and nothing in the fallback, whose
+#     set has no `select` at all.
+#
+# Short lines on purpose. A fenced block is drawn line for line and
+# never wrapped (`#append_block` says why), so the body pane's right
+# edge clips it -- and the first recording of this scenario ran the `#`
+# off the edge, which is exactly the half of the comparison that had to
+# be visible. A frame that cannot be read is not an assertion.
+#
+# `Examples` again, and the same `escape` -- this is the structural
+# view, for the reason `code-block-highlighted` gives above.
+code-block-languages	expand-all,down,down,edit-body,clipboard:```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSELECT id # a hash\n```,paste,escape
 
 # Headings have weight (ticket #64). The bug this photographs was that
 # `###` and deeper drew at *exactly* body-text size, leaving

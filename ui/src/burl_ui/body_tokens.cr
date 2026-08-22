@@ -51,18 +51,35 @@ module Burl
       # #in_code_block`, threaded for the reason the paragraph above
       # gives.
       #
-      # **Every fence is highlighted, tagged or not, and that rule is
-      # read off the reading view rather than chosen here.**
-      # `app_markdown.cr`'s code-block branch says at length that
-      # `Markdown.code_language(node)` is deliberately not consulted --
-      # there is one language-less tokenizer, so ```` ```crystal ````,
-      # ```` ```sql ```` and a bare ```` ``` ```` are all coloured by the
-      # same rules. Asking "should a language-less fence light up while
-      # somebody types into it?" independently over here is how the two
-      # views drift apart again: whatever the answer, it has to be the
-      # *same* answer, and the reading view already shipped one. If a
-      # per-language pass ever lands, it plugs into `#code_language` and
-      # this side follows it rather than deciding separately.
+      # **Every fence is highlighted, tagged or not, and its tag picks
+      # the rules — both halves read off the reading view rather than
+      # chosen here.**
+      #
+      # This paragraph used to say the opposite of its second half, and
+      # correctly at the time: `app_markdown.cr`'s code-block branch
+      # deliberately did not consult `Markdown.code_language(node)`,
+      # there was one language-less tokenizer, and ```` ```crystal ````,
+      # ```` ```sql ```` and a bare ```` ``` ```` were all coloured
+      # identically. It closed by saying that if a per-language pass ever
+      # landed it would plug into `#code_language` and this side would
+      # follow rather than decide separately. Ticket #160 is that pass,
+      # and this is that following.
+      #
+      # So the rule that survives is the one that mattered: **whatever
+      # the answer, it has to be the same answer in both views.** A fence
+      # with no tag, and a fence with a tag nothing recognises, still
+      # light up — `SyntaxHighlighter.language` resolves both to `SHARED`,
+      # which is the language-less rule set this file used to describe.
+      # A `sql` fence gets SQL's `--` comments in the editor because it
+      # gets them in the reading view.
+      #
+      # The two views reach that answer through different scanners and
+      # that is deliberate, not drift: the reading view has cmark's
+      # `fence_info`, this side has `SyntaxHighlighter.fence_language`
+      # off the fence *line*, because a buffer being typed into has no
+      # parse tree. Both hand what they found to the same `#language`,
+      # so there is one table and one normalisation — the shape #156's
+      # two URL scanners established, for the same reason.
       def self.for_lines(lines : Array(String)) : Array(Array(Token))
         in_code_block = false
         # #157's other half: `---` under a paragraph is a setext h2
@@ -72,15 +89,31 @@ module Burl
         # the same loop; `SyntaxHighlighter::Result` documents which
         # lines set it.
         after_paragraph = false
+        # The profile the *open* fence's tag resolved to (ticket #160).
+        # Threaded like the two flags above and for the same reason: the
+        # tag is on a line the tokenizer has already walked past by the
+        # time its contents arrive. Resolved once at the opening fence
+        # rather than per line, since `#language` normalises a string on
+        # every call and every line of a block is in the same language by
+        # definition.
+        language = RaylibWidgets::SyntaxHighlighter::SHARED
         lines.map do |line|
           was_inside = in_code_block
           result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph)
           in_code_block = result.in_code_block
           after_paragraph = result.paragraph
+          # An opening fence -- not inside a block before, inside one
+          # after. A *closing* fence takes the other arm and leaves the
+          # profile alone; nothing reads it again until the next opener
+          # overwrites it, so there is no stale value to clear.
+          if !was_inside && in_code_block
+            language = RaylibWidgets::SyntaxHighlighter.language(
+              RaylibWidgets::SyntaxHighlighter.fence_language(line))
+          end
           # Both halves: `was_inside` alone would catch the *closing*
           # fence, which belongs to the block and stays one `:code` run,
           # exactly as the opening one does.
-          tokens = was_inside && in_code_block ? code_tokens(line) : result.tokens
+          tokens = was_inside && in_code_block ? code_tokens(line, language) : result.tokens
           with_link_tokens(line, tokens)
         end
       end
@@ -105,9 +138,15 @@ module Burl
       # wikilink or a URL written inside a fence is still dropped rather
       # than coloured -- which is what `app_markdown.cr` does too, where
       # a fenced `[[like this]]` is drawn verbatim and is not clickable.
-      private def self.code_tokens(line : String) : Array(Token)
+      #
+      # `language` is the profile the block's opening fence resolved to
+      # (ticket #160), passed in for the reason `#code_spans` next door
+      # in `app_markdown.cr` takes it too: this is per line, a tag is per
+      # block, and the caller is the one walking the fences.
+      private def self.code_tokens(line : String,
+                                   language : RaylibWidgets::SyntaxHighlighter::Language) : Array(Token)
         return [] of Token if line.empty?
-        inner = RaylibWidgets::SyntaxHighlighter.tokenize_code(line)
+        inner = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language)
         return [Token.new(0, line.size, :code)] if inner.empty?
         tokens = [] of Token
         at = 0

@@ -174,19 +174,24 @@ module Burl
           # nothing here can introduce a wrap. All that changed is how
           # many spans that one line is made of.
           #
-          # **`Markdown.code_language(node)` is deliberately not
-          # consulted.** The fence's tag is parsed and available -- it
-          # has been since markdown.cr learned to read it -- and every
-          # fenced block is nonetheless highlighted the same way, tag or
-          # no tag, recognised or not. There is one tokenizer, not a
-          # per-language set (see `SyntaxHighlighter.tokenize_code`,
-          # where the same decision is written from the other side), and
-          # the honest v1 of this is a shared set of rules rather than a
-          # language table nobody would keep current. So: the tag is
-          # unused on purpose, not forgotten, and `#code_language` is
-          # where a future per-language pass plugs in.
+          # **`Markdown.code_language(node)` is what picks the rules**,
+          # since ticket #160. This comment used to say the opposite at
+          # length -- that the tag was parsed, available and deliberately
+          # unread, because there was one tokenizer rather than a
+          # per-language set. That was true and it is the behaviour a
+          # fence with no tag, or a tag nothing recognises, still gets:
+          # `SyntaxHighlighter.language` answers `SHARED` for both, which
+          # is exactly the rules this branch used to apply to everything.
+          # What changed is that ```` ```sql ```` now gets SQL's `--`
+          # comments and its shouted keywords instead of rules that read
+          # `--` as prose and `#` as a comment.
+          #
+          # The tag is resolved **once per block**, not once per line:
+          # every line of a fence is in the same language by definition,
+          # and `#language` normalises a string on every call.
+          language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
-            lines << StyledLine.new(code_spans(code, size), indent + STRUCT_INDENT_PX)
+            lines << StyledLine.new(code_spans(code, size, language), indent + STRUCT_INDENT_PX)
           end
         when Markdown.table?(node)
           append_table(lines, node, indent)
@@ -230,8 +235,18 @@ module Burl
       # `|| TOKEN_COLORS[:plain]` for a kind that map has not heard of,
       # so an unmapped token degrades to the surrounding code colour
       # instead of to body-text grey.
-      private def code_spans(code : String, size : Int32) : Array(StyledSpan)
-        tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(code)
+      #
+      # `language` is the profile the *block's* tag resolved to (ticket
+      # #160), passed in rather than looked up here because this method
+      # is per line and a tag is per block. Required rather than
+      # defaulted to `SHARED`: a default would let a future caller get
+      # the fallback colouring by forgetting an argument, which is
+      # indistinguishable at the call site from a fence that genuinely
+      # had no tag. `SyntaxHighlighter.language(nil)` is how you say the
+      # latter, and it says it out loud.
+      private def code_spans(code : String, size : Int32,
+                             language : RaylibWidgets::SyntaxHighlighter::Language) : Array(StyledSpan)
+        tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language)
         return [StyledSpan.new(code, MD_CODE, size)] if tokens.empty?
         spans = [] of StyledSpan
         at = 0

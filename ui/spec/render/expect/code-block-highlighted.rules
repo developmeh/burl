@@ -7,8 +7,10 @@
 # structural view is drawn from the editor's buffer and never replaces
 # it, exactly as markdown-view.rules says of its own note. It is also
 # what pins the three tags this frame is about: `crystal`, none, and
-# `wombat`. All three render identically, because `Markdown.code_language`
-# is deliberately unread.
+# `wombat`. All three render identically -- and since ticket #160 that is
+# because Crystal's rules and the fallback agree about this content, not
+# because the tag is unread. `code-block-languages` is the frame where
+# the tag makes a difference.
 rows 6
 selected 2
 mode Tree

@@ -26,6 +26,16 @@ private def code_spans(line : String)
   RaylibWidgets::SyntaxHighlighter.tokenize_code(line).map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
+# The same, under a named language profile (ticket #160). Takes the tag
+# rather than the `Language` so an example reads the way a caller does:
+# a caller has a fence's info string or a note's extension, never a
+# profile object.
+private def code_spans(line : String, tag : String?)
+  language = RaylibWidgets::SyntaxHighlighter.language(tag)
+  RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language)
+    .map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
 describe RaylibWidgets::SyntaxHighlighter do
   it "returns no tokens for ordinary prose" do
     spans("just some plain text").should be_empty
@@ -424,6 +434,99 @@ describe RaylibWidgets::SyntaxHighlighter do
 
     it "ignores nothing about a line's indentation, so columns stay absolute" do
       code_spans("    return 1").should eq([{4, 10, :keyword}])
+    end
+  end
+
+  # Ticket #160. The property every example in here is a face of: a
+  # recognised language does better, and everything else does exactly
+  # what it did before.
+  describe ".language" do
+    it "reads an extension with or without its dot, and either case" do
+      lang = RaylibWidgets::SyntaxHighlighter::CRYSTAL
+      RaylibWidgets::SyntaxHighlighter.language("cr").should eq(lang)
+      RaylibWidgets::SyntaxHighlighter.language(".cr").should eq(lang)
+      RaylibWidgets::SyntaxHighlighter.language("Crystal").should eq(lang)
+      RaylibWidgets::SyntaxHighlighter.language(" .CR ").should eq(lang)
+    end
+
+    it "falls back to the shared rules for an unknown tag and for none" do
+      shared = RaylibWidgets::SyntaxHighlighter::SHARED
+      RaylibWidgets::SyntaxHighlighter.language("wombat").should eq(shared)
+      RaylibWidgets::SyntaxHighlighter.language("").should eq(shared)
+      RaylibWidgets::SyntaxHighlighter.language(nil).should eq(shared)
+    end
+
+    it "maps every spelling of a language onto the same profile" do
+      shell = RaylibWidgets::SyntaxHighlighter::SHELL
+      {"sh", "bash", "zsh", "shell", ".sh"}.each do |tag|
+        RaylibWidgets::SyntaxHighlighter.language(tag).should eq(shell)
+      end
+    end
+  end
+
+  describe ".fence_language" do
+    it "takes the first word of a fence's info string" do
+      RaylibWidgets::SyntaxHighlighter.fence_language("```crystal").should eq("crystal")
+      RaylibWidgets::SyntaxHighlighter.fence_language("```crystal linenos").should eq("crystal")
+      RaylibWidgets::SyntaxHighlighter.fence_language("   ```sql  ").should eq("sql")
+    end
+
+    it "is nil for a bare fence and for a line that is not one" do
+      RaylibWidgets::SyntaxHighlighter.fence_language("```").should be_nil
+      RaylibWidgets::SyntaxHighlighter.fence_language("```   ").should be_nil
+      RaylibWidgets::SyntaxHighlighter.fence_language("def greet").should be_nil
+    end
+
+    it "does not read the extra backticks of a long fence as a tag" do
+      RaylibWidgets::SyntaxHighlighter.fence_language("````crystal").should eq("crystal")
+      RaylibWidgets::SyntaxHighlighter.fence_language("````").should be_nil
+    end
+  end
+
+  describe ".tokenize_code with a language" do
+    # The pair that is the whole argument for a table existing: `--` and
+    # `#` mean the opposite things in SQL and in the shared rules, so one
+    # line coloured both ways is two different lines.
+    it "reads -- as a comment in SQL and as prose everywhere else" do
+      code_spans("-- a note", "sql").should eq([{0, 9, :comment}])
+      code_spans("-- a note", nil).should be_empty
+    end
+
+    it "reads # as a comment in the shared rules and as prose in SQL" do
+      code_spans("x # a note", nil).should eq([{2, 10, :comment}])
+      code_spans("x # a note", "sql").should be_empty
+    end
+
+    it "matches SQL keywords however they are shouted" do
+      code_spans("SELECT 1", "sql").should eq([{0, 6, :keyword}])
+      code_spans("select 1", "sql").should eq([{0, 6, :keyword}])
+      # And case-folding is per-language, not global: Crystal's `End` is
+      # a constant, not the keyword.
+      code_spans("End", "cr").should be_empty
+      code_spans("end", "cr").should eq([{0, 3, :keyword}])
+    end
+
+    it "leaves an apostrophe alone in Nix, which has no single-quoted string" do
+      # The shared rules see an opener with a partner and colour six
+      # characters of identifier; Nix has no `'` quote at all, so `let`
+      # is the only token on the line.
+      code_spans("let foo' = bar'", "nix").should eq([{0, 3, :keyword}])
+      code_spans("let foo' = bar'", nil).should eq([{0, 3, :keyword}, {7, 15, :string}])
+    end
+
+    it "colours a language's own keywords that the shared set never had" do
+      code_spans("elif x:", "py").should eq([{0, 4, :keyword}])
+      code_spans("elif x:", nil).should eq([{0, 4, :keyword}])
+      # `fi` and `esac` are shell-only; the shared set deliberately
+      # refuses words that are ordinary identifiers elsewhere.
+      code_spans("fi", "sh").should eq([{0, 2, :keyword}])
+      code_spans("fi", nil).should be_empty
+    end
+
+    it "gives an unknown language exactly the rules it had before #160" do
+      line = %(def f() { return "a" } // end)
+      code_spans(line, "wombat").should eq(code_spans(line))
+      code_spans(line, nil).should eq(code_spans(line))
     end
   end
 end
