@@ -1179,6 +1179,101 @@ private Xvfb, and kill what you start.
 `no golden at /nix/store/...`, which reads like a recording failure
 rather than a staging one.
 
+# Handoff — 2026-08-23 (the #149 merge engine, rebased onto v1.13.0)
+
+**Branch `history-153`** (worktree `~/repos/burl-history`), rebased onto
+`master` **v1.13.0**, carries two commits: the #153 retention/revert
+work, and the **#149 reintegration engine** — publish stamp, diff3,
+tree/block merge, conflict queue, revert unwind. Backend 509/509
+outside nix. **Engine only**: the UI surface (`Import >` menu, visual
+resolver) is still open, which is why the commit says `References:` and
+the ticket must not close on this work.
+
+**What the rebase cost.** It crossed 121 commits and three releases.
+Four things moved, and only one of them was mechanical:
+
+- **The schema number went 8 → 10.** 8 was this branch's when nothing
+  else was past 6; master reached 9 first, for `notes.extension` (#160).
+  `#to_v8` is now `#to_v10`, and `CURRENT_VERSION` and `schema.sql` say
+  10.
+- **Its guard stopped being a number.** #162 removed `version` from
+  every step in `Migrate.run`, so `version < 8 && !column?(...)` became
+  `!column?(conn, "merkle_roots", "kind")`. That is the house rule now
+  rather than a concession this branch makes, and it is why the number
+  above is bookkeeping.
+- **The step moved above the tree rebuild, and that is load-bearing.**
+  #169 made the final `Merkle#rebuild!` the only thing in the file that
+  builds the tree, and put it last. `#rebuild!` used to insert the live
+  root *without* naming `kind`, relying on this step running afterwards
+  and backfilling it — an order that no longer exists. `#rebuild!` now
+  names `kind = 'live'` itself. Leaving it alone published every
+  migrated file's live tree as a `'pin'`, in silence;
+  `migrate_spec.cr`'s fresh-vs-migrated schema comparison is the only
+  thing that caught it.
+- **ADR-0025 became ADR-0026.** Master's 0025 is #162's, released and
+  cited from `migrate.cr`, so this branch was the cheap side to move —
+  `docs/adr/README.md` had already reserved 0026 for exactly this.
+
+The scoping session's decisions live in the repo's `burl.burl` under
+*Reintegration (#149)* → *HANDOFF — merge engine, scoped 2026-08-22*;
+everything there is now implemented. The short map:
+
+- **`Burl::Diff3`** (`backend/src/burl/diff3.cr`) — pure Crystal
+  character-region merge inside one block's text. Hunks over base
+  offsets; adjacent composes, overlapping (and two different
+  same-offset insertions) conflict; trims prefix/suffix then bails to
+  conflict past a size cap rather than going quadratic.
+- **`Database#publish_copy_to` now returns a `copy_id`** and stamps the
+  lineage: `published_copies` row in both files (`is_copy = 1` flipped
+  inside the temp before the rename), `fork:<copy_id>` pin on both
+  sides. A failed publish unwinds the home-side stamp.
+- **`Burl::Import.apply!` / `Database#import_from!`** — the drain.
+  Preconditions refuse loudly (not a copy, foreign lineage, pin
+  mismatch, newer schema, non-empty source WAL); an older source
+  migrates forward on a scratch copy; already-consumed-at-this-root is
+  a friendly `nothing_to_do`. The source is never opened writable by
+  the merge: it is copied to a scratch and the scratch ATTACHed —
+  **URI filenames are off in this SQLite build, so
+  `ATTACH 'file:…?mode=ro'` does not work; do not "simplify" back to
+  it.** Theirs' objects are adopted `INSERT OR IGNORE` so both diffs
+  run in one store; theirs' *rows* are buffered for ordinals.
+- **The pin advances to theirs' drained root, NOT the merged root** —
+  `import.cr`'s module comment carries the why (the merged root is not
+  an ancestor of theirs; diffing from it would read every home change
+  as a theirs-side deletion). A conflicted import pins
+  `import:<id>:base` / `import:<id>:theirs` so queued hashes stay
+  reachable; `Checkout.revert!` to the pre-import root unwinds queue,
+  pins, fork pin and consumed record (the `imports` row stays, as
+  provenance).
+- **Block identity is the tier boundary**: `Blocks#set_text` /
+  `reconcile` preserve stable ids, so those edits meet diff3;
+  `set_body` re-mints changed lines, so two `set_body`s of one line
+  arrive as two *new* blocks and keep-both compose. The specs edit via
+  `set_text` on purpose.
+- **Read-only sources**: consumed lands home-side only; the copy-side
+  record checks `File::Info.writable?` *before* opening, because a
+  best-effort open of a read-only WAL file strands `0444` `-shm`/`-wal`
+  sidecars that wedge the next writable open (found live, specced).
+
+`backend/spec/import_spec.cr` is the handoff's test matrix, one example
+per line of it; `diff3_spec.cr` pins hunk offsets, adjacency and the
+todo.txt acceptance case. `play.cr` gained `fork` / `merge` verbs
+(fold-in of the deleted `fork_playground.cr`/`merge_report.cr`), and the
+full loop ran live against `playground.burl`: one tier-3 conflict
+queued, deletion lost to edit, re-drain said nothing-to-do naming the
+import.
+
+**The goldens were taken from master and re-recorded, not merged.** All
+169 conflicted — this branch had re-recorded ~120 of them for its own
+footer-size change, master had since re-recorded every frame for #164's
+palette and #173's todo.txt colours, and both sides were wrong about the
+size the schema now produces. Resolving to master's copies and
+re-recording the whole set is the only resolution that means anything
+here, and `git status` naming exactly the expected files is the check
+that nothing else drifted.
+
+---
+
 # Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
 
 **Historical entry — master is v1.9.0 now.** What follows described

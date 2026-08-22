@@ -71,6 +71,7 @@ module Burl
             raise Error.new(
               "checkout of #{name} rebuilt to #{rebuilt}, not #{target} — rolled back")
           end
+          unwind_imports(conn, target)
           conn.exec "COMMIT"
         rescue ex
           begin
@@ -91,6 +92,59 @@ module Burl
       notes = Notes.new(db.db)
       notes.all.each { |note| notes.sync_links!(note.id, note.body) }
       retained
+    end
+
+    # Reverting to the tree an import replaced is also *unwinding* that
+    # import (#149, ADR-0026): its queued conflicts describe text this
+    # checkout just removed, so they go; the import-tied pins that kept
+    # the queue's three sides reachable go with them; the fork pin
+    # rewinds to the base the import diffed from, so the next drain of
+    # that copy re-diffs from the state this database has actually
+    # returned to; and the home-side consumed record rewinds the same
+    # way — to nothing when the import was the lineage's first drain,
+    # else to the previous drain's root. The `imports` row itself stays:
+    # it is provenance of something that happened, not state.
+    #
+    # Idempotent on purpose. Two imports can legitimately share a
+    # `pre_import_root` (import, revert, import again from identical
+    # home state), and unwinding an already-unwound import repeats
+    # deletes that match nothing and updates that change nothing.
+    #
+    # The pin rewind is guarded on the base object still being present:
+    # an unconflicted import leaves its base unpinned, so a `compact!`
+    # since may have collected it, and `merkle_roots.hash` references
+    # `objects`. A pin that cannot rewind stays where it is — the next
+    # drain of that copy then refuses on the pin gate, which is an
+    # honest "this lineage needs re-publishing" rather than a broken
+    # reference.
+    private def self.unwind_imports(conn : DB::Connection, target : String) : Nil
+      rows = [] of {String, String?, String}
+      conn.query(<<-SQL, target) do |rs|
+        SELECT import_id, copy_id, fork_root FROM imports
+        WHERE pre_import_root = :target AND merged_root IS NOT NULL
+        SQL
+        rs.each { rows << {rs.read(String), rs.read(String?), rs.read(String)} }
+      end
+      rows.each do |(import_id, copy_id, base)|
+        conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
+        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
+          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        next unless copy_id
+        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
+          conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
+            base, "fork:#{copy_id}")
+        end
+        original = conn.query_one?(
+          "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: String)
+        next unless original
+        if original == base
+          conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = NULL WHERE copy_id = :id",
+            copy_id)
+        else
+          conn.exec("UPDATE published_copies SET consumed_root = :root WHERE copy_id = :id",
+            base, copy_id)
+        end
+      end
     end
 
     # One checkout's working state: what exists now, what the target

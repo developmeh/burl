@@ -642,6 +642,18 @@ module Burl
       Checkout.revert!(self, name)
     end
 
+    # Drain a published copy's changes back into this database — the
+    # reintegration verb of ticket #149. `Burl::Import` owns the
+    # preconditions, the merge tiers and the conflict queue; see its
+    # module comment for the whole story.
+    #
+    # An ordinary write from the file's point of view, exactly as
+    # `#revert_to!` is: the autosave/save cycle owns the WAL and the
+    # lean tail afterwards.
+    def import_from!(source_path : String) : Import::Result
+      Import.apply!(self, source_path)
+    end
+
     # Writes the whole database out to a second path, leaving this one
     # open, connected and unchanged -- the "Save a copy..." menu entry.
     #
@@ -719,20 +731,56 @@ module Burl
     # One-way, and only as far as the bytes: this publishes a copy for
     # something else to carry. Copying a `.burl` *back* over a live one is
     # not sync and is not made safe by any of this (ADR-0016).
-    def publish_copy_to(path : String) : Nil
+    #
+    # ## The fork stamp (#149, ADR-0026)
+    #
+    # Every publication is also the start of a lineage the reintegration
+    # engine can later drain, so it mints a `copy_id` and stamps three
+    # things before returning it:
+    #
+    # - a `published_copies` row *here* (`is_copy = 0`): the home-side
+    #   record of the lineage and the root it forked from;
+    # - a `fork:<copy_id>` pin on that root, which both keeps the fork
+    #   tree reachable across `compact!` and names the merge base a
+    #   drain will diff against — found, never guessed;
+    # - the same row inside the copy, flipped to `is_copy = 1` in the
+    #   temporary *before* the rename, so the published artifact is born
+    #   complete — that flag is what later *proves* a file is a published
+    #   copy rather than somebody's live database, because nothing else
+    #   in a `.burl` says.
+    #
+    # Row and pin are written before the `VACUUM INTO` so the copy
+    # carries both inside itself. The other writer (ADR-0015) can commit
+    # between the pin and the copy; that leaves the copy slightly ahead
+    # of its own fork pin, which the drain reads back as ordinary
+    # theirs-side changes — consistent, just not simultaneous.
+    def publish_copy_to(path : String) : String
       if File.expand_path(path) == File.expand_path(@path)
         raise ArgumentError.new("#{path} is this database; publish elsewhere")
       end
 
+      copy_id = UUID.random.hexstring
+      fork_root = @merkle.root_hash
+      @db.exec(<<-SQL, copy_id, fork_root)
+        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+        SQL
+      @merkle.pin!("fork:#{copy_id}", fork_root)
+
       temp = File.join(File.dirname(path),
         ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
       begin
-        write_polyglot_copy(temp)
+        write_polyglot_copy(temp, mark_copy: copy_id)
         File.rename(temp, path)
       rescue ex
         File.delete(temp) if File.exists?(temp)
+        # A failed publish must not leave home claiming a copy that never
+        # existed: that pin would be exactly the unretireable leak
+        # ADR-0026 warns `garbage_bytes` cannot report.
+        @merkle.unpin!("fork:#{copy_id}")
+        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
         raise ex
       end
+      copy_id
     end
 
     # A whole `.burl` at `path`, built from the live connection: the
@@ -777,14 +825,42 @@ module Burl
     #   for exactly that reason: a pool decides for itself when its
     #   connections close, and here the close has to be an event this
     #   method can order against.
-    private def write_polyglot_copy(path : String) : Nil
+    private def write_polyglot_copy(path : String, mark_copy : String? = nil) : Nil
       @db.exec "VACUUM INTO :path", path
+      Database.mark_as_copy(path, mark_copy) if mark_copy
       Database.enter_wal_mode_on_new_file(path)
       File.open(path, "a") do |f|
         f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
         f.flush
         f.fsync
       end
+    end
+
+    # Flip the copy's own `published_copies` row to `is_copy = 1` — the
+    # one byte of the stamp that must differ between the two files, and
+    # it happens in the temporary, before the WAL flip and the tail, so
+    # no observer ever sees a published copy that does not yet know it is
+    # one. Raw `LibSQLite3` for the same close-ordering reason
+    # `enter_wal_mode_on_new_file` gives below; the id is a UUID
+    # hexstring minted two statements ago, which is why inlining it into
+    # the SQL is not an injection surface.
+    protected def self.mark_as_copy(path : String, copy_id : String) : Nil
+      handle = uninitialized LibSQLite3::SQLite3
+      code = LibSQLite3.open_v2(path, pointerof(handle),
+        SQLite3::Flag::READWRITE, nil)
+      raise SQLite3::Exception.new(handle) unless code.zero?
+
+      begin
+        code = LibSQLite3.exec(handle,
+          "UPDATE published_copies SET is_copy = 1 WHERE copy_id = '#{copy_id}';",
+          nil, nil, nil)
+        raise SQLite3::Exception.new(handle) unless code.zero?
+      rescue ex
+        LibSQLite3.close(handle)
+        raise ex
+      end
+
+      raise SQLite3::Exception.new(handle) unless LibSQLite3.close(handle).zero?
     end
 
     # `PRAGMA journal_mode=WAL` on a database nobody else has open, with
