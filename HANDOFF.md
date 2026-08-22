@@ -1,4 +1,151 @@
+# Handoff — 2026-08-22 (v1.9.0: the two views finally agree, and source reflows)
+
+**`master` is v1.9.0 and pushed** — four merges on v1.8.0, plus the
+version bump. `nix flake check` green before the push: **seven checks,
+exit 0**, captured into a file and read before anything piped it, and
+the render check's own log read rather than inferred — **129 scenarios,
+129 goldens, 0 pixel differences**.
+
+    Merge #159 and #158: a button widget, and markdown source reflow
+    Merge #160 (part): a fenced block's tag picks the highlighting rules
+    Merge #157: both markdown constructs outside #155's table now read the same in both views
+
+**#157, #158 and #159 are closed. #160 is deliberately still open** for
+its schema half — see the schema section below, which is the most
+important thing in this handoff.
+
+## What landed
+
+**#157** finished what v1.8.0's #155 started. The editing view now runs
+`tokenize_code` inside fences, and thematic breaks are `:marker` in both
+views. The language-less-fence question answered itself: `app_markdown.cr`
+already refuses to consult a fence's info string, so matching it was the
+only way to stop the two views drifting again — asserted by a spec, not
+a comment.
+
+**#160 (part)** then overturned exactly that, on purpose: five language
+profiles (Crystal, Nix, SQL, shell, Python) in `raylib-widgets`, with an
+unknown or absent tag degrading to **byte-for-byte the old rules**. That
+degradation is asserted by comparing a `"wombat"` tag against the
+no-argument call, so "it still works like before" is a test rather than a
+claim.
+
+**#159** gave `raylib-widgets` a button — it had seven widgets and none —
+and ported richtext's four toolbar buttons onto it in the same change.
+All 8 richtext goldens report 0 pixels differing, which is the real proof
+a port changed nothing.
+
+**#158** added `Reflow`: unwrap a hard-wrapped paragraph, or fill it to N
+columns, driven from a REFLOW section in the CONTEXT pane.
+
+## The schema numbers are already contended, on files in daily use
+
+This is the thing to read before touching a migration. Measured on disk,
+not reasoned about:
+
+| database | `user_version` | `shaders` table |
+|---|---|---|
+| `~/Documents/untitled.burl` (live personal notes) | **7** | yes |
+| `~/repos/burl/burl.burl` (live dev notes) | **7** | yes |
+| `burl-history/playground.burl` | **8** | no |
+| `burl-history/playground-travel.burl` | **8** | no |
+
+`master`'s schema is still 6. The shader lineage's `to_v7` stamped 7 into
+both live databases; `history-153`'s `merkle_roots.kind` step stamped 8
+into the playground files. **Neither branch is pushed and it makes no
+difference** — the numbers are in the files.
+
+`Migrate.run` guards most steps on `version < N` alone, so a file stamped
+8 by one lineage silently skips a `version < 7` step arriving later from
+another. Nothing errors; the column or table simply never appears, and
+the probe that would have caught it usually lives *inside* the step,
+behind the guard that skipped it.
+
+**The fix already exists in the tree, twice, arrived at independently:**
+
+    if version < 3 && !table?(conn, "objects")                 # master
+    if version < 8 && !column?(conn, "merkle_roots", "kind")   # history-153
+
+A probe-guarded step is idempotent and order-independent. **#162** is
+filed to give every step one. Until then, any new migration should probe,
+and #160's schema half should be
+`if version < 9 && !column?(conn, "notes", "extension")` carrying both
+the widened `CHECK (format IN (...))` and the column.
+
+## Open
+
+  * **#160** — `code` as a fifth format, the `extension` column, and the
+    CONTEXT control for it. The highlighting core is in; the schema half
+    is not. Needs #162's thinking, or at least a probe-guarded step.
+  * **#161** — an indented (4-space) code block is `MD_CODE` while
+    reading and plain prose while editing. Same drift one construct
+    over: the reading view branches on `Markdown.code_block?` (both
+    kinds) and the lexer only knows fences. It also constrains #157's
+    work — `    ---` is left alone precisely because the lexer cannot
+    prove it is not inside such a block.
+  * **#162** — every migrate step should guard on a probe.
+  * The shader work stays on its own branch (`adr-0023-shaders-local` at
+    `~/repos/burl-shaders`, unpushed) — a decision, not a backlog item.
+
+## One interface decision that is still open to change
+
+The REFLOW section is gated on `editing_body?` as well as
+`format == "markdown"`. That is **narrower than the request**, which said
+"in the context for markdown", and the implementer flagged it rather than
+doing it quietly: both verbs act on the selection or the caret, neither
+of which is visible outside `Mode::EditBody`, so a button acting on a
+caret you cannot see reflows whichever paragraph you last left it in. It
+also cut golden churn from roughly every markdown scenario to 30.
+Widening it is easy and moves goldens.
+
+`Settings#fill_columns` (default 72, clamped 20–200) is its own key and
+deliberately does **not** seed from `wrap_at`. Seeding it would make
+choosing "80 columns" in Settings change what a later Apply writes to
+disk — a data change wearing a display preference's clothes, which is the
+rule #158 exists to keep.
+
+## Two things the scripted harness cannot see, both found by real input
+
+**A press in the CONTEXT column while editing** ran `flush_body!` and set
+`@mode = Mode::Tree` *before* routing, so a real click landed on a
+section that no longer existed. A scripted `click:x:y` calls
+`#handle_click` directly with the mode still `EditBody`, so no scenario
+could ever have caught it. This is the second release in a row where the
+xdotool pass found the showstopper.
+
+**`Burl::WikiLinks`' scan is per-line** — `.extract` breaks at `\n`. A
+fill that splits `[[Text::id]]` severs the link and every symptom is
+silent. `Reflow.protected_ranges` takes wikilink bounds from
+`WikiLinks.extract` itself rather than a second bracket scanner, and the
+spec fills a bound link at **every width from 4 to 60**, because one
+width passing is luck.
+
+## Driving the real binary with xdotool
+
+xdotool's events are **faster than raylib's per-frame poll** and get
+missed entirely: hold them (`mousedown; sleep 0.3; mouseup`), modifiers
+included. A `ctrl+Return` that loses its modifier that way **inserts a
+newline**, because `#update_edit_body`'s Enter branch is gated on
+`!@accel_down.call` — a real-input artefact that looks exactly like a
+burl bug.
+
+Bare Xvfb has no window manager, so `xdotool windowactivate` fails and
+keyboard input silently goes nowhere; use `windowfocus --sync`. And
+`xdotool search --pid` can match a *different* running `burl-ui` — there
+are usually several on `:0`, one holding the user's real notes. Use a
+private Xvfb, and kill what you start.
+
+## Nix's source filter only sees tracked files
+
+`git add` new `.cr` files and new goldens **before** running
+`nix flake check`. An untracked golden fails as
+`no golden at /nix/store/...`, which reads like a recording failure
+rather than a staging one.
+
 # Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
+
+**Historical entry — master is v1.9.0 now.** What follows described
+v1.8.0 and was accurate for it; the section above supersedes it.
 
 **`master` is `82a4ee9` (v1.8.0) and pushed** — the three merges below,
 plus the version bump on top of them. `nix flake check` green at 1.8.0
@@ -334,7 +481,7 @@ it.
 
 # Handoff — 2026-08-22 (v1.6.1: a tree row's ink stays in the tree pane)
 
-**Historical entry — master is v1.8.0 now.** What follows describes
+**Historical entry — master is v1.9.0 now.** What follows describes
 v1.6.1 and was accurate for it; the release sections above supersede it.
 
 **This release is deliberately narrow.** It is 1.6.0 plus one UI fix and
