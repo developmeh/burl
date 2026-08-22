@@ -1544,6 +1544,29 @@ module Burl
           # clipboard verbs are.
           "select-all"           => ->{ @body_editor.select_all },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # Ticket #158's two verbs and the number the second of them
+          # uses (`app_reflow.cr`). Here rather than only on the CONTEXT
+          # column's buttons because *this table is the dispatch*: the
+          # buttons resolve an action name like everything else, so a
+          # scripted step and a click reach the identical code and an
+          # input path with no entry here would be invisible to the
+          # render harness by construction.
+          #
+          # The column is a *separate* number from `wrap-at-next` above
+          # it, and that adjacency is the whole hazard: `wrap_at` moves
+          # where the pane draws its soft wrap and touches nothing, while
+          # `reflow-fill` rewrites the buffer. `Settings#fill_columns`
+          # keeps them apart and `reflow.cr`'s header says why the fill
+          # column does not even default from the view one.
+          #
+          # Stepping verbs, zero-argument like every other entry -- a
+          # `"reflow-columns"` that took a value would need a second
+          # dispatch mechanism for exactly one caller, the same call
+          # `wrap-at-next` and `find-scope-next` already made.
+          "reflow-unwrap"           => ->{ reflow_body!(nil) },
+          "reflow-fill"             => ->{ reflow_body!(@settings.fill_columns_clamped) },
+          "reflow-columns-increase" => ->{ set_fill_columns!(@settings.fill_columns_clamped + 1) },
+          "reflow-columns-decrease" => ->{ set_fill_columns!(@settings.fill_columns_clamped - 1) },
           # D5's attachment threshold, in the same stepping-verb shape as
           # the autosave interval above. Here for the same reason all of
           # these are: a render scenario cannot manufacture the click that

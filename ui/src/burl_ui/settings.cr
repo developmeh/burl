@@ -74,6 +74,31 @@ module Burl
       # length and the same order; a spec asserts exactly that.
       WRAP_AT_LABELS = "window;60 columns;80 columns;100 columns"
 
+      # Where `Reflow.fill` hard-wraps the *source* (ticket #158), and
+      # emphatically **not** `wrap_at`.
+      #
+      # The two look like the same number and are opposites. `wrap_at`
+      # is a view preference: it moves where the pane soft-wraps what it
+      # draws and never touches the buffer. This one is a number a user
+      # invokes explicitly, and the invocation rewrites text on disk.
+      # Keeping them one field -- or even letting this one *default*
+      # from that one -- would mean choosing "80 columns" in Settings
+      # silently changed what a later Apply writes, which is a data
+      # change offered as a display toggle. So this has its own default
+      # and its own key in `settings.json`, and nothing reads one to
+      # decide the other.
+      #
+      # 72 because that is where markdown in the wild sits, this repo's
+      # own prose included, and because a default nobody has to think
+      # about is the point of having one.
+      DEFAULT_FILL_COLUMNS = 72
+      # The range the CONTEXT column's steppers can reach. Narrow enough
+      # that both ends are findable by a person holding the button down,
+      # which is what makes `Button#enabled` at the clamps mean
+      # something rather than being theatre.
+      MIN_FILL_COLUMNS = 20
+      MAX_FILL_COLUMNS = 200
+
       # The size at which an attachment stops being embedded in the
       # `.burl` file and becomes a link to the file where it already is
       # (`shortcuts` in `backend/db/schema.sql`) -- the mockup's
@@ -193,6 +218,7 @@ module Burl
       property autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
+      property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       # See the long note above `MAX_RECENT_PATHS` for why this rides
@@ -209,6 +235,7 @@ module Burl
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,
                      @wrap_at : String = DEFAULT_WRAP_AT,
+                     @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
@@ -468,6 +495,25 @@ module Burl
       # way back round would need two verbs to do one thing.
       def set_wrap_at_index!(index : Int32) : Nil
         @wrap_at = WRAP_AT_OPTIONS[index % WRAP_AT_OPTIONS.size]
+      end
+
+      # Clamps rather than cycles, which is the opposite of the call
+      # above and for a reason: `wrap_at` is a short list of named
+      # choices where wrapping round is how you get back, and this is a
+      # number on a line where wrapping round from 200 to 20 would be a
+      # 180-column jump nobody asked for. A value from a hand-edited
+      # file is clamped by the same call, so the setting cannot arrive
+      # out of range either.
+      def set_fill_columns!(columns : Int32) : Nil
+        @fill_columns = columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
+      end
+
+      # The column a fill actually uses, clamped on read as well as on
+      # write. Both, because `.load` reads JSON straight onto the
+      # property and a `"fill_columns": 0` in a hand-edited file would
+      # otherwise reach `Reflow.fill` as a zero-width budget.
+      def fill_columns_clamped : Int32
+        @fill_columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
       end
     end
   end

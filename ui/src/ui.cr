@@ -26,6 +26,7 @@ require "./burl_ui/app_context_menu"
 require "./burl_ui/app_spell_menu"
 require "./burl_ui/app_file_menu"
 require "./burl_ui/app_rich_text"
+require "./burl_ui/app_reflow"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
@@ -37,7 +38,7 @@ require "./burl_ui/app_rich_text"
 # `burl_ui/app_attachments.cr`,
 # `burl_ui/app_empty_state.cr`, `burl_ui/app_find.cr`,
 # `burl_ui/app_manifest.cr`, `burl_ui/app_context_menu.cr`,
-# `burl_ui/app_rich_text.cr`),
+# `burl_ui/app_rich_text.cr`, `burl_ui/app_reflow.cr`),
 # split apart specifically because Crystal does not share
 # top-level local variables across `require`d files (checked, not
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
