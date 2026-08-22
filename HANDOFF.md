@@ -3439,14 +3439,32 @@ link to the note, and changing a note's language would rename it and
 break every inbound link — a data change wearing a display decision's
 clothes.
 
-**The editing view is still language-less**, and that is the one thing
-to watch on the way in. #157 is landing `tokenize_code` for lines
-`BodyTokens.for_lines` knows are inside a fence; that merge should pass
-the fence's language through, and
-`SyntaxHighlighter.fence_language(line)` exists for exactly that caller
-— it takes the fence line and returns the info string, so the editing
-view gets its tag from the same lexer that found the fence while the
-reading view gets its from cmark, and both hand it to
-`SyntaxHighlighter.language`. Two sources, one answer, the shape #156's
-two URL scanners already established. Skipping that at merge time
-re-opens the reading/editing drift #157 exists to close.
+**#157 is merged into this branch**, and both views read the tag. That
+merge is the interesting part of the change, because #157 had asserted
+the premise this ticket overturns: its spec compared a tagged fence's
+tokens against an untagged one's and required them equal, on the
+grounds that the reading view never consulted `Markdown.code_language`.
+It does now. The example still passes and is now an assertion about
+*degradation* — `ruby` is not in `LANGUAGES`, so it resolves to
+`SHARED` — and its comment says which of the two things it is pinning.
+Three examples were added for the direction that used to be
+inexpressible, including two fences in one buffer resolving separately
+so the second cannot inherit the first's language.
+
+The two views get the tag by different routes on purpose. The reading
+view has cmark's `fence_info`; a buffer being typed into has no parse
+tree, so `BodyTokens` takes it off the fence *line* with
+`SyntaxHighlighter.fence_language`. Both hand the string to
+`SyntaxHighlighter.language`, so there is one table and one
+normalisation — the shape #156's two URL scanners established, for the
+same reason: neither scanner is authoritative over the other, and the
+answer they funnel into is single.
+
+Cost, measured on this host with `ui/bench/body_frame_bench.cr`
+(#157's permanent section) rather than reasoned about: a ~60 KB
+all-fence note tokenises in **1.01–1.05 ms** per cache miss with the
+profiles, against **1.02–1.06 ms** on #157's tree with the language-less
+call — the same number three runs each way. Reading a profile out of a
+record and scanning a two-element marker list is nothing next to running
+the code tokenizer at all, which is the cost #157 already priced (0.43
+ms for prose of the same size).

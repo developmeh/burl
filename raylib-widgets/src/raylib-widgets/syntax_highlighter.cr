@@ -31,12 +31,12 @@ module RaylibWidgets
   #
   # Since ticket #160 `#tokenize_code` takes a `Language`, and the
   # `LANGUAGES` table beside it is the second thing in this module that
-  # is not about markdown. It is here for the same reason and by the same rule: a
-  # profile is a set of words, two comment markers and two quote
-  # characters, which is a lexer's vocabulary and not a renderer's. A
-  # caller with a fence tag or a file extension asks `#language` what it
-  # means; nothing about a colour, a font or a pixel crosses this
-  # boundary in either direction.
+  # is not about markdown. It is here for the same reason and by the
+  # same rule: a profile is a set of words, two comment markers and two
+  # quote characters, which is a lexer's vocabulary and not a
+  # renderer's. A caller with a fence tag or a file extension asks
+  # `#language` what it means; nothing about a colour, a font or a pixel
+  # crosses this boundary in either direction.
   #
   # Zero dependencies, like every other widget in this shard: it returns
   # `Symbol` kinds and column ranges, and knows nothing about raylib,
