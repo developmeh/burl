@@ -814,6 +814,139 @@ describe Burl::MCP::Tools do
     end
   end
 
+  describe "creating a database" do
+    it "writes a complete, empty .burl at an absolute path" do
+      with_tools do |tools|
+        with_scratch_path do |path|
+          created = JSON.parse(tools.call("burl_database_create", args(%({"path":#{path.to_json}}))))
+
+          created["path"].should eq(path)
+          # Zero *notes*, in a file that is already a whole database --
+          # the schema version is read back off the file rather than
+          # restated from `Migrate::CURRENT_VERSION`, so this asserts the
+          # schema landed and not merely that a constant exists.
+          created["notes"].should eq(0)
+          created["schema_version"].should eq(Burl::Migrate::CURRENT_VERSION)
+          created["size"].as_i.should be > 0
+
+          File.exists?(path).should be_true
+          # Reopened rather than trusted: `Database.open` runs `Migrate`
+          # and would rewrite anything half-applied, and `Merkle`'s root
+          # is pinned by `.create` precisely so `#consistent?` has an
+          # answer from the first instant instead of "not yet hashed".
+          reopened = Burl::Database.open(path)
+          begin
+            Burl::Notes.new(reopened.db).all.should be_empty
+            reopened.merkle.consistent?.should be_true
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+
+    it "creates without opening: every other tool still serves the original" do
+      # The whole reason this tool is allowed to exist beside ADR-0015.
+      # 0015 forbids a tool that changes *which* database an assistant can
+      # reach; this one makes a file and leaves the binding alone, and
+      # that has to be a property a spec fails on rather than a sentence
+      # in a comment.
+      with_tools do |tools, notes, db|
+        notes.create(nil, "Original")
+        with_scratch_path do |path|
+          result = JSON.parse(tools.call("burl_database_create", args(%({"path":#{path.to_json}}))))
+          # The result says so itself, because a model that just made a
+          # database has every reason to write into it next.
+          result["serving"].should eq(db.path)
+
+          tools.call("burl_note_create", args(%({"title":"Written after"})))
+
+          # The note landed in the served database...
+          JSON.parse(tools.call("burl_tree", args("{}")))["notes"]
+            .as_a.map { |n| n["title"] }.should eq(["Original", "Written after"])
+
+          # ...and not in the new one, which is still untouched.
+          reopened = Burl::Database.open(path)
+          begin
+            Burl::Notes.new(reopened.db).all.should be_empty
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+
+    it "refuses to overwrite a file that is already there" do
+      with_tools do |tools|
+        with_scratch_path do |path|
+          tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          before = File.info(path).modification_time
+
+          # A refusal rather than a soft "already exists, 0 notes": the
+          # softer answer is indistinguishable from success, so a caller
+          # told the file is empty when it holds somebody's notes would
+          # be actively misled. The path is in the message because the
+          # caller may have assembled it from parts.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /already exists/) do
+            tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          end
+          File.info(path).modification_time.should eq(before)
+        end
+      end
+    end
+
+    it "refuses a relative path rather than resolving it somewhere invisible" do
+      with_tools do |tools|
+        # The client launched this process and cannot see its working
+        # directory, so a relative path resolves somewhere neither party
+        # can predict -- and the tool would report success against it.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_database_create", args(%({"path":"notes.burl"})))
+        end
+      end
+    end
+
+    it "refuses a ~ path instead of guessing whose home is meant" do
+      with_tools do |tools|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_database_create", args(%({"path":"~/notes.burl"})))
+        end
+      end
+    end
+
+    it "refuses a missing parent directory rather than creating one" do
+      with_tools do |tools|
+        with_scratch_path("") do |directory|
+          path = File.join(directory, "deeper", "notes.burl")
+          # `mkdir -p` semantics would turn one typo into a tree of empty
+          # directories somewhere nobody named. The refusal names the
+          # directory, which is the whole recovery.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /No directory at/) do
+            tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          end
+          File.exists?(directory).should be_false
+        end
+      end
+    end
+
+    it "offers no way to open, attach or otherwise reach the file it made" do
+      # Asserted so that adding one has to be a decision. ADR-0015's
+      # boundary is that the client's config picks the database; this tool
+      # is only compatible with that while nothing here can turn a created
+      # path into a served one.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_database_create")
+      names.select(&.starts_with?("burl_database")).size.should eq(1)
+    end
+
+    it "is not in MUTATING, because the served database did not change" do
+      # Deliberately absent from `MUTATING`: that list means "the served
+      # database changed", and this tool never touches it. `.create`
+      # saves the file it made, on its own.
+      Burl::MCP::Tools::MUTATING.includes?("burl_database_create").should be_false
+    end
+  end
+
   describe "arguments" do
     it "names the argument it is missing" do
       with_tools do |tools|
