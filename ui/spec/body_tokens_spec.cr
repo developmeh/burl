@@ -13,11 +13,105 @@ describe Burl::UI::BodyTokens do
       # stated as a test: with the fence out of the window, line 3 is
       # still code.
       lines = Burl::UI::BodyTokens.for_lines(["```", "not a *heading*", "# not a heading", "```", "after"])
-      lines[1].map(&.kind).should eq [:code]
-      lines[2].map(&.kind).should eq [:code]
+      # Lines 2 and 3 used to be asserted as a bare `[:code]` each.
+      # Since ticket #157 the contents of a fence go through
+      # `tokenize_code`, so they come back as the runs that tokenizer
+      # finds -- `not` is a keyword in the shared set, and `#` opens a
+      # comment in every language that has one. What these two lines
+      # prove is unchanged (neither is emphasis, neither is a heading);
+      # the kinds they prove it with are now the code tokenizer's, which
+      # is precisely what the reading view has drawn there since #85.
+      lines[1].map(&.kind).should eq [:keyword, :code]
+      lines[2].map(&.kind).should eq [:comment]
       lines[0].map(&.kind).should eq [:code]
       lines[3].map(&.kind).should eq [:code]
       lines[4].map(&.kind).should_not eq [:code]
+    end
+
+    # Ticket #157's first half, and the reason it was a ticket: the
+    # colour was never the question. `TOKEN_COLORS` was shared already;
+    # what differed was that only one of the two views ran the *code*
+    # tokenizer over the lines between the fences.
+    describe "a fenced block's contents" do
+      it "runs the code tokenizer over the lines inside a fence" do
+        lines = Burl::UI::BodyTokens.for_lines(["```crystal", "def greet", "end", "```"])
+        # `def` and `end` blue, `greet` still the block's own green --
+        # the same three runs `markdown-palette-reading` photographs.
+        lines[1].map(&.kind).should eq [:keyword, :code]
+        lines[1].map { |t| {t.start_col, t.end_col} }.should eq [{0, 3}, {3, 9}]
+        lines[2].map(&.kind).should eq [:keyword]
+      end
+
+      it "tiles the whole line, so the uncoloured parts stay code and not prose" do
+        # `App#token_runs` fills any gap with `:plain`, which is body-text
+        # grey. Leaving one would put the *background* of a fenced line in
+        # the wrong colour, which is the bug this ticket is about, only
+        # inverted.
+        tokens = Burl::UI::BodyTokens.for_lines(["```", %(x = "hi" # why), "```"])[1]
+        tokens.map(&.kind).should eq [:code, :string, :code, :comment]
+        tokens.first.start_col.should eq 0
+        tokens.each_cons(2) { |(a, b)| a.end_col.should eq b.start_col }
+        tokens.last.end_col.should eq %(x = "hi" # why).size
+      end
+
+      it "leaves a line with nothing to colour as one whole-line :code token" do
+        Burl::UI::BodyTokens.for_lines(["```", "foo.bar(baz)", "```"])[1]
+          .map(&.kind).should eq [:code]
+      end
+
+      it "highlights a fence with no language tag, because the reading view does" do
+        # The decision in the ticket. `app_markdown.cr` deliberately does
+        # not consult `Markdown.code_language`, so an untagged fence is
+        # highlighted there; matching it is what stops the two views
+        # disagreeing, which is the entire point of #157.
+        tagged = Burl::UI::BodyTokens.for_lines(["```ruby", "def f", "```"])[1]
+        untagged = Burl::UI::BodyTokens.for_lines(["```", "def f", "```"])[1]
+        untagged.should eq tagged
+        untagged.map(&.kind).should eq [:keyword, :code]
+      end
+
+      it "leaves the fence lines themselves as one :code run" do
+        # Opening and closing both belong to the block, and neither is
+        # source; `tokenize_code` would find a keyword in ```` ```end ````.
+        lines = Burl::UI::BodyTokens.for_lines(["```end", "x", "```"])
+        lines[0].map(&.kind).should eq [:code]
+        lines[2].map(&.kind).should eq [:code]
+      end
+
+      it "still drops a wikilink written inside a fence" do
+        # `#with_link_tokens` drops a link that overlaps an existing
+        # token, and the tiling above keeps every column covered -- so a
+        # fenced `[[link]]` is drawn verbatim and is not clickable,
+        # matching `app_markdown.cr`'s code-block branch.
+        lines = Burl::UI::BodyTokens.for_lines(["```", "see [[Getting started]]", "```"])
+        lines[1].map(&.kind).should_not contain :link
+      end
+
+      it "leaves a blank line inside a fence with no tokens at all" do
+        Burl::UI::BodyTokens.for_lines(["```", "", "```"])[1].should be_empty
+      end
+    end
+
+    # #157's second half. The rule and its one ambiguous case live in
+    # `SyntaxHighlighter` and are asserted there; what this pins is that
+    # the state reaches it -- a caller that forgot to thread
+    # `Result#paragraph` would turn every setext underline into a rule.
+    describe "thematic breaks" do
+      it "marks a rule standing on its own" do
+        lines = Burl::UI::BodyTokens.for_lines(["above", "", "---", "", "below"])
+        lines[2].map(&.kind).should eq [:marker]
+      end
+
+      it "leaves a setext heading's underline alone" do
+        lines = Burl::UI::BodyTokens.for_lines(["A title", "---", "", "---"])
+        lines[1].should be_empty
+        lines[3].map(&.kind).should eq [:marker]
+      end
+
+      it "is not a rule inside a fence" do
+        Burl::UI::BodyTokens.for_lines(["```", "---", "```"])[1]
+          .map(&.kind).should eq [:code]
+      end
     end
 
     it "returns one entry per logical line, in order" do

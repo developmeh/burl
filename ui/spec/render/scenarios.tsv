@@ -1409,6 +1409,16 @@ long-title-clipped	create-sibling,type:Quarterly planning notes for the distribu
 # table now agrees, and a frame with only a heading in it could not say
 # so.
 #
+# **Ticket #157 added the two constructs that were outside that table**
+# rather than starting a third scenario, because the pair *is* the
+# comparison and a construct photographed in only one of the two frames
+# is how #155's table got audited and these two did not. So the fixture
+# grew a thematic break, and its fence grew a comment and a string so
+# that all three of `tokenize_code`'s kinds are on screen in both
+# halves. Both goldens moved when they were re-recorded, and the
+# *reading* one moving is the honest half of that: nothing about the
+# rendered view changed, only what it was asked to render.
+#
 # `Examples` (row 2 after expand-all) for the reason
 # `code-block-highlighted` gives: the one seeded note with an empty
 # body, so no other scenario's expectations move. `clipboard:`+`paste`
@@ -1421,8 +1431,8 @@ long-title-clipped	create-sibling,type:Quarterly planning notes for the distribu
 # is a heading that is also *bigger* while it is being edited -- see
 # `TOKEN_BOLD` on why the fixed `ROW_HEIGHT` grid makes that a caret
 # bug rather than a feature.
-markdown-palette-reading	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n```crystal\ndef greet\nend\n```,paste,escape
-markdown-palette-editing	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n```crystal\ndef greet\nend\n```,paste
+markdown-palette-reading	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n---\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape
+markdown-palette-editing	expand-all,down,down,edit-body,clipboard:# Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n---\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste
 # --- ticket #156: an http URL in a body is openable ------------------
 #
 # Five scenarios, and between them they say the whole thing: a URL is

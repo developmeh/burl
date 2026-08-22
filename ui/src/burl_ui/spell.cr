@@ -95,13 +95,23 @@ module Burl
 
       # Token kinds whose columns are not prose and are never checked.
       #
-      # `:code` covers both a fenced block (one whole-line token) and an
-      # inline `code span`; `:link` is the `[[wikilink]]` `body_tokens.cr`
+      # `:code` covers both a line inside a fenced block and an inline
+      # `code span`; `:link` is the `[[wikilink]]` `body_tokens.cr`
       # merges in, whose target is a note title rather than a sentence.
-      # `:comment`, `:string` and `:keyword` only come out of
-      # `SyntaxHighlighter.tokenize_code`, which the editing view never
-      # calls — they are listed anyway so that a view which starts
-      # calling it does not silently start spellchecking source code.
+      # `:comment`, `:string` and `:keyword` come out of
+      # `SyntaxHighlighter.tokenize_code`.
+      #
+      # **The last three were listed before anything the spellchecker
+      # sees could emit them**, on the stated grounds that "a view which
+      # starts calling it" must not silently start spellchecking source
+      # code. Ticket #157 is that view: `BodyTokens.for_lines` now runs
+      # `tokenize_code` inside a fence, so a fenced line arrives here as
+      # `:code` runs interleaved with those three instead of one
+      # whole-line `:code`. Every column of a non-empty fenced line is
+      # still covered by a skipped kind, so the words checked are
+      # exactly the words that were checked before — the foresight paid
+      # off, and it is recorded here so the next person does not read
+      # the list as dead weight.
       #
       # `:heading` and `:emphasis` are deliberately **absent**: they are
       # prose with markers around it, and `## Teh heading` has to be

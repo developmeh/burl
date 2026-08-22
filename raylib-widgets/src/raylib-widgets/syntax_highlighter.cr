@@ -18,9 +18,16 @@ module RaylibWidgets
   # source, and it is here rather than in a module of its own because it
   # is the same *kind* of thing: lexical patterns, one line at a time,
   # `Symbol` kinds and column ranges out. It colours the inside of a
-  # fenced block once a parser has already decided where that block is,
-  # which is the rendered view's job rather than the editor's — the two
-  # entry points serve the two views, and share the token vocabulary.
+  # fenced block once something has already decided where that block is.
+  #
+  # That "something" used to be only a rendered view's parser, and this
+  # note used to say the two entry points served the two views. They
+  # serve one document: `#tokenize` itself decides where a fence is —
+  # that is what `Result#in_code_block` is — so a caller walking a
+  # buffer top-down can hand the lines between the fences straight to
+  # `#tokenize_code`, and burl's editor does (`BodyTokens.for_lines`,
+  # ticket #157). The division of labour is which *language* a line is
+  # in, not which view is asking.
   #
   # Since ticket #160 `#tokenize_code` takes a `Language`, and the
   # `LANGUAGES` table beside it is the second thing in this module that
@@ -61,6 +68,19 @@ module RaylibWidgets
   # deliberately so: a rendered view colours a heading entire and a list
   # marker alone, so this matches what a caller has to draw.
   #
+  # **A thematic break (`---`, `***`, `___`) is `:marker` too, whole
+  # line, and is deliberately not a kind of its own** (ticket #157). The
+  # argument is the one burl already made when an `http` URL joined
+  # `[[wikilinks]]` under `:link` rather than getting a `:url`: a new
+  # kind has to be given a colour by every caller, and the honest colour
+  # here is the one `:marker` already has. burl's rendered view draws a
+  # bullet and a horizontal rule in the *same* constant (`MD_MARKER`),
+  # so a second kind would be two names for one colour, forking every
+  # `case` that touches either into arms that must stay identical. A
+  # caller that some day wants them apart re-reads the line; a caller
+  # that wants them together — which is every caller today — gets that
+  # for free.
+  #
   # Tokens returned are non-overlapping, in ascending column order, and
   # cover only the *interesting* spans -- everything a token does not
   # cover is ordinary text, which saves callers from having to filter a
@@ -71,11 +91,19 @@ module RaylibWidgets
     # Columns, not bytes, matching `TextEditor`'s own `Pos#col`.
     record Token, start_col : Int32, end_col : Int32, kind : Symbol
 
-    # `in_code_block` is the state to thread into the *next* line's
-    # call. A fenced block spans lines, so a caller walking a document
-    # top-down carries this along; a caller colouring one line in
-    # isolation passes `false` and gets that line treated as prose.
-    record Result, tokens : Array(Token), in_code_block : Bool
+    # `in_code_block` and `paragraph` are the state to thread into the
+    # *next* line's call. A fenced block spans lines, so a caller
+    # walking a document top-down carries the first along; a caller
+    # colouring one line in isolation passes `false` for both and gets
+    # that line treated as prose outside any block.
+    #
+    # `paragraph` says this line is paragraph text — which is the only
+    # thing that makes the line *below* it ambiguous. `---` under a
+    # paragraph is a setext h2 underline; anywhere else it is a thematic
+    # break, and CommonMark says the underline wins when both readings
+    # fit. See `#thematic_break` for what that costs and what it
+    # deliberately does not attempt.
+    record Result, tokens : Array(Token), in_code_block : Bool, paragraph : Bool = false
 
     # The number of leading `#` that still counts as a heading; a
     # seventh is literal text in CommonMark, and treating it as a
@@ -90,7 +118,16 @@ module RaylibWidgets
     # pasted out of a spreadsheet -- would grow a list marker.
     MAX_ORDERED_DIGITS = 9
 
-    def self.tokenize(line : String, in_code_block : Bool = false) : Result
+    # The shortest run of `-`, `_` or `*` that is a thematic break, and
+    # the deepest indent a block-level construct may still start at.
+    # Both are CommonMark's: `--` is prose, and four spaces opens an
+    # indented code block instead, which is why a `    ---` is left
+    # alone here.
+    MIN_BREAK_RUN    = 3
+    MAX_BLOCK_INDENT = 3
+
+    def self.tokenize(line : String, in_code_block : Bool = false,
+                      after_paragraph : Bool = false) : Result
       tokens = [] of Token
 
       # A fence line belongs to the block either way -- opening or
@@ -110,6 +147,26 @@ module RaylibWidgets
         tokens << Token.new(0, line.size, :code) unless line.empty?
         return Result.new(tokens, true)
       end
+
+      # A thematic break, before the list marker below it: `- - -` opens
+      # with exactly what a bullet does, and CommonMark resolves that
+      # tie the same way round (a break wins over a list item).
+      #
+      # `after_paragraph` is the setext carve-out, and it is checked
+      # first because CommonMark says the underline wins: `Foo` then
+      # `---` is an h2, not a paragraph and a rule.
+      if run = thematic_break(line)
+        return Result.new(tokens, false) if after_paragraph && setext_underline?(line)
+        tokens << Token.new(run[0], run[1], :marker)
+        return Result.new(tokens, false)
+      end
+
+      # A setext underline that is *not* also a thematic break -- `===`,
+      # or a `-` run shorter than `MIN_BREAK_RUN`. No token either way;
+      # what this branch is for is `paragraph` going false, so that a
+      # `---` on the line *after* an underline is read as the break it
+      # is rather than as a second underline.
+      return Result.new(tokens, false) if after_paragraph && setext_underline?(line)
 
       # The whole line, markers included -- a heading is a block, and
       # colouring only the `##` while its text stays prose-coloured
@@ -134,7 +191,106 @@ module RaylibWidgets
         return Result.new(tokens, false)
       end
 
-      Result.new(inline_tokens(line), false)
+      # The only line kind that leaves `paragraph` true, which is what
+      # makes the setext check above narrow: everything with a block
+      # marker of its own has already returned false. A blank line and a
+      # block quote are the two that fall through to here and must not
+      # -- `> quoted` then `---` is a quote and a rule in CommonMark,
+      # not an h2, and `>` is the one block construct this module has no
+      # other reason to know about.
+      Result.new(inline_tokens(line), false, paragraph?(line))
+    end
+
+    # Whether a `---` on the *next* line would be this line's setext
+    # underline rather than a rule of its own.
+    private def self.paragraph?(line : String) : Bool
+      return false if line.blank?
+      indent = indent_of(line)
+      return false if indent > MAX_BLOCK_INDENT
+      line[indent]? != '>'
+    end
+
+    # The `[start_col, end_col)` of a thematic break's run, trailing
+    # whitespace excluded, or nil for a line that is not one.
+    #
+    # CommonMark's rule exactly: up to `MAX_BLOCK_INDENT` spaces, then
+    # `MIN_BREAK_RUN` or more of one of `-`, `_`, `*`, with any number
+    # of spaces or tabs between them and nothing else on the line. The
+    # spaces are what make `- - -` a break rather than a bullet, and the
+    # "nothing else" is what keeps `--- a` and a `|---|---|` table rule
+    # out.
+    #
+    # Trailing whitespace is excluded for the reason `#list_marker`
+    # gives about the space after a bullet: a space has no ink, so a
+    # token covering one only makes the run boundaries harder to reason
+    # about.
+    private def self.thematic_break(line : String) : Tuple(Int32, Int32)?
+      start = indent_of(line)
+      return nil if start > MAX_BLOCK_INDENT
+      return nil unless c = line[start]?
+      return nil unless c == '-' || c == '_' || c == '*'
+      run = 0
+      last = start
+      i = start
+      while i < line.size
+        ch = line[i]
+        if ch == c
+          run += 1
+          last = i
+        elsif ch != ' ' && ch != '\t'
+          return nil
+        end
+        i += 1
+      end
+      return nil if run < MIN_BREAK_RUN
+      {start, last + 1}
+    end
+
+    # Whether the line could be a setext heading's underline -- a run of
+    # `=` or a run of `-`, alone on the line.
+    #
+    # **No internal spaces**, and that is the whole reason this module
+    # can settle the ambiguity at all rather than guessing. `Foo` then
+    # `---` is an h2 and `Foo` then `- - -` is a paragraph and a rule,
+    # because a setext underline is one unbroken run and a thematic
+    # break is not required to be. So the only lines this has to be shy
+    # about are the tight `-` runs; `***`, `___` and every spaced form
+    # are unambiguous wherever they appear.
+    #
+    # What this deliberately does **not** do is decide whether the line
+    # above really was a paragraph in the *block* sense. A `---` under a
+    # list item's continuation line, under a table row, or under a
+    # lazily-continued quote is a thematic break in CommonMark and is
+    # read as an underline here, so it stays uncoloured. That direction
+    # of error is the safe one and was chosen on purpose: an uncoloured
+    # rule is a construct the editing view has nothing to say about,
+    # which is where every construct started, while a *coloured* setext
+    # underline would be this view asserting something the rendered view
+    # visibly contradicts. Getting the remaining cases right needs block
+    # context, and block context is what this module is defined by not
+    # having.
+    private def self.setext_underline?(line : String) : Bool
+      start = indent_of(line)
+      return false if start > MAX_BLOCK_INDENT
+      return false unless c = line[start]?
+      return false unless c == '-' || c == '='
+      i = start
+      while i < line.size && line[i] == c
+        i += 1
+      end
+      while i < line.size && (line[i] == ' ' || line[i] == '\t')
+        i += 1
+      end
+      i == line.size
+    end
+
+    # The column of the first character that is not a space or a tab.
+    private def self.indent_of(line : String) : Int32
+      i = 0
+      while i < line.size && (line[i] == ' ' || line[i] == '\t')
+        i += 1
+      end
+      i
     end
 
     # Keywords, as one flat set belonging to no language in particular.
