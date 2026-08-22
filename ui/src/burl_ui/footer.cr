@@ -119,6 +119,32 @@ module Burl
         %(linked #{note_count(count.to_i64)} to "#{title}")
       end
 
+      # `copied reference to "Getting started" - note 2` (ticket #154).
+      #
+      # The acknowledgement for a clipboard write, which is the one
+      # thing that separates "Copy reference" from a menu entry that did
+      # nothing: the clipboard is invisible, and the app draws no other
+      # trace of having touched it. Same zone and same mechanism as
+      # `.linked_notes` above (`@link_status`/`LINK_STATUS_FRAMES`) --
+      # the file zone is already this app's transient status line for
+      # things that just happened *to* the database or because of it.
+      #
+      # It names the id as well as the title, and that is deliberate
+      # rather than decoration: the id is what `burl-mcp` addresses a
+      # note by, and ticket #154's whole complaint is that it appears
+      # nowhere in the UI. This is the one place it now does, which also
+      # gives the user a way to sanity-check a pasted payload against
+      # the note they meant.
+      #
+      # Kept short on purpose. The file zone is truncated to whatever is
+      # left between the menu button and the mode chips
+      # (`App#draw_footer`), and a message that had to be cut down to
+      # `copied reference to "Getting sta..` would be a worse
+      # acknowledgement than a terse one that fits.
+      def self.copied_note_ref(id : Int64, title : String) : String
+        %(copied reference to "#{title}"#{SEPARATOR}note #{id})
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

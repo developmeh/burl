@@ -1775,6 +1775,17 @@ module Burl
           "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
           "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
 
+          # Ticket #154: the selected note's `burl-mcp` reference onto
+          # the system clipboard. Right-click menu only, like the four
+          # format entries below and for the same reason -- a chord for
+          # it would need a free key and a decision about what it means
+          # while the caret is in the body, and neither has been asked
+          # for. Being in this table is what makes that a one-line
+          # change later, and what makes the entry scriptable today:
+          # `context-menu-copy-reference` in scenarios.tsv drives this
+          # name and then pastes the result back to prove what it wrote.
+          "copy-note-ref" => ->{ copy_selected_note_ref! },
+
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry
           # here is zero-argument, so "make this note todo.txt" and
