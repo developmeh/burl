@@ -8,7 +8,7 @@ description: >
   Immediate-mode UI widgets for raylib-cr/raygui that neither provides --
   a virtualised outline tree, a hand-built text editor (cursor, selection,
   word wrap, undo, clipboard), and interaction primitives (draggable
-  splitter, scrollbar, popup menu). Zero dependencies, including on
+  splitter, scrollbar, popup menu, button). Zero dependencies, including on
   raylib-cr itself: every widget's actual logic (hit-testing, layout,
   state transitions) is plain Crystal over plain records, deliberately
   kept independent of any renderer -- callers own drawing, the same
