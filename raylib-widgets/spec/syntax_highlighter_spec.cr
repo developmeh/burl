@@ -2,14 +2,21 @@ require "./spec_helper"
 
 private alias Token = RaylibWidgets::SyntaxHighlighter::Token
 
-private def tokenize(line : String, in_code_block : Bool = false)
-  RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block)
+private def tokenize(line : String, in_code_block : Bool = false,
+                     after_paragraph : Bool = false)
+  RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph)
 end
 
 # `{start_col, end_col, kind}` triples, which is what almost every
 # assertion below is really about -- boundaries, not object identity.
 private def spans(line : String, in_code_block : Bool = false)
   tokenize(line, in_code_block).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
+# The same triples for a line standing directly under paragraph text --
+# the one piece of context that changes how `---` reads (ticket #157).
+private def para_spans(line : String)
+  tokenize(line, false, true).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
 # The same triples, for `.tokenize_code`, which returns the tokens
@@ -138,10 +145,20 @@ describe RaylibWidgets::SyntaxHighlighter do
       spans("    - nested").should eq([{4, 5, :marker}])
     end
 
-    it "requires the space, so -x and --- and 3.14 stay prose" do
+    it "requires the space, so -x and 3.14 stay prose" do
       spans("-x").should be_empty
-      spans("---").should be_empty
       spans("3.14 is pi").should be_empty
+    end
+
+    it "does not make a thematic break into a bullet" do
+      # `---` used to be asserted here as prose, on the grounds that
+      # requiring the space after a bullet is what keeps it out of the
+      # list rules. It still is; what changed with ticket #157 is that
+      # it now has a rule of its own below, and `- - -` -- which does
+      # have the space -- is a break rather than a bullet followed by
+      # two dashes.
+      spans("---").should eq([{0, 3, :marker}])
+      spans("- - -").should eq([{0, 5, :marker}])
     end
 
     it "rejects an implausibly long ordered marker" do
@@ -242,6 +259,108 @@ describe RaylibWidgets::SyntaxHighlighter do
       end
       kinds.should eq([[:heading], [:code], [:code], [:code], [:code], [:heading]])
       state.should be_false
+    end
+  end
+
+  # Ticket #157's second half. The colour is the easy part -- `:marker`
+  # is the kind burl's rendered view already draws a rule in -- and the
+  # whole of the work is the one line a line-at-a-time lexer cannot read
+  # on its own: `---` under a paragraph is an h2 underline.
+  describe "thematic breaks" do
+    it "takes a run of -, _ or * as one whole-line marker" do
+      spans("---").should eq([{0, 3, :marker}])
+      spans("***").should eq([{0, 3, :marker}])
+      spans("___").should eq([{0, 3, :marker}])
+      spans("-----").should eq([{0, 5, :marker}])
+    end
+
+    it "allows spaces between the characters, which is what makes - - - not a bullet" do
+      spans("- - -").should eq([{0, 5, :marker}])
+      spans("* * *").should eq([{0, 5, :marker}])
+    end
+
+    it "excludes trailing whitespace from the run" do
+      # A space has no ink, exactly as for a list marker.
+      spans("---   ").should eq([{0, 3, :marker}])
+    end
+
+    it "requires three, so -- is prose" do
+      spans("--").should be_empty
+      spans("**").should be_empty
+    end
+
+    it "rejects a line with anything else on it" do
+      spans("--- and text").should be_empty
+      spans("|---|---|").should be_empty
+    end
+
+    it "allows up to three spaces of indent and no more" do
+      spans("   ---").should eq([{3, 6, :marker}])
+      # Four spaces is an indented code block in CommonMark, and this
+      # module has no block context to prove otherwise.
+      spans("    ---").should be_empty
+    end
+
+    it "is not a break inside a fenced block" do
+      spans("---", in_code_block: true).should eq([{0, 3, :code}])
+    end
+
+    describe "the setext ambiguity" do
+      it "leaves a tight - run alone when it underlines a paragraph" do
+        # `Foo` / `---` is an h2 in CommonMark, and the rendered view
+        # draws it as one. Colouring the underline as a rule here would
+        # be this view asserting something the other one contradicts.
+        tokenize("---", after_paragraph: true).tokens.should be_empty
+        tokenize("-", after_paragraph: true).tokens.should be_empty
+      end
+
+      it "still marks the forms that cannot be an underline" do
+        # A setext underline is one unbroken run of `-`; everything else
+        # is unambiguous wherever it appears, paragraph above or not.
+        para_spans("***").should eq([{0, 3, :marker}])
+        para_spans("___").should eq([{0, 3, :marker}])
+        para_spans("- - -").should eq([{0, 5, :marker}])
+      end
+
+      it "reports which lines a following --- would underline" do
+        tokenize("Just some prose").paragraph.should be_true
+        tokenize("").paragraph.should be_false
+        tokenize("   ").paragraph.should be_false
+        tokenize("# A heading").paragraph.should be_false
+        tokenize("- an item").paragraph.should be_false
+        tokenize("> quoted").paragraph.should be_false
+        tokenize("```").paragraph.should be_false
+        tokenize("x = 1", in_code_block: true).paragraph.should be_false
+        tokenize("---").paragraph.should be_false
+      end
+
+      it "does not let an underline underline a second time" do
+        # `Foo` / `===` / `---`: the first underline closes the
+        # paragraph, so the `---` below it is the rule it really is.
+        tokenize("===", after_paragraph: true).paragraph.should be_false
+      end
+
+      it "walks a document the way a caller has to" do
+        doc = [
+          "Setext title",
+          "---",
+          "",
+          "---",
+          "# ATX title",
+          "---",
+        ]
+        code_state = false
+        para_state = false
+        kinds = doc.map do |line|
+          result = tokenize(line, code_state, para_state)
+          code_state = result.in_code_block
+          para_state = result.paragraph
+          result.tokens.map(&.kind)
+        end
+        # Line 2 underlines the title and is silent; line 4 stands after
+        # a blank and line 6 after a heading, and both are rules.
+        kinds.should eq([[] of Symbol, [] of Symbol, [] of Symbol, [:marker], [:heading], [:marker]])
+      end
     end
   end
 

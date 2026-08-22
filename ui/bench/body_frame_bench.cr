@@ -208,3 +208,68 @@ SIZES.each do |label, target|
   wrap_ms = bench(50) { editor.wrapped_lines(48) }
   puts "  not cached: TextEditor#wrapped_lines x1 #{fmt(wrap_ms)}"
 end
+
+# --- ticket #157: what running the code tokenizer inside a fence costs -
+#
+# `BodyTokens.for_lines` now calls `SyntaxHighlighter.tokenize_code` for
+# every line it knows is between two fences, so that a fenced block is
+# the same set of colours in the editor as it is in the reading view.
+# That is strictly more work per cache *miss*, and the memo neither
+# helps nor needs changing: its key is the buffer's line objects and
+# nothing else, which stays exactly right because the new work is a pure
+# function of the same characters. What it means is that a keystroke
+# inside a big fence pays it.
+#
+# So the number worth having is the worst case, and that is not the
+# realistic note above -- it is a note that is almost entirely one
+# fenced block. A prose note of the same size is printed beside it
+# because that is the ceiling: per line, both are now one left-to-right
+# character scan, where before #157 a fenced line was a single
+# `Token.new` and no scan at all. Compare them **per line** and not per
+# note -- 60 KB of code is three times as many lines as 60 KB of prose,
+# because code lines are short.
+#
+# Measured on the machine this landed on (x86_64, --release): the 60 KB
+# all-fence note went 0.47 ms -> 1.54 ms per tokenise, 2.8% -> 9.2% of a
+# 60fps frame, while the same note's prose twin sat at 0.61 ms for a
+# third of the lines. Per line that is 0.51 us fenced against 0.64 us
+# prose, so the ceiling holds. It is paid per cache *miss* -- a
+# keystroke inside the fence -- and never on an idle frame, which is the
+# whole reason #34's memo has to stay in front of this.
+def fenced_body(target_bytes : Int32) : String
+  io = IO::Memory.new
+  io << "```crystal\n"
+  n = 0
+  while io.bytesize < target_bytes
+    n += 1
+    io << "def thing_" << n << "(x : Int32) : Int32\n"
+    io << "  y = \"a string\" # and a comment\n"
+    io << "  return x * 2 if y.size > 3\n"
+    io << "end\n\n"
+  end
+  io << "```\n"
+  io.to_s
+end
+
+def prose_body(target_bytes : Int32) : String
+  io = IO::Memory.new
+  n = 0
+  while io.bytesize < target_bytes
+    n += 1
+    io << "Paragraph " << n << " of ordinary prose with **strong** and *emphasis* "
+    io << "in it, long enough that the inline scanner has real work to do.\n\n"
+  end
+  io.to_s
+end
+
+puts
+puts "=== #157: a note that is mostly one fenced block ==="
+puts
+{"~1 KB" => 1_000, "~60 KB" => 60_000}.each do |label, target|
+  fenced_lines = fenced_body(target).split('\n')
+  prose_lines = prose_body(target).split('\n')
+  fenced_ms = bench(50) { Burl::UI::BodyTokens.for_lines(fenced_lines) }
+  prose_ms = bench(50) { Burl::UI::BodyTokens.for_lines(prose_lines) }
+  puts "  #{label} fenced, #{fenced_lines.size} lines: #{fmt(fenced_ms)}"
+  puts "  #{label} prose,  #{prose_lines.size} lines: #{fmt(prose_ms)}"
+end
