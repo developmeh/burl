@@ -1302,3 +1302,16 @@ select-all-in-body	edit-body,type:hello world,select-all
 # two clicks agree even when they land on different characters of the
 # same word. A click on a different word never pairs.
 double-click-selects-word	edit-body,type:alpha beta gamma ,click:440:17,click:440:17
+
+# A title too long for the outline column, which is the one thing no
+# other scenario has: every title in the demo seed fits, so the
+# clipping that keeps tree ink inside its own pane was unasserted
+# until this existed. Before the scissor in app_draw.cr, the title
+# ran past the divider and interleaved with the body pane's text --
+# whoever drew last won.
+#
+# Reachable only because "rename-commit" is an action: a script can
+# open the rename field and type into it, and before that entry
+# existed it had no way to *finish*, so no scenario could put a
+# title of its own choosing on a row.
+long-title-clipped	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit

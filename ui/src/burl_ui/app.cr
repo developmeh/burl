@@ -1380,6 +1380,17 @@ module Burl
           "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
 
           "rename" => ->{ begin_rename!; nil },
+          # The other half of a rename, and the half that had no entry
+          # here until a scenario needed one. Enter in the rename field
+          # dispatches `#commit_rename!` directly (`#update_rename`),
+          # exactly as the keyboard's other in-mode keys do; this is the
+          # same verb named, so a script can finish a rename the way a
+          # person does rather than by a path only the harness takes.
+          #
+          # `"escape"` remains the *abandon* half and is unchanged --
+          # two different outcomes, two entries, rather than one entry
+          # with a flag.
+          "rename-commit" => ->{ commit_rename! },
 
           # Ctrl+V, wherever the caret happens to be (ticket #16). One
           # entry rather than one per field, and a router rather than a
@@ -2981,28 +2992,50 @@ module Burl
         @repeat_fires && @repeat_key == key.to_i
       end
 
+      # Accept the rename field's contents and go back to the tree.
+      #
+      # Its own method, on the `#begin_rename!` precedent next door,
+      # because committing a rename had exactly one caller -- the
+      # `Enter.pressed?` branch below -- and that made it the one input
+      # path in the app a script could not reach. `BURL_UI_SCRIPT` can
+      # open the field (`create-sibling` ends in `#begin_rename!`) and
+      # can type into it (`type:` reaches `#rename_type_char` through
+      # `#type_char`), and then had nowhere to go: `"escape"` abandons
+      # the edit, and nothing else finishes it. So no render scenario
+      # could put a title of its own choosing on a row, which is why
+      # there was no scenario for a title too long for its column until
+      # this existed.
+      def commit_rename! : Nil
+        # An all-whitespace title is as unusable as an empty one and
+        # arrives the same way (select-all, space, Enter), so both are
+        # refused by the same guard -- refused as in "keep the old
+        # title", not as in an error: there is nothing to tell the user
+        # that the row still showing its name does not already say.
+        title = @rename_text.strip
+        unless title.empty?
+          # Measured across the rename (ticket #42): a title that
+          # starts existing is what makes every `[[that title]]`
+          # elsewhere resolve and get bound, and the difference in
+          # backlinks is exactly how many notes that was. See
+          # `#announce_new_links!` (app_context_pane.cr) for why the
+          # count is measured here rather than returned from the
+          # backend.
+          before = selected_backlink_count
+          @ctl.rename_selected(title)
+          announce_new_links!(@tree.selected_row.try(&.item), before)
+        end
+        @tail_autosaver.edited
+        @mode = Mode::Tree
+      end
+
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          # An all-whitespace title is as unusable as an empty one and
-          # arrives the same way (select-all, space, Enter), so both are
-          # refused by the same guard -- refused as in "keep the old
-          # title", not as in an error: there is nothing to tell the user
-          # that the row still showing its name does not already say.
-          title = @rename_text.strip
-          unless title.empty?
-            # Measured across the rename (ticket #42): a title that
-            # starts existing is what makes every `[[that title]]`
-            # elsewhere resolve and get bound, and the difference in
-            # backlinks is exactly how many notes that was. See
-            # `#announce_new_links!` (app_context_pane.cr) for why the
-            # count is measured here rather than returned from the
-            # backend.
-            before = selected_backlink_count
-            @ctl.rename_selected(title)
-            announce_new_links!(@tree.selected_row.try(&.item), before)
-          end
-          @tail_autosaver.edited
-          @mode = Mode::Tree
+          # `#commit_rename!` and not `@actions["rename-commit"].call`,
+          # for the reason `build_actions`' own comment gives about
+          # `#begin_rename!`: this method *is* the input path, and
+          # reaching into the table from inside it would make the table
+          # its own caller.
+          commit_rename!
           return
         end
 

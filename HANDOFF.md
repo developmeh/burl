@@ -1,3 +1,120 @@
+# Handoff — 2026-08-22 (v1.6.1: a tree row's ink stays in the tree pane)
+
+**This release is deliberately narrow.** It is 1.6.0 plus one UI fix and
+the scenario that proves it, and nothing else. `nix flake check` is
+green: seven checks, 112 render scenarios.
+
+**The ADR-0023 shader work is not here, and that is on purpose.** Forty-
+two commits — shader icons, schema v7, per-file trust, the icon picker,
+`burl-mcp`'s shader tools, ADR-0024, and two toolchain commits
+(`crystalline`, `burl-docs`) — live on the branch
+**`adr-0023-shaders-local`**, checked out at `~/repos/burl-shaders`.
+None of it is lost and none of it is pushed. Whoever picks that up
+rebases it onto this release; the two touch `app_draw.cr`,
+`app_manifest.cr` and the goldens, so expect real conflicts there rather
+than a clean replay.
+
+## The bug
+
+A note titled wider than the outline column drew straight over the pane
+divider and into the body pane's text. Whoever drew last won, so the
+overshoot did not even reliably paint — it interleaved.
+
+`app_draw.cr` now wraps `#draw_tree_column` in a scissor over exactly
+the rectangle `app_manifest.cr` emits as the `"tree"` region, so that
+region stays a true statement about where this pass's ink can be.
+
+`#draw_empty_state` is deliberately **outside** that scissor and has to
+be: it is two halves, one in each pane, so clipping it to the tree
+throws the body half away.
+
+**A scissor, not a truncation with an ellipsis.** Those are different
+features. This one is about ink staying inside its pane and costs
+nothing to be sure of; an ellipsis decides what the user *reads* on a
+row too narrow for its title, and would also have to answer the rename
+field, the hit test, and what `#measure_text` means afterwards. The
+splitter already widens the column.
+
+## The fix was half-done, and the scenario is what said so
+
+The scissor stops the pixels. It did **not** stop the manifest claiming
+them: a 66-character title reported `text_bbox` `[10, 32, 495, 18]`,
+whose right edge sat 129px past a panel ending at 376 — describing ink
+the GPU had already discarded.
+
+`rules.cr` caught it on the first recording attempt, with a rule nobody
+wrote for this: **`row N is inside the panel`**, a global invariant that
+had held across every scenario only because each demo title happens to
+fit. The harness then refused to record a golden at all — *"refusing to
+record a golden for a frame that is already wrong"* — which is the
+behaviour that turned an incomplete fix into a failure instead of a
+committed picture of one.
+
+`app_manifest.cr` now clips the reported `text_bbox` to the panel,
+because this manifest describes ink that reached the framebuffer rather
+than ink a draw call asked for. That narrows what the rectangle
+*claims* and decides nothing about what the row *reads*. The width
+floors at zero rather than being dropped, so a rule keyed to a row
+entirely outside the panel reads "nothing visible" instead of a negative
+width that would silently invert every comparison.
+
+## Committing a rename was the one input path no script could reach
+
+`long-title-clipped` is scenario 112, and getting to it exposed the
+gap. `BURL_UI_SCRIPT` could open the rename field (`create-sibling` ends
+in `#begin_rename!`) and could type into it (`type:` reaches
+`#rename_type_char` through `#type_char`), and then had nowhere to go —
+`"escape"` abandons the edit, and Enter was handled by a bare
+`Raylib::KeyboardKey::Enter.pressed?` inside `#update_rename` with no
+name anywhere. So no render scenario could put a title of its own
+choosing on a row, and every one of the 111 goldens was recorded on demo
+titles that happen to fit.
+
+The Enter branch's body became `#commit_rename!`, and `build_actions`
+gained `"rename-commit"` naming the same verb. `#update_rename` calls
+the method rather than the table entry, for the reason that table's own
+comment gives about `#begin_rename!` — the method *is* the input path,
+and reaching into the table from inside it would make the table its own
+caller.
+
+Worth carrying forward: **an input path with no entry in
+`build_actions` is invisible to the render harness by construction.**
+`"rename-commit"` was one. Nobody has looked for the others.
+
+## `pane_gap_clear`, the first rule that asserts ink is *absent*
+
+Every other rule in `spec/render/rules.cr` asserts that ink **is**
+somewhere. A clipping bug needs the opposite, so the new verb measures
+the strip between the `tree` region's right edge (plus two pixels, since
+the divider rasterises into that last column) and the `body` region's
+left edge, and requires an ink ratio of exactly 0. Both rectangles come
+from the manifest, so the rule follows the splitter instead of pinning
+it.
+
+**Deliberately not a check that runs on every scenario.** The modal
+overlays are floating surfaces that legitimately cross that strip, so a
+global version would need a list of exempt modes, and a list like that
+goes stale silently.
+
+**The scenario was verified to fail without the fix**, which is the only
+thing that makes it worth committing: the same frame re-rendered with
+the scissor removed carries real glyph ink in the strip (`#4A4A4A` plus
+its antialiasing) and moves 1358 pixels; with it, the strip is 7310
+pixels of background and nothing else.
+
+## Two traps this cost, both cheap to avoid again
+
+**`mode` is case-sensitive and spells the enum member.** An expectation
+file saying `mode tree` instead of `mode Tree` costs a full
+`nix flake check` to find, because golden recording succeeds either way
+— the frame is correct, it is the assertion that is wrong.
+
+**A golden cannot be copied between lineages.** This scenario was first
+recorded on the shader branch, where the tree has a gutter and the
+footer reports a larger file; re-recording here produced a visibly
+different image at the same 800x450. Goldens are recorded where they
+ship.
+
 # Handoff — 2026-08-19 (the perf cluster lands: #65 and #68)
 
 **Both surviving perf branches are merged into `master` and neither is

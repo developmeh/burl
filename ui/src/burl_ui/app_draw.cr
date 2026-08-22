@@ -69,7 +69,32 @@ module Burl
         if @mode == Mode::Find
           draw_find_panel
         else
+          # Clipped to the outline column, for the same reason the body
+          # pane below is clipped to its own -- and it is the same bug,
+          # found from the other side of the divider. A row's title is
+          # drawn at its full length, with nothing anywhere measuring it
+          # against the column it has to fit in, so a note named longer
+          # than the pane is wide ran straight over the divider and into
+          # the body pane's text. Whoever drew last won, which for a
+          # title is the body: the overshoot did not even reliably
+          # paint, it interleaved.
+          #
+          # A scissor rather than a truncation with an ellipsis, because
+          # those are different features: this one is about ink staying
+          # inside its pane and costs nothing to be sure of, and the
+          # ellipsis is a decision about *what the user reads* on a row
+          # too narrow for its title -- which also has to answer the
+          # rename field, the hit test, and what `#measure_text` means
+          # afterwards. The splitter makes the column wider, which is
+          # the affordance that already exists for reading the rest.
+          #
+          # The rectangle is exactly the one `app_manifest.cr` emits as
+          # the `"tree"` region, so that region stays a true statement
+          # about where this pass's ink can be rather than an
+          # approximate one.
+          Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
           draw_tree_column
+          Raylib.end_scissor_mode
           # With no rows at all, the loop above drew nothing and the body
           # pane below will draw nothing either (there is no selection to
           # show a body for) -- so both panes get their placeholder
@@ -84,6 +109,15 @@ module Burl
           # showing its own "no results yet" state -- drawing the
           # outline's placeholder text underneath/instead would be
           # asserting two different things occupy the same pixels.
+          #
+          # Outside the scissor above, and it has to be: this is the one
+          # thing in this branch that is *not* the outline column's ink.
+          # `#draw_empty_state` is two halves -- `#draw_empty_outline` in
+          # the tree pane and `#draw_empty_body` in the body pane -- so
+          # clipping it to the tree throws the right-hand half away
+          # entirely. Caught by the harness rather than by reading: with
+          # it inside, `empty-state` failed its own `ink ratio` rule at
+          # 0.0 and 393 pixels differed from the golden.
           draw_empty_state if empty_tree?
         end
 

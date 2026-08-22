@@ -703,6 +703,43 @@ class Rules
         check "expected mode #{want}, got #{@manifest.mode}" do
           @manifest.mode == want
         end
+      when "pane_gap_clear"
+        # **Nothing reaches the strip between the outline column and the
+        # body pane.** Every other rule in this file asserts that ink
+        # *is* somewhere; this is the only one that asserts ink is
+        # *not*, which is what a clipping bug needs.
+        #
+        # The strip is derived from the manifest rather than written
+        # into the expectation file, so it stays true when the splitter
+        # moves: from two pixels past the `tree` region's right edge
+        # (the divider rasterises into that last column -- the
+        # empty-state check above documents the same two-pixel inset and
+        # for the same reason) up to the `body` region's left edge.
+        #
+        # Deliberately not a check that runs on every scenario. The
+        # modal overlays -- settings, the file browser, the context menu
+        # -- are floating surfaces that legitimately span both panes and
+        # cross this strip, so a global version would have to carry a
+        # list of exempt modes, and a list like that goes stale
+        # silently. Naming it per scenario keeps it honest.
+        tree = @manifest.regions.find { |r| r.name == "tree" }
+        body = @manifest.regions.find { |r| r.name == "body" }
+        if tree && body
+          tx, _, tw, th = tree.bbox
+          bx, _, _, _ = body.bbox
+          gap_x = tx + tw + 1
+          gap_w = bx - gap_x
+          if gap_w > 0
+            ratio = @frame.ink_ratio(gap_x, 0, gap_w, th, @manifest.background)
+            check "pane gap x=#{gap_x}..#{gap_x + gap_w - 1} should be clear (ink ratio #{ratio.round(4)})" do
+              ratio == 0.0
+            end
+          else
+            check "pane gap has positive width (got #{gap_w})" { false }
+          end
+        else
+          check "pane_gap_clear needs both the tree and body regions" { false }
+        end
       when "rename_text"
         # Rest of line unquoted, and "none" for the empty field, the same
         # convention `row N title` and `body_text` use.

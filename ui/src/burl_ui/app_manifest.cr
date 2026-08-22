@@ -391,8 +391,36 @@ module Burl
                     j.field "text", r.text
                     j.field "selected", r.selected
                     j.field "rendered_as", r.rendered_as
+                    # **Clipped to the panel**, because the tree column
+                    # is drawn inside a scissor (`app_draw.cr`) and this
+                    # manifest's job is to describe ink that reached the
+                    # framebuffer, not ink a draw call asked for.
+                    #
+                    # A title wider than its column is the only case
+                    # where the two differ, and before this it reported
+                    # the unclipped extent: a 66-character title
+                    # measured `[10, 32, 495, 18]`, whose right edge sat
+                    # 129px past a panel ending at 376, describing ink
+                    # the GPU had already discarded. `rules.cr`'s
+                    # "row N is inside the panel" caught exactly that --
+                    # a global invariant that held across every scenario
+                    # only because each demo title happens to fit.
+                    #
+                    # This narrows what the rectangle *claims*; it does
+                    # not decide what the row *reads*. The ellipsis
+                    # question `app_draw.cr` leaves open -- what a user
+                    # sees on a row too narrow for its title -- is
+                    # untouched, and would change the glyphs rather than
+                    # this measurement.
+                    #
+                    # Clamped rather than dropped when a row is entirely
+                    # outside: `w` floors at zero, so a rule keyed to
+                    # this reads "nothing visible" instead of a negative
+                    # width that would silently invert every comparison.
                     j.field "text_bbox" do
-                      j.array { [r.text_x, r.text_y, r.text_w, r.text_h].each { |v| j.number v } }
+                      panel_right = PANEL_X + @panel_w
+                      visible_w = { {r.text_x + r.text_w, panel_right}.min - r.text_x, 0 }.max
+                      j.array { [r.text_x, r.text_y, visible_w, r.text_h].each { |v| j.number v } }
                     end
                     j.field "band_bbox" do
                       j.array { [r.band_x, r.band_y, r.band_w, r.band_h].each { |v| j.number v } }
