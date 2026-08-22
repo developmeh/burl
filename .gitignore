@@ -6,3 +6,20 @@ build/
 
 # Agent worktrees (Claude Code `isolation: worktree`) -- transient, per-session
 .claude/worktrees/
+
+# A `.burl` opened against this checkout, and SQLite's two sidecars for it.
+#
+# Not a build artifact and not stray: `burl-mcp` is pointed at
+# `burl.burl` here, so this is a live database with a writer attached
+# (ADR-0015's two-writer case, with the assistant as the second writer).
+# Ignored because it is *somebody's notes* rather than anything the
+# project ships -- the content is per-person and unreviewable, and it
+# grows without bound.
+#
+# The `-shm` and `-wal` are named explicitly rather than left to a
+# broader glob, because WAL mode means they carry committed pages that
+# are not yet in the main file: a rule that caught the `.burl` and
+# missed those would be a rule that quietly commits half a database.
+/burl.burl
+/burl.burl-shm
+/burl.burl-wal
