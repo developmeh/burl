@@ -43,10 +43,30 @@ module Burl
     class App
       # Entry order follows myBase's own outline menu: create above
       # destroy, sibling before child.
+      #
+      # `Copy reference` (ticket #154) sits *above* `Delete` rather than
+      # after it, which is the only placement decision this row had, and
+      # it is about the row below it rather than the rows above. `Delete`
+      # is the one entry here with no undo prompt in front of it, and
+      # today the thing under it is `CONTEXT_MENU_FORMAT_HEADER` -- a
+      # `PopupMenu::Entry.heading`, which is never hit-tested, so a click
+      # that overshoots `Delete` downwards costs nothing. Adding a live
+      # row in that gap would have spent that accidental safety on the
+      # most benign verb in the menu. Grouped with `Rename` instead,
+      # which is where it belongs anyway: both act on the selected note
+      # without changing the tree.
+      #
+      # `Copy reference`, not `Copy note reference`: the menu is 170px
+      # wide (`CONTEXT_MENU_WIDTH`) and draws at `MENU_FONT_SIZE`, and
+      # the longer label runs into that border. Every other verb here is
+      # unqualified for the same reason `Rename` and `Delete` are -- the
+      # menu acts on the row it was opened over, and saying "note" once
+      # per entry would be saying it four times.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
+        {label: "Copy reference", action: "copy-note-ref"},
         {label: "Delete", action: "delete"},
       ]
 
@@ -294,6 +314,44 @@ module Burl
         # same as every other structural edit -- announce it to the
         # tail autosaver rather than waiting for the next body edit.
         @tail_autosaver.edited
+      end
+
+      # Ticket #154: put a description of the selected note on the
+      # system clipboard, so it can be pasted into a chat with an
+      # assistant holding `burl-mcp` tools.
+      #
+      # The one caller is the `"copy-note-ref"` entry in
+      # `#build_actions`, on the same "no back door" rule
+      # `#set_selected_format!` follows: the menu names an action, the
+      # table owns the verb, and a scripted step reaches exactly the
+      # same code a click does.
+      #
+      # `RaylibWidgets::Clipboard.write`, never `Raylib.set_clipboard_text`
+      # -- that seam is process-wide state a render scenario can read
+      # back through a `paste`, which is the only way this feature is
+      # testable at all (there is no manifest field for the clipboard,
+      # and a golden of a menu row proves nothing about what it wrote).
+      #
+      # Reads the tree's own snapshot rather than re-querying: the row
+      # holds a whole `Note`, `id`/`stable_id`/`title` included, and the
+      # tree is re-snapshotted after every write that could change them.
+      # A read of `@notes` here would be a second source for values the
+      # user is looking at on screen.
+      #
+      # Nothing is marked dirty and nothing is saved. Copying is a pure
+      # read of the database -- deliberately not an `updated_at` bump,
+      # for the reason `#set_selected_format!`'s no-op guard states.
+      def copy_selected_note_ref! : Nil
+        return unless row = @tree.selected_row
+        note = row.item
+        RaylibWidgets::Clipboard.write(NoteRef.clipboard_text(
+          db_path: @db.path, id: note.id, stable_id: note.stable_id, title: note.title))
+        # The clipboard leaves no mark on screen, so without this the
+        # entry is indistinguishable from one that does nothing. Same
+        # two ivars `#announce_new_links!` sets, and the same
+        # `LINK_STATUS_FRAMES` window.
+        @link_status = Footer.copied_note_ref(note.id, note.title)
+        @link_status_frame = @frame
       end
 
       # No flush, no save, nothing else: this menu never touches body or

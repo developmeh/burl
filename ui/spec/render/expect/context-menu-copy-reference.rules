@@ -1,0 +1,50 @@
+# "Copy reference" in the tree's right-click menu (ticket #154), driven
+# through the same `@actions["copy-note-ref"]` entry the menu row
+# dispatches to, then read back by pasting into the rename field.
+#
+# The rename field is a *readout* here, not the subject. It is the only
+# surface in the app that can show what went onto the system clipboard:
+# there is no manifest field for the clipboard, and a golden of a menu
+# row says nothing about what clicking it wrote.
+mode Rename
+
+# The whole assertion, and three claims inside it:
+#
+#   - `copy-note-ref` wrote to the clipboard at all. The script put
+#     `not the note reference` there first, so anything but the payload
+#     -- including a silent no-op -- lands here instead.
+#   - It wrote *this* note. Row 1 is `Getting started`, id 2 in
+#     demo_seed.cr's fixed fixture, and both appear here; a copy that
+#     read the wrong row, or re-queried and got the first note, reads
+#     `id 1 "Welcome"`.
+#   - The payload's headline is the line carrying the identifiers. A
+#     one-line field takes the clipboard's first line
+#     (`App#clipboard_single_line`), so a format that led with
+#     `database:` or with a constant banner would leave this rule
+#     asserting a path that changes every run, or nothing at all.
+#
+# What this deliberately does not assert is the `database:` and
+# `stable_id:` lines. `harness.sh` gives every scenario a fresh
+# `mktemp -d` for its `.burl`, so no committed file can state the path.
+# `ui/spec/note_ref_spec.cr` asserts the whole payload, path included.
+rename_text burl note id 2 "Getting started"
+
+# Spent by the paste, like every other paste into this field
+# (`rename-paste.rules` says the same for the same reason): a paste that
+# left this true would throw the pasted text away on the next keystroke.
+rename_select_all false
+
+# The acknowledgement, which is the other half of the feature: the
+# clipboard is invisible, so without this the entry is indistinguishable
+# from one that did nothing. `Footer.copied_note_ref`, shown through the
+# same `@link_status`/`LINK_STATUS_FRAMES` zone `linked N notes to ...`
+# uses -- and asserted untruncated, which is the check that keeps the
+# message short enough to fit the file zone at 800px.
+footer_file copied reference to "Getting started" - note 2
+
+# Copying is a pure read: the tree is untouched, nothing was renamed
+# (Enter commits a rename and this script never sends one), and the note
+# count is the fixture's own six.
+rows 6
+selected 1
+row 1 title Getting started

@@ -172,6 +172,15 @@ drag-promoted-to-root	expand-all,drag:100:35:15:110
 # Shorter, too -- `PopupMenu` is sized to exactly `rows * row_height`,
 # with none of the window border and inter-row spacing that toolkit
 # added around each row.
+#
+# All three context-menu goldens moved again with ticket #154, which
+# added `Copy reference` between `Rename` and `Delete`: one more row, so
+# the menu is 22px taller and everything below the new entry shifted
+# down by that much. Nothing any of the three `.rules` files asserts
+# changed -- the clamp in `#open_context_menu_at` counts the entries it
+# was handed, and at (120, 35) and (10, 31) a 10-row menu still ends
+# well above `content_h` -- which is exactly why the diff is the
+# pictures alone.
 context-menu-open	right-click:120:35
 
 # Format switching (ticket #2). The menu grew a `Format:` header and one
@@ -216,6 +225,37 @@ context-menu-format-switched	right-click:120:35,set-format-plain,right-click:120
 # pass every ink rule -- occlusion has to mean "this panel reaches this
 # band", not "a panel is open somewhere".
 context-menu-over-row	right-click:10:31
+
+# Copy reference (ticket #154). The clipboard payload, read back through
+# the one surface that can show it.
+#
+# There is no manifest field for the system clipboard and no `.rules`
+# key that reads one, so "assert the clipboard" has to mean "paste it
+# somewhere the manifest already describes". The rename field is that
+# somewhere: it takes the clipboard's *first line*
+# (`App#clipboard_single_line`), which is exactly why
+# `NoteRef.clipboard_text` puts the id and the title on line one and the
+# `database:` line second. That ordering is not a convenience for this
+# scenario -- it is the one field a render test structurally cannot
+# assert, because the harness hands every scenario a fresh `mktemp -d`
+# for its `.burl` and the path differs on every run. The whole payload,
+# path included, is asserted in `ui/spec/note_ref_spec.cr`.
+#
+# The `clipboard:` step first is the guard that makes the rest mean
+# anything: it puts a sentinel on the clipboard playing the part of
+# whatever the user had copied before, so `rename_text` reading
+# `burl note id 2 "Getting started"` is a claim that `copy-note-ref`
+# *wrote*, not that the clipboard happened to hold the right thing
+# already. Without it a `copy-note-ref` that did nothing at all would
+# still pass on a machine where an earlier run left the payload behind.
+#
+# No `right-click` here, deliberately. The menu cannot be clicked from a
+# script (`#update_context_menu` reads a real `MouseButton::Left`
+# press), so a scenario that opened the menu would photograph the row
+# and drive the action by name anyway -- two claims in one frame. The
+# menu's own picture already belongs to `context-menu-open` above, whose
+# golden now carries this entry; this one is about what the action does.
+context-menu-copy-reference	expand-all,down,clipboard:not the note reference,copy-note-ref,rename,paste
 
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
