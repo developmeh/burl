@@ -1,24 +1,105 @@
-# Handoff — 2026-08-22 (burl-mcp gains attachments and database creation)
+# Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
 
-**`master` is `e0a22f4` and pushed.** `nix flake check` green on the
-combined branch before the push: seven checks, exit 0 captured before
-any pipe.
+**`master` is v1.8.0 and NOT yet pushed** — the three merges below, plus
+the version bump on top of them. `nix flake check` green on
+the merged tree: **seven checks, exit 0**, captured into a file and read
+before anything piped it. The render check compared **124 scenarios, 124
+goldens, 0 pixel differences** — confirmed by reading its build log
+rather than inferred from the check's exit code.
 
-**The section below this one is out of date in one line, and it matters
-enough to say here.** It calls v1.6.1 "1.6.0 plus one UI fix and the
-scenario that proves it, and nothing else" — true when written, and five
-commits stale now. What landed after it:
+Nothing is pushed, so **#154, #155 and #156 are still open on the
+tracker.** Their `Implements:` trailers are in the branch commits and
+fire on push; a push of `master` is what closes them.
 
-    e0a22f4  ADR-0015 amended: the boundary is reach, not authorship
-    5da8d9e  burl-mcp can create a `.burl` it will never open
-    5043293  burl-mcp can attach, list and detach a note's files
-    83a8eff  Ignore a `.burl` opened against this checkout, and its two WAL sidecars
-    5f666ca  Re-measure the doc-coverage numbers these comments state
-    39fb3b7  `nix build .#burl-docs` builds all three shards' API docs
-    630695b  crystalline comes from this flake, because nixpkgs' cannot find a compiler
+## What this release is
 
-The shader work is still **not** here and still on
-`adr-0023-shaders-local` at `~/repos/burl-shaders`, unpushed.
+Three tickets, implemented in parallel worktrees off `ecdee9f` and
+merged with `--no-ff` so each lands as its own merge:
+
+    46d8e13  Merge #156: an http URL in a note body opens, through #94's platform seam
+    604a3e0  Merge #155: the editing view stops repainting the note in a second palette
+    707e497  Merge #154: copy a note's reference from the tree's right-click menu
+
+**#154** — `Copy reference` in the tree's right-click menu writes the
+note's database path, `id`, `stable_id` and title to the clipboard, for
+pasting into a chat with an assistant holding burl MCP tools. Both
+identifiers on purpose: `id` is what every `burl_*` tool takes today,
+`stable_id` is what still means this note after a reintegration.
+
+**#155** — the editing view now reads the *reading* view's palette by
+reference instead of keeping a second copy of it. Split `:emphasis` into
+`:strong`/`:emphasis` and added `:marker` in `raylib-widgets`, which
+turned up a real off-by-two on the way: `__bold__` was returning the
+inner underscores, because the single-`_` rule matched first.
+
+**#156** — an `http`/`https` URL in a body opens, on the `Platform` seam
+from #94. See the section below, which the implementer wrote.
+
+### Three things worth not rediscovering
+
+**The `app_body.cr` merge composed rather than conflicted, and the
+resolution matters.** #155 replaced every `measure_text(wl.text[0, n])`
+with `#prefix_width`, because DejaVu Sans Bold is 6–8% wider than the
+regular face and the caret, the selection band and each run's origin all
+have to agree. #156 independently narrowed the same lines with
+`ref.is_a?(Burl::WikiLinks::Ref)` and `link_manifest_target(ref)`. Both
+sides are needed; taking either alone silently breaks the other.
+
+**The three branches disagreed about the golden count** (113 / 114 /
+121), each measured against a different base. The merged tree is
+**124 scenarios / 124 goldens / no duplicate names**, counted from
+`scenarios.tsv` and the golden directory rather than taken from any
+branch's `CLAUDE.md` edit.
+
+**The stale-golden risk did not materialise, and that was checked.**
+#156's nine URL goldens were recorded before #155's palette change, so
+any of them drawing a heading, strong text, a marker or a fenced block
+in the *editing* view would have gone stale. None do — all nine report
+0 pixels differing. Worth knowing that the two features are only
+independent because #156's fixtures happen to be prose plus a URL; a
+future URL fixture with a heading in it is not free.
+
+## Still open
+
+The shader work is **not** here and still on `adr-0023-shaders-local` at
+`~/repos/burl-shaders`, unpushed. It now has three more merges to
+reconcile against.
+
+**#157** (filed off #155): a fenced block's *contents* are keyword
+-highlighted only in the reading view, and `---` is `MD_MARKER` only
+there. `TOKEN_COLORS`' comment currently claims that drift is
+impossible, which is false.
+
+**The body context menu never landed** (#156's remaining half).
+Right-click in the body is `#open_spell_menu_at`, which returns unless
+`Mode::EditBody`, so a read-only right-click still does nothing. It
+needs a third `PopupMenu` owner and a new `Mode`. "Copy link" is the
+only way to reach the address behind a `[docs](https://…)`, which the
+view never shows — deliberately not ticketed, because nobody has decided
+to build it.
+
+**Archiving notes** is an idea note in `burl.burl` (*Archived notes: a
+read-only section*), deliberately not a ticket. Two things are unsettled:
+whether "a section" is a place in the tree or a flag on the note, and
+what enforces "not editable" — a check living in `App` is not read-only,
+because `burl-mcp` writes through `Burl::Notes` directly and sails past
+it. ADR-0015's reach-vs-authorship amendment is the precedent.
+
+## Driving the real binary with xdotool
+
+Three false "the click does nothing" diagnoses were paid for during
+#156. **xdotool's events are faster than raylib's per-frame poll** and
+get missed entirely: hold them (`mousedown; sleep 0.3; mouseup`), and
+the same for modifiers. A `ctrl+Return` that loses its modifier to that
+poll **inserts a newline**, because `#update_edit_body`'s Enter branch
+is gated on `!@accel_down.call` — a real-input artefact that looks
+exactly like a burl bug.
+
+Bare Xvfb has no window manager, so `xdotool windowactivate` fails and
+keyboard input silently goes nowhere; use `windowfocus --sync`. And
+`xdotool search --pid` can match a *different* running `burl-ui` —
+there are usually several on `:0`, including the one holding the user's
+real notes. Use a private Xvfb, not `:0`.
 
 ## An `http` URL in a body opens now (#156), on #94's seam
 
@@ -249,6 +330,9 @@ attached and is gitignored as of `83a8eff` — not cruft, do not delete
 it.
 
 # Handoff — 2026-08-22 (v1.6.1: a tree row's ink stays in the tree pane)
+
+**Historical entry — master is v1.8.0 now.** What follows describes
+v1.6.1 and was accurate for it; the release sections above supersede it.
 
 **This release is deliberately narrow.** It is 1.6.0 plus one UI fix and
 the scenario that proves it, and nothing else. `nix flake check` is
