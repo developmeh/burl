@@ -185,10 +185,11 @@ module Burl
         end
       end
 
-      # Shown to the model once, at connect time. Worth spending: the two
+      # Shown to the model once, at connect time. Worth spending: the
       # things an assistant cannot infer from the tool schemas are that
-      # somebody may be *looking at* these notes right now, and that
-      # deleting one takes its whole subtree with it.
+      # somebody may be *looking at* these notes right now, that deleting
+      # one takes its whole subtree with it, and that the two deletes on
+      # offer differ on whether anything can be put back.
       INSTRUCTIONS = <<-TEXT
         These tools read and write a burl note database (a `.burl` file): a
         tree of notes where every note is both a folder and a document.
@@ -203,6 +204,12 @@ module Burl
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
         back — that returned payload is the only undo on this side.
+
+        Notes can also carry attached files, which appear in no body and
+        in no other tool: `burl_attachment_list` is the only way to see
+        them. `burl_attachment_delete` has no undo at all — it returns no
+        bytes, and nothing here can read an attachment's bytes back out,
+        so a file removed from the database is gone.
         TEXT
 
       private def tools_list_response(id : JSON::Any) : String

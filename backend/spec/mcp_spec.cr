@@ -30,6 +30,29 @@ private def args(json : String) : JSON::Any
   JSON.parse(json)
 end
 
+# A real file on disk, because that is what `burl_attachment_add` takes
+# and what `Attachments#add_file` stats. There is nothing to stub here:
+# the file's *size* is the input that decides whether the bytes are
+# copied into the `.burl` or only its path is recorded, so a spec about
+# that choice has to put real bytes somewhere real.
+# A directory per file, rather than a unique prefix on the filename:
+# `burl_attachment_add` stores the *basename* by default, and every
+# assertion below is about the name a note ends up carrying. A
+# `File.tempname`-style name would make each of those read
+# `burl-spec-1845367137-hello.txt`, which is a spec asserting its own
+# scratch path rather than the tool's behaviour.
+private def with_file(size : Int32, name : String = "note.txt", &)
+  dir = File.join(Dir.tempdir, "burl-spec-#{Random.rand(UInt32)}")
+  Dir.mkdir_p(dir)
+  path = File.join(dir, name)
+  File.write(path, "x" * size)
+  begin
+    yield path
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
 # A tool's result text, unwrapped from the MCP envelope. Every tool
 # returns a JSON document as its `content[0].text`, so this is what
 # "the tool's answer" means throughout.
@@ -84,7 +107,7 @@ describe Burl::MCP::Protocol do
     end
 
     it "never emits a response containing a raw newline, for any method" do
-      with_protocol do |protocol, notes|
+      with_protocol do |protocol, notes, db|
         # The framing rule: messages are delimited by newlines and MUST
         # NOT contain embedded ones. Break it and there is no error on
         # either side -- the client reads a fragment, cannot parse it,
@@ -100,7 +123,12 @@ describe Burl::MCP::Protocol do
         # response came out as 51 lines. The lesson is in the loop -- the
         # rule is about the transport, so it belongs to every message
         # rather than to the ones carrying suspicious-looking data.
-        notes.create(nil, "Multi", body: "one\ntwo\nthree")
+        note = notes.create(nil, "Multi", body: "one\ntwo\nthree")
+        # An attachment whose own filename carries a newline: SQLite
+        # will store it, so the framing rule has to survive a listing
+        # that quotes one back, and so does the delete failure that
+        # quotes every filename the note has.
+        Burl::Attachments.new(db.db).add_sqlar(note.id, "two\nlines.txt", "bytes".to_slice)
         [
           %({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
           %({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
@@ -108,6 +136,8 @@ describe Burl::MCP::Protocol do
           %({"jsonrpc":"2.0","id":4,"method":"server/discover"}),
           %({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"burl_note_read","arguments":{"id":1}}}),
           %({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"burl_note_read","arguments":{"id":404}}}),
+          %({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"burl_attachment_list","arguments":{"note_id":1}}}),
+          %({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"burl_attachment_delete","arguments":{"note_id":1,"filename":"absent.txt"}}}),
         ].each do |request|
           response = protocol.handle_line(request).not_nil!
           response.should_not contain('\n')
@@ -529,6 +559,257 @@ describe Burl::MCP::Tools do
 
         notes.find(note.id).not_nil!.body.should eq("one\ntwo")
         (notes.blocks.of(note.id).map(&.stable_id) & before_ids).should be_empty
+      end
+    end
+  end
+
+  describe "attachments" do
+    it "embeds a small file and lists it back" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Has a file")
+        with_file(64, "hello.txt") do |path|
+          added = JSON.parse(tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{path.to_json},"mime":"text/plain"}))))
+
+          # Tier 1, because 64 bytes is a long way under the 50 MiB
+          # default threshold -- and the result says so rather than
+          # leaving the caller to infer it from the size.
+          added["kind"].should eq("sqlar")
+          added["embedded"].should eq(true)
+          added["filename"].should eq("hello.txt")
+          added["mime"].should eq("text/plain")
+          added["size"].should eq(64)
+          added["external_path"].raw.should be_nil
+
+          listed = JSON.parse(tools.call("burl_attachment_list", args(%({"note_id":#{note.id}}))))
+          listed["count"].should eq(1)
+          listed["attachments"][0]["filename"].should eq("hello.txt")
+
+          # The bytes are really in the file, not merely recorded: the
+          # adapter's whole job is that `Attachments` did the storing.
+          store = Burl::Attachments.new(db.db)
+          String.new(store.open_bytes(store.list(note.id).first)).should eq("x" * 64)
+        end
+      end
+    end
+
+    it "links a file above the threshold instead of copying it" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Has a big file")
+        # One byte over 1 MiB, against the smallest threshold the tool
+        # accepts. Deliberately a real oversized file rather than a
+        # stubbed size, because "never read at all" is the property this
+        # tier exists for and only a real file can demonstrate it.
+        with_file(1024 * 1024 + 1, "video.mp4") do |path|
+          added = JSON.parse(tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{path.to_json},"link_threshold_mb":1}))))
+
+          added["kind"].should eq("shortcut")
+          added["embedded"].should eq(false)
+          added["external_path"].should eq(path)
+          # Null, not zero: `shortcuts` stores no size and burl does not
+          # stat an external path on every list.
+          added["size"].raw.should be_nil
+        end
+      end
+    end
+
+    it "refuses a second attachment with a filename the note already has" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16, "dup.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          # Caught here rather than left to SQLite's "UNIQUE constraint
+          # failed: sqlar.name", which names a table no tool mentions.
+          # The check also covers `shortcuts`, which has no such
+          # constraint of its own -- and a duplicate there would be the
+          # one state `burl_attachment_delete` cannot resolve.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /already has an attachment named "dup.txt"/) do
+            tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "says whose filesystem a missing path was looked for on" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        # The model cannot know that the path resolves where the server
+        # runs rather than where its conversation came from, so the
+        # error is the one place to tell it.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /machine running burl-mcp/) do
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":"/no/such/file.txt"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is a directory/) do
+          tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{Dir.tempdir.to_json}})))
+        end
+      end
+    end
+
+    it "refuses a threshold outside the range the settings spinner allows" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16) do |path|
+          # 65 would authorise reading a file past `sqlar`'s own
+          # `CHECK (sz <= 67108864)` into memory to reach a tier the
+          # UI's attach flow cannot reach either.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /link_threshold_mb must be between 1 and 64/) do
+            tools.call("burl_attachment_add",
+              args(%({"note_id":#{note.id},"path":#{path.to_json},"link_threshold_mb":65})))
+          end
+        end
+      end
+    end
+
+    it "detaches by filename and reports what went" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(32, "gone.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+
+          removed = JSON.parse(tools.call("burl_attachment_delete",
+            args(%({"note_id":#{note.id},"filename":"gone.txt"}))))
+          removed["removed"]["filename"].should eq("gone.txt")
+          removed["removed"]["kind"].should eq("sqlar")
+          removed["remaining"].should eq(0)
+
+          JSON.parse(tools.call("burl_attachment_list",
+            args(%({"note_id":#{note.id}}))))["count"].should eq(0)
+          # The file on disk is burl's business only through the
+          # attachment row -- the source it was copied from is untouched.
+          File.exists?(path).should be_true
+        end
+      end
+    end
+
+    it "detaches a chunked attachment through the same resolve" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        store = Burl::Attachments.new(db.db)
+        # Tier 2 forced directly, the way `attachments_spec.cr` reaches
+        # it without a 64 MiB fixture. The point is that the tool
+        # resolves and removes all three storage shapes, not just the
+        # one its own add path produces.
+        store.add_chunked(note.id, "big.bin", "payload".to_slice, "application/octet-stream")
+
+        tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"big.bin"})))
+        store.list(note.id).should be_empty
+        # `note_files_gc_delete` took the `files` row and its chunks with
+        # it, which is exactly the behaviour a hand-written DELETE here
+        # would have raced.
+        db.db.scalar("SELECT count(*) FROM files").should eq(0)
+      end
+    end
+
+    it "names what the note does have when the filename does not match" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16, "actual.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          # The recovery is always the same list `burl_attachment_list`
+          # would return, so it goes in the failure rather than costing
+          # a round trip.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /it has: actual\.txt/) do
+            tools.call("burl_attachment_delete",
+              args(%({"note_id":#{note.id},"filename":"guessed.txt"})))
+          end
+        end
+
+        empty = notes.create(nil, "Empty")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has no attachments/) do
+          tools.call("burl_attachment_delete", args(%({"note_id":#{empty.id},"filename":"any.txt"})))
+        end
+      end
+    end
+
+    it "refuses an ambiguous filename rather than guessing, and takes kind to settle it" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        store = Burl::Attachments.new(db.db)
+        # Planted through `Attachments` directly because
+        # `#attachment_add` refuses to create this state -- but burl's
+        # own UI can, since `shortcuts` carries no uniqueness
+        # constraint, and a `.burl` this server is handed may already
+        # hold it.
+        store.add_sqlar(note.id, "report.pdf", "embedded".to_slice)
+        store.add_shortcut(note.id, "/elsewhere/report.pdf", "report.pdf")
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /pass kind to say which/) do
+          tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"report.pdf"})))
+        end
+        # Nothing was destroyed while it was ambiguous. That is the
+        # point of refusing: the delete does not come back.
+        store.list(note.id).size.should eq(2)
+
+        tools.call("burl_attachment_delete",
+          args(%({"note_id":#{note.id},"filename":"report.pdf","kind":"shortcut"})))
+        remaining = store.list(note.id)
+        remaining.map(&.kind).should eq([Burl::Attachment::Kind::Sqlar])
+      end
+    end
+
+    it "rejects a kind the schema has never heard of" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /kind must be one of/) do
+          tools.call("burl_attachment_delete",
+            args(%({"note_id":#{note.id},"filename":"x","kind":"blob"})))
+        end
+      end
+    end
+
+    it "refuses to attach to a note that is not there" do
+      with_tools do |tools|
+        with_file(16) do |path|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
+            tools.call("burl_attachment_add", args(%({"note_id":404,"path":#{path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "offers no way to read an attachment's bytes back out" do
+      # Not an oversight, and asserted so that adding one has to be a
+      # decision rather than a convenience. `burl_attachment_add` takes
+      # a path on the machine holding the database, so a tool that
+      # handed embedded bytes back would compose the two into an
+      # arbitrary-file-read for a client holding nothing but burl tools.
+      # See `Tools#attachment_delete`'s comment for the rest of the
+      # argument, including why the delete returns no undo payload.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_attachment_list")
+      names.should contain("burl_attachment_add")
+      names.should contain("burl_attachment_delete")
+      names.select(&.starts_with?("burl_attachment")).size.should eq(3)
+    end
+
+    it "leaves the .burl self-contained after attaching and after detaching" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        with_file(128, "saved.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+
+          # The same property the note tools have, and the reason both
+          # attachment writers are in `MUTATING`: burl's own UI pokes
+          # its tail autosaver on attach and on remove, and a session
+          # whose only edit was an attachment would otherwise leave the
+          # rows in the `-wal` sidecar.
+          reopened = Burl::Database.open(db.path)
+          begin
+            Burl::Attachments.new(reopened.db).list(note.id).map(&.filename).should eq(["saved.txt"])
+          ensure
+            reopened.close
+          end
+
+          tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"saved.txt"})))
+          reopened = Burl::Database.open(db.path)
+          begin
+            Burl::Attachments.new(reopened.db).list(note.id).should be_empty
+          ensure
+            reopened.close
+          end
+        end
       end
     end
   end
