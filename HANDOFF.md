@@ -1,15 +1,18 @@
 # Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
 
-**`master` is v1.8.0 and NOT yet pushed** — the three merges below, plus
-the version bump on top of them. `nix flake check` green on
-the merged tree: **seven checks, exit 0**, captured into a file and read
-before anything piped it. The render check compared **124 scenarios, 124
-goldens, 0 pixel differences** — confirmed by reading its build log
-rather than inferred from the check's exit code.
+**`master` is `82a4ee9` (v1.8.0) and pushed** — the three merges below,
+plus the version bump on top of them. `nix flake check` green at 1.8.0
+before the push, and again on the merged tree before the bump: **seven
+checks, exit 0**, captured into a file and read before anything piped
+it. The render check compared **124 scenarios, 124 goldens, 0 pixel
+differences** — confirmed by reading its build log rather than inferred
+from the check's exit code.
 
-Nothing is pushed, so **#154, #155 and #156 are still open on the
-tracker.** Their `Implements:` trailers are in the branch commits and
-fire on push; a push of `master` is what closes them.
+**#154, #155 and #156 are all `RESOLVED IMPLEMENTED`** — verified with
+`hut todo ticket show` after the push, not assumed from the trailers
+being well-formed. Worth recording that this worked: the trailers live
+in the *branch* commits and the merges were `--no-ff`, so pushing
+`master` carried both and the integration resolved every one.
 
 ## What this release is
 
