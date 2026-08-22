@@ -675,6 +675,40 @@
       # display. It inspects a rendered frame from the outside, and
       # building it that way is what keeps it honest — it cannot acquire
       # a dependency on the code it is judging.
+      # `crystal docs` over the app shell.
+      #
+      # Expect a lopsided result, and that is correct rather than a
+      # shortfall: `crystal docs` documents public API only, and the
+      # `app_*.cr` files are roughly two-thirds `private def` (216
+      # against 136 at the time of writing). `App` has no external
+      # consumers -- everything reaches it through the frame loop in
+      # `ui.cr` -- so what surfaces here is the genuinely public
+      # surface: `Autosaver`, `EditController`, `Regions`, `RichText`,
+      # `Settings`, `FileBrowser` and the rest of the raylib-free
+      # models, which is exactly the set `docs/design/0004-bounded-
+      # contexts.md` is about.
+      #
+      # Full `vendorShards`, because analysis follows every `require`
+      # including raylib-cr's.
+      packages.burl-ui-docs = pkgs.stdenv.mkDerivation {
+        pname = "burl-ui-docs";
+        version = burlVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          ${vendorShards}
+          crystal docs --no-color \
+            --project-name=burl-ui \
+            --project-version=${burlVersion} \
+            --output=generated-docs
+        '';
+        installPhase = ''
+          mkdir -p $out
+          cp -r generated-docs/. $out/
+        '';
+      };
+
       packages.burl-render-rules = pkgs.stdenv.mkDerivation {
         pname = "burl-render-rules";
         version = burlVersion;

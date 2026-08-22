@@ -1,0 +1,98 @@
+# `packages.burl-docs`: the three shards' generated API docs under one
+# root, plus the check that keeps them building.
+#
+# Its own module rather than a fourth derivation inside one of the
+# shards, because it is the only thing here that spans all three and so
+# belongs to none of them. The *generation* deliberately stays where the
+# sources are -- `backend/`, `ui/` and `raylib-widgets/` each build their
+# own docs off the same `vendorShards` their binaries and specs use. That
+# is the rule `checks.burl-backend-spec` states out loud and the reason
+# is worth repeating: a second dependency list is how the first one
+# quietly stops matching. This module only arranges the results.
+#
+# ## What Crystal calls a doc comment
+#
+# Nothing special -- ordinary `#` comments immediately above a
+# definition, Markdown inside, backtick references like `Notes#set_body`
+# auto-linked to the entity they name. So this repo's house style was
+# already feeding the doc generator before anything here existed: at the
+# time this landed, `backend` had 252 documented public entities and
+# `raylib-widgets` 66, with **zero** undocumented between them. Nothing
+# was rewritten to get that.
+#
+# Two consequences to be aware of rather than surprised by:
+#
+#   - **Only public API appears.** `private def` is excluded, which is
+#     what makes `burl-ui`'s output thin -- see the note on
+#     `packages.burl-ui-docs`.
+#   - **The prose is rationale, not interface.** These comments explain
+#     why a thing is the way it is, including strace findings and what
+#     cost a session. That is right for a maintainer and unusual for
+#     published API docs, and it is the one thing to weigh before
+#     pointing an outside reader at this output.
+#
+#     nixpkgs' crystal is built without LibXML2, so every run prints
+#     "documentation sanitization disabled" and HTML inside doc comments
+#     passes through unsanitised. Harmless for sources this repo
+#     controls; it would matter the moment docs were generated from
+#     anything untrusted.
+#
+#     nix build .#burl-docs && xdg-open result/index.html
+{ ... }:
+{
+  perSystem = { config, pkgs, burlVersion, ... }:
+    {
+      packages.burl-docs = pkgs.runCommand "burl-docs-${burlVersion}"
+        {
+          meta.description = "Generated API documentation for burl's three Crystal shards";
+        }
+        ''
+          mkdir -p $out
+          cp -r ${config.packages.burl-backend-docs}    $out/burl-backend
+          cp -r ${config.packages.burl-ui-docs}         $out/burl-ui
+          cp -r ${config.packages.raylib-widgets-docs}  $out/raylib-widgets
+
+          # A landing page, because three sibling directories of
+          # generated HTML have no entry point of their own -- each
+          # shard's `index.html` knows only about itself.
+          cat > $out/index.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>burl API documentation</title>
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+            :root { color-scheme: light dark; }
+            body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem;
+                   margin: 4rem auto; padding: 0 1.5rem; }
+            h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+            .v { opacity: .6; font-size: .9rem; }
+            ul { list-style: none; padding: 0; margin-top: 2rem; }
+            li { margin: 0 0 1.25rem; }
+            a { font-size: 1.1rem; }
+            p.d { margin: .15rem 0 0; opacity: .75; font-size: .95rem; }
+          </style>
+          <h1>burl API documentation</h1>
+          <p class="v">version VERSION_PLACEHOLDER</p>
+          <ul>
+            <li><a href="burl-backend/index.html">burl-backend</a>
+              <p class="d">Storage over SQLite: notes, blocks, merkle objects,
+                 migrations, exports, and the MCP server's tools.</p></li>
+            <li><a href="burl-ui/index.html">burl-ui</a>
+              <p class="d">The desktop app. Public surface only, which here means
+                 the raylib-free models rather than the app shell.</p></li>
+            <li><a href="raylib-widgets/index.html">raylib-widgets</a>
+              <p class="d">Zero-dependency widget toolkit: tree, text editor,
+                 splitter, scrollbar, popup menu. Callers own drawing.</p></li>
+          </ul>
+          HTML
+          substituteInPlace $out/index.html --replace-fail VERSION_PLACEHOLDER '${burlVersion}'
+        '';
+
+      # Docs are a build that can break on its own: `crystal docs` runs
+      # full semantic analysis, so it fails on anything that would fail a
+      # compile, *and* on a `require` that resolves for a binary but not
+      # here. Without this it would break silently and be found by
+      # whoever next ran it by hand.
+      checks.burl-docs = config.packages.burl-docs;
+    };
+}

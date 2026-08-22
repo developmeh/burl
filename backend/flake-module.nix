@@ -122,6 +122,41 @@
         '';
       };
 
+      # `crystal docs` over the storage library -- the one shard here
+      # with genuine outside readers, since `burl-mcp` and `ui/` are both
+      # consumers of exactly this API.
+      #
+      # Same `vendorShards` as the binaries and the spec suite, for the
+      # reason stated on `checks.burl-backend-spec`: three separately
+      # maintained dependency lists is how one of them quietly stops
+      # matching. Docs need it for a duller reason than the binaries do
+      # -- `crystal docs` runs real semantic analysis, so an unresolved
+      # `require "cmark"` fails the build rather than producing a page
+      # with a gap in it.
+      #
+      # No `buildInputs`: documenting links nothing. The archives
+      # `vendorShards` drops into `lib/cmark/ext` are still needed,
+      # because the binding's `@[Link]` names them and the compiler
+      # resolves that annotation during analysis.
+      packages.burl-backend-docs = pkgs.stdenv.mkDerivation {
+        pname = "burl-backend-docs";
+        version = burlVersion;
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          ${vendorShards}
+          crystal docs --no-color \
+            --project-name=burl-backend \
+            --project-version=${burlVersion} \
+            --output=generated-docs
+        '';
+        installPhase = ''
+          mkdir -p $out
+          cp -r generated-docs/. $out/
+        '';
+      };
+
       packages.burl-backend = pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
         version = burlVersion;
