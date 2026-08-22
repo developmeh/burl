@@ -51,18 +51,31 @@ module Burl
       # `Symbol` off a token, and a named tuple can only be indexed by a
       # literal known at compile time.
       #
-      # **One map for both views** (ticket #85). The bottom three kinds
-      # come out of `SyntaxHighlighter.tokenize_code`, which only the
-      # *structural* view calls -- the editing view's whole-buffer
-      # tokenise never produces them, since inside a fence it emits one
-      # `:code` token per line and stops. They live here anyway, and the
-      # structural view reads this constant rather than declaring a
-      # second table next to `MD_CODE`: a fenced block that is one
-      # colour while you edit it and another set of colours while you
-      # read it is exactly the drift a shared map makes impossible, and
-      # the alternative is two lists nobody would remember to change
-      # together. `app_markdown.cr`'s `#code_spans` says the same thing
-      # from the other end.
+      # **One map for both views** (ticket #85), and since ticket #157
+      # both views actually produce every kind in it. The bottom three
+      # come out of `SyntaxHighlighter.tokenize_code`, which the
+      # structural view has called on each line of a fenced block since
+      # #85 and which `BodyTokens.for_lines` now calls too, for the
+      # lines its own `in_code_block` state already says are inside a
+      # fence. The structural view reads this constant rather than
+      # declaring a second table next to `MD_CODE`, and the alternative
+      # is two lists nobody would remember to change together.
+      # `app_markdown.cr`'s `#code_spans` says the same thing from the
+      # other end.
+      #
+      # **This comment used to claim that a fenced block "one colour
+      # while you edit it and another set of colours while you read it"
+      # was "exactly the drift a shared map makes impossible", and that
+      # was false for as long as it stood** -- which is why it is worth
+      # a paragraph rather than a quiet deletion. The map was shared and
+      # the block still changed colour on Escape, because sharing a
+      # palette does not make two views run the same *tokenizer*: the
+      # reading view highlighted the inside of the fence and the editing
+      # view painted it one flat `MD_CODE`. #157 closed that from the
+      # tokenizer end, where it actually lived. The lesson the map keeps
+      # is the general one: a shared table rules out two views spelling
+      # the same *kind* in two colours, and rules out nothing at all
+      # about which kinds each view emits.
       #
       # **That claim was true of three kinds out of eight until ticket
       # #155**, which is a comment describing an intention rather than
