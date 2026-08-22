@@ -1,0 +1,209 @@
+require "db"
+require "./merkle"
+require "./sort_key"
+require "./device_id"
+require "./notes"
+
+module Burl
+  # Whole-tree checkout: rewrite `notes` and `blocks` to match a named
+  # root, out of the object store — the reverse of `Merkle#rebuild!`'s
+  # direction, and the revert half of ticket #153 (ADR-0026).
+  #
+  # ## What a checkout can and cannot give back
+  #
+  # The store carries everything a note *is* to a peer: `stable_id`,
+  # parent, `sort_key`, title, format, icon, `rich_spans`, and every
+  # block's identity and text. It deliberately does not carry local
+  # rowids or `created_at`/`updated_at` (see `Merkle.serialize_note`), so
+  # a note that still exists keeps its rowid — and with it its
+  # attachments, whose tables key on that rowid — while a note that was
+  # deleted comes back under a fresh rowid with its `stable_id` intact,
+  # which is the identity every link, hash and peer actually uses.
+  # Attachments of a note the checkout *deletes* go with it: they were
+  # never in the store to begin with (#60), and that gap is theirs, not
+  # this file's.
+  #
+  # ## The invariant this participates in
+  #
+  # A revert is a destructive write like any other, so it names a
+  # `'history'` root of the tree it is about to replace before touching
+  # a row. Reverting a revert is therefore always possible, and nothing
+  # this class does can destroy state — only rearrange which tree the
+  # rows currently show.
+  #
+  # ## Write discipline
+  #
+  # Everything structural happens on one connection inside one
+  # `BEGIN IMMEDIATE`, ending with a full `Merkle#rebuild!` and a
+  # comparison of the rebuilt root against the target — a checkout that
+  # cannot reproduce its target byte for byte rolls back rather than
+  # committing an approximation. Row writes go through plain SQL rather
+  # than `Notes`/`Blocks`, which are pool-bound and open transactions of
+  # their own; the body-materialising and FTS triggers fire exactly as
+  # they would for any writer, which is the point of them being triggers.
+  #
+  # The `links` pass runs *after* the commit, through `Notes#sync_links!`
+  # per note — the same discipline `Notes#restore` follows (its window
+  # comment tells the story). Between commit and that pass the link rows
+  # for re-created notes are missing; every body is already back, so the
+  # pass is a pure function of committed state and re-running it heals
+  # whatever a crash in that window left.
+  module Checkout
+    class Error < Exception
+    end
+
+    # Rewrites the tree to match the root named `name` and returns the
+    # name of the `'history'` root retained for the tree it replaced.
+    def self.revert!(db : Database, name : String,
+                     device : String = DeviceId.current) : String
+      merkle = db.merkle
+      raise Error.new("cannot revert to the live root") if name == Merkle::LIVE_ROOT
+      target = merkle.root_hash_named(name) ||
+               raise Error.new("no root named #{name.inspect}")
+      retained = merkle.retain!("revert to #{name}")
+
+      db.db.using_connection do |conn|
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          apply!(conn, target, device)
+          rebuilt = Merkle.new(conn).rebuild!
+          unless rebuilt == target
+            raise Error.new(
+              "checkout of #{name} rebuilt to #{rebuilt}, not #{target} — rolled back")
+          end
+          conn.exec "COMMIT"
+        rescue ex
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # A failure that already aborted the transaction leaves
+            # nothing to roll back; the original exception is the
+            # interesting one and must not be replaced by this.
+          end
+          raise ex
+        end
+      end
+
+      # The link graph derives from bodies and rowids, and the rowids of
+      # re-created notes are new — rebuild it from what was committed.
+      # Titles all resolve before the first link is synced, which is the
+      # ordering ADR-0016 §6 requires of any merge-shaped write.
+      notes = Notes.new(db.db)
+      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+      retained
+    end
+
+    # One checkout's working state: what exists now, what the target
+    # holds, and what still has to have its blocks rewritten.
+    private class Pass
+      getter conn : DB::Connection
+      getter store : Merkle
+      getter device : String
+      # stable id -> rowid, for every note currently in the file, kept
+      # current as inserts mint new rowids.
+      getter ids = {} of String => Int64
+      # rowid -> stored hash, read once; a note whose stored hash equals
+      # its target hash is already byte-identical, blocks included.
+      getter hashes = {} of Int64 => String
+      # every stable id the target tree names — the survivors.
+      getter wanted = Set(String).new
+      # notes whose rows were written and whose blocks must follow.
+      getter rewrite = [] of {Int64, Merkle::NoteObject}
+
+      def initialize(@conn, @device)
+        @store = Merkle.new(@conn)
+        @conn.query(<<-SQL) do |rs|
+          SELECT n.id, n.stable_id, h.hash
+          FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
+          SQL
+          rs.each do
+            id = rs.read(Int64)
+            stable_id = rs.read(String)
+            hash = rs.read(String?)
+            @ids[stable_id] = id
+            @hashes[id] = hash if hash
+          end
+        end
+      end
+    end
+
+    private def self.apply!(conn : DB::Connection, target : String,
+                            device : String) : Nil
+      pass = Pass.new(conn, device)
+
+      # Upsert the whole target tree, parents before children so a fresh
+      # row's parent_id always names a row that is already there. Nothing
+      # is deleted yet: a note that moved out from under a doomed parent
+      # has to be re-parented *before* that parent's cascade could take
+      # it along.
+      pass.store.root_children(target).each { |child| upsert(pass, child, nil) }
+
+      # Only now are the extinct notes safe to drop: every survivor's
+      # parent_id points into the target tree, so a cascade can only
+      # reach other extinct notes. Attachments and links follow their
+      # rows out, per the header comment.
+      pass.ids.each do |stable_id, id|
+        conn.exec "DELETE FROM notes WHERE id = :id", id unless pass.wanted.includes?(stable_id)
+      end
+
+      # Blocks, in two phases across all rewritten notes rather than
+      # note by note: `blocks.stable_id` is UNIQUE across the file, and a
+      # block that moved between two rewritten notes would collide with
+      # its old row if inserts started before every delete had run.
+      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM blocks WHERE note_id = :id", id }
+      pass.rewrite.each do |(id, note)|
+        previous = nil.as(String?)
+        note.blocks.each do |block_hash|
+          block = pass.store.block_object(block_hash)
+          # Fresh ordinals in stored order. Ordinal *values* are not part
+          # of any hash — only the order they sort into is — so a fresh,
+          # evenly-spread sequence reproduces the note exactly, the same
+          # argument `Migrate.seed_blocks` makes.
+          previous = SortKey.key_between(previous, nil, pass.device)
+          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
+            INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+            SQL
+        end
+      end
+    end
+
+    # One note of the target tree: write its row if it differs, recurse
+    # into its children either way.
+    #
+    # "Differs" is one hash comparison, and it is exact rather than
+    # heuristic: a note's hash covers its identity, its row fields, its
+    # blocks *and its children's hashes* (`Merkle.serialize_note`), so a
+    # matching stored hash proves the row and its blocks are already
+    # byte-identical — the walk still descends, because the *rows* under
+    # it are cheap to confirm and the `wanted` set needs every stable id
+    # regardless.
+    private def self.upsert(pass : Pass, hash : String, parent_id : Int64?) : Nil
+      note = pass.store.note_object(hash)
+      pass.wanted << note.stable_id
+      id = pass.ids[note.stable_id]?
+      if id
+        unless pass.hashes[id]? == hash
+          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, id)
+            UPDATE notes
+            SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
+                icon = :icon, format = :format, rich_spans = :rich_spans
+            WHERE id = :id
+            SQL
+          pass.rewrite << {id, note}
+        end
+      else
+        # Body starts empty and is materialised by the block triggers as
+        # the blocks land — the same path every ordinary writer takes.
+        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, note.stable_id)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :rich_spans, :stable_id)
+          SQL
+        id = pass.conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        pass.ids[note.stable_id] = id
+        pass.rewrite << {id, note}
+      end
+      note.children.each { |child| upsert(pass, child, id) }
+    end
+  end
+end

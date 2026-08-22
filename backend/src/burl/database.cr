@@ -481,6 +481,16 @@ module Burl
     # small files, the ratio stops expensive work on large ones.
     COMPACT_MIN_RATIO = 0.25
 
+    # Retention policy (ticket #153, ADR-0026): how many 'history' roots
+    # `#compact!` keeps, and how old the oldest may be. Both bounds, not
+    # either -- the count stops a delete-happy afternoon pinning the
+    # whole store forever, the age stops two hundred ancient snapshots
+    # surviving on count alone. Retained history is *reachable*, so
+    # `garbage_bytes` never counted it and these bounds are the only
+    # thing standing between a `.burl` and monotonic growth.
+    HISTORY_KEEP_COUNT    = 200
+    HISTORY_KEEP_MAX_DAYS = 90
+
     # Pages SQLite has freed but kept -- a removed attachment's blob,
     # mostly -- expressed as the bytes they occupy in the file.
     #
@@ -602,13 +612,34 @@ module Burl
     # the file from 17.2 MB to 1.6 MB. That is roughly 100 us per object
     # freed, so the cost is proportional to the garbage rather than to the
     # database -- which is why the gate above measures the garbage.
-    def compact! : Nil
+    # History pruning sits immediately before the collection, inside the
+    # same lock, because dropping a `'history'` root frees nothing by
+    # itself -- it makes objects collectable, `gc!` makes them freelist
+    # pages, and the `VACUUM` makes those pages bytes. Three steps, one
+    # composition, each useless without the next (ADR-0026; the
+    # gc!/VACUUM half of that argument is ADR-0014's, above).
+    def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
+                 history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
+        @merkle.prune_history!(history_keep, history_max_age_days)
         @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)
       end
+    end
+
+    # Rewrite the tree to match the root named `name` — a retained
+    # `'history'` snapshot or a sync pin — returning the name of the
+    # snapshot taken of the tree it replaced, so a revert is itself
+    # always revertible. The verb of ticket #153; `Burl::Checkout` owns
+    # the mechanics and the guarantees.
+    #
+    # An ordinary write from the file's point of view: the autosave/save
+    # cycle owns the WAL and the lean tail afterwards, exactly as it does
+    # for any other mutation.
+    def revert_to!(name : String) : String
+      Checkout.revert!(self, name)
     end
 
     # Writes the whole database out to a second path, leaving this one

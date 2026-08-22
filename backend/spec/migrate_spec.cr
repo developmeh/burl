@@ -344,9 +344,10 @@ end
 # `user_version` that says the step is long done.
 #
 # The number is passed in rather than fixed, and both values are real. 8
-# is what history-153 stamps and is *below* `CURRENT_VERSION`, so it is
-# the case the old `version < N` guards would also have caught -- worth
-# keeping, because it says the rewrite did not break the ordinary path.
+# is what history-153 stamped before it rebased onto 10, and is *below*
+# `CURRENT_VERSION`, so it is the case the old `version < N` guards would
+# also have caught -- worth keeping, because it says the rewrite did not
+# break the ordinary path.
 # 12 is above every number this tree knows about, which is what the next
 # branch cut from here produces, and it is the case a `version < N` guard
 # skips in silence.
@@ -678,6 +679,12 @@ describe Burl::Migrate do
             schema_of(migrated.db).should eq(schema_of(fresh.db))
             scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
             scalar_i(fresh.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+            # The v8 backfill, not just the v8 shape: the live root the
+            # v5 rebuild published (through a table that had no `kind`
+            # yet) has to come out the other side stamped `'live'`, or
+            # the one-live index guards a row that is not there.
+            migrated.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'live'", as: String)
+              .should eq("live")
           ensure
             fresh.close
           end
