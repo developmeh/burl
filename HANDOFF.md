@@ -1,3 +1,136 @@
+# Handoff — 2026-08-22 (burl-mcp gains attachments and database creation)
+
+**`master` is `e0a22f4` and pushed.** `nix flake check` green on the
+combined branch before the push: seven checks, exit 0 captured before
+any pipe.
+
+**The section below this one is out of date in one line, and it matters
+enough to say here.** It calls v1.6.1 "1.6.0 plus one UI fix and the
+scenario that proves it, and nothing else" — true when written, and five
+commits stale now. What landed after it:
+
+    e0a22f4  ADR-0015 amended: the boundary is reach, not authorship
+    5da8d9e  burl-mcp can create a `.burl` it will never open
+    5043293  burl-mcp can attach, list and detach a note's files
+    83a8eff  Ignore a `.burl` opened against this checkout, and its two WAL sidecars
+    5f666ca  Re-measure the doc-coverage numbers these comments state
+    39fb3b7  `nix build .#burl-docs` builds all three shards' API docs
+    630695b  crystalline comes from this flake, because nixpkgs' cannot find a compiler
+
+The shader work is still **not** here and still on
+`adr-0023-shaders-local` at `~/repos/burl-shaders`, unpushed.
+
+## `burl-mcp` went 14 tools to 18
+
+`burl_attachment_list` / `_add` / `_delete`, and `burl_database_create`.
+Both are thin adapters over backend APIs that already existed
+(`Burl::Attachments`, `Burl::Database.create`) — no new storage, no
+schema change.
+
+### Detaching returns no bytes, and that is a decision
+
+`burl_note_delete` returns every deleted row so `burl_note_restore` can
+put them back, and the server's own instructions call that "the only
+undo on this side". Attachments deliberately do **not** follow it.
+
+A note is kilobytes of JSON-safe text. An attachment is up to 64 MiB in
+tier 1 and unbounded in tier 2, base64 inflates it by a third, and the
+transport rule is one JSON object **per line** — so the undo payload for
+a single PDF is a multi-megabyte line entering the model's context
+whether anyone wanted it there or not.
+
+"Return the bytes when they are small" was considered and rejected for a
+sharper reason than cost: it makes reversibility unpredictable *before*
+the call, which is worse than it being absent. What replaced undo is
+addressing — resolve by exact filename rather than index, refuse an add
+whose filename the note already has, report the names that *are*
+attached on a miss, and refuse an ambiguity rather than deleting
+whichever `ORDER BY filename` sorted first.
+
+### There is deliberately no `burl_attachment_read`
+
+`burl_attachment_add` takes a path **on the machine holding the
+database**, so a read-back tool would compose into an arbitrary-file
+read for a client holding only burl tools. A spec asserts that exactly
+three `burl_attachment*` tools exist, so a fourth has to be somebody's
+decision rather than a drift.
+
+### Creating is not opening, and three properties make that true
+
+`burl_database_create` writes a new `.burl` at a path the caller names
+and **never binds to it**. Verified by hand rather than taken on trust:
+after a create, a `burl_note_create` landed in the *served* database
+(1 note) while the newly made file stayed at 0.
+
+What holds the line, since "creating is not opening" is only true if
+something makes it true:
+
+- the new `Database` is **closed before the tool returns**, so no handle
+  survives the call — and no `-wal` is left beside a file that is
+  supposed to be complete on return;
+- every other tool still acts on the served database, which
+  `mcp_spec.cr` **asserts** rather than any document merely claiming;
+- the result carries a `serving` field naming the database actually
+  being served, because a model that has just made a database has every
+  reason to try writing into it next, and every note tool would
+  otherwise land those writes in the other file *with a success result
+  each time*.
+
+Absolute paths only (`~` refused, not expanded — the client cannot see
+this process's working directory), missing parent directories refused
+rather than created, overwrite a hard error rather than a soft
+"already exists, 0 notes" that is indistinguishable from success.
+
+### What genuinely widened is disclosure, not capability
+
+"Already exists" versus "no directory at" answers a question about the
+host's filesystem. That is the same class of answer
+`burl_attachment_add` already gives for a path it cannot read, and it is
+bounded by the tool refusing to manufacture directories. It does **not**
+compose with the attachment tools into an arbitrary-file write: the
+bytes laid down are a fresh burl-format file that no argument controls —
+only the filename, and only where nothing exists.
+
+## ADR-0015 was amended, and why an amendment rather than a footnote
+
+Its Consequences asserted that `burl-mcp` "offers no tool to open
+another". That read as a promise about **authorship** when the property
+being defended was **reach**, and `burl_database_create` made the
+sentence false as written. An ADR that is wrong about the code is worse
+than one that records a revision.
+
+The rule is now stated as what it always was: **no tool changes which
+database the other tools act on**, and the client's config remains where
+a person decides what an assistant can get to. The exception is named,
+with the three properties above as the conditions that keep it an
+exception rather than a crack.
+
+`README.md` and `CLAUDE.md` kept their existing sentence — it was never
+false, since creating is not opening — with one clause each so the
+tool's existence is not a surprise to somebody who read only the
+promise.
+
+## Two things this leaves for the shader merge
+
+**`docs/adr/` now diverges in both directions.** `master` has an amended
+0015 that `adr-0023-shaders-local` lacks; that branch has 0023 and 0024
+that master lacks. Nothing should conflict textually, but it is one more
+file set to check.
+
+**`tools.cr` is the collision to expect.** #133 adds shader tools to the
+same file these six landed in. The trial merge measured before any of
+this (172 files, 3 conflicts) was taken on `83a8eff` and does not
+include it — re-run the trial rather than trusting that number.
+
+## Where the working notes live
+
+The burl-side record is four linked notes in `~/repos/burl/burl.burl`,
+reachable from **"START HERE — session handoff 2026-08-22"**: the
+content merge, reintegration (#149), history and undelete (#153), and
+that entry point. `burl.burl` is a live database with an MCP writer
+attached and is gitignored as of `83a8eff` — not cruft, do not delete
+it.
+
 # Handoff — 2026-08-22 (v1.6.1: a tree row's ink stays in the tree pane)
 
 **This release is deliberately narrow.** It is 1.6.0 plus one UI fix and
