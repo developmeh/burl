@@ -185,6 +185,42 @@ module Burl
       # have nothing to read (see `#place_structured`).
       record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32
 
+      # What a `DrawnLink` reports as its target: the note title for a
+      # `[[wikilink]]`, the address for an external URL (#156).
+      #
+      # One helper rather than the ternary written out at the two places
+      # that record a link (the structural view's `#draw_structured` and
+      # the source view's token loop), because the manifest is the render
+      # harness's ground truth and two spellings of "where does this link
+      # go" is precisely the drift a scenario cannot see.
+      private def link_manifest_target(target : LinkTarget) : String
+        case target
+        in Burl::WikiLinks::Ref then target.target
+        in ExternalLinks::Ref then target.url
+        end
+      end
+
+      # Would following this link do anything?
+      #
+      # The pointer's question (`#update_body_link_cursor`) and,
+      # separately, the follow path's own precondition. Two answers
+      # because the two kinds of link fail differently:
+      #
+      #   - a `[[wikilink]]` is followable when it resolves, which is a
+      #     fact about this database and can change while the app is
+      #     open (`#dangling_link?` reads the list that tracks it);
+      #   - a URL is followable when its scheme is one burl will hand to
+      #     the OS, which is a fact about the string and never changes.
+      #
+      # Both come out as "does the hand come up over this", which is the
+      # only discoverability either feature has that costs no pixels.
+      private def followable_link?(target : LinkTarget) : Bool
+        case target
+        in Burl::WikiLinks::Ref then !dangling_link?(target)
+        in ExternalLinks::Ref then Platform.openable_url?(target.url)
+        end
+      end
+
       # Every link the body pane drew this frame, in draw order, from
       # whichever of the two renderers ran. Declared here with a default
       # rather than in `app.cr`'s `initialize` -- Crystal accepts that
@@ -434,7 +470,7 @@ module Burl
       # have thrown away the half that answers where the link goes --
       # and would silently follow a rename's stale text instead, which
       # is the exact failure `[[Text::id]]` exists to remove.
-      private def body_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
+      private def body_link_at(px : Int32, py : Int32) : LinkTarget?
         return nil unless in_body_pane?(px, py)
         if lines = structured_body_lines
           structured_link_at(lines, px, py)
@@ -454,9 +490,22 @@ module Burl
       #
       # `.on`, not `.at`: see `WikiLinks::Ref#covers?` for why a click
       # is asked a half-open question and a caret an inclusive one.
-      private def source_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
+      #
+      # Two scanners now (#156), asked in that order: `Burl::WikiLinks`
+      # first, then `ExternalLinks` for an `http`/`https` run. The order
+      # is not arbitrary and is not a tie-break -- it is which answer is
+      # right when both match, and both *can*: `[[see https://x.test]]`
+      # is one wikilink to a title that happens to contain a URL, and
+      # `BodyTokens#with_link_tokens` colours it as the wikilink for the
+      # same reason. The innermost markup wins in the structural view;
+      # the outermost wins here, and in both cases the rule is "whatever
+      # the drawn colour says", because the hit test and the colour must
+      # never disagree about the same characters.
+      private def source_link_at(px : Int32, py : Int32) : LinkTarget?
         return nil unless pos = body_position_at(px, py)
-        Burl::WikiLinks.on(body_text, body_offset_of(pos))
+        text = body_text
+        offset = body_offset_of(pos)
+        Burl::WikiLinks.on(text, offset) || ExternalLinks.on(text, offset)
       end
 
       # The body buffer as one string, joined at most once per change
@@ -488,17 +537,44 @@ module Burl
         # The editor owns the caret, so it owns the click -- the whole
         # of the gesture rule, in one line, in the one place both
         # renderers and both callers pass through.
+        #
+        # **Ctrl/Cmd+click is not mentioned here, and that is the answer
+        # for this half** (#156). A Ctrl+click in the read-only body
+        # arrives at `#handle_click` as an ordinary left press -- see
+        # `#update_tree`'s body arm, which tests the button and consults
+        # no modifier -- so it follows, for free, with no code and no
+        # collision. Writing a modifier check here would have added a
+        # second rule to say what one rule already says.
+        #
+        # The *editing* view's Ctrl+click is a real exception and lives
+        # where it collides, in `#add_body_cursor`: a Ctrl+click on a
+        # URL opens it rather than adding a caret. See there for the
+        # trade that buys, and for why a `[[wikilink]]` does not take
+        # the same gesture.
         return false if editing_body?
-        return false unless ref = body_link_at(px, py)
-        # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
-        # authoritative and the text is presentation, so after a rename
-        # the text half is stale and resolving by it is how a *bound*
-        # link stops following. The two answers only agree for an
-        # unbound link, which is precisely the case that never needed
-        # this.
-        return false unless id = @notes.resolve_ref(ref)
-        navigate_to!(id)
-        true
+        return false unless target = body_link_at(px, py)
+        case target
+        in Burl::WikiLinks::Ref
+          # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
+          # authoritative and the text is presentation, so after a rename
+          # the text half is stale and resolving by it is how a *bound*
+          # link stops following. The two answers only agree for an
+          # unbound link, which is precisely the case that never needed
+          # this.
+          return false unless id = @notes.resolve_ref(target)
+          navigate_to!(id)
+          true
+        in ExternalLinks::Ref
+          # The one place a note body reaches the operating system, and
+          # it reaches it through #94's seam rather than through a second
+          # `xdg-open` (#156). `Platform.open_url` is what enforces the
+          # `http`/`https` allowlist, and its `false` is what makes a
+          # refused link fall through to the ordinary click below -- the
+          # same treatment a dangling `[[wikilink]]` gets, for the same
+          # reason: what a person can actually do about a link that goes
+          # nowhere is edit it.
+          Platform.open_url(target.url)
+        end
       end
 
       # The pointer's own answer to "is this blue text a button?".
@@ -540,7 +616,12 @@ module Burl
         # excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
         ref = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
-        wanted = (hovered = ref) ? !dangling_link?(hovered) : false
+        # `#followable_link?` rather than `#dangling_link?` since #156:
+        # the two kinds of link have two ways of pointing at nothing (a
+        # target that does not resolve, a scheme burl will not hand to
+        # the OS) and one visible consequence, which is that the hand
+        # does not come up. See there.
+        wanted = (hovered = ref) ? followable_link?(hovered) : false
         return if wanted == @body_link_cursor
         @body_link_cursor = wanted
         Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
@@ -576,10 +657,67 @@ module Burl
       # `"add-cursor:x:y"` both go through this one method, so a
       # scripted multi-cursor scenario exercises the gesture a user
       # actually makes rather than poking `TextEditor` directly.
+      #
+      # ## The one place a second caret cannot go (#156)
+      #
+      # **A Ctrl/Cmd+click that lands on an `http`/`https` URL opens the
+      # URL instead of adding a caret.** That is the reporter's call, and
+      # it overrules the obvious reading of this file's own gesture rule
+      # -- which said a modifier was rejected for links precisely because
+      # Ctrl+click was spoken for here. It is spoken for; the URL takes
+      # it anyway, in the one place the two overlap.
+      #
+      # The trade, stated rather than discovered later: **the one place
+      # you cannot put a second cursor is inside a URL.** Everywhere else
+      # on the line -- including one character either side of the address
+      # -- Ctrl+click adds a caret exactly as it always has, and that
+      # narrowness is the whole reason the exception is acceptable. It is
+      # also what the two `url-ctrl-click-*` render scenarios pin down,
+      # as a pair straddling the boundary, because the boundary is where
+      # this will break.
+      #
+      # A `[[wikilink]]` deliberately does **not** take the gesture:
+      # Ctrl+click inside one still adds a caret. Following a wikilink is
+      # navigation, so doing it from the editor would abandon the multi-
+      # caret state the user is in the middle of building, and Ctrl+Enter
+      # already reaches it from the caret. A URL opens *another
+      # application* and leaves burl exactly where it was, which is why
+      # it can afford to interrupt an editing gesture and a jump cannot.
+      #
+      # Decided here, in the method both the real Ctrl+click and
+      # `"add-cursor:x:y"` pass through, rather than in
+      # `#update_edit_body` -- the same "no back door" rule that put
+      # `#follow_body_link_at?` inside `#handle_click`'s callee rather
+      # than beside it. A scripted step reaches this exception; nothing
+      # can script its way past it.
       def add_body_cursor(px : Int32, py : Int32) : Nil
         return unless in_body_pane?(px, py)
+        return if follow_external_link_at?(px, py)
         return unless pos = body_position_at(px, py)
         @body_editor.add_cursor_at(atomic_pos(pos, nil))
+      end
+
+      # Opens the `http`/`https` URL under (`px`, `py`), and says whether
+      # it did (#156).
+      #
+      # The editing view's half of the follow, and deliberately *not*
+      # `#follow_body_link_at?` with the mode guard relaxed: that method
+      # is the read-only body's rule and its first line is "the editor
+      # owns the caret, so it owns the click", which is still true of an
+      # ordinary click and must stay one line rather than becoming a
+      # condition. This is the narrow exception beside it, and it answers
+      # only about external links -- a `[[wikilink]]` under a Ctrl+click
+      # falls through to the caret, see `#add_body_cursor`.
+      #
+      # `Platform.open_url` again, so the allowlist is enforced by the
+      # same call the other two gestures make. A `javascript:` link
+      # cannot reach here from the editing view anyway -- the source
+      # view's scanner only ever finds the two allowed schemes -- but
+      # this must not be the one path that assumes that.
+      private def follow_external_link_at?(px : Int32, py : Int32) : Bool
+        return false unless target = body_link_at(px, py)
+        return false unless target.is_a?(ExternalLinks::Ref)
+        Platform.open_url(target.url)
       end
 
       # --- ticket #42: a bound link is one token to the caret ----------
@@ -1561,9 +1699,17 @@ module Burl
             # is pointed at `@body_editor`'s own text -- which is also
             # what makes `ref.target`, recorded below, the target rather
             # than a re-parse of what happens to be on screen.
+            #
+            # Both scanners, wikilink first (#156), on exactly the
+            # precedence `BodyTokens#with_link_tokens` coloured this run
+            # by and `#source_link_at` resolves a click by -- three
+            # readings of the same characters that have to agree, kept in
+            # agreement by all three asking in the same order rather than
+            # by a comment asking them to.
             ref = if kind == :link
                     at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
-                    Burl::WikiLinks.on(@body_editor.line(wl.logical_row), at.col)
+                    line_text = @body_editor.line(wl.logical_row)
+                    Burl::WikiLinks.on(line_text, at.col) || ExternalLinks.on(line_text, at.col)
                   end
             # Never in a richtext body (ticket #77): `LINK_DANGLING` is
             # a colour, and this view has just decided it may not spend
@@ -1572,7 +1718,13 @@ module Burl
             # cost is stated rather than hidden: a dangling link in a
             # richtext note is not distinguished from a live one here,
             # the same limit the read-only half carries.
-            color = LINK_DANGLING if ref && !rich && dangling_link?(ref)
+            # `is_a?`, because `LINK_DANGLING` is a statement about a
+            # `[[wikilink]]` and only about one: it means "this resolves
+            # to no note in this database", which is a question a URL
+            # cannot be asked. A URL burl would refuse to open is *not*
+            # drawn in this colour either -- see `#followable_link?` for
+            # why the pointer says that instead.
+            color = LINK_DANGLING if ref.is_a?(Burl::WikiLinks::Ref) && !rich && dangling_link?(ref)
             run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
             run_text = wl.text[from...to]
             draw_text(run_text, run_x, y, @settings.font_size, color)
@@ -1588,7 +1740,7 @@ module Burl
             end
             next unless ref
             @drawn_body_links << DrawnLink.new(
-              target: ref.target, x: run_x, y: y,
+              target: link_manifest_target(ref), x: run_x, y: y,
               w: measure_text(run_text, @settings.font_size), h: ROW_HEIGHT)
           end
 

@@ -159,8 +159,19 @@ module Burl
       # very characters -- and there is no rule for which of the two
       # colour systems would win. An underline says it without spending
       # any colour at all, so no such rule is needed.
+      #
+      # ## What `link` may point at (#156)
+      #
+      # It was `Burl::WikiLinks::Ref?` until an `http` URL had to be
+      # followable, and it is now `LinkTarget?` -- a union of that and
+      # `ExternalLinks::Ref`. The union-versus-second-field argument is
+      # made in full where the alias is declared (`external_links.cr`);
+      # the short of it is that a span links to exactly one thing, so one
+      # nilable field keeps "is this a link?" one question at all four
+      # readers, and moves the branching to the one method that genuinely
+      # has two answers.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
-        link : Burl::WikiLinks::Ref? = nil,
+        link : LinkTarget? = nil,
         x : Int32? = nil,
         box : SpanBox? = nil,
         bold : Bool = false,
@@ -239,8 +250,14 @@ module Burl
           # burl claims to have drawn somewhere it did not is the one
           # thing a golden cannot say out loud.
           next unless ref = span.link
+          # `target` is the note title for a `[[wikilink]]` and the URL
+          # for an external one (#156) -- one string field, because what
+          # the manifest is reporting is "where this link says it goes",
+          # and a scenario asserting either reads it the same way. No
+          # schema change on the harness side: `rules.cr`'s `body_links`
+          # already treats it as opaque text.
           @drawn_body_links << DrawnLink.new(
-            target: ref.target, x: placed.x, y: placed.y,
+            target: link_manifest_target(ref), x: placed.x, y: placed.y,
             w: span_width(span), h: ROW_HEIGHT)
         end
       end
@@ -310,7 +327,7 @@ module Burl
       # the pane on the `ROW_HEIGHT` grid the plain path also uses, and
       # a click between two lines of text belongs to one of them, not
       # to nothing.
-      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : Burl::WikiLinks::Ref?
+      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : LinkTarget?
         hit = place_structured(lines).find do |placed|
           next false unless placed.span.link
           w = span_width(placed.span)

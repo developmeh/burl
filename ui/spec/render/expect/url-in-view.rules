@@ -1,0 +1,15 @@
+# A bare `https://` address in a markdown body, in the read-only
+# structural view (ticket #156).
+#
+# `body_links` is the assertion, and it is one nothing here writes down
+# twice: cmark's autolink extension turned the typed characters into a
+# `link` node, `#append_link` stapled its destination onto the spans,
+# and `#draw_structured` recorded the box the glyphs went into. Nothing
+# in burl scans this body for a URL -- the address arriving here is the
+# confirmation the ticket asked for rather than assumed.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format markdown
+body_links https://ex.test/a

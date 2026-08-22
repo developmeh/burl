@@ -1,0 +1,16 @@
+# The same address in the *source* view, which is a different renderer
+# reading a different scanner (ticket #156).
+#
+# `format plain` is the fixture, not the subject: it is how a scenario
+# gets the raw characters on screen, exactly as `link-clicked-in-source`
+# uses it. What is under test is that `Burl::UI::ExternalLinks` found
+# the run, `BodyTokens#with_link_tokens` merged it in as a `:link`, and
+# the draw loop recorded it -- so the blue text and the clickable text
+# are the same characters here too, decided by burl's own scanner rather
+# than by cmark, which never sees this view.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format plain
+body_links https://ex.test/a

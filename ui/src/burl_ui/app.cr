@@ -19,6 +19,8 @@ require "./link_picker"
 require "./fonts"
 require "./file_browser"
 require "./rich_text"
+require "./platform"
+require "./external_links"
 
 module Burl
   module UI
@@ -1951,7 +1953,21 @@ module Burl
         sync_body_to_selection!
       end
 
-      # Ctrl+Enter: follow the `[[...]]` the caret is inside.
+      # Ctrl+Enter: follow the `[[...]]` -- or, since #156, the
+      # `http`/`https` URL -- the caret is inside.
+      #
+      # **This is the editing view's whole gesture**, and it is the
+      # binding that already existed rather than a new one. The rule
+      # `app_body.cr` states at length is that a click follows a link in
+      # the read-only body and places the caret in the editable one, with
+      # Ctrl+Enter as the caret's way to follow; a URL joins that rule
+      # instead of getting a third. Ctrl+click was asked for and is
+      # the caret's way to follow while editing, and Ctrl+click is
+      # the *pointer's* -- `#add_body_cursor` (app_body.cr) gives a URL
+      # priority over multi-cursor in the one place the two overlap.
+      # Two gestures for the same verb because the caret and the pointer
+      # are two places a person can be pointing from; neither is a
+      # special case of the other.
       #
       # Reads the *editor buffer*, not the note's saved body, because
       # the caret is an offset into the buffer -- and because a link
@@ -1964,8 +1980,28 @@ module Burl
       # would be a worse way to learn the same fact.
       def follow_link_at_caret! : Nil
         return unless @body_note_id
-        ref = Burl::WikiLinks.at(@body_editor.text, body_caret_offset)
-        return unless ref
+        text = @body_editor.text
+        offset = body_caret_offset
+        ref = Burl::WikiLinks.at(text, offset)
+        unless ref
+          # The URL half (#156). Asked second, the same precedence the
+          # click hit test and the source view's colouring use -- a
+          # caret inside `[[see https://x.test]]` follows the wikilink,
+          # because that is the run the editor drew blue.
+          #
+          # `Platform.open_url` is what enforces the `http`/`https`
+          # allowlist and what makes this the *same* call site the click
+          # path uses rather than a second way to reach the OS. Its
+          # `false` is dropped here rather than surfaced, matching the
+          # dangling-target no-op two paragraphs up: a keystroke that
+          # opened an error box for a `javascript:` link would be a worse
+          # way to learn the same fact than the stderr line it already
+          # prints.
+          if url = ExternalLinks.at(text, offset)
+            Platform.open_url(url.url)
+          end
+          return
+        end
         # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
         # authoritative and the text half is presentation, so once the
         # target has been renamed this is the whole difference between

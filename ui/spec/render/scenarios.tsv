@@ -1315,3 +1315,108 @@ double-click-selects-word	edit-body,type:alpha beta gamma ,click:440:17,click:44
 # existed it had no way to *finish*, so no scenario could put a
 # title of its own choosing on a row.
 long-title-clipped	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit
+
+# --- ticket #156: an http URL in a body is openable ------------------
+#
+# Five scenarios, and between them they say the whole thing: a URL is
+# drawn and *recorded* as a link in both renderers, a click on one is
+# consumed by the follow, and a scheme burl refuses is drawn as a link
+# and consumed by nothing.
+#
+# `Welcome` is the fixture in all five -- selected on open, markdown,
+# and its `Start here.` body is one short line -- so `edit-body,type:`
+# puts the link on screen with no navigation to reason about. The same
+# shape `bound-link-id-hidden` uses two blocks down, for the same
+# reason: a script step is not a keystroke, so typing is the only way
+# to get chosen text into a body.
+#
+# **No browser is opened by any of them.** The harness sets
+# BURL_UI_NO_LAUNCH, which stubs the *launcher* and leaves the gesture,
+# the hit test and the allowlist running for real -- see ui/src/ui.cr.
+# The `execve` is the one part no headless frame could observe anyway,
+# which is the same line `attachment-opened` draws about `xdg-open`.
+
+# GFM's autolink extension, which is the half the ticket asked to have
+# confirmed rather than assumed: nothing here writes `[...](...)`, the
+# bare address is what is typed, and cmark hands it back as a `link`
+# node with the address as its destination. `escape` flushes and drops
+# to the read-only structural view, which is the view a click follows in.
+url-in-view	edit-body,type:see https://ex.test/a here,escape
+
+# ...and the named form, where the address is *not* on screen at all --
+# the pane shows `docs`. That is the case the old "the text of it is
+# right there to copy" argument did not cover, and the reason the
+# manifest records the destination rather than the drawn text.
+url-named-in-view	edit-body,type:see [docs](https://ex.test/b) here,escape
+
+# The *source* view's half, reached by switching the note to `plain` so
+# the raw characters are what is drawn (ticket #2's format action used
+# as a fixture, as `link-clicked-in-source` already does). Same rule,
+# other renderer, other scanner: this one is `ExternalLinks` merged into
+# the line's tokens by `BodyTokens`, not a cmark node.
+url-in-source	set-format-plain,edit-body,type:see https://ex.test/a here,escape
+
+# A scheme the allowlist refuses, drawn exactly as any other link is.
+# It stays blue and stays in `body_links` on purpose: burl renders what
+# the document says, and hiding a refused address would leave a reader
+# unable to tell one from ordinary prose. What it does *not* get is the
+# hand cursor, and what it does not do is open -- which is the next
+# scenario.
+url-refused-in-view	edit-body,type:see [bad](javascript:danger) now,escape
+
+# The gesture itself, in both renderers: a plain left click on the blue
+# text follows it, exactly as it has followed a `[[wikilink]]` since
+# ticket #17. No modifier is named here and none is consulted anywhere
+# on that path -- which is also the answer to the Ctrl/Cmd+click the
+# ticket asked about. A Ctrl+click in the read-only body arrives as an
+# ordinary left press and does this; a Ctrl+click in the editor is
+# multi-cursor and never reaches it.
+#
+# `mode Tree` is the whole assertion. A click the follow consumed leaves
+# the pane read-only; a click that resolved to no link puts the caret in
+# the body and the app in `EditBody`, which is what the *next* scenario
+# photographs. `body_link_covers` is what makes the difference an
+# assertion rather than a coincidence: it says the pixel really was on
+# the link, so "still in Tree mode" is the rule holding and not the
+# click missing. Coordinates are the middle of the manifest's own
+# recorded box, read off it rather than computed here -- the same
+# practice `link-clicked-in-view` follows and for the same reason.
+url-clicked-in-view	edit-body,type:see https://ex.test/a here,escape,click:483:21
+url-clicked-in-source	set-format-plain,edit-body,type:see https://ex.test/a here,escape,click:486:21
+
+# ...and the allowlist, driven through the real gesture rather than
+# asserted in a unit spec alone (`ui/spec/platform_spec.cr` does that
+# half). The pixel is on a link -- the previous `url-refused-in-view`
+# frame records the box this coordinate is the middle of -- and clicking
+# it opens nothing and is *not* consumed: the click falls through to the
+# ordinary one, `mode` is `EditBody` and the caret is in the text.
+#
+# That fall-through is deliberate and is the same treatment a dangling
+# `[[wikilink]]` has had since #17: what a person can actually do about
+# a link that goes nowhere is edit it, and swallowing the click would
+# leave a piece of blue text that answers a click with nothing at all.
+url-refused-clicked-in-view	edit-body,type:see [bad](javascript:danger) now,escape,click:441:21
+
+# Ctrl/Cmd+click in the *editing* view, which is the one place this
+# ticket overrules an existing gesture: a Ctrl+click on an `http` URL
+# opens it and does **not** add a caret, while a Ctrl+click one
+# character outside the address adds a caret exactly as it always has.
+#
+# The pair is the assertion; neither half means anything alone. The
+# boundary between them is where this will break later, so both frames
+# use the same body, the same modifier and the same row, and differ only
+# in whether the pixel is inside the recorded link box (430..542).
+#
+# `type:X` is what makes a caret *count* visible at all -- the manifest
+# reports no such count, and `body-two-carets-typed` established this
+# technique for the same reason: a second caret is a second X.
+#
+#   one X  -> the URL took the gesture, no caret was added
+#   two Xs -> the caret was added, nothing was opened
+#
+# `add-cursor:x:y` is the same method a real Ctrl+click goes through
+# (`App#add_body_cursor`), which is where the exception lives -- so
+# there is no path a script can take past it, and none a user can take
+# that a script cannot reach.
+url-ctrl-click-opens	edit-body,type:see https://ex.test/a here,add-cursor:480:21,type:X
+url-ctrl-click-outside-adds-caret	edit-body,type:see https://ex.test/a here,add-cursor:415:21,type:X

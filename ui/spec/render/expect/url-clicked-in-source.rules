@@ -1,0 +1,20 @@
+# The same click in the *source* view, which is the other renderer and
+# the other scanner (ticket #156).
+#
+# It needs its own scenario for the reason ticket #17's three click
+# frames needed theirs: this is a rule about two renderers, and either
+# one of them can be got wrong while the other passes. Here the hit test
+# runs through the caret arithmetic the editor already had
+# (`#source_link_at` -> pixel -> character offset), and the link it
+# resolves comes from `ExternalLinks` rather than from a laid-out span.
+#
+# `mode Tree` again: the click was consumed by the follow. The pane is
+# still read-only, and `format plain` says it is the raw characters that
+# were hit-tested.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format plain
+body_links https://ex.test/a
+body_link_covers 486 21 https://ex.test/a

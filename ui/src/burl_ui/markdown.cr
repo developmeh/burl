@@ -133,6 +133,28 @@ module Burl
         # separate member), so the type alone can no longer tell a
         # header row from a body row — this flag is what survives that.
         getter? table_header_row : Bool
+        # `Link` and `Image` only: the destination, exactly as cmark
+        # resolved it (ticket #156). Empty for everything else, the same
+        # zero-value convention every other field here follows.
+        #
+        # Copied out during the snapshot rather than reachable later,
+        # for the reason the whole module comment above is about: the C
+        # tree is freed inside `.parse`, and `cmark_node_get_url` returns
+        # a pointer into it. This is the *only* thing that knows where a
+        # rendered link goes -- burl's `Node` carries no source
+        # positions, so there is nothing to re-scan the body with (see
+        # `ExternalLinks` for what the source view does instead).
+        #
+        # It is deliberately **not** filtered here. `javascript:alert(1)`
+        # and `file:///etc/passwd` are legal cmark destinations and this
+        # hands them on untouched: a parser's job is to say what the
+        # document contains, and the decision about what may be handed to
+        # the operating system belongs at the boundary that does the
+        # handing (`Platform.openable_url?`). Filtering in both places
+        # would be two allowlists to keep in agreement, and filtering
+        # *only* here would leave a renderer unable to tell a refused
+        # link from an ordinary span of text.
+        getter url : String
 
         def initialize(@type : Cmark::NodeType,
                        @literal : String,
@@ -145,7 +167,8 @@ module Burl
                        @children : Array(Node),
                        @table_columns : Int32 = 0,
                        @table_alignments : Array(Alignment) = EMPTY_ALIGNMENTS,
-                       @table_header_row : Bool = false)
+                       @table_header_row : Bool = false,
+                       @url : String = "")
         end
       end
 
@@ -230,6 +253,7 @@ module Burl
         table_columns = 0
         table_alignments = EMPTY_ALIGNMENTS
         table_header_row = false
+        url = ""
 
         case type
         when .heading?
@@ -252,6 +276,21 @@ module Burl
           fence_info = info_p.null? ? "" : String.new(info_p)
         when .text?, .code?, .html_block?, .html_inline?
           literal = literal_of(p)
+        when .link?, .image?
+          # A destination is a URL for a link and a source for an image,
+          # and cmark keeps both on the same accessor. Read only for
+          # these two types, on the same "only the accessors a node's
+          # type can answer" rule the branches above follow --
+          # `cmark_node_get_url` returns NULL off anything else.
+          #
+          # Every GFM autolink lands here too, which is what makes bare
+          # `https://example.com` and `<https://example.com>` followable
+          # without a line of extra code: the autolink extension is on
+          # (`EXTENSIONS`), and it produces an ordinary `link` node whose
+          # destination is the address and whose child text is the same
+          # characters. Checked with `cmark-gfm -e autolink -t xml`, not
+          # assumed from the extension's name.
+          url = url_of(p)
         when .table?
           # The GFM table extension keeps the column count and the
           # per-column alignment on the table node's `opaque` payload,
@@ -282,11 +321,20 @@ module Burl
 
         Node.new(type, literal, heading_level, list_type, list_start,
           fence_info, tasklist_item, tasklist_item_checked, children,
-          table_columns, table_alignments, table_header_row)
+          table_columns, table_alignments, table_header_row, url)
       end
 
       private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String
         result = Cmark::LibCmark.cmark_node_get_literal(p)
+        result.null? ? "" : String.new(result)
+      end
+
+      # `#literal_of`'s twin for a link's destination -- a separate
+      # accessor in cmark, and a separate copy here, both for the same
+      # reason: `String.new` over the C pointer while the tree is still
+      # alive, so nothing of cmark's outlives `.parse`.
+      private def self.url_of(p : Cmark::LibCmark::CmarkNode*) : String
+        result = Cmark::LibCmark.cmark_node_get_url(p)
         result.null? ? "" : String.new(result)
       end
 

@@ -1,0 +1,30 @@
+# Ctrl/Cmd+click on an `http` URL *while editing* opens it and adds no
+# caret (ticket #156).
+#
+# This is the one place the ticket overrules an existing gesture. In
+# `Mode::EditBody` Ctrl+click has been multi-cursor since D4, and it
+# still is everywhere except inside an address -- the reporter's call,
+# with the cost stated where it is paid (`App#add_body_cursor`): the one
+# place you cannot put a second cursor is inside a URL.
+#
+# **`body_text` is the assertion, and the letter to count is `X`.** The
+# manifest reports no caret count, so a second caret is only observable
+# by typing after it -- the technique `body-two-carets-typed` already
+# established. One `X` here means the click was taken by the URL and no
+# caret was added; `url-ctrl-click-outside-adds-caret` is the same body,
+# the same modifier and the same row with the pixel one character
+# outside the box, and has two.
+#
+# `body_link_covers` says (480, 21) really is inside the recorded link,
+# so "no second caret" is the exception holding rather than the
+# add-cursor step missing the pane entirely.
+#
+# The `xdg-open` that would have run is stubbed (BURL_UI_NO_LAUNCH) and
+# the scenario's own log records the attempt; the live xdotool pass is
+# what proves a process actually starts.
+rows 2
+selected 0
+mode EditBody
+body_text see https://ex.test/a hereXStart here.
+body_links https://ex.test/a
+body_link_covers 480 21 https://ex.test/a

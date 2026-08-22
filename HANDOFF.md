@@ -20,6 +20,123 @@ commits stale now. What landed after it:
 The shader work is still **not** here and still on
 `adr-0023-shaders-local` at `~/repos/burl-shaders`, unpushed.
 
+## An `http` URL in a body opens now (#156), on #94's seam
+
+`ui/src/burl_ui/platform.cr` is the platform seam ticket #94 asked for,
+holding the half that unblocked #156: **one place in burl starts a
+process.** `App#open_attachment`'s hardcoded `xdg-open` moved onto it
+(`Platform.open_path`) and the new URL gesture goes through
+`Platform.open_url` beside it. Compile-time dispatch
+(`{% if flag?(:darwin) %}` → `open`), and the module states #94's policy
+out loud: burl claims a platform when somebody has run it there, not
+when the code compiles for it. #94's config-directory half is **not**
+here — `settings.cr:201` and `device_id.cr:62` still spell `~/.config`
+themselves.
+
+`StyledSpan#link` widened from `Burl::WikiLinks::Ref?` to
+`LinkTarget?` — a **union** with `ExternalLinks::Ref`, not a second
+field. The argument is written where the alias is declared: a span links
+to exactly one thing, so one nilable field keeps "is this a link?" one
+question at all four readers and pushes the branching into
+`#follow_body_link_at?`, which is supposed to look like a two-armed
+decision.
+
+### Two scanners, and why that is not the drift `BodyTokens` warns about
+
+The structural view gets its URLs from **cmark** (a `link` node's
+destination, now copied into `Markdown::Node#url`); the source view gets
+them from **`Burl::UI::ExternalLinks`**, a new raylib-free scanner.
+`Burl::WikiLinks` is one scanner for `[[...]]` because both views can
+use it; a URL genuinely has two sources, and they can disagree at the
+edges. That is acceptable because neither is authoritative over the
+other — each describes only the view it is drawn in — and both funnel
+into the same `Platform.open_url`, so the *security* answer has one
+implementation.
+
+GFM bare autolinks were **confirmed, not assumed**: `cmark-gfm -e
+autolink -t xml` turns both `https://x` and `<https://x>` into `link`
+nodes, so they came along for free.
+
+### The gestures, and the one that overrules an existing one
+
+  * Read-only body: a **plain left click** follows a URL, on ticket
+    #17's existing rule and its existing condition. **Ctrl/Cmd+click
+    there needed no code at all** — `#update_tree`'s body arm tests the
+    button and consults no modifier, so it already arrived as an
+    ordinary click.
+  * Editing: **Ctrl+Enter** from the caret, extending D7's binding.
+  * Editing: **Ctrl/Cmd+click on a URL opens it and adds no caret** —
+    the reporter's call, overriding the ticket's own recommendation. It
+    lives in `App#add_body_cursor`, which both the real gesture and
+    `"add-cursor:x:y"` pass through. **The accepted cost: the one place
+    you cannot put a second cursor is inside a URL.** A `[[wikilink]]`
+    does *not* take the gesture — following one is navigation, which
+    would abandon the multi-caret state; opening a URL leaves burl
+    where it was.
+
+Only `http`/`https`, by allowlist, enforced inside `Platform.open_url`
+so no call site can forget it. A refused link stays blue, stays in the
+manifest, gets no hand cursor, and its click **falls through to the
+ordinary click** — the same treatment a dangling `[[wikilink]]` has had
+since #17, because what a person can do about a link that goes nowhere
+is edit it.
+
+### `BURL_UI_NO_LAUNCH`, and why it is not a back door
+
+A scripted `click:x:y` on a URL now reaches the real `Platform.open_url`.
+In the sandbox that finds no `xdg-open`; on a developer's machine
+`nix run .#verify-render` would open a browser tab per scenario. So
+`harness.sh` sets `BURL_UI_NO_LAUNCH=1` and `ui.cr` swaps the
+**launcher** for one that logs to stderr. The gesture, the hit test and
+the allowlist all still run — only the `execve` does not, which is the
+one part no headless frame could observe anyway. It is deliberately
+*not* keyed on `BURL_UI_SCRIPT` being set: a person scripting a run by
+hand may want the launch, and a step that silently means something other
+than the keystroke it names is exactly what `build_actions`' "no back
+door" rule exists to prevent. Each scenario's own log records what would
+have run, which is how the click frames were checked.
+
+### The xdotool gotcha that cost three false negatives
+
+**`xdotool click` and `xdotool key ctrl+Return` are too fast for
+raylib's input poll**, and the symptom is indistinguishable from burl
+ignoring the event. `IsMouseButtonPressed` / `IsKeyPressed` are per-frame
+polls of `glfwGetMouseButton`/`glfwGetKey`; xdotool puts ~12 ms between
+down and up, which fits inside one 16.6 ms frame, so the whole gesture
+can fall between two samples. Three passes reported "the click does
+nothing" before that was the answer rather than a bug. Hold the events:
+
+    xdotool mousedown 1; sleep 0.3; xdotool mouseup 1
+    xdotool keydown ctrl; sleep 0.3; xdotool keydown Return; sleep 0.3
+    xdotool keyup Return; sleep 0.3; xdotool keyup ctrl
+
+Two more, both from the same session. On a bare **Xvfb there is no
+window manager**, so `xdotool windowactivate` fails with "your
+windowmanager claims not to support _NET_ACTIVE_WINDOW" and keyboard
+input silently goes nowhere — use `xdotool windowfocus --sync`. And a
+`ctrl+Return` that loses its modifier to the poll does not do nothing:
+it inserts a **newline**, because `#update_edit_body`'s Enter branch is
+gated on `!@accel_down.call` and the modifier had already gone up.
+
+Verified live, on the real binary through real XTEST events: plain click
+opens; Ctrl+click in the read-only body opens; Ctrl+Enter from the caret
+opens; Ctrl+click on a URL while editing opens and adds no caret;
+Ctrl+click ten pixels outside the address adds a caret and opens
+nothing; a click on prose and a click on a URL *in the editor* open
+nothing.
+
+### Not done, and deliberately named rather than ticketed here
+
+**The body pane has no context menu for a link.** Right-click in the
+body is `#open_spell_menu_at`, which returns unless `Mode::EditBody`, so
+a right-click in the read-only body still does nothing. Adding an "Open
+link"/"Copy link" menu means a third `PopupMenu` owner, a new `Mode`,
+and the mode wiring `Mode::SpellMenu`'s own comment records getting
+wrong once (`#editing_body?`, `#modal_overlay_bounds`, the footer chip,
+the manifest). It is worth having — "Copy link" is the only way to get
+at the address of a `[docs](https://…)`, which the view never shows —
+and it is the half of #156 that is not landed.
+
 ## `burl-mcp` went 14 tools to 18
 
 `burl_attachment_list` / `_add` / `_delete`, and `burl_database_create`.
