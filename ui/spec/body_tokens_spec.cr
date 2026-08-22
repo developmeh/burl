@@ -27,6 +27,30 @@ describe Burl::UI::BodyTokens do
     it "tokenises an empty buffer's single empty line" do
       Burl::UI::BodyTokens.for_lines([""]).should eq [[] of Burl::UI::BodyTokens::Token]
     end
+
+    it "carries #155's new kinds through to the editing view" do
+      # `:strong` apart from `:emphasis`, and `:marker` at all. The
+      # split is asserted in the shard's own spec; what this pins is
+      # that it survives the trip through here -- `App#draw_body_pane`
+      # looks each kind up in `TOKEN_COLORS`, and a kind this function
+      # dropped or merged would silently fall back to `:plain` and
+      # repaint the editing view in the palette #155 removed.
+      lines = Burl::UI::BodyTokens.for_lines([
+        "# Heading",
+        "a **strong** and *emphasis*",
+        "- an item",
+      ])
+      lines[0].map(&.kind).should eq [:heading]
+      lines[1].map(&.kind).should eq [:strong, :emphasis]
+      lines[2].map(&.kind).should eq [:marker]
+    end
+
+    it "keeps a wikilink out of a list marker's way" do
+      # Two kinds on one line from two different scanners, and the
+      # merge drops only tokens that *overlap*. A bullet never does.
+      lines = Burl::UI::BodyTokens.for_lines(["- see [[Getting started]]"])
+      lines[0].map(&.kind).should eq [:marker, :link]
+    end
   end
 
   describe ".with_link_tokens" do

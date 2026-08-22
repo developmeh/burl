@@ -27,6 +27,31 @@ module RaylibWidgets
   # colours, fonts, or pixels. Mapping `:heading` to an actual colour is
   # the caller's business.
   #
+  # ## The vocabulary
+  #
+  # `#tokenize` emits `:heading`, `:strong`, `:emphasis`, `:marker` and
+  # `:code`; `#tokenize_code` emits `:keyword`, `:string` and `:comment`.
+  # Callers merge kinds of their own into the stream (burl adds `:link`
+  # for its `[[wikilinks]]`, which are not a markdown construct), so the
+  # list above is what this module *produces*, not what a caller may
+  # have to colour.
+  #
+  # **`:strong` and `:emphasis` are two kinds and not one** (ticket
+  # #155). They used to be one, on the reasonable-sounding grounds that
+  # a lexer colouring source does not need to care which pair of markers
+  # it found — and that was exactly what stopped a caller drawing
+  # `**strong**` in a bold face while leaving `*emphasis*` alone, since
+  # a rendered markdown view distinguishes them and an editing view that
+  # cannot see the difference has no way to agree with it. A kind is
+  # cheap; recovering the distinction from a column range afterwards
+  # means re-lexing the line.
+  #
+  # `:marker` is a list item's bullet or number, and covers only the
+  # marker itself — the item's text is prose and stays untokenized. That
+  # is the opposite of `:heading`, which swallows its whole line, and
+  # deliberately so: a rendered view colours a heading entire and a list
+  # marker alone, so this matches what a caller has to draw.
+  #
   # Tokens returned are non-overlapping, in ascending column order, and
   # cover only the *interesting* spans -- everything a token does not
   # cover is ordinary text, which saves callers from having to filter a
@@ -48,6 +73,13 @@ module RaylibWidgets
     # heading anyway would be a lie the moment the view-mode renderer
     # disagreed.
     MAX_HEADING_LEVEL = 6
+
+    # The longest run of digits that still starts an ordered list item.
+    # CommonMark's own limit, and it is the reason `1234567890. x` is
+    # prose: without a bound, any line beginning with a long number and
+    # a full stop -- a version string, a monetary amount, a row of data
+    # pasted out of a spreadsheet -- would grow a list marker.
+    MAX_ORDERED_DIGITS = 9
 
     def self.tokenize(line : String, in_code_block : Bool = false) : Result
       tokens = [] of Token
@@ -75,6 +107,21 @@ module RaylibWidgets
       # reads as a stray artefact rather than as a heading.
       if heading_level(line)
         tokens << Token.new(0, line.size, :heading)
+        return Result.new(tokens, false)
+      end
+
+      # A list item's marker, then the item's own text scanned as prose.
+      #
+      # Scanning *past* the marker rather than from column 0 is the
+      # substance of this, not an optimisation: `* item` opens with the
+      # same character `*emphasis*` does, and a scan that started at
+      # zero would either claim the bullet as half an emphasis run or
+      # have to un-claim it afterwards. The marker is consumed first, so
+      # the inline scanner never sees it -- and `- a * b * c` still gets
+      # its emphasis, because only the bullet was taken.
+      if marker = list_marker(line)
+        tokens << Token.new(marker[0], marker[1], :marker)
+        tokens.concat(inline_tokens(line, marker[1]))
         return Result.new(tokens, false)
       end
 
@@ -201,14 +248,56 @@ module RaylibWidgets
       hashes
     end
 
-    # One left-to-right scan. Code spans are matched before emphasis,
-    # so backticked `**text**` stays code rather than being split into
-    # emphasis inside a code span; an opener with no closer on the same
-    # line is not a token at all (it is text that may become markup
-    # once the user types the other half).
-    private def self.inline_tokens(line : String) : Array(Token)
+    # A list item's marker as a `[start_col, end_col)` pair, or nil for
+    # a line that does not open one. Bullets (`-`, `*`, `+`) and ordered
+    # markers (`1.`, `1)`) both, at any indent, since a nested item is
+    # indented by definition and this module has no block context to
+    # tell a deep nesting from an indented code block.
+    #
+    # **The space after the marker is required**, exactly as it is after
+    # a heading's hashes and for the same reason: without it, `-x` and
+    # every negative number would open a list, and a thematic break
+    # (`---`) would be a bullet followed by prose. The marker itself is
+    # returned, never the space -- a space has no ink, so including it
+    # would only make the run boundaries harder to reason about.
+    private def self.list_marker(line : String) : Tuple(Int32, Int32)?
+      start = 0
+      while start < line.size && (line[start] == ' ' || line[start] == '\t')
+        start += 1
+      end
+      return nil unless c = line[start]?
+      if c == '-' || c == '*' || c == '+'
+        return nil unless line[start + 1]? == ' '
+        return {start, start + 1}
+      end
+      return nil unless c.ascii_number?
+      digits = start
+      while digits < line.size && line[digits].ascii_number?
+        digits += 1
+      end
+      return nil if digits - start > MAX_ORDERED_DIGITS
+      return nil unless line[digits]? == '.' || line[digits]? == ')'
+      return nil unless line[digits + 1]? == ' '
+      {start, digits + 1}
+    end
+
+    # One left-to-right scan, from `from` -- which is past a list
+    # marker when there was one, and 0 otherwise. Code spans are matched
+    # before emphasis, so backticked `**text**` stays code rather than
+    # being split into emphasis inside a code span; an opener with no
+    # closer on the same line is not a token at all (it is text that may
+    # become markup once the user types the other half).
+    #
+    # A doubled marker is tried before a single one in both flavours, so
+    # `**x**` is one `:strong` rather than a `*` and an `*x*`, and the
+    # same for `__x__`. That ordering was already here for `*`; `_` now
+    # has it too, which incidentally fixes a real off-by-two -- `__x__`
+    # used to come back as `{1, 5}`, the *inner* underscores, because
+    # the single-marker rule matched first and the outer pair was left
+    # as prose either side of it.
+    private def self.inline_tokens(line : String, from : Int32 = 0) : Array(Token)
       tokens = [] of Token
-      i = 0
+      i = from
       while i < line.size
         case line[i]
         when '`'
@@ -220,7 +309,7 @@ module RaylibWidgets
         when '*'
           if line[i + 1]? == '*'
             if close = line.index("**", i + 2)
-              tokens << Token.new(i, close + 2, :emphasis)
+              tokens << Token.new(i, close + 2, :strong)
               i = close + 2
               next
             end
@@ -230,7 +319,13 @@ module RaylibWidgets
             next
           end
         when '_'
-          if (close = line.index('_', i + 1)) && close > i + 1
+          if line[i + 1]? == '_'
+            if close = line.index("__", i + 2)
+              tokens << Token.new(i, close + 2, :strong)
+              i = close + 2
+              next
+            end
+          elsif (close = line.index('_', i + 1)) && close > i + 1
             tokens << Token.new(i, close + 1, :emphasis)
             i = close + 1
             next

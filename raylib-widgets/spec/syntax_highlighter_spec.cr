@@ -62,21 +62,38 @@ describe RaylibWidgets::SyntaxHighlighter do
   end
 
   describe "emphasis" do
-    it "tokenizes **bold** including both pairs of markers" do
-      spans("**bold**").should eq([{0, 8, :emphasis}])
+    # Ticket #155: `**strong**` and `*emphasis*` are two kinds, not one.
+    # A renderer draws the first in a bold face and the second only in a
+    # colour, so a source view that could not tell them apart could not
+    # agree with it -- which is the whole of what these two describes
+    # are pinning.
+    it "tokenizes **bold** as :strong including both pairs of markers" do
+      spans("**bold**").should eq([{0, 8, :strong}])
     end
 
-    it "tokenizes *italic* including both markers" do
+    it "tokenizes __bold__ as :strong too" do
+      # Both spellings, one kind. This one is also a fix: the single-`_`
+      # rule used to match first and return the *inner* pair, {1, 7}.
+      spans("__bold__").should eq([{0, 8, :strong}])
+    end
+
+    it "tokenizes *italic* as :emphasis including both markers" do
       spans("*italic*").should eq([{0, 8, :emphasis}])
     end
 
-    it "tokenizes _underscore italic_" do
+    it "tokenizes _underscore italic_ as :emphasis" do
       spans("_it_").should eq([{0, 4, :emphasis}])
+    end
+
+    it "keeps the two kinds apart on one line" do
+      # "**a** and *b*": strong 0-5, emphasis 10-13. The single line
+      # that would have been impossible to write before #155.
+      spans("**a** and *b*").should eq([{0, 5, :strong}, {10, 13, :emphasis}])
     end
 
     it "finds emphasis mid-line at the right columns" do
       # "say **hi** now" -- the run starts at column 4 and ends at 10.
-      spans("say **hi** now").should eq([{4, 10, :emphasis}])
+      spans("say **hi** now").should eq([{4, 10, :strong}])
     end
 
     it "finds two emphasis runs on one line without overlapping them" do
@@ -88,6 +105,7 @@ describe RaylibWidgets::SyntaxHighlighter do
       spans("**bold").should be_empty
       spans("*italic").should be_empty
       spans("_it").should be_empty
+      spans("__bold").should be_empty
     end
 
     it "ignores an empty marker pair, which has no text to emphasise" do
@@ -97,7 +115,52 @@ describe RaylibWidgets::SyntaxHighlighter do
 
     it "prefers bold over italic when both readings are possible" do
       # "**x**" must be one 0-5 token, not "*" + "*x*" + "*".
-      spans("**x**").should eq([{0, 5, :emphasis}])
+      spans("**x**").should eq([{0, 5, :strong}])
+      spans("__x__").should eq([{0, 5, :strong}])
+    end
+  end
+
+  describe "list markers" do
+    it "tokenizes a bullet and leaves the item's text as prose" do
+      # Only the `-`. The item's words are ordinary text, exactly as a
+      # rendered view draws them -- the marker is the only coloured run.
+      spans("- item").should eq([{0, 1, :marker}])
+      spans("* item").should eq([{0, 1, :marker}])
+      spans("+ item").should eq([{0, 1, :marker}])
+    end
+
+    it "tokenizes an ordered marker with its punctuation" do
+      spans("1. item").should eq([{0, 2, :marker}])
+      spans("42) item").should eq([{0, 3, :marker}])
+    end
+
+    it "finds a marker at any indent, which is what nesting looks like" do
+      spans("    - nested").should eq([{4, 5, :marker}])
+    end
+
+    it "requires the space, so -x and --- and 3.14 stay prose" do
+      spans("-x").should be_empty
+      spans("---").should be_empty
+      spans("3.14 is pi").should be_empty
+    end
+
+    it "rejects an implausibly long ordered marker" do
+      # CommonMark's nine-digit limit: a pasted figure is not a list.
+      spans("1234567890. not a list").should be_empty
+    end
+
+    it "does not claim a bullet as half an emphasis run" do
+      # The reason the inline scan starts past the marker: `*` opens
+      # both constructs, and this line has one of each.
+      spans("* an *aside* here").should eq([{0, 1, :marker}, {5, 12, :emphasis}])
+    end
+
+    it "still finds markup in the item's own text" do
+      spans("- a **strong** item").should eq([{0, 1, :marker}, {4, 14, :strong}])
+    end
+
+    it "does not treat a bullet inside a fenced block as a marker" do
+      spans("- item", in_code_block: true).should eq([{0, 6, :code}])
     end
   end
 
@@ -187,7 +250,7 @@ describe RaylibWidgets::SyntaxHighlighter do
     tokens.each_cons(2) do |(a, b)|
       a.end_col.should be <= b.start_col
     end
-    tokens.map(&.kind).should eq([:code, :emphasis, :emphasis, :emphasis])
+    tokens.map(&.kind).should eq([:code, :emphasis, :strong, :emphasis])
   end
 
   describe ".tokenize_code" do
