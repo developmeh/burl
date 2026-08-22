@@ -103,7 +103,11 @@ burl has the same file open:
 
 Point an MCP client at `burl-mcp /path/to/notes.burl`. The database is
 chosen in the client's config; there is deliberately no tool that opens
-another file.
+another file. (`burl_database_create` *makes* one, at a path you name,
+and never binds to it — the server keeps serving the database it was
+launched with. See
+[0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)'s 2026-08-22
+amendment for why creating and opening are different questions.)
 
 Pin a release rather than tracking `master`:
 

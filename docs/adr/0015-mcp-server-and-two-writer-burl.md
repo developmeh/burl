@@ -4,6 +4,18 @@
 
 Accepted — 2026-08-15.
 
+**Amended — 2026-08-22, because the code outgrew one sentence of the
+Consequences and an ADR that is wrong about the code is worse than one
+that records a revision.** `burl-mcp` gained `burl_database_create`
+(commit `5da8d9e`), which writes a new `.burl` at a path the caller
+names. The old text said the server "offers no tool to open another",
+and read as a promise about *authorship* when the property being
+defended was *reach*. The boundary is restated below and the exception
+is named, with the conditions that keep it an exception rather than a
+crack. Nothing else here changes: there is still no tool that alters
+which database the other tools act on, which is the rule that was
+actually load-bearing.
+
 ## Context
 
 burl is meant to be *used* now, and the thing it was missing is a second
@@ -176,10 +188,33 @@ question).
   intended, not a regression.
 - **Undo becomes losable by someone else's action.** Documented above,
   visible in the footer, and the honest price of concurrent editing.
-- **The tool surface is a security boundary now.** `burl-mcp` takes one
-  database path in argv and offers no tool to open another, so the
-  client's config — not any tool call — is where a person decides which
-  `.burl` an assistant can reach.
+- **The tool surface is a security boundary now, and the boundary is
+  _reach_, not authorship** (amended 2026-08-22). `burl-mcp` takes one
+  database path in argv, and **no tool changes which database the other
+  tools act on**. That is the rule. The client's config — not any tool
+  call — remains where a person decides which `.burl` an assistant can
+  reach.
+
+  This used to be written as "offers no tool to open another", which
+  was true and is no longer, because `burl_database_create` writes a new
+  `.burl` at a path the caller names. Creating is not opening, and three
+  properties are what keep that a distinction rather than a dodge: the
+  new `Database` is **closed before the tool returns**, so no handle to
+  it survives the call; every other tool still acts on the served
+  database, asserted by a spec rather than only stated here; and the
+  result carries a `serving` field naming the database that is actually
+  being served, because a model that has just made a database has every
+  reason to try writing into it next.
+
+  What the tool does widen is disclosure, and that is worth stating
+  rather than discovering: "already exists" versus "no directory at"
+  tells a caller something about the host's filesystem. That is the same
+  class of answer `burl_attachment_add` already gives for a path it
+  cannot read, and it is bounded by the tool refusing to create parent
+  directories — it will not manufacture structure on the host. It does
+  **not** compose with `burl_attachment_add` into an arbitrary-file
+  write: the bytes it lays down are a fresh burl-format file that no
+  argument controls, only the filename, and only where nothing exists.
 - **0012's process model is unchanged and its multi-client premise is
   not.** There is still no service, no wire protocol between backend and
   UI, and no daemon. What changed is that "one `.burl` open at a time" is

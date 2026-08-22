@@ -100,7 +100,12 @@ and it is meant to be used *while burl has the same file open*, which is
 the whole point and also the hard part. `nix build .#burl-mcp`, then
 point an MCP client at `<store-path>/bin/burl-mcp /path/to/notes.burl`.
 The database is chosen in the client's config; there is deliberately no
-tool that opens another file.
+tool that opens another file. `burl_database_create` *makes* one and
+never binds to it — the rule the tool surface actually defends is
+**reach, not authorship**: nothing changes which database the other
+tools act on. ADR-0015's 2026-08-22 amendment states the three
+properties that keep that a distinction rather than a dodge, and
+`mcp_spec.cr` asserts it rather than trusting it.
 
 Two rules for anyone editing it:
 
