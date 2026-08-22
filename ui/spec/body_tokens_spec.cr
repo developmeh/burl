@@ -103,3 +103,55 @@ describe Burl::UI::BodyTokens do
     end
   end
 end
+
+# Ticket #156: an `http`/`https` URL is a `:link` run too, so the source
+# view colours it and `App`'s draw loop records and follows it through
+# the one path it already had.
+describe Burl::UI::BodyTokens do
+  describe ".with_link_tokens with URLs" do
+    it "adds a :link token spanning a bare URL" do
+      line = "see https://example.com/a then"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.size.should eq 1
+      tokens[0].kind.should eq :link
+      line[tokens[0].start_col...tokens[0].end_col].should eq "https://example.com/a"
+    end
+
+    it "gives a wikilink and a URL on the same line one token each" do
+      line = "[[Target]] and https://x.test"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.map(&.kind).should eq [:link, :link]
+      line[tokens[0].start_col...tokens[0].end_col].should eq "[[Target]]"
+      line[tokens[1].start_col...tokens[1].end_col].should eq "https://x.test"
+    end
+
+    # The precedence `App#source_link_at` resolves a click by, asserted
+    # here because this is where the *colour* is decided -- if the two
+    # ever disagree, the pane draws one run blue and follows a different
+    # one.
+    it "lets the wikilink win when a URL is inside one" do
+      line = "[[see https://x.test]]"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.size.should eq 1
+      line[tokens[0].start_col...tokens[0].end_col].should eq "[[see https://x.test]]"
+    end
+
+    it "drops a URL that overlaps a markdown token rather than splitting it" do
+      existing = [Burl::UI::BodyTokens::Token.new(0, 26, :heading)]
+      tokens = Burl::UI::BodyTokens.with_link_tokens("# see https://example.com/", existing)
+      tokens.map(&.kind).should eq [:heading]
+    end
+
+    it "leaves a line with neither an opener nor a scheme untouched" do
+      existing = [Burl::UI::BodyTokens::Token.new(0, 3, :heading)]
+      Burl::UI::BodyTokens.with_link_tokens("# a", existing).same?(existing).should be_true
+    end
+
+    it "does not colour a scheme burl would refuse to open" do
+      ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"].each do |line|
+        Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+          .map(&.kind).should_not contain :link
+      end
+    end
+  end
+end

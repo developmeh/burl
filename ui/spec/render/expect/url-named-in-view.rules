@@ -1,0 +1,18 @@
+# `[docs](https://ex.test/b)` in the read-only structural view, where
+# the address is nowhere on screen -- the pane shows the word `docs`.
+#
+# That gap between what is drawn and where it goes is the reason this
+# scenario exists next to `url-in-view`, and the reason `DrawnLink`
+# records a *target* rather than the run's text. The old position on
+# external links ("a link is coloured so a reader can see it is one, and
+# the text of it is right there to copy") was never true of this form.
+#
+# `body_text` is the raw buffer and still holds the markdown, which is
+# the other half of the same fact: the source is what was typed and the
+# view is what cmark made of it.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format markdown
+body_links https://ex.test/b

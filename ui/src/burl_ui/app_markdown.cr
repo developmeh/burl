@@ -538,24 +538,32 @@ module Burl
             # a second signal would take the decision away from whatever
             # the run actually is -- a struck link stays link-coloured.
             append_inline(spans, child, color, size, bold, true)
-          when child.type.link?, child.type.image?
-            # Both are `MD_LINK`, and **neither is followable**, which
-            # ticket #86 asked to have decided out loud rather than left
-            # as an accident:
+          when child.type.link?
+            # **Followable now** (ticket #156). This comment used to say
+            # the opposite, at length, and the reason it gave was
+            # honest and has been answered: opening a URL means handing a
+            # string from a note body to the OS, the only mechanism burl
+            # had for that was the hardcoded `xdg-open` in
+            # `#open_attachment`, and ticket #94 wanted that behind a
+            # seam rather than spread to a second call site. #94's seam
+            # is `Burl::UI::Platform`, `#open_attachment` goes through it
+            # now, and so does this -- one call site became one call site.
             #
-            # An external URL is deliberately colour-only. Opening one
-            # means handing a string from a note body to the OS, and the
-            # only mechanism burl has for that is the hardcoded
-            # `xdg-open` in `#open_attachment` -- which ticket #94 is
-            # already trying to get *behind* a platform seam rather than
-            # spread to a second call site. A link is coloured so a
-            # reader can see it is one, and the text of it is right
-            # there to copy. When #94 lands a seam, this is the first
-            # thing that should go through it.
-            #
+            # `append_link` is where the destination is attached to the
+            # spans the link's children produce; see there for why the
+            # children are re-walked rather than replaced by the URL
+            # text, and for what happens to a `javascript:` destination.
+            append_link(spans, child, size, bold, strike)
+          when child.type.image?
             # An image is alt text in link blue until #87 gives it a
             # texture; that ticket is where the decision about drawing
-            # one lives.
+            # one lives. Split out of the arm above by #156 rather than
+            # made followable with it, deliberately: an image's `url` is
+            # a *source*, not a destination -- clicking one in a browser
+            # does nothing, and burl inventing a gesture that opens the
+            # asset a paragraph is displaying would be answering a
+            # question nobody asked. When #87 draws them, that ticket
+            # decides what a click on one means.
             append_inline(spans, child, MD_LINK, size, bold, strike)
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
@@ -587,6 +595,56 @@ module Burl
             # database has one. Left here knowingly.
             append_inline(spans, child, color, size, bold, strike)
           end
+        end
+      end
+
+      # A cmark `link` node: its text, in link blue, carrying its
+      # destination (ticket #156).
+      #
+      # The children are walked by `#append_inline` exactly as they were
+      # before this method existed, and the destination is stapled onto
+      # the spans that walk produced. Three consequences, all wanted:
+      #
+      #   - `[**bold** text](url)` keeps its bold run, and every span of
+      #     it is clickable. Replacing the children with the URL text
+      #     would have been simpler and would have shown the reader an
+      #     address where the document says a sentence.
+      #   - A **bare autolink** needs no special case at all: cmark's
+      #     autolink extension gives it one text child equal to the
+      #     address, so the span text and the destination coincide by
+      #     construction rather than by burl arranging it.
+      #   - A `[[wikilink]]` nested inside a markdown link keeps its own
+      #     target -- `#append_text_with_links` already set one, and the
+      #     `next if` below refuses to overwrite it. Absurd markdown, but
+      #     the rule that decides it ("the innermost link wins") is the
+      #     one a reader would guess.
+      #
+      # Empty spans are skipped: a `hard_break` carries no glyphs, so a
+      # click could never land on it and recording it would put a
+      # zero-width box in the manifest that `rules.cr`'s "has visible
+      # ink" check would rightly fail.
+      #
+      # **Nothing is filtered here.** A `javascript:` destination is
+      # attached like any other, and stays blue. That is deliberate: the
+      # refusal belongs at the boundary that does the handing
+      # (`Platform.open_url`), and a link burl silently rendered as
+      # ordinary text would leave a reader unable to tell a refused
+      # address from a paragraph. What they get instead is a link that
+      # keeps the arrow cursor and, on a click, a line on stderr and the
+      # caret in the text -- the same treatment a dangling `[[wikilink]]`
+      # has had since #17, arrived at for the same reason.
+      private def append_link(spans : Array(StyledSpan), node : Markdown::Node,
+                              size : Int32, bold : Bool, strike : Bool) : Nil
+        first = spans.size
+        append_inline(spans, node, MD_LINK, size, bold, strike)
+        url = node.url
+        return if url.empty?
+        target = ExternalLinks::Ref.new(url)
+        (first...spans.size).each do |i|
+          span = spans[i]
+          next if span.link
+          next if span.text.empty?
+          spans[i] = span.copy_with(link: target)
         end
       end
 

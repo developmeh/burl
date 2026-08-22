@@ -1,5 +1,6 @@
 require "raylib-widgets/syntax_highlighter"
 require "burl-backend/burl"
+require "./external_links"
 
 module Burl
   module UI
@@ -77,13 +78,48 @@ module Burl
       # one `:heading`, and a code span is one `:code`. In all four the
       # brackets are part of something whose colour says more than the
       # link's would.
+      # An `http`/`https` URL is merged in as the same `:link` kind
+      # (ticket #156), and deliberately the *same* kind rather than a
+      # `:url` of its own.
+      #
+      # Two reasons, and the second is the one that matters. A new kind
+      # would need a colour in `App::TOKEN_COLORS`, and the honest
+      # colour for it is the one `:link` already has -- burl has exactly
+      # one thing to say about both, which is "this is text that names
+      # somewhere else, and clicking it goes there". And `App`'s draw
+      # loop keys its whole record-and-follow path off `kind == :link`;
+      # a second kind would fork that into two arms that must stay
+      # identical, which is the shape this file's neighbours refuse in
+      # the same words.
+      #
+      # Wikilinks are extracted **first** and URLs are dropped where they
+      # overlap one, on the same rule the markdown tokens already impose
+      # here. That is what makes `[[see https://x.test]]` one wikilink
+      # rather than a wikilink with a hole in it -- and it is the same
+      # precedence `App#source_link_at` resolves a click by, so the
+      # colour and the hit test agree by construction rather than by
+      # coincidence.
       def self.with_link_tokens(line : String, tokens : Array(Token)) : Array(Token)
-        return tokens unless line.includes?(Burl::WikiLinks::OPEN)
+        has_wiki = line.includes?(Burl::WikiLinks::OPEN)
+        has_url = line.includes?("://")
+        return tokens unless has_wiki || has_url
         merged = tokens.dup
-        Burl::WikiLinks.extract(line).each do |ref|
-          overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
-          next if overlaps
-          merged << Token.new(ref.start, ref.end_index, :link)
+        if has_wiki
+          Burl::WikiLinks.extract(line).each do |ref|
+            overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
+            next if overlaps
+            merged << Token.new(ref.start, ref.end_index, :link)
+          end
+        end
+        if has_url
+          ExternalLinks.extract(line).each do |ref|
+            # Checked against `merged`, not `tokens`: the wikilinks just
+            # added are what a URL inside one has to lose to, and they
+            # are not in `tokens`.
+            overlaps = merged.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
+            next if overlaps
+            merged << Token.new(ref.start, ref.end_index, :link)
+          end
         end
         merged.sort_by!(&.start_col)
       end

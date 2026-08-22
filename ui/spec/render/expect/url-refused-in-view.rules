@@ -1,0 +1,23 @@
+# A `javascript:` destination, drawn as an ordinary link and recorded as
+# one (ticket #156).
+#
+# It is *in* `body_links`, and that is the decision this frame pins
+# down rather than an oversight. burl renders what the document says: a
+# markdown link is a link, and quietly demoting a refused address to
+# plain text would leave a reader unable to tell one from prose and
+# unable to see what needs fixing. What the refusal costs it is the
+# hand cursor (`#followable_link?`, which no golden can photograph
+# because the X server draws the pointer) and the follow itself --
+# `url-refused-clicked-in-view` is where that half is asserted.
+#
+# The address reaching the manifest intact is also what says the
+# allowlist is the *only* thing standing between a note body and the
+# desktop's handler. Nothing upstream filtered it: not
+# `Markdown::Node#url`, not `#append_link`. One boundary, one
+# implementation, `Platform.openable_url?`.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format markdown
+body_links javascript:danger

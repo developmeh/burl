@@ -576,35 +576,26 @@ module Burl
         path
       end
 
-      # `Process.new`, not `Process.run`: `run` waits for the child, and
-      # while `xdg-open` usually forks and returns immediately, several
-      # of the desktop-specific openers it delegates to (and `xdg-open`'s
-      # own generic fallback) `exec` the application and stay in the
-      # foreground for as long as it runs. `run` would therefore freeze
-      # burl's frame loop for the lifetime of whatever the user just
-      # opened, which is a hang, not a delay. An unwaited `Process` is
-      # reaped by Crystal's own SIGCHLD handling, so this leaves no
-      # zombie behind either.
+      # Hands the path to the desktop's opener -- through
+      # `Burl::UI::Platform` since ticket #94, which is the whole of what
+      # changed here.
       #
-      # stderr is inherited so `xdg-open`'s own complaints (no handler
-      # for this type, no display) reach the terminal burl was launched
-      # from; stdin and stdout are closed, since a GUI opener has no use
-      # for either and a child inheriting stdout can interleave with
-      # burl's own diagnostics.
+      # Everything this method used to say -- `Process.new` rather than
+      # `Process.run` so the frame loop is not held for the lifetime of
+      # whatever the user opened, stdin/stdout closed, stderr inherited,
+      # a rescue for the opener simply not being installed -- is still
+      # true and now lives in `platform.cr`, stated once for both call
+      # sites. The second call site is ticket #156's: an `http` URL in a
+      # note body. The reason it went through here rather than growing
+      # its own `Process.new` is the reason #94 exists.
       #
-      # The rescue is for the one failure that is not the child's:
-      # `xdg-open` not being installed at all raises here rather than
-      # exiting nonzero over there. It reports and returns -- a missing
-      # desktop utility is not a reason to take down an editor with an
-      # unsaved note in it, and there is nowhere in the CONTEXT column to
-      # put a message that a 170px row could carry.
+      # `.open_path`, not `.open_url`: the allowlist that method enforces
+      # is about strings that came out of a *note body*, and this is a
+      # file burl itself just wrote to a temp directory or one the user
+      # picked in burl's own browser. Passing an attachment through a
+      # URL-scheme check would refuse every one of them.
       private def launch_with_default_handler(path : String) : Nil
-        Process.new("xdg-open", [path],
-          input: Process::Redirect::Close,
-          output: Process::Redirect::Close,
-          error: Process::Redirect::Inherit)
-      rescue ex
-        STDERR.puts "burl: could not run xdg-open for #{path}: #{ex.message}"
+        Platform.open_path(path)
       end
 
       # Detaches an attachment and refreshes the list.

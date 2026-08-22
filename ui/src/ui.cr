@@ -6,6 +6,8 @@ require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
 require "./burl_ui/clipboard"
+require "./burl_ui/platform"
+require "./burl_ui/external_links"
 require "./burl_ui/app"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_body"
@@ -247,6 +249,40 @@ Raylib.set_window_min_size(500, 300)
 # editor correctly closed it back to Tree mode for one frame, then the
 # whole process exited before the next frame ever drew.
 Raylib.set_exit_key(Raylib::KeyboardKey::Null)
+
+# BURL_UI_NO_LAUNCH stops burl from starting other programs, and the
+# render harness sets it (ticket #156).
+#
+# Every scenario in `spec/render/scenarios.tsv` runs the *real* binary,
+# and since #156 a scripted `click:x:y` on an `http` URL in a note body
+# really does reach `Platform.open_url`. In the hermetic nix check that
+# is harmless -- there is no `xdg-open` in the sandbox and the rescue
+# handles it -- but `nix run .#verify-render` runs on a developer's own
+# machine, where it would open a browser tab per scenario. A test suite
+# does not get to do that.
+#
+# It is set here rather than inside `App` on purpose, and it stubs the
+# **launcher** rather than the gesture. Everything a scenario is
+# actually asserting still runs for real: which link the click resolved
+# to, whether the `http`/`https` allowlist accepted it, whether the
+# click was consumed by the follow or fell through to the editor. The
+# only thing that does not happen is the `execve`, which is the one part
+# no headless frame could observe anyway -- exactly the line
+# `expect/attachment-opened.rules` already draws about `xdg-open`, and
+# the reason the live xdotool pass is that item's primary proof and this
+# one's too.
+#
+# Not keyed on `BURL_UI_SCRIPT` being set, which would have been one
+# fewer variable: a person scripting a run by hand may well want the
+# launch, and a script step that silently means something different from
+# the keystroke it names is the "no back door" rule this file's
+# neighbours are built around. The harness opts in; nothing else does.
+if ENV["BURL_UI_NO_LAUNCH"]?
+  Burl::UI::Platform.launcher = ->(command : String, args : Array(String)) : Nil {
+    STDERR.puts "burl: BURL_UI_NO_LAUNCH set, not running #{command} #{args.join(' ')}"
+    nil
+  }
+end
 
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
