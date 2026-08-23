@@ -372,6 +372,199 @@ this ADR owns and #195 did not take — the numbers that ruled out keeping
 every root are in that half (`burl.burl`, 7.42 MB over 121 KB of text,
 4.89 MB reclaimable).
 
+## Amendment, 2026-08-23 (proposed): a fourth kind, for a base nobody stamped or destroyed anything to get
+
+The previous amendment named the gap and declined to close it: discovery
+needs *both* files to still name the tree they parted at, and today only
+two things cause a name to be written — a copy-out (`pin!`) and a
+destructive write (`retain!`, `'history'`). A `cp`, a file-manager copy,
+or a sync-folder drop that then only *edits and creates* on both sides —
+never deletes, never copies out again — names nothing new on either
+side, and discovery correctly reports no shared root even though both
+stores still hold the fork object as garbage. This is the retention-
+policy decision flagged as owed. Proposed here, not yet decided.
+
+**Revised, 2026-08-23: a flat count/age window is the wrong shape.** The
+first draft of this proposal kept the newest 20 checkpoints or 48 hours,
+whichever came first. That is a proposal for divergence measured in
+hours, and it was written before the actual requirement was stated: a
+copy is expected to sit unmerged for **months**. A flat window does not
+scale to that by widening it — 20 checkpoints covers a day of normal
+editing; covering months at the same density means keeping thousands of
+rows, which is the "keep every root" alternative already measured and
+rejected. What follows replaces the flat window with a tiered one, sized
+so that months of divergence cost about what a day did under the first
+draft.
+
+**Decision (proposed): a fourth `merkle_roots.kind`, `'checkpoint'`,
+named unconditionally on every save that changes the live root, thinned
+over time into three tiers instead of expired outright — independent of
+`'history'`'s lifecycle.**
+
+**The mechanism that makes months affordable: thinning converges rather
+than deletes.** A checkpoint is not kept-or-dropped on one clock. It
+passes through three tiers as it ages, and at each transition every
+checkpoint in a closed time bucket (a calendar day, a calendar month) is
+collapsed down to *one* survivor — the newest in that bucket — rather
+than dropped outright:
+
+- **Dense** — every checkpoint, unthinned, for the first 48 hours.
+- **Daily** — past 48 hours, one checkpoint per calendar day (the day's
+  last), kept for a year.
+- **Monthly** — past a year, one checkpoint per calendar month (the
+  month's last), kept for a decade — 120 rows, ceiling rather than a
+  policy anyone needs to tune soon.
+
+The property this buys, stated precisely because it is the whole
+argument: **thinning is a pure function of which rows exist and their
+timestamps, so two databases that inherited byte-identical rows for a
+time bucket before they diverged will independently thin that bucket to
+the identical surviving hash, with no coordination between them.** A
+`cp` duplicates `merkle_roots` exactly, so home and the copy agree on
+every bucket that had already *closed* before the fork — everything
+except the still-open bucket the fork happened inside. Home keeps
+writing to that one after the fork; the copy, if it sits idle, does not;
+so the two can pick different survivors for *that specific* bucket once
+it finally thins. That is exactly what the 48-hour dense tier is for: it
+holds the fork day open, unthinned, on both sides long enough for a
+near-term drain to hit an exact match without needing convergence at
+all. Once that day closes and thins, it joins the set that provably
+converges — and if it happens to thin to different survivors, the
+*previous* closed day did not, so discovery falls back one bucket and
+costs a slightly bigger diff, never a wrong merge (the ADR's existing
+"ordering is a quality choice, not a correctness one" argument, one
+level up).
+
+So the guarantee for a copy left alone for months is: the calendar
+month it was forked in — or the one before, in the narrow case above —
+stays named on both sides for a decade, independently, without either
+file doing anything the other can see.
+
+**Measured against a real multi-month fixture, not just arithmetic.** A
+throwaway harness (`backend/fixture_months.cr`, not shipped) built two
+`.burl` files sharing 31 days of history, forked with an OS-level `cp`,
+then diverged independently — different notes, different edits, no
+coordination — for 150 more days (6 months total) and then for 370 more
+(13 months total), at a realistic 1–6 checkpoint-worthy saves per day:
+
+| elapsed | checkpoint rows, unthinned | after this proposal's 3-pass thin |
+|---|---|---|
+| 6 months (day 180) | 641 (home) / 648 (copy) | 183 / 187 |
+| 13 months (day 400) | 962 (home) / 939 (copy) | 372 / 375 |
+
+Both files' post-thin row counts stayed within the tiers' own ceilings
+(dense window + up to 365 daily + up to 120 monthly), not tracking
+elapsed time linearly the way the unthinned column does — the divergence
+between the two columns is exactly the saving the tiering buys, and it
+widens as the fixture runs longer rather than narrowing.
+
+**More importantly, discovery kept working the whole time — with zero
+changes to `discover_base`.** After the 6-month thin, both files still
+named 31 identical hashes (the whole pre-fork period, thinned to one
+survivor per day, independently, and landing on the same 31). After the
+13-month thin, the pre-fork period itself aged past the daily tier's
+one-year cutoff and both files collapsed those same 31 rows to a single
+shared monthly survivor — one hash, but still one, chosen identically on
+both sides with no communication between them. Not a single post-fork
+state ever matched, which is expected and correct: home and copy edited
+disjoint content after the fork, so nothing *should* match there except
+the base discovery is actually looking for. Reachable-bytes cost for the
+thinned files stayed in the hundreds of KB to low single-digit MB
+(753–756 KB body bytes at 13 months, this fixture's note-tree depth),
+consistent with the earlier arithmetic estimate and nowhere near the
+7.42 MB "keep everything" figure this ADR already rejected.
+
+- **Why unconditional, not tied to copying or destroying anything.**
+  The whole reason `cp` breaks discovery is that naming today is opt-in
+  to an *action* (copy-out, delete) rather than to *time passing*. A
+  `cp`'d file that both sides only ever add to needs a root named for no
+  reason other than "this state existed and might get copied" — which
+  is every save, not some subset of them.
+- **Why a fourth kind, not more `'history'` rows.** This ADR's own
+  Decision section made the promise that a `merkle_roots` row is one
+  concept whose rows differ only in lifecycle, specifically to stop two
+  features silently disagreeing about what a row under one `kind` means.
+  `'history'`'s lifecycle is one snapshot per destructive write, kept
+  flat (count- and age-bounded, no thinning) because each row is a
+  specific moment someone might restore. A checkpoint's rows are
+  fungible within a bucket — any one of a day's saves is as good a base
+  as any other — which is exactly what thinning exploits and `'history'`
+  must not have applied to it. Reusing `'history'` with a `reason`
+  string to distinguish the two is the "kinds encoded in a name
+  convention" shape this ADR's Decision section already rejected once,
+  for the same reason: lifecycle queries become string parsing.
+- **Naming point.** Wherever `publish_root!` restamps `'live'` on a
+  save that changed the tree (`import.cr`'s own comment names this as
+  the existing monotone-within-home point), also insert a `'checkpoint'`
+  row for that hash — skipped if it equals the most recent checkpoint's
+  hash, so a run of no-op saves or autosave ticks with nothing changed
+  writes nothing. Cost is one `INSERT` on an already-taken write lock;
+  no new lock, no new cadence to reason about.
+- **Pruning, three passes instead of one.** A new
+  `Merkle#prune_checkpoints!`, called from `#compact!` alongside
+  `#prune_history!`, before `#gc!`, inside the same lock —
+  `compact!`'s existing composition (prune, `gc!`, `VACUUM`) gains a
+  fourth prune rather than a new step. Each pass is a
+  keep-the-newest-per-bucket delete, expressible as one `DELETE ... WHERE
+  name NOT IN (SELECT name FROM (... ROW_NUMBER() OVER (PARTITION BY
+  bucket ORDER BY created_at DESC) ...) WHERE rn = 1)` per tier, same
+  shape as `#prune_history!`'s existing keep-newest-N query, run three
+  times with three different bucket expressions (none, `date(created_at)`,
+  `strftime('%Y-%m', created_at)`) and three age cutoffs (48 hours, 1
+  year, 10 years). All three bounds are named constants, overridable per
+  call, exactly as `HISTORY_KEEP_COUNT`/`HISTORY_KEEP_MAX_DAYS` are —
+  and, like those, starting numbers rather than ones a real multi-month
+  fixture has confirmed yet.
+- **What this does not change.** `discover_base`'s query already
+  intersects `merkle_roots.hash` with no `kind` filter, so a checkpoint
+  is discoverable the moment it exists — no change needed there.
+  `REACHABLE_CTE` and `gc!` already walk every row regardless of kind —
+  no change needed there either. The v8 migration's rebuild pattern for
+  widening `kind`'s `CHECK` constraint (SQLite cannot `ALTER` a `CHECK`
+  in place; `migrate.cr`'s `merkle_roots_new` rebuild is the precedent)
+  is the shape the next migration step follows, claiming whatever
+  version number is next after 8 — 7 stays reserved for the shader
+  lineage per this ADR's version-numbering section.
+- **What this still does not guarantee.** Two edges, both worth stating
+  rather than discovering. First, the monthly tier's 10-year ceiling is
+  a ceiling, not forever — a copy left untouched for a decade lands
+  back in the original gap, same as `'history'`'s bounds already accept
+  for undo. Second, and more likely to matter in practice: the
+  convergence argument needs at least one calendar bucket that fully
+  *closed* before the fork happened. A database forked in the first
+  minutes of its own existence, or a `cp` whose fork day happens to be
+  the only day either side ever touched it, has no already-closed bucket
+  to fall back to and is exactly as exposed as the flat-window draft
+  was — the dense 48-hour tier is what covers that case, and only for
+  48 hours. Neither edge is closed by this proposal; both are far
+  narrower than "always, unless a destructive write happened," which is
+  where #195 leaves off today.
+- **Alternatives considered and not preferred:**
+  - *A flat count/age window, widened to cover months.* Rejected above:
+    covering months at dense granularity costs what "keep every root"
+    already cost and was rejected for.
+  - *Checkpoint on file open (session boundaries) instead of on every
+    changed save.* Fewer rows, but ties discoverability to how often a
+    database is reopened rather than to how it diverges — a long single
+    session that gets `cp`'d mid-session and never reopened would name
+    nothing new the whole time, which is today's failure mode moved
+    rather than fixed, and it does not change the tiering argument
+    above, only the density of the dense tier.
+  - *Coordination between the two files at drain time* (theirs sends
+    home a list of roots it still holds, home widens its search to
+    match) instead of both converging independently in advance.
+    Rejected because it requires a channel between the two files at the
+    moment of drain, which is exactly what a `cp`, a USB stick, or a
+    stopped sync folder does not provide — the entire premise of #195
+    is that discovery works with nothing but the two files' own
+    contents, read independently.
+
+This section is a proposal, not a decision: unlike the two amendments
+above it, it has not shipped, is not specced, and the bounds are
+starting numbers rather than measured ones. It stays `## Amendment
+(proposed)` until code and a measurement back it, at which point it
+should read like the other two.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
