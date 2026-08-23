@@ -87,7 +87,38 @@ module Burl
     # the reader is strict and the migration rehashes: v1 objects sit in
     # the store beside the v2 ones until the collector, which has never
     # been able to parse either, frees them for being unreachable.
-    NOTE_TAG  = "burl-note-v2"
+    #
+    # ## v3 (ticket #169)
+    #
+    # `extension` joins the hashed fields, **immediately after `format`**,
+    # and the position is the argument rather than an accident of where
+    # there was room. `format` is already hashed and it is *how the body
+    # is meant to be read*; for a `'code'` note `extension` is a
+    # refinement of exactly that and of nothing else -- it is the only
+    # thing in the file that says which language the body is in. Hashing
+    # one and not the other means "markdown vs todotxt changes what this
+    # note is, Crystal vs SQL does not", which is not a position anybody
+    # would defend once it is written down. So the two sit adjacent and a
+    # reader meets them as the one concept they are. Field order is
+    # permanent -- it is inside the hash -- so this is the last chance to
+    # put it anywhere.
+    #
+    # Ticket #160 left it out deliberately and said so; #169 is that gap
+    # closed. It lands **before** reintegration (#149) rather than as part
+    # of it, for a reason that only holds today: nothing syncs, so no peer
+    # holds a hash anybody has to agree with, and the bump costs one local
+    # rehash. The identical change after #149 costs a rehash coordinated
+    # across peers that disagree about what they hold.
+    #
+    # **There is no `user_version` bump beside this**, and that is not an
+    # omission. The serialisation version lives *in the hashed bytes* --
+    # which is what the tag is for, and why it is the first field -- while
+    # `PRAGMA user_version` is the schema's number, and this changes no
+    # schema. `Burl::Migrate`'s rehash step reads the tag off the live
+    # tree instead of trusting a number, which is the guard shape ticket
+    # #160 argued for; here it costs nothing to have, because the answer
+    # is already written down in the place that cannot drift from it.
+    NOTE_TAG  = "burl-note-v3"
     ROOT_TAG  = "burl-tree-v1"
     BLOCK_TAG = "burl-block-v1"
 
@@ -109,6 +140,7 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
+      extension : String?,
       icon : String?,
       rich_spans : String?
 
@@ -125,6 +157,7 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
+      extension : String?,
       icon : String?,
       rich_spans : String?,
       blocks : Array(String),
@@ -218,6 +251,12 @@ module Burl
         net(io, row.sort_key)
         net(io, row.title)
         net(io, row.format)
+        # Since `burl-note-v3` (ticket #169), and here rather than at the
+        # end because it refines the field above it -- see `NOTE_TAG`.
+        # `opt` rather than `net` because the column is nullable, and the
+        # `+`/`-` marker is what keeps "no extension" a different hash
+        # from `""` the way it already does for `icon` below.
+        opt(io, row.extension)
         opt(io, row.icon)
         opt(io, row.rich_spans)
         net(io, blocks.size.to_s)
@@ -326,13 +365,14 @@ module Burl
       sort_key = reader.net
       title = reader.net
       format = reader.net
+      extension = reader.opt
       icon = reader.opt
       rich_spans = reader.opt
       blocks = read_children(reader)
       children = read_children(reader)
       reader.done!
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, icon, rich_spans, blocks, children)
+        format, extension, icon, rich_spans, blocks, children)
     end
 
     def self.parse_block(hash : String, text : String) : BlockObject
@@ -632,7 +672,7 @@ module Burl
       end
     end
 
-    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, icon, rich_spans"
+    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans"
 
     private def note_row(note_id : Int64) : Row?
       @db.query_one?(<<-SQL, note_id) { |rs| read_row(rs) }
@@ -648,6 +688,7 @@ module Burl
         sort_key: rs.read(String),
         title: rs.read(String),
         format: rs.read(String),
+        extension: rs.read(String?),
         icon: rs.read(String?),
         rich_spans: rs.read(String?),
       )
