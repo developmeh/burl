@@ -244,6 +244,13 @@ module Burl
         # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
+        # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
+        # not for `ThemeEditor`'s: it is not an overlay over the tree, it
+        # *is* what the outline column currently is, and the keyboard is
+        # in it -- Up/Down move a selection there, Tab cycles its chips.
+        # A chip saying `nav` would be describing the tree, which is not
+        # on screen.
+        when Mode::Tasks                     then Footer::TASKS
         else                                      Footer::NAV
         end
       end

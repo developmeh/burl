@@ -273,6 +273,21 @@ module Burl
           # action, and a second column is a change to a widget with two
           # consumers. Left where the rest of the menu left it.
           RaylibWidgets::PopupMenu::Entry.new("Find", "find"),
+          # "Tasks" (#180), beside "Find" because it is the same kind of
+          # row for the same reason that one is: both leave this menu for
+          # a mode that takes over the outline column and that Escape
+          # comes back from. Bare, with neither `...` nor `>`, on "Find"'s
+          # own argument -- every `...` here opens the file browser, `>`
+          # means "this menu with other rows in it", and this is neither.
+          #
+          # This row is what keeps Ctrl+T from being the only way to know
+          # the feature exists, which #150 named as the condition for a
+          # chord not being a feature's whole affordance. It costs one
+          # entry of the menu's upward height budget
+          # (`#open_recent_menu!` does that arithmetic): twelve rows is
+          # 264px, still inside the 280 a 500x300 window leaves above the
+          # footer, and the `file-menu-open` golden is the record of it.
+          RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),

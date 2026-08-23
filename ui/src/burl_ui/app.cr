@@ -22,6 +22,7 @@ require "./rich_text"
 require "./platform"
 require "./external_links"
 require "./palette"
+require "./task_list"
 
 module Burl
   module UI
@@ -112,15 +113,32 @@ module Burl
         # `#editing_body?` gets no arm for it: the keyboard was never in
         # the body. See `app_theme_editor.cr`.
         ThemeEditor
-        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). The one mode
-        # here that is *not* a modal overlay over the tree: it takes the
-        # outline column's contents rather than floating above them, and
-        # is a third place the keyboard can genuinely be -- which is why
+        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). The first
+        # mode here that is *not* a modal overlay over the tree: it takes
+        # the outline column's contents rather than floating above them,
+        # and is a third place the keyboard can genuinely be -- which is why
         # it is the case the footer's `find` chip exists for
         # (`app_footer.cr`'s `#mode_chip`, which had already reserved
         # it), while every overlay above still falls to `nav`. Leaves by
         # the same one `"escape"` action every other mode leaves by.
         Find
+        # The top-level task list (#180): every todo.txt task in the
+        # file, and the same list filtered to one `+project` or one
+        # `@context`. The *second* mode that is not an overlay -- it
+        # replaces the outline column's contents exactly as `Find` does,
+        # and for the same reason it is a mode at all rather than a row
+        # in the tree: the tree is notes, an aggregate of task lines is
+        # not a note, and it must never become one. `app_tasks.cr` argues
+        # that out against the two alternatives the ticket named (a
+        # synthetic tree root, a pane).
+        #
+        # Its own footer chip, like `Find`'s and for the same reason:
+        # this is a place the keyboard genuinely is, not an overlay over
+        # the tree. `#editing_body?` gets no arm for it -- the keyboard
+        # was never in the body -- and `"escape"` needs no cleanup arm,
+        # because everything the panel holds is rebuilt on the way *in*
+        # (`#open_tasks!`).
+        Tasks
       end
 
       ROW_HEIGHT = 22
@@ -529,6 +547,31 @@ module Burl
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
 
+        # The top-level task list's state (`app_tasks.cr`, ticket #180):
+        # the tag vocabulary the chips are drawn from, which chip is lit,
+        # the tasks that chip selects, the rows they group into, and
+        # which task is highlighted -- `@tasks_selected` indexes
+        # `@tasks`, and `TaskList::Row#task_index` is an index into the
+        # same array, precisely so that one number means the same thing
+        # to the arrow keys and to the draw loop.
+        #
+        # All empty here rather than scanned: `App.new` has no window
+        # yet, and a scan is what *opening the panel* costs
+        # (`Burl::Tasks` prices it and says outright that it is a view
+        # opening, not a frame). A frame that never opened this panel
+        # therefore reports zero tasks and no tags in the manifest, which
+        # is a true statement about a file nothing has asked about.
+        #
+        # `@tasks_filter` is deliberately not in `Settings`: which tag
+        # you were last looking at is a moment, not a preference, and
+        # `#open_tasks!` clears it anyway.
+        @tasks_tags = [] of TaskList::Tag
+        @tasks_filter = nil.as(TaskList::Tag?)
+        @tasks = [] of Burl::Tasks::Task
+        @tasks_rows = [] of TaskList::Row
+        @tasks_selected = 0
+        @tasks_scroll = RaylibWidgets::Scrollbar.new
+
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
         # becomes non-nil once the pointer has actually moved past
@@ -798,6 +841,20 @@ module Burl
         @find_results = Find::EMPTY
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
+        # The task list names rows of the file just closed, and its tag
+        # vocabulary describes that file's text -- both are meaningless
+        # against the one being opened, and a `Task#note_id` from the old
+        # database would reveal an unrelated note in the new tree. The
+        # same rule the find results above follow, and the filter goes
+        # with them for the same reason (a `+project` that existed there
+        # need not exist here), unlike find's *scope*, which is a
+        # property of the person rather than of the document.
+        @tasks_tags = [] of TaskList::Tag
+        @tasks_filter = nil
+        @tasks = [] of Burl::Tasks::Task
+        @tasks_rows = [] of TaskList::Row
+        @tasks_selected = 0
+        @tasks_scroll = RaylibWidgets::Scrollbar.new
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -1304,6 +1361,14 @@ module Burl
         # when the query was last run, so an open find panel would go on
         # offering rows that have been renamed or deleted.
         refresh_find_results! if @mode == Mode::Find
+        # ...and the task list, which is a view over exactly the bodies
+        # that just changed underneath it. An open aggregate is the
+        # surface most likely to be *wrong* after an external write:
+        # `burl-mcp` completing a task (#181) rewrites one line of one
+        # note, and a panel that went on listing the old text would be
+        # showing a task as open that the assistant beside it has just
+        # ticked off.
+        refresh_tasks! if @mode == Mode::Tasks
         true
       end
 
@@ -1577,6 +1642,12 @@ module Burl
           # is the same click-into-the-body path every other mode has.
         elsif @mode == Mode::Find && px < @tree_pane_width
           handle_find_click(px, py)
+          # ...and the same for the task list (#180), which replaces that
+          # column on identical terms: a press in it is a chip, a tag
+          # inside a task, or a task, and resolving it against
+          # `visible_rows` would select a note that is not on screen.
+        elsif @mode == Mode::Tasks && px < @tree_pane_width
+          handle_tasks_click(px, py)
         elsif in_body_pane?(px, py)
           # Ticket #17's gesture rule, and the one place it is decided:
           # while the body pane is read-only, a click that lands on a
@@ -2003,6 +2074,8 @@ module Burl
           update_file_browser
         when Mode::Find
           update_find
+        when Mode::Tasks
+          update_tasks
         else
           update_tree
         end
@@ -2498,6 +2571,24 @@ module Burl
             # it -- the File menu's "Find" row -- landed with this change
             # (#151), so the condition is met rather than deferred.
             @actions["find"].call
+          elsif Raylib::KeyboardKey::T.pressed?
+            # Ctrl/Cmd+T: the top-level task list (#180). Beside Ctrl+F
+            # because it is the same kind of binding -- "go to that
+            # surface" -- and in this same `if` chain because keeping
+            # every chord in one place is what makes the keyboard model
+            # readable at all.
+            #
+            # `T` for tasks, and it was free: this app has no tabs for it
+            # to mean what a browser means by it, and nothing else here
+            # wanted the letter. The closing half of the binding lives in
+            # `#update_tasks` (Ctrl+T again dismisses), which is the same
+            # one-binding-written-twice `Ctrl+F` documents above.
+            #
+            # The File menu's "Tasks" row is the discoverable route --
+            # #150's own condition for a chord not being the only way to
+            # learn a feature exists, met on the way in rather than
+            # deferred this time.
+            @actions["tasks"].call
             # The four file verbs the mockup's keyboard model gives a
             # chord (frame 7). `"open-database"` and `"quit"` already
             # existed and were reachable only through the menu; this is

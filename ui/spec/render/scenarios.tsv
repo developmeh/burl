@@ -1878,3 +1878,48 @@ settings-narrow-tree-dropdown-open	split-drag:200,settings,theme-dropdown-toggle
 # committing, because the next person to argue for clamping the width
 # can look at this frame and see what they would be trading.
 theme-editor-narrow-tree	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,split-drag:200,settings,theme-editor
+# --- #180: the top-level task list ---------------------------------
+#
+# Every todo.txt task in the file, in one place, and the same list
+# filtered to one `+project` or one `@context`. A *mode*, in the shape
+# `Mode::Find` set rather than the shape `Mode::Settings` set: it
+# replaces the outline column's contents and floats over nothing --
+# because the tree is notes, an aggregate of task lines is not a note,
+# and it must never become a row in `notes`. `app_tasks.cr` argues that
+# out against a synthetic tree root and a pane.
+#
+# So every frame below has the divider, the body pane, the CONTEXT
+# column and the footer untouched beside the panel, and needs no new
+# render-harness region: every pixel lands inside the "tree" region
+# `app_manifest.cr` already declares unconditionally.
+tasks-overview	tasks
+# One tag's view from the keyboard -- Tab, which is `tasks-filter-next`.
+# Per-tag views are stepping verbs rather than one named action per tag,
+# and that is forced: the action table is zero-argument and a tag
+# vocabulary is an open set that grows as people type, which is exactly
+# the case `build_actions`' `open-recent:n` comment says a named-index
+# action cannot cover.
+tasks-tag-view	tasks,tasks-filter-next
+# The aggregate actually aggregating. The demo fixture ships one todotxt
+# note, so `tasks-overview` above cannot tell "every task in the file"
+# from "one note's tasks"; this switches `Getting started` to todotxt
+# first and gets five tasks under two headers.
+tasks-two-notes	expand-all,down,set-format-todotxt,tasks
+# The chip row with a mouse. `#each_tasks_chip` is the one layout both
+# the drawing and the hit test walk, and a scripted click is the only
+# thing that can assert the second half of that.
+tasks-chip-clicked	tasks,click:120:40
+# ...and the third route to a tag view: the `@desk,` token *inside* a
+# task row, which is the affordance `app_todotxt.cr` argued for when it
+# called those two colours cross-references.
+tasks-tag-clicked	tasks,click:290:134
+# Enter: leave the aggregate for the note that owns the line, caret on
+# it. The list is read-only by decision and #176 makes a task
+# completable where it lives, so this is the way *to* that place --
+# and the one frame where `Task#line` crosses into the editor.
+tasks-open	tasks,tasks-down,tasks-down,tasks-open
+# Nothing to aggregate: the one todotxt note is switched to markdown
+# first. The state the row invariants had to be taught about, on the
+# exemption `Mode::Find`'s empty result set already has -- with a
+# pixel-side ink check taking their place rather than nothing.
+tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks

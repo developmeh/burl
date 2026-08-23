@@ -18,6 +18,13 @@ mode FileMenu
 # from -- and it is bare, with neither `...` nor `>`, because every
 # `...` here opens the file browser and `>` means "this menu, with
 # other rows in it". Find is neither: it takes the outline column.
-menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Find, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
+#
+# "Tasks" (#180) sits beside it for the identical reason and is bare for
+# the identical one -- it is the other mode that replaces that column.
+# It is what keeps Ctrl+T from being the only way to learn the feature
+# exists, which is the condition #150 named for a chord not being a
+# feature's whole affordance; the cost is one row of the menu's upward
+# height budget and this golden, re-recorded to show it.
+menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Find, Tasks, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
 row 0 title Welcome
 row 1 title Second root note
