@@ -328,6 +328,29 @@ describe Burl::Merkle do
         elsewhere[0].should eq(elsewhere[1])
       end
     end
+
+    it "writes two rows for two peers' code notes that differ only in extension" do
+      # Ticket #169's headline, end to end and through two databases
+      # rather than through `serialize_note` alone: the same note, on two
+      # devices, one holding it as Crystal and one as SQL. Before
+      # `burl-note-v3` these were one object and the tree said the peers
+      # agreed.
+      #
+      # The example above is the control -- same everything, one row --
+      # so the two together say the store dedupes what is genuinely the
+      # same and no longer dedupes this.
+      hashes = ["cr", "sql"].map do |extension|
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.restore(
+            planted(9_i64, nil, "f" * 32, "V1a4kQ", "main", "puts 1", format: "code"),
+            blocks: planted_blocks(9_i64, "f" * 32, "puts 1"))
+          notes.set_extension(9_i64, extension)
+          notes.merkle.hash_of(9_i64).not_nil!
+        end
+      end
+      hashes[0].should_not eq(hashes[1])
+    end
   end
 
   # ------------------------------------------------------------------
