@@ -273,6 +273,19 @@ module Burl
       # schema.sql has moved on to version 2. `migrate_spec.cr` compares a
       # migrated database's `sqlite_schema` against a freshly created
       # one's, so the two agreeing is checked rather than trusted.
+      #
+      # The `CHECK (format IN (...))` below is a SNAPSHOT, NOT A
+      # DUPLICATE (ticket #170), and this is the one place in the tree
+      # where that distinction has teeth. `Burl::Note::FORMATS` is the
+      # current set and every live site derives from it; this line
+      # deliberately does not, and its four values are correct precisely
+      # because they are *stale*. Widening it to include `'code'` — the
+      # tidy-looking edit — would change what a v0 file migrates into:
+      # step 5 below copies rows into this table, so v1 would silently
+      # start meaning "v1 with #160's format", the v9 step would find
+      # nothing left to do, and `migrate_spec.cr`'s schema comparison
+      # would start passing for a version that never shipped. A missing
+      # value here is history; a value added here is a lie about it.
       conn.exec <<-SQL
         CREATE TABLE notes_new (
             id            INTEGER PRIMARY KEY,
@@ -689,6 +702,17 @@ module Burl
       # *version 9* after schema.sql moves on. `migrate_spec.cr` compares
       # a migrated database's `sqlite_schema` against a fresh one's, so
       # the two agreeing is checked rather than trusted.
+      #
+      # The `CHECK (format IN (...))` below is a SNAPSHOT, NOT A
+      # DUPLICATE (ticket #170), the same as `#to_v1`'s — it happens to
+      # agree with `Burl::Note::FORMATS` today only because v9 is the
+      # current schema version, and the moment a tenth adds a format it
+      # must stop agreeing and stay as it is. Do not rewrite it to read
+      # from that constant "for consistency": this step's job is to
+      # produce v9, and a step that produced whatever the constant says
+      # today would produce a different database every time the set
+      # changed, with the migration chain after it recorded as already
+      # done.
       conn.exec <<-SQL
         CREATE TABLE notes_new (
             id            INTEGER PRIMARY KEY,

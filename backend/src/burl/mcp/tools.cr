@@ -87,10 +87,37 @@ module Burl
       UNBOUNDED_DEPTH = 1_000_000
 
       # schema.sql's `CHECK (format IN (...))` is the authority on the
-      # set; this is the copy the tool surface validates against so a
-      # model gets a `ToolFailure` it can act on rather than a raw
-      # SQLite constraint error. `'code'` joined it with ticket #160.
-      FORMATS = {"plain", "markdown", "todotxt", "richtext", "code"}
+      # set; this is what the tool surface validates against, so a model
+      # gets a `ToolFailure` it can act on rather than a raw SQLite
+      # constraint error.
+      #
+      # `Burl::Note::FORMATS` itself rather than a copy of it (ticket
+      # #170): it used to be a fourth hand-written spelling of the same
+      # five strings, and a value it fell behind on would be one the
+      # database accepts and this rejects — a `ToolFailure` for a
+      # perfectly legal call, with nothing in the message to say why.
+      # `FORMAT_ENUM` below carries the same list into the published
+      # schemas.
+      FORMATS = Burl::Note::FORMATS
+
+      # The `enum` for a `format` property, as JSON, ready to interpolate
+      # into the tool schemas below.
+      #
+      # Interpolated rather than typed out, and this is the sharp end of
+      # ticket #170. The schemas are JSON *string literals*: no compiler,
+      # no type and no call site reaches inside one, so a format added to
+      # the database and to `FORMATS` but not to these strings produces a
+      # server that accepts a value its own advertised schema calls
+      # invalid. The failure surfaces as a client-side validation error
+      # with nothing pointing at a missing string in a heredoc. Two
+      # copies were exactly that hazard; now there are none.
+      #
+      # `Definition#initialize` re-parses every schema, so a shape this
+      # interpolation could break fails at startup rather than mid-stream
+      # — and `formats_spec.cr` reads the `enum` back out of every
+      # published schema and compares it to the canonical list, so the
+      # derivation is asserted and not merely written.
+      FORMAT_ENUM = Burl::Note::FORMATS.to_json
 
       # The three spellings `Attachment::Kind.from_sql` reads and
       # `#write_attachment` emits — lowercase, matching the SQL text
@@ -1078,7 +1105,7 @@ module Burl
                "title":{"type":"string","description":"Note title; also what [[Wiki links]] elsewhere match against"},
                "parent_id":{"type":"integer","description":"Parent note; omit to create a root note"},
                "body":{"type":"string","description":"Initial body text"},
-               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext","code"],"description":"How the body is read; defaults to markdown"},
+               "format":{"type":"string","enum":#{FORMAT_ENUM},"description":"How the body is read; defaults to markdown"},
                "extension":{"type":"string","description":"File extension for a code note, e.g. .cr or .py; selects the highlighting"}},
              "required":["title"]}
             JSON
@@ -1152,7 +1179,7 @@ module Burl
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext","code"],"description":"How the body should be read"},
+               "format":{"type":"string","enum":#{FORMAT_ENUM},"description":"How the body should be read"},
                "extension":{"type":"string","description":"File extension for a code note, e.g. .cr or .py; null clears it, omitted leaves it unchanged"}},
              "required":["id","format"]}
             JSON

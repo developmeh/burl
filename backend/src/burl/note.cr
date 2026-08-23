@@ -1,5 +1,42 @@
 module Burl
   struct Note
+    # Every legal value of `format`, and the one place any *set* of them
+    # is written down (ticket #170). Beside `Note` rather than in the UI
+    # or the MCP layer because the schema is the authority and both of
+    # those are downstream of it: `ui/` links `burl-backend` in-process
+    # (ADR-0012) and `Burl::MCP::Tools` is in this shard.
+    #
+    # **schema.sql's `CHECK (format IN (...))` is still the authority,**
+    # and this is a mirror of it rather than its source — the CHECK is
+    # SQL text applied by SQLite before any Crystal runs, so it cannot
+    # be interpolated from here. `formats_spec.cr` parses the CHECK out
+    # of `Database::SCHEMA_SQL` and asserts the two agree, which is what
+    # makes a mirror safe: adding a value to either one alone fails the
+    # suite.
+    #
+    # What must derive from this list, and therefore cannot go stale:
+    # `Burl::MCP::Tools::FORMATS`, the `format` enum in every MCP tool
+    # schema (interpolated, not hand-written — three hand-written copies
+    # inside JSON string literals is what #170 was filed about), and
+    # `App::CONTEXT_MENU_FORMATS`, which is an *ordering over* this list
+    # so a new format can be unordered but never missing.
+    #
+    # What must **not** derive from it: the `CHECK` inside each
+    # `Migrate` step and `spec/fixtures/*.sql`. Those are snapshots of
+    # what the schema was, not statements of what it is; each carries a
+    # comment saying so.
+    #
+    # Per-format *behaviour* is deliberately not derived either —
+    # `app_body.cr`'s renderer dispatch and `app_actions.cr`'s
+    # `set-format-*` entries are one arm per format by nature, and a
+    # format whose renderer was inferred would be a worse bug than a
+    # missing menu row. This constant is about the places that enumerate
+    # the set, not the places that switch on it.
+    #
+    # 'plain', 'markdown', 'todotxt' and 'richtext' are ticket #2;
+    # 'code' joined them with #160.
+    FORMATS = %w[plain markdown todotxt richtext code]
+
     getter id : Int64
     getter parent_id : Int64?
     # A `Burl::SortKey` fractional index, not a number: siblings order by
@@ -19,10 +56,9 @@ module Burl
     # both get 42 — so this is what a `[[Text::id]]` link and a content
     # hash are allowed to name.
     getter stable_id : String
-    # How `body` is meant to be read: "plain", "markdown", "todotxt",
-    # "richtext" or "code" (the schema's CHECK constraint is the
-    # authority). Last, not next to `body`, because `notes` appends it
-    # last — see below.
+    # How `body` is meant to be read: one of `FORMATS` above, which
+    # schema.sql's CHECK constraint is the authority on. Last, not next
+    # to `body`, because `notes` appends it last — see below.
     getter format : String
     # Styling runs for a `"richtext"` body, as the JSON
     # `ui/src/burl_ui/rich_text.cr` writes; `nil` for a note that has never

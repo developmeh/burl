@@ -31,6 +31,13 @@ CREATE TABLE notes_pre_160 (
     icon          TEXT,
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- SNAPSHOT, NOT A DUPLICATE (ticket #170). Four values, no 'code':
+    -- that is the entire point of the fixture, which is a pre-#160
+    -- `notes`. `Burl::Note::FORMATS` is the current set and this line
+    -- must not track it — adding 'code' here would make the "downgrade"
+    -- this file constructs indistinguishable from the schema it is
+    -- supposed to be older than, and the v9 step would be tested against
+    -- a table it did not have to change.
     format        TEXT NOT NULL DEFAULT 'markdown'
                   CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
     rich_spans    TEXT,

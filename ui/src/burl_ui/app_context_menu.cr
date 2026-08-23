@@ -70,12 +70,35 @@ module Burl
         {label: "Delete", action: "delete"},
       ]
 
-      # `notes.format`'s five values (ticket #2, and `code` with #160),
-      # in the order they are offered. schema.sql's
-      # `CHECK (format IN (...))` is the authority on the *set* --
-      # `Notes#set_format` deliberately does no validation of its own for
-      # exactly that reason -- and this list is only an order to show
-      # them in, which is a UI decision.
+      # The order `notes.format`'s values are offered in, and *only* the
+      # order -- ticket #170's distinction, and the reason this is no
+      # longer a list of the values themselves.
+      #
+      # schema.sql's `CHECK (format IN (...))` is the authority on the
+      # set (`Notes#set_format` deliberately does no validation of its
+      # own for exactly that reason) and `Burl::Note::FORMATS` mirrors
+      # it, so what the menu needs from this file is a UI decision -- in
+      # which sequence to show them -- not a second census of what
+      # exists. Written out as a preference and applied to the canonical
+      # list below.
+      #
+      # `code` last, and not merely because it is newest: the four before
+      # it are ways of reading prose and it is the one that says this
+      # note is not prose at all. It is also the only entry with a second
+      # control behind it -- picking it makes an EXTENSION section appear
+      # in the CONTEXT column (`app_code.cr`) -- and putting it at the
+      # end keeps the four that are complete in themselves together.
+      CONTEXT_MENU_FORMAT_ORDER = ["plain", "markdown", "todotxt", "richtext", "code"]
+
+      # The menu's format rows: `CONTEXT_MENU_FORMAT_ORDER` applied to
+      # `Burl::Note::FORMATS`, which is what makes "missing from the
+      # menu" unrepresentable. A format nobody thought to order lands at
+      # the end in the canonical list's own order -- visible, clickable,
+      # and merely in an unconsidered position -- where before #170 it
+      # was simply absent and the only symptom was a note the UI could
+      # display but never switch to. The reverse also holds: a value
+      # dropped from the schema leaves the menu without anyone editing
+      # this file.
       #
       # Flat entries rather than a nested submenu: a submenu would hide
       # the one thing this feature exists to show (which format a note is
@@ -84,16 +107,11 @@ module Burl
       # loses the same way -- it shows the current value but never the
       # choices, so switching to `todotxt` from `plain` means clicking a
       # menu entry twice and reading it in between.
-      #
-      # `code` last, and not merely because it is newest: the four before
-      # it are ways of reading prose and it is the one that says this
-      # note is not prose at all. It is also the only entry with a second
-      # control behind it -- picking it makes an EXTENSION section appear
-      # in the CONTEXT column (`app_code.cr`) -- and putting it at the
-      # end keeps the four that are complete in themselves together.
-      CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext", "code"]
+      CONTEXT_MENU_FORMATS =
+        CONTEXT_MENU_FORMAT_ORDER.select { |f| Burl::Note::FORMATS.includes?(f) } +
+          Burl::Note::FORMATS.reject { |f| CONTEXT_MENU_FORMAT_ORDER.includes?(f) }
 
-      # The header those four sit under. A `PopupMenu::Entry.heading`,
+      # The header those rows sit under. A `PopupMenu::Entry.heading`,
       # which is a row the menu draws and lays out but never hit-tests
       # (see `RaylibWidgets::PopupMenu::Entry`) -- exactly what a section
       # header should do, and the gap this port had to close in the

@@ -86,6 +86,17 @@ CREATE TABLE notes (
     -- becomes one -- see `Notes#set_format`, and
     -- `App#set_selected_format!` above it, on why a format switch is
     -- lossless in every direction.
+    --
+    -- This CHECK is the authority on the set, and `Burl::Note::FORMATS`
+    -- is its mirror in Crystal — everything else that needs the set (the
+    -- MCP tool schemas, the UI's format menu) derives from that constant
+    -- rather than writing the values out again, which is ticket #170.
+    -- The mirror exists because this line is SQL text SQLite applies
+    -- before any Crystal runs, so it cannot be interpolated the other
+    -- way; `backend/spec/formats_spec.cr` parses this CHECK out of
+    -- `Database::SCHEMA_SQL` and fails if the two ever disagree. Adding
+    -- a format means editing this line *and* that constant, and the
+    -- suite says so.
     format        TEXT NOT NULL DEFAULT 'markdown'
                   CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code')),
     -- Styling runs for a 'richtext' note: a JSON array of
