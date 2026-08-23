@@ -674,11 +674,12 @@ module Burl
     #     asserts this for v1 and v5 and now for this step too.
     #   - **`Merkle`.** `extension` is not in `Merkle.serialize_note`,
     #     so no hash moves and no rehash is needed. That is a real gap
-    #     rather than an oversight and it is ticketed: two peers holding
-    #     the same note with different extensions currently hash
+    #     rather than an oversight, and it is **ticket #169**: two peers
+    #     holding the same note with different extensions currently hash
     #     identically. Fixing it is a serialisation bump
-    #     (`burl-note-v2` -> v3) and a whole-file rehash, which is more
-    #     than this ticket, and #149 is where the question belongs.
+    #     (`burl-note-v2` -> v3) plus a whole-file rehash, which is more
+    #     than this ticket was, and #149 is where the question of what
+    #     "the same note" means across peers gets settled anyway.
     #   - **Every existing row's `extension`,** which stays NULL. There
     #     is nothing to infer it from: no note has ever been `'code'`.
     private def self.to_v9(conn : DB::Connection) : Nil

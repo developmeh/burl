@@ -1,4 +1,152 @@
+# Handoff — 2026-08-23 (#160's second half: a note that is a source file)
+
+**This is a branch handoff, not a release.** `master` is still v1.9.0
+(`86ece9d`); what follows is #160's deferred half, committed in a
+worktree and not pushed.
+
+`nix flake check` green on it: **seven checks, exit 0**, captured into a
+file and read before anything piped it, and the render check's own log
+read rather than inferred — **133 scenarios, 133 goldens, 0 pixel
+differences**.
+
+## What landed
+
+`code` is `notes.format`'s fifth value, `notes.extension` is the column
+that says which language a code note is in, and the CONTEXT column has
+an EXTENSION control that sets it. A code note is a note whose entire
+body is one fenced block — which is the framing that made this small,
+because it means no new rendering path, only the existing one told which
+language it is in without a fence line to read it off.
+
+## The schema number stopped being the guard
+
+**Read this before the section below it, which it supersedes in one
+specific way.** The plan of record was
+
+    if version < 9 && !column?(conn, "notes", "extension")
+
+and writing the spec for the case that plan exists for is what showed it
+does not do what its own comment claims. The `&&` short-circuits on the
+number: a file some later lineage stamped to 12 reaches the step with no
+`extension` column and is **skipped in silence**. The example failed
+with `table notes has no column named extension` — the step never ran.
+
+The `version < N && !probe` shape both precedents use only *narrows*. It
+stops a step running on a file whose schema already has the thing under
+a version that says otherwise — a `SqlExport` restore, which carries the
+current schema and no `user_version`. It does nothing for the opposite
+disagreement, and the opposite disagreement is the whole subject.
+
+Taking 9 clears 7 and 8 by the luck of being above them. It does not
+clear the 10 a branch cut from here will take, and there is no reason to
+believe that branch will not exist — two already do.
+
+So step 9's guard is the probe and nothing else:
+
+    if !column?(conn, "notes", "extension")
+
+One `pragma_table_info` per open, and the ordering question is gone.
+`migrate_spec.cr` asserts both directions — at 8, which is what
+history-153 really stamps, and at 12, which the number alone would skip
+— plus that the version is not dragged backwards, that the step is
+idempotent, and that the rebuild keeps every `updated_at`, row, cascade,
+hash and FTS entry. **#162 (a probe on every step) is still open and
+still worth doing**; this is one guard, not that refactor.
+
+`fixtures/notes_pre_extension.sql` winds a migrated file back to
+master's `notes` so there is such a file to point at, and one example
+asserts the fixture is genuinely missing the column — without it the
+other two could pass against a fixture that already had it, which is
+how a migration spec rots into proving nothing.
+
+## Things worth not rediscovering
+
+**Every golden moved, and the reason is the footer.** Step 9 rebuilds
+`notes`, the seeded `.burl` grows 210.1 → 214.1 KB, and the footer
+prints that string in *every* frame — so 124 goldens changed for a
+schema change, plus 4 new ones. Seven `.rules` files pin the number and
+have to be updated **before** re-recording, or `update-render-golden`
+refuses to record those seven and records the other 126, leaving the
+suite half-moved. That is also why all four new scenarios reach `code`
+through `set-format-code` at runtime rather than through a seeded sixth
+note: a seed change would have moved every golden *again*.
+
+**Crystal will not resolve a class's own constants inside a block in an
+instance-variable initializer.** `EXTENSION_BTN_W` in there is
+`undefined constant`, and so is a bare `App`. Hoisting the block into an
+ordinary class method (`App.extension_buttons`) fixes it. Separately, an
+early `return lines.map { ... }` out of a method still being inferred
+comes back as **"can't infer block return type"** — an error naming
+neither the method nor the type involved; building an explicitly typed
+`Array(Array(Token))` removes the question.
+
+**The xdotool pass earned its place for the third release running**, and
+this time by confirming rather than by finding. A real press on an
+EXTENSION button *while editing* keeps the caret, the mode and the
+unsaved text — because `#in_extension_controls?` is asked in
+`#update_edit_body`'s click-away arm before `flush_body!`. That is
+exactly #158's showstopper shape, and no scenario can see it: a scripted
+`click:x:y` calls `#handle_click` directly with the mode still
+`EditBody`. Also worth knowing: `pgrep -f burl-ui` on this host matches
+the user's *real* burl holding their real notes — check `ps -o lstart`
+before killing anything.
+
+## The interface decision, made and not hedged
+
+The EXTENSION section is **not** gated on `editing_body?`. #158's REFLOW
+section one slot up is, because its two verbs act on a selection or a
+caret that does not exist outside `Mode::EditBody`. An extension is a
+property of the note, the note is named by the tree selection, and that
+is visible in every mode — so this section behaves like BACKLINKS, LINKS
+OUT and ATTACHMENTS instead. `code-extension-controls` photographs it in
+`Mode::Tree` with no `edit-body` anywhere in its script, so the decision
+is a test rather than a paragraph.
+
+The two share a slot at the bottom of the column and can never collide:
+one wants a markdown note, the other a code note.
+
+## Performance
+
+A code note is the all-fence worst case by definition, so the question
+was whether it is a *new* worst case. It is not. 60 KB of Crystal:
+**0.993 ms per cache miss, 6.0% of a 60fps frame, 3011 lines** — against
+1.105 ms for the same content inside a fence, on the same host. 0.330 µs
+per line against 0.367, the difference being the markdown pass and the
+fence state machine a code note does not run. #157's figure stays the
+ceiling.
+
+`#34`'s tokens memo is now keyed on `{format, extension}` rather than on
+`Nil` — a widening, not a weakening: the tokens depend on the profile as
+well as on the characters, and with the old key the memo would have
+served the previous language's colouring forever on text it still
+considered unchanged.
+
+## Open, and new
+
+  * **#169** (filed by this work) — `notes.extension` is outside
+    `Merkle.serialize_note`, so two peers holding the same note with
+    different extensions hash identically. Not reachable as a bug yet
+    (nothing syncs), and fixing it is a `burl-note-v2` → v3 bump plus a
+    whole-file rehash. #149 is where "the same note" gets defined and is
+    where this belongs.
+  * **#161**, **#162** — unchanged, see below.
+  * `extension` is deliberately **not** cleared when a note leaves
+    `code`, for the reason `rich_spans` is not cleared when a note leaves
+    `richtext`: the switch has to be reversible. An extension on a
+    markdown note is inert, not wrong.
+  * The MCP surface gained `extension` on `burl_note_create` and
+    `burl_note_set_format` rather than a tool of its own — deliberately
+    out of scope for a sixth note-mutating tool, and therefore *not*
+    ticketed. Presence, not truthiness: an omitted key leaves the
+    extension alone and an explicit `null` clears it, because `#arg_s?`
+    folds both into one `nil` and here they have to differ.
+
+---
+
 # Handoff — 2026-08-22 (v1.9.0: the two views finally agree, and source reflows)
+
+**Historical entry — the section above is #160's second half, on a
+branch. This described v1.9.0 and is still accurate for `master`.**
 
 **`master` is v1.9.0 and pushed** — four merges on v1.8.0, plus the
 version bump. `nix flake check` green before the push: **seven checks,

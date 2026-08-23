@@ -409,7 +409,7 @@ module Burl
     # cannot have changed. Left in rather than skipped, because the
     # invariant "every write through `Notes` touches the tree" is worth
     # more than the one rehash, and because the day `extension` joins
-    # the serialisation this line is already right.
+    # the serialisation -- ticket #169 -- this line is already right.
     def set_extension(id : Int64, extension : String?) : Nil
       @db.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
       @merkle.touch!(id)
