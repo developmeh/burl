@@ -1,3 +1,138 @@
+# Handoff — 2026-08-23 (v1.11.0: the hash learns what language a note is in)
+
+**`master` is v1.11.0 and pushed** — two tickets on top of v1.10.0,
+neither of them user-visible, both of them things a later ticket would
+have had to pay for at a much worse exchange rate.
+
+`nix flake check` green before the push: **seven checks, exit 0**,
+captured into a file and read before anything piped it, and the render
+check's own log read rather than inferred — **133 scenarios, 133
+goldens, 0 pixel differences**.
+
+**Minor, not patch, and the schema number is not why.** `user_version`
+stays at **9**: nothing here adds a table, a column or an index. What
+changed is the *serialisation* — `Merkle::NOTE_TAG` went
+`burl-note-v2` → `burl-note-v3` — and that carries the same asymmetry
+the middle number exists for. A 1.10 file opens here and is rehashed on
+first open; a 1.11 file opened by a 1.10 binary is read as v2, and the
+two disagree about what a note hashes to **without either of them
+saying so**.
+
+That is the sharpest downgrade hazard any release has carried, and it
+is harmless today for exactly one reason: **nothing syncs yet.** No peer
+holds a hash anybody has to agree with, so the disagreement has no way
+to become a wrong merge. Ticket #149 (reintegration) is the point after
+which this stops being free, which is why #169 was pulled in front of it
+rather than folded into it.
+
+## #169 — `extension` joins the content hash
+
+#160 added `notes.extension` and deliberately left it outside
+`Merkle.serialize_note`, so two peers holding the same body as Crystal
+and as SQL hashed **identically**. It is now hashed, immediately after
+`format`, and the position is the argument: `format` says how the body
+is meant to be read, `extension` refines exactly that for a `code` note,
+and hashing one without the other asserts that markdown-vs-todotxt
+changes what a note is while Crystal-vs-SQL does not.
+
+**A second bug fell out of the same reasoning, and it was worse than the
+first.** `MerkleDiff.differing_fields` did not know about `extension`
+either, and `#record` drops a change whose field list comes back empty.
+A field inside the hash but outside that list is the one combination
+that makes the tree right and the merge wrong: the roots disagree, the
+walk descends to precisely the right note, and the change is dropped —
+two peers reported as *agreeing* about a note they do not agree about.
+
+### The guard reads the tag, not a number
+
+A rehash is the one migration step with nothing structural to probe for,
+so the shape #160 established — probe, never a version number — had no
+obvious instance here. It turned out the premise was wrong. **The
+serialisation version is already recorded durably**, in the first field
+inside every note object, put there so a format change is a different
+hash rather than a silent reinterpretation. So the step reads the tag
+off a note the **live root reaches** and compares the netstring prefix.
+One indexed three-way join, **11.6 µs** on a 9.7 MB / 408-note store.
+
+Three things that shape is deliberately not:
+
+- **Not `version < 10`.** It would inherit #160's exact failure, and the
+  symptom would be worse — a missing column fails loudly the first time
+  something writes it; wrong hashes fail silently and only once a second
+  device exists to disagree.
+- **Not "recompute one note and compare".** A genuine probe, but it
+  answers the wrong question: a hash disagreeing with the rows means
+  *either* an old serialisation *or* a write path that forgot to hash,
+  and the second is a bug `Merkle#consistent?` exists to name. Quietly
+  rehashing over it on every open would hide it.
+- **Not reachability-free.** A rehash does not delete old objects; they
+  wait for `gc!`. "A v2 object exists in the store" is true forever after
+  the first bump and would rehash on every open.
+
+"Cannot tell" resolves to *rehash*: an unnecessary rebuild costs one
+idempotent pass, a skipped one leaves wrong hashes nothing will notice.
+The single genuine no-op — a file with no notes — is checked explicitly,
+or a brand-new empty `.burl` reports itself migrated and saves on every
+open.
+
+### The tree is now built exactly once, at the end of `.run`
+
+Unplanned, found by a crash rather than reasoned about, and the most
+useful thing in the release. `to_v5` ended with an unconditional
+`Merkle.new(conn).rebuild!`, which was fine while the serialisation
+covered only columns that existed by step 5. `burl-note-v3` hashes
+`notes.extension`, and that column arrives in **step 9** — so step 5
+failed with `no such column: extension` on every 0.x file.
+
+The fix is not to move the column earlier. `to_v3`'s comment already
+had the rule: **a migration step is a historical artifact and `Merkle`
+is not.** There is one `Merkle` in the binary, it speaks today's schema
+and today's serialisation, so a numbered step calling it is asking for
+whatever `Merkle` happens to be rather than for its own version. The
+tree is therefore built once, last, after every step that can touch a
+row or a column it hashes — and **the next field to join the hash cannot
+break a numbered step, because no numbered step hashes any more.** It
+also removed a redundant rebuild: v3 and v5 both used to do it.
+
+Rehash cost, one-time, inside the migration's own transaction: **55.4 ms**
+for 408 notes / 9,792 blocks / 10,201 objects.
+
+## #167 — `app.cr`'s two hottest merge regions become files of their own
+
+`app.cr` 3,363 → **2,446** lines. `#build_actions` moved to
+`app_actions.cr` (654) and `#run_script` / `#run_script_step` to
+`app_script.cr` (335). Those two blocks are where nearly every ticket
+this month collided.
+
+Move-only, so the acceptance test is unusually sharp and it passed:
+five files changed, all under `ui/src/`, **zero goldens and zero
+`.rules` touched**. Crystal reopens `class App` across ~20 files and
+private methods are per-*type*, so this is file organisation, not
+encapsulation — nothing became reachable that was not reachable before.
+
+**It declined to split `app_body.cr`, and the reason is worth keeping.**
+A third cluster — `#prefix_width`, `#segment_bold_ranges`,
+`#token_runs`, `#body_line_tokens`, `#visual_column_for_pixel`,
+`#body_misspellings` — is called from *both* the drawing side and
+hit-testing, so assigning it a side is a judgement call, and "zero
+pixels differ" cannot check whether the judgement was right. That is
+recorded in `app_body.cr`'s own header rather than here, and
+deliberately **not** filed as a ticket: an open ticket would claim work
+is pending when the decision was to leave it.
+
+One consequence for whatever comes next: the colour sites in
+`build_actions` moved with it, so **#163's palette rename touches
+`app_actions.cr`, not `app.cr`**.
+
+## Still open, and still right
+
+- **#162 (a probe on every migrate step).** #169 narrowed nothing here.
+  A file with `objects` missing but `user_version >= 3` still reaches
+  the end with no object store at all, because step 3's
+  `version < 3 && !table?` short-circuits on the number. #169's guard
+  returns "nothing to do" there rather than crashing, but the file is
+  already broken by the time it is asked.
+
 # Handoff — 2026-08-23 (v1.10.0: a note that is a source file)
 
 **`master` is v1.10.0 and pushed** — #160's deferred half merged onto
@@ -143,8 +278,9 @@ considered unchanged.
 
 ## Open, and new
 
-  * **#169** (filed by this work) — `notes.extension` is outside
-    `Merkle.serialize_note`, so two peers holding the same note with
+  * **#169** (filed by this work; **closed in v1.11.0** — this bullet
+    records what was open then, not what is open now) — `notes.extension`
+    is outside `Merkle.serialize_note`, so two peers holding the same note with
     different extensions hash identically. Not reachable as a bug yet
     (nothing syncs), and fixing it is a `burl-note-v2` → v3 bump plus a
     whole-file rehash. #149 is where "the same note" gets defined and is
