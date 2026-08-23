@@ -1,5 +1,92 @@
 require "./spec_helper"
 
+# Lines a real file might contain, and the property is that every one of
+# them survives `parse_line` -> `to_line` unchanged.
+#
+# Deliberately *not* hand-picked to pass. Most of it is other people's
+# todo.txt: the format's own README examples (including the ones written
+# to show what is *not* a priority or a done marker), `todo.sh` output,
+# the key/value pairs topydo/simpletask/sleek write, and the whitespace
+# that accumulates in a file a human has been editing in a text editor
+# for two years. If burl ever reformats one of these on an unrelated
+# edit, this is where it is meant to be caught.
+TODOTXT_CORPUS = [
+  # -- github.com/todotxt/todo.txt's own examples ---------------------
+  "(A) Call Mom",
+  "(A) Call Mom +Family +PeaceLoveAndHappiness @iphone @phone",
+  "Really gotta call Mom (A) @phone @someday",
+  "(b) Get back to the boss",
+  "(B)->Submit TPS report",
+  "2011-03-02 Document +TodoTxt task format",
+  "(A) 2011-03-02 Call Mom",
+  "(A) Call Mom 2011-03-02",
+  "x 2011-03-03 Call Mom",
+  "xylophone lesson",
+  "X 2012-01-01 Make resolutions",
+  "(A) x Find ticket prices",
+  "x 2011-03-02 2011-03-01 Review Tim's pull request +TodoTxtTouch @github",
+  "Learn how to add 2+2",
+  "Email SoAndSo at soandso@example.com",
+
+  # -- key/value extensions, only one of which burl models ------------
+  "Turn off the oven due:2026-09-01",
+  "x 2026-08-20 2026-08-01 Pay rent due:2026-08-01 +Home @errands",
+  "Water the plants rec:1w due:2026-08-24",
+  "Renew passport t:2026-09-01 due:2026-10-01 +Admin",
+  "(C) 2026-08-01 Refactor +burl due:2026-08-30 t:2026-08-25 id:42 p:17",
+  "Book flights due:tomorrow",
+  "due:2026-09-01",
+  "Read the spec overdue:not-a-key @reading",
+  "Ship the release aWeirdKeyNobodyHasHeardOf:7 due:2026-08-30",
+
+  # -- a completed priority, in both of the places tools put it -------
+  "x 2026-08-22 (A) Email the list +burl",
+  "x (A) 2026-08-22 Email the list +burl",
+  "x 2026-08-22 2026-08-01 (B) Deep clean @home",
+  "x 2026-08-22 2026-08-01 (B) Deep clean due:2026-08-21 @home",
+  "x 2026-08-22 pri:A Email the list +burl",
+  "x 2026-08-10 (a) lowercase is not a priority",
+
+  # -- whitespace, which is not canonical in the wild ----------------
+  "  an indented task",
+  "\tanother indented task",
+  "a task with a trailing space ",
+  "a task with trailing whitespace   \t ",
+  "  (A) 2026-08-01 indented and prioritised  ",
+  "x\t2026-08-10\tTabs between the fields",
+  "(A)  2026-08-01  Double  spaces  everywhere",
+  "x   2026-08-10   2026-08-01   Wide   gaps",
+  "",
+  " ",
+  "   \t  ",
+
+  # -- degenerate, but a file can contain them ------------------------
+  "x",
+  "x ",
+  "(A)",
+  "(A) ",
+  "x 2026-08-10",
+  "x 2026-08-10 ",
+  "2026-08-01",
+  "2026-08-01 ",
+  "x2026-08-10 no space after the marker",
+  "(A)Call Mom",
+  "(AB) Two letters is not a priority",
+  "2026-8-1 not a real date shape",
+  "2026-13-45 a date token that is not a date",
+  "x 2026-08-10 2026-08-01 2026-07-30 was the original deadline",
+
+  # -- the sentence is not ASCII and burl does not assume it is -------
+  "Réserver le café @paris +voyage",
+  "Buy 牛乳 @store",
+  "Fix a C++ template bug +compiler @work",
+  "Read https://todo.sr.ht/~ninjapanzer/burl/175 @reading",
+  "+onlyaproject",
+  "@onlyacontext",
+  "Mixed +proj@ctx token",
+  "Emoji in the body 🎉 +party",
+]
+
 describe Burl::Todotxt do
   it "parses a plain line as an open, unprioritised, untagged task" do
     line = Burl::Todotxt.parse_line("Buy milk")
@@ -8,12 +95,36 @@ describe Burl::Todotxt do
     line.text.should eq("Buy milk")
     line.projects.should be_empty
     line.contexts.should be_empty
+    line.completion_date.should be_nil
+    line.creation_date.should be_nil
+    line.due.should be_nil
   end
 
-  it "parses a done line, dropping the marker and its completion date" do
+  it "parses a done line, keeping the completion and creation dates" do
     line = Burl::Todotxt.parse_line("x 2026-08-10 2026-08-01 Renew passport")
     line.done.should be_true
     line.text.should eq("Renew passport")
+    line.completion_date.should eq("2026-08-10")
+    line.creation_date.should eq("2026-08-01")
+  end
+
+  it "reads a done line's single date as the completion date" do
+    line = Burl::Todotxt.parse_line("x 2026-08-10 Renew passport")
+    line.completion_date.should eq("2026-08-10")
+    line.creation_date.should be_nil
+  end
+
+  it "reads an open line's single date as the creation date" do
+    line = Burl::Todotxt.parse_line("2026-08-01 Renew passport")
+    line.completion_date.should be_nil
+    line.creation_date.should eq("2026-08-01")
+  end
+
+  it "stops at two dates, leaving a third in the text" do
+    line = Burl::Todotxt.parse_line("x 2026-08-10 2026-08-01 2026-07-30 was the deadline")
+    line.completion_date.should eq("2026-08-10")
+    line.creation_date.should eq("2026-08-01")
+    line.text.should eq("2026-07-30 was the deadline")
   end
 
   it "only treats a leading 'x' followed by whitespace as the done marker" do
@@ -41,10 +152,11 @@ describe Burl::Todotxt do
     lower.text.should eq("(a) Call Mom")
   end
 
-  it "strips a creation date but keeps the priority that precedes it" do
+  it "keeps the priority that precedes a creation date" do
     line = Burl::Todotxt.parse_line("(B) 2026-08-01 Water the plants")
     line.priority.should eq('B')
     line.done.should be_false
+    line.creation_date.should eq("2026-08-01")
     line.text.should eq("Water the plants")
   end
 
@@ -64,6 +176,7 @@ describe Burl::Todotxt do
     line = Burl::Todotxt.parse_line("x (A) 2026-08-10 Email release notes")
     line.done.should be_true
     line.priority.should eq('A')
+    line.completion_date.should eq("2026-08-10")
     line.text.should eq("Email release notes")
   end
 
@@ -104,5 +217,127 @@ describe Burl::Todotxt do
     lines[0].projects.should eq(["burl"])
     lines[1].done.should be_true
     lines[1].contexts.should eq(["research"])
+  end
+
+  describe "due:" do
+    it "reads the one key/value pair burl models" do
+      line = Burl::Todotxt.parse_line("Turn off the oven due:2026-09-01")
+      line.due.should eq("2026-09-01")
+      # An index into `text`, like the tags: the token stays where the
+      # file put it.
+      line.text.should eq("Turn off the oven due:2026-09-01")
+    end
+
+    it "takes the value verbatim rather than requiring a date" do
+      Burl::Todotxt.parse_line("Book flights due:tomorrow").due.should eq("tomorrow")
+    end
+
+    it "needs a word boundary, so a word ending in 'due:' is not one" do
+      Burl::Todotxt.parse_line("Read the spec overdue:soon").due.should be_nil
+    end
+
+    it "leaves every other key/value pair alone, in the text" do
+      line = Burl::Todotxt.parse_line("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
+      line.due.should eq("2026-08-24")
+      line.text.should eq("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
+    end
+
+    it "takes the first of a repeated key" do
+      Burl::Todotxt.parse_line("Thing due:2026-01-01 due:2027-01-01").due.should eq("2026-01-01")
+    end
+  end
+
+  describe ".parse_date" do
+    it "turns a date field into a Time" do
+      Burl::Todotxt.parse_date("2026-08-22").should eq(Time.utc(2026, 8, 22))
+    end
+
+    it "is nil for a value that is shaped like a date but is not one" do
+      Burl::Todotxt.parse_date("2026-13-45").should be_nil
+      Burl::Todotxt.parse_date("2026-02-30").should be_nil
+    end
+
+    it "is nil for a value that is not a date at all, and for nil" do
+      Burl::Todotxt.parse_date("tomorrow").should be_nil
+      Burl::Todotxt.parse_date("2026-8-1").should be_nil
+      Burl::Todotxt.parse_date(nil).should be_nil
+    end
+  end
+
+  describe "#to_line" do
+    # The whole reason this module has a writer at all. See the corpus
+    # above for what "real-world" is standing in for.
+    it "round-trips every line of the corpus byte-identically" do
+      TODOTXT_CORPUS.each do |source|
+        Burl::Todotxt.parse_line(source).to_line.should eq(source)
+      end
+    end
+
+    it "round-trips the corpus a second time, so the writer is a fixpoint" do
+      TODOTXT_CORPUS.each do |source|
+        once = Burl::Todotxt.parse_line(source).to_line
+        Burl::Todotxt.parse_line(once).to_line.should eq(once)
+      end
+    end
+
+    it "puts a completed line's priority back where the file had it" do
+      # The two spellings mean the same task and must not converge: a
+      # writer that normalised them would rewrite half of anyone's file
+      # the first time burl touched the other half.
+      Burl::Todotxt.parse_line("x 2026-08-22 (A) Email the list").to_line
+        .should eq("x 2026-08-22 (A) Email the list")
+      Burl::Todotxt.parse_line("x (A) 2026-08-22 Email the list").to_line
+        .should eq("x (A) 2026-08-22 Email the list")
+    end
+
+    it "writes a hand-built line in the format's canonical spelling" do
+      line = Burl::Todotxt::TodoLine.new(
+        done: false,
+        priority: 'A',
+        completion_date: nil,
+        creation_date: "2026-08-01",
+        due: nil,
+        text: "Call Mom +Family",
+        projects: ["Family"],
+        contexts: [] of String,
+      )
+      line.to_line.should eq("(A) 2026-08-01 Call Mom +Family")
+    end
+
+    it "does not trail a space when there is no text to separate" do
+      line = Burl::Todotxt::TodoLine.new(
+        done: true,
+        priority: nil,
+        completion_date: "2026-08-22",
+        creation_date: nil,
+        due: nil,
+        text: "",
+        projects: [] of String,
+        contexts: [] of String,
+      )
+      line.to_line.should eq("x 2026-08-22")
+    end
+
+    it "completes a task the way #176 will: set the marker and the date" do
+      open = Burl::Todotxt.parse_line("(A) 2026-08-01 Call Mom +Family")
+      done = open.copy_with(done: true, completion_date: "2026-08-23")
+      # Completion date first, creation date second -- the format's own
+      # order, and the priority stays in the leading slot the open line
+      # had it in rather than moving because the line changed state.
+      done.to_line.should eq("x (A) 2026-08-23 2026-08-01 Call Mom +Family")
+    end
+
+    it "refuses to write a completion date onto a line that is not done" do
+      # Un-completing clears both; a stray completion date on an open
+      # line would read back as that line's *creation* date, which is a
+      # silent corruption rather than a formatting difference.
+      line = Burl::Todotxt.parse_line("x 2026-08-22 2026-08-01 Call Mom")
+      line.copy_with(done: false).to_line.should eq("2026-08-01 Call Mom")
+    end
+
+    it "preserves the whitespace a file happened to have" do
+      Burl::Todotxt.parse_line("  (A)\t2026-08-01   Wide  gaps  ").to_line
+        .should eq("  (A)\t2026-08-01   Wide  gaps  ")
+    end
   end
 end
