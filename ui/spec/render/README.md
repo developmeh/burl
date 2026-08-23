@@ -51,7 +51,7 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-147 scenarios today — count it with
+150 scenarios today — count it with
 `grep -cvE '^\s*#|^\s*$' scenarios.tsv` rather than trusting this line,
 which has been wrong three times: tree navigation (D2), editing — create,
 delete, indent, undo, rename (D3) — the body editor pane, opened from
@@ -112,6 +112,7 @@ row 2 text v Examples       # the full drawn string, markers and indent included
 row 2 depth 1               # nesting depth
 row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
 row 2 rendered_as occluded  # how the row was drawn (see below)
+region tree 0 0 200 430     # one declared region, by name and rectangle
 ```
 
 `rendered_as` is the odd one out: it asserts nothing about the note, only
@@ -153,12 +154,34 @@ Never restate these in an expectations file:
 ## Regions
 
 The manifest declares which rectangles the frame was allowed to draw
-into — `tree`, `divider`, and `body` when the editor is open. The
+into. `tree`, `divider`, `footer` and `context` unconditionally, `body`
+whenever a note is selected, and one per floating overlay that is up:
+`empty_state`, `file_browser`, `settings_panel`, `theme_editor`. The
 last invariant tests against their union rather than one panel.
 
 This is deliberate pressure on future work: **a new pane that forgets to
 declare itself fails the rule.** Regions are a claim about the layout,
 and the pixels are what audits the claim.
+
+**The pressure only works while the claims stay tight.** The invariant
+reads the union, so it is satisfied just as well by an honest rectangle
+as by a generous one drawn around whatever was going wrong — which is
+what the `region <name> <x> <y> <w> <h>` rule is for (ticket #174). It
+puts a region's numbers in an expectation file, so widening one shows up
+as an edit somebody has to justify rather than as silence. Use it where a
+region is the subject of the scenario; the invariant covers the rest.
+
+#174 is also the worked example of how this fails. The settings panel was
+placed at x=40 w=300 with a written argument that 340 is left of the
+divider's 380, so it was inside `tree` and needed no region — true of the
+*default* divider, and the divider is draggable to 200. At the minimum
+the panel hung 141px past the pane, over the divider and over the
+`DIVIDER_GAP` strip below, and the invariant that would have said so was
+never asked because no scenario moved the splitter. Both panels declare
+themselves now, and `settings-narrow-tree`,
+`settings-narrow-tree-dropdown-open` and `theme-editor-narrow-tree` are
+the frames that ask. `split-drag:x` is the step that moves the divider,
+through `Splitter#update` and therefore through the widget's own clamp.
 
 The divider region is 2px wide for a 1px line, because
 `draw_line(380, …)` measurably rasterises at x=379 here and which side of

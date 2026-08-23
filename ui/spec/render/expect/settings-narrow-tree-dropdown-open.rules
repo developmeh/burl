@@ -1,0 +1,20 @@
+# The same drag with the THEME list open (ticket #174) -- the frame with
+# the most ink in the strip that used to belong to nobody.
+#
+# An open `GuiDropdownBox` is an opaque four-item list at x=190..330, so
+# it covers the divider at 199 and the whole 200..220 pane gap. A frame
+# is not needed to *find* the bug at this point; this one is here because
+# it is the version of it a person would have noticed first, and because
+# it pins the one piece of arithmetic the panel's declaration depends on.
+#
+# That arithmetic: `#settings_panel_bounds` grows while a dropdown is
+# open, and here it does not have to. The panel already reaches y=287
+# (seven form rows plus the popup menu), and `SETTINGS_ROW_THEME` is row
+# 2 precisely so four items end at y=234 -- the same budget note that row
+# was moved for in #166. So the region below is byte-for-byte the closed
+# panel's, and a future row that pushed the list past the menu would
+# change it here rather than silently spill.
+mode Settings
+region tree 0 0 200 430
+region body 220 0 390 430
+region settings_panel 39 59 302 228

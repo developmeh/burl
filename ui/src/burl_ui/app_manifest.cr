@@ -138,6 +138,47 @@ module Burl
                   bx, by, bw, bh = file_browser_bounds
                   emit_region.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
                 end
+                # The settings panel and the theme editor (ticket #174),
+                # on exactly the file browser's terms above -- and the
+                # correction of a claim `SETTINGS_PANEL_X` used to make.
+                #
+                # That claim was "40 + 300 = 340 is left of the divider's
+                # 380, so these pixels are already inside `tree` and need
+                # no region of their own". It is true of the *default*
+                # divider and only of it: `App#initialize` builds the
+                # splitter with `min: 200`, so a user who drags the
+                # divider left leaves a 340px-wide panel hanging 140px
+                # past a 200px pane -- across the divider, across the
+                # `DIVIDER_GAP` strip that belongs to no region, and over
+                # the body pane's first column of text. No golden caught
+                # it because no scenario dragged the splitter; two now
+                # do (`settings-narrow-tree`, `theme-editor-narrow-tree`).
+                #
+                # So these are floating overlays that *may* cross, said
+                # out loud, rather than column-bound panels that happen
+                # not to at one divider position. Which is what the
+                # panels already were: `pane_gap_clear` has named the
+                # settings panel as a legitimate crosser since it was
+                # written, `#modal_overlay_bounds` has had an arm for
+                # each since #164 and #166, and both are dismissed by
+                # clicking away like every other modal here.
+                #
+                # Bounds from the very methods `#modal_overlay_bounds`
+                # uses, not a second guess at the layout -- so the
+                # settings region grows with an open dropdown exactly as
+                # the occlusion bookkeeping does, and a panel that grew a
+                # row cannot outgrow its own declaration. The 1px of
+                # slack is the panels' own `draw_rectangle_lines` border
+                # and the same rasterisation allowance the divider region
+                # above documents.
+                if @mode == Mode::Settings
+                  sx, sy, sw, sh = settings_panel_bounds
+                  emit_region.call("settings_panel", sx - 1, sy - 1, sw + 2, sh + 2)
+                end
+                if @mode == Mode::ThemeEditor
+                  tx, ty, tw, th = theme_panel_bounds
+                  emit_region.call("theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
+                end
               end
             end
             j.field "mode", @mode.to_s
