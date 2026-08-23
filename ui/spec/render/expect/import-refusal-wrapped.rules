@@ -1,0 +1,41 @@
+# File > Import from a copy..., pointed at a file that is not a copy
+# (#197). The panel `import-browser-open` photographs, one refusal later.
+#
+# Almost everything worth asserting about this frame is in the golden
+# rather than here, and that is the point of the scenario: no rule in
+# `rules.cr` reads the hint line, so the wrap has no expressible
+# expectation and a message clipped back to one line would pass every
+# rule in this file. What these do is pin the frame *around* the hint, so
+# that a golden difference can be read as "the hint changed" rather than
+# having to be diffed against a panel that also moved.
+mode FileBrowser
+rows 2
+selected 0
+row 0 title Welcome
+body_text Start here.
+
+# The session is the copy `save-as` just wrote and switched to, not the
+# database the scenario launched on -- which is what puts a second
+# `.burl` in the listing and makes the original a file this session has
+# no lineage with. A footer still naming `scenario.burl` would mean
+# `save-as` had snapshotted and stayed put, and then the row the script
+# opens would be the live database itself and the refusal a different
+# one.
+footer_file scenario-2.burl - 246.1 KB - 6 notes
+footer_chip nav
+
+# A refusal is not a partial drain: `Import` raises before it adopts
+# anything (`check_source_file!` and the `is_copy` gate both run ahead of
+# the object copy, deliberately -- "a refusal must not be a write"), so
+# the queue has to be exactly as empty as it was before the click.
+conflicts_queued 0
+conflict_index -1
+
+# **The panel did not grow.** Of the three ways to fit a long refusal --
+# clip it, grow the panel, or shrink the list -- the second is the one
+# that moves the buttons out from under a cursor already travelling
+# toward them, and it is the one this rule rules out. Identical numbers
+# to every other file-browser frame, while the hint inside is a line
+# taller: `#file_browser_chrome_h` takes the room off the list, not off
+# the window.
+region file_browser 159 64 482 302

@@ -2049,3 +2049,35 @@ todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,t
 # end of a task is how every user arrives here and a section that
 # vanished under the pointer while they typed would be the worst of both.
 todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste
+
+# The file browser's hint line with a *refusal* in it, wrapped to two
+# lines (#197). Every other browser frame in this file photographs the
+# ordinary hint -- one short line naming what the panel is about to do --
+# and one line is all `#draw_file_browser_hint` used to be able to draw:
+# it ran every hint through `Footer.truncate`, which is right for "writes
+# untitled.burl here" and destroys the half of a refusal that says what
+# to do instead.
+#
+# Reached the way a user reaches it, which is the only reason this needs
+# no fixture the harness does not already build. `save-as` +
+# `browse-confirm` writes `scenario-2.burl` beside the scenario's own
+# database and *continues in it* (#196), so by the time `import-copy`
+# opens the picker the directory holds two `.burl`s and the session is
+# the copy. Two `browse-down`s -- past `..`, then past `scenario-2.burl`,
+# which lists first because the browser sorts by name and `-` precedes
+# `.` -- land on `scenario.burl`: the original, which carries no
+# `is_copy` row and so is exactly the "backup or a live database" the
+# drain refuses. Picking the file you saved *from* instead of the copy
+# you saved *to* is the mistake that message exists for.
+#
+# `browse-open`, not `browse-confirm`: `ImportCopy` acts on the selected
+# row, and the panel deliberately stays open on a refusal because the
+# next move is to pick a different row out of the list still on screen.
+#
+# What only the picture can say: all 125 characters of the message are on
+# screen, across two lines, in the error red -- and the list above it is
+# one hint-line shorter than the identical panel in `import-browser-open`,
+# which is `#file_browser_chrome_h` having become a per-frame question.
+# `rules.cr` reads the hint nowhere at all, so a refusal clipped back to
+# `not a published copy..` is invisible to every layer except this one.
+import-refusal-wrapped	save-as,browse-confirm,import-copy,browse-down,browse-down,browse-open
