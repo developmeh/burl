@@ -85,16 +85,38 @@ module Burl
       # the second dropdown in the settings panel and copying the first
       # one whole is worth more than any improvement on it.
       #
-      # The three names are written out here rather than derived from
-      # `Theme::ALL`, and that is not laziness: `theme.cr` requires
-      # `raylib-cr`, this file requires only `json`, and a preferences
-      # class that cannot be constructed without a graphics library is
-      # a worse trade than a list in two places. `theme_spec.cr` asserts
+      # The names are written out here rather than derived from
+      # `Theme::ALL`, and that is not laziness: this file is the
+      # preferences record and holds nothing but JSON-shaped values,
+      # while `theme.cr` is the *colour* vocabulary -- a `Settings` that
+      # could not be constructed without the scheme table would be a
+      # worse trade than a list in two places. `theme_spec.cr` asserts
       # the two agree in length, order and text -- the same guard the
       # wrap pair already has, for the same reason.
+      #
+      # **`"custom"` is the fourth entry, and it is not the inert
+      # control `app_settings.cr` refuses to ship** (see the note beside
+      # `SETTINGS_ROW_ATTACH_THRESHOLD` for that standard). It is a
+      # complete sixteen-colour scheme that always exists: `custom_theme`
+      # below holds it once #166's editor has been used, and until then
+      # it resolves to a copy of whichever scheme it was derived from.
+      # Selecting it is also the only way back to your own colours after
+      # trying one of the shipped three, which is a job no other entry
+      # in this list can do.
+      #
+      # It is last on purpose: `"theme-next"` steps this array, and the
+      # three render scenarios #164 recorded step it from `"burl"`, so
+      # inserting anywhere else would move a golden to say nothing.
       DEFAULT_THEME = "burl"
-      THEME_OPTIONS = ["burl", "solarized-light", "one-light"]
-      THEME_LABELS  = "burl;Solarized Light;One Light"
+      THEME_OPTIONS = ["burl", "solarized-light", "one-light", "custom"]
+      THEME_LABELS  = "burl;Solarized Light;One Light;Custom"
+
+      # `#rrggbb`, the one shape a stored slot is allowed to take. Used
+      # by `#custom_theme_hexes` to decide whether what came off disk is
+      # a scheme or a hand-edit that got away, and by the editor's own
+      # text field to decide whether what has been typed is finished.
+      # Anchored at both ends: `#1d2021 nonsense` is not a colour.
+      HEX_COLOUR = /\A#[0-9a-fA-F]{6}\z/
 
       # Where `Reflow.fill` hard-wraps the *source* (ticket #158), and
       # emphatically **not** `wrap_at`.
@@ -244,6 +266,41 @@ module Burl
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property spellcheck : Bool = DEFAULT_SPELLCHECK
+      # The sixteen `#rrggbb` values the `"custom"` scheme draws, and
+      # the id of the scheme they were forked from (ticket #166).
+      #
+      # **Hex strings rather than packed integers or decimal triples,
+      # and that is an interoperability decision rather than a
+      # formatting one.** base16 schemes are published as hex, the
+      # editor's own text field takes hex, and `Theme::RGB.hex` /
+      # `#to_hex` already speak it. A `settings.json` written here can
+      # be diffed by eye against the `.yaml` a scheme came from -- which
+      # is the same argument `theme.cr` makes for transcribing its
+      # shipped schemes as hex rather than as triples. It is also what
+      # keeps this out of **#145**'s way: that ticket puts a theme in
+      # the `.burl` at schema v8, and sixteen hex strings are something
+      # it can carry across unchanged rather than a representation it
+      # would have to reinterpret.
+      #
+      # Empty means "never edited", which is why it is an empty array
+      # rather than `nil`: `JSON::Serializable` falls back to the
+      # declaration default for a key that is not there, and every
+      # `settings.json` on disk today is missing this one. A file whose
+      # array is the wrong length, or holds something that is not a
+      # colour, is ignored exactly as hard -- see `#custom_theme_hexes`,
+      # and `#wrap_columns` for the same tolerance applied to the same
+      # hazard (this is a file a person can hand-edit).
+      #
+      # `custom_theme_parent` is what carries **attribution** through a
+      # fork. A scheme edited out of Solarized Light is still MIT and
+      # still Ethan Schoonover's, `Theme.derive` is what says so, and a
+      # scheme id is all this file has to store for it to.
+      #
+      # Deliberately not constructor parameters, like `recent_paths`
+      # below: these are what an editor writes, not values anybody
+      # builds a `Settings` with.
+      property custom_theme : Array(String) = [] of String
+      property custom_theme_parent : String = DEFAULT_THEME
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -363,6 +420,38 @@ module Burl
       # scheme that is not being drawn.
       def theme_index : Int32
         THEME_OPTIONS.index(@theme) || 0
+      end
+
+      # The stored custom scheme's sixteen, or `nil` if there is not a
+      # usable one on disk (ticket #166).
+      #
+      # All-or-nothing rather than per-slot repair, and that is the
+      # point: a scheme with fifteen good colours and one `"blue"` in it
+      # is a file somebody edited by hand and got wrong, and quietly
+      # substituting a colour for the bad slot would hand them a scheme
+      # that is *nearly* what they wrote -- the hardest kind to notice.
+      # `nil` puts them back on the parent scheme, which is visibly a
+      # different thing and has a cause they can go and look at.
+      #
+      # The same tolerance `#wrap_columns` and `#theme_index` extend to
+      # a value they cannot use, for the same reason: this file is
+      # hand-editable, and a typo should cost the setting rather than
+      # the app.
+      def custom_theme_hexes : Array(String)?
+        return nil unless @custom_theme.size == 16
+        return nil unless @custom_theme.all? { |h| HEX_COLOUR.matches?(h) }
+        @custom_theme
+      end
+
+      # Store `hexes` as the custom scheme, forked from `parent`.
+      #
+      # Both halves in one call because they are one fact: sixteen
+      # colours whose attribution nobody recorded is exactly the failure
+      # `Theme#author` exists to prevent, and two setters would be two
+      # chances to write half of it.
+      def set_custom_theme!(hexes : Array(String), parent : String) : Nil
+        @custom_theme = hexes
+        @custom_theme_parent = parent
       end
 
       # Remembers `path` as the most recently opened database (ticket

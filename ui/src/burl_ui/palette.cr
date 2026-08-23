@@ -115,11 +115,43 @@ module Burl
 
       def self.current=(theme : Theme) : Theme
         @@current = theme
+        @@generation += 1
         # Rebuilt here, not invalidated by its readers -- see
         # `#token_colors` for why one mutation site is the whole
         # safety argument.
         @@token_colors = build_token_colors
         theme
+      end
+
+      # How many times the palette has changed. What anything caching a
+      # colour names in its key.
+      #
+      # **This replaced `Palette.current.id` in `StructuredKey`, and
+      # #166 is why it had to.** While a scheme could only be *chosen*,
+      # the id was a complete answer: three shipped schemes, three ids,
+      # a different id every time the colours moved. A scheme that can
+      # be *edited* keeps its id across every one of its sixteen slots
+      # changing -- so the key would have said "same theme" while
+      # `@body_structured_memo` handed back `StyledLine`s computed in
+      # the old colours, and the buffer's characters did not change to
+      # say otherwise. That is precisely the failure `BodyMemo`'s
+      # header names ("anything a memoised value reads and this key does
+      # not name is a bug"), arriving through the one door #164 thought
+      # it had shut.
+      #
+      # A counter rather than a hash of the sixteen values, which is a
+      # deliberate trade in the safe direction: two different schemes
+      # cannot collide on a counter, and the cost of it not being a
+      # fingerprint is that setting the palette to the colours it
+      # already has invalidates a memo that did not need it. That
+      # happens once, on the frame somebody picks the scheme already
+      # selected, and it costs one re-layout.
+      #
+      # Incremented in `.current=` and nowhere else, which is the same
+      # one-writer-by-construction argument `#token_colors` makes: a
+      # reader of this counter has nothing to remember.
+      def self.generation : UInt64
+        @@generation
       end
 
       # The one place a `Theme::RGB` becomes a `Raylib::Color`, which is
@@ -439,6 +471,12 @@ module Burl
       # Nil until first asked for, so this file carries no dependency on
       # the order Crystal happens to initialise two class variables in.
       @@token_colors : Hash(Symbol, Raylib::Color)? = nil
+
+      # Starts at zero rather than at one, so "nothing has set the
+      # palette yet" and "the palette is the default" are the same
+      # number -- which is what they are: `@@current` is `Theme.default`
+      # before anything assigns it.
+      @@generation : UInt64 = 0_u64
     end
   end
 end

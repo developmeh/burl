@@ -132,6 +132,11 @@ module Burl
         # its own mode: nothing here owes a toolkit a per-frame teardown
         # that would force an unconditional draw (ADR-0018).
         draw_settings_panel if @mode == Mode::Settings
+        # #166's editor, in the tree pane and gated on its own mode the
+        # same way. Inside the tree pane rather than over the body,
+        # which is the whole design: the note beside it is the live
+        # preview (`app_theme_editor.cr`).
+        draw_theme_editor if @mode == Mode::ThemeEditor
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
 
@@ -289,8 +294,9 @@ module Burl
 
       # Whichever modal panel is currently covering the tree, or `nil`.
       #
-      # All four are listed, not just the file browser, even though the
-      # two `PopupMenu` panels fill themselves with `Palette.background` and the
+      # Every one of them is listed, not just the file browser, even
+      # though the
+      # `PopupMenu` panels fill themselves with `Palette.background` and the
       # settings panel is narrow enough that row text still peeks out
       # from under it today. "A panel is drawn over this row, so the
       # row's own ink rules don't apply to it" is either true of a
@@ -322,6 +328,11 @@ module Burl
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
           settings_panel_bounds
+        when Mode::ThemeEditor
+          # A fixed box with nothing overhanging it -- there is no
+          # dropdown in this panel -- so unlike the settings arm above
+          # it needs no open-list arithmetic.
+          theme_panel_bounds
         end
       end
 

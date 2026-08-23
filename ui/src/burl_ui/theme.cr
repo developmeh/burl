@@ -185,6 +185,96 @@ module Burl
                      @base0C, @base0D, @base0E, @base0F)
       end
 
+      # The sixteen slot names, in slot order -- what a base16 `.yaml`
+      # calls them and what #166's editor labels its swatches with.
+      # Written out rather than built from an index, so a swatch's
+      # caption and a scheme file's key are literally the same string.
+      SLOT_NAMES = %w[base00 base01 base02 base03 base04 base05 base06 base07
+        base08 base09 base0A base0B base0C base0D base0E base0F]
+
+      # Which `Palette` role reads each slot, in slot order, or `nil`
+      # where burl reads the slot for nothing at all.
+      #
+      # **This is the reverse of the mapping, and it lives here rather
+      # than beside the mapping for the same reason everything else in
+      # this file does: no raylib.** `palette.cr` cannot be required by
+      # a spec (`checks.burl-ui-spec` vendors no raylib-cr, and
+      # `theme_spec.cr`'s header says so), so a table over there would
+      # be a second copy of the mapping that nothing could check. Here,
+      # `theme_spec.cr`'s `MAPPING` -- which already exists as the
+      # declared second opinion on `palette.cr`'s eleven decisions --
+      # asserts this table entry by entry. Move a role to another slot
+      # in `palette.cr` and not here and the spec fails; change both and
+      # you moved it on purpose, and the goldens will say so next.
+      #
+      # **The five `nil`s are the half worth having.** `base01`,
+      # `base02`, `base04`, `base06` and `base07` are slots a base16
+      # scheme is obliged to carry and that burl draws no glyph with
+      # (see "The ramp burl never had" below). #166's editor says so on
+      # the swatch rather than letting somebody spend ten minutes tuning
+      # a colour that cannot appear on screen -- and `base02` is the one
+      # worth knowing about, because burl *does* have a selection band
+      # and it is `App::HIGHLIGHT`, a fixed colour no scheme reaches.
+      # That, like the rest of the chrome, is #171's.
+      SLOT_ROLES = [
+        "background",   # base00
+        nil,            # base01
+        nil,            # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
+        "code_comment", # base03
+        nil,            # base04
+        "text",         # base05
+        nil,            # base06
+        nil,            # base07
+        "link",         # base08
+        "code_string",  # base09
+        "strong",       # base0A
+        "code",         # base0B
+        "emphasis",     # base0C
+        "heading",      # base0D
+        "code_keyword", # base0E
+        "marker",       # base0F
+      ] of String?
+
+      # The two lines #166's editor draws through a contrast ratio, and
+      # they come from two different places on purpose.
+      #
+      # `MIN_CONTRAST` is **WCAG 2.1 SC 1.4.3**, which asks 4.5:1 of
+      # normal text and relaxes to 3:1 only at 18pt (or 14pt bold) --
+      # and burl is squarely in the first case, since its font size runs
+      # `Settings::MIN_FONT_SIZE`..`MAX_FONT_SIZE`, 10 to 20px, so even
+      # the largest note is normal text by that definition. It is the
+      # standard's number, not one chosen here.
+      #
+      # `LOW_CONTRAST` is **burl's own line, and it was already drawn**
+      # -- by #164, before there was an editor to draw it for. That
+      # ticket rejected base16-gruvbox-light partly because its `base03`
+      # is 1.9:1 on its page ("comments very nearly invisible") and
+      # shipped One Light, whose `base03` is 2.5:1, in its place. So the
+      # repository has already decided that somewhere between those two
+      # is where a colour stops being a design choice and starts being a
+      # mistake, and 2.0 is that decision written as a number rather
+      # than a second opinion about it.
+      #
+      # **Two thresholds rather than one, because the editor has two
+      # different things to say.** Under `LOW_CONTRAST` the glyphs are
+      # genuinely gone and that is worth interrupting somebody over.
+      # Between the two is where a great deal of real, shipped,
+      # well-liked design lives -- `SOLARIZED_LIGHT`'s `base0A` is about
+      # 3:1 against its own page *by design*, and `ONE_LIGHT`'s `base03`
+      # is 2.5:1 -- so calling that band broken would be the editor
+      # arguing with Ethan Schoonover about Solarized. It reports the
+      # number and calls it low. `theme_spec.cr` asserts that no scheme
+      # burl ships trips the lower line, which is the same check by
+      # which gruvbox did not ship.
+      MIN_CONTRAST = 4.5
+      LOW_CONTRAST = 2.0
+
+      # The id a scheme edited in #166's editor carries, and the fourth
+      # entry in `Settings::THEME_OPTIONS`. A constant because three
+      # files compare against it, and a typo in any of them would
+      # silently mean "some other scheme".
+      CUSTOM_ID = "custom"
+
       # A scheme's sixteen in slot order. The one enumeration API on
       # this type, and it exists for #166 (an editor has to walk the
       # slots) and for the spec that asserts every shipped scheme is
@@ -202,6 +292,106 @@ module Burl
       # slice.
       def accents : Array(RGB)
         slots[8, 8]
+      end
+
+      # One slot by index -- the read half of what an editor needs.
+      # Bounds are the caller's: every call site clamps into `0...16`
+      # itself, and a silent `base00` for an out-of-range slot would be
+      # a wrong colour rather than a crash.
+      def slot(index : Int32) : RGB
+        slots[index]
+      end
+
+      # This scheme with one slot changed -- the write half, and the
+      # only edit #166 ever makes to a `Theme`.
+      #
+      # A copy rather than an assignment, and that follows from `Theme`
+      # being a struct rather than fighting it: a scheme is a *value*,
+      # two schemes with the same sixteen colours are the same scheme,
+      # and the live one is whatever `Palette.current` was last handed.
+      # So the editor holds no mutable theme of its own that could fall
+      # out of step with what is on screen -- it reads `Palette.current`,
+      # asks for this, and hands the answer straight back to
+      # `Palette.current=`. There is nothing in between to be stale.
+      def with_slot(index : Int32, colour : RGB) : Theme
+        values = slots
+        values[index] = colour
+        Theme.new(
+          id: @id, name: @name, author: @author,
+          licence: @licence, licence_source: @licence_source,
+          base00: values[0], base01: values[1], base02: values[2], base03: values[3],
+          base04: values[4], base05: values[5], base06: values[6], base07: values[7],
+          base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
+          base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15])
+      end
+
+      # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
+      # when they are being restored from `settings.json`) under
+      # `CUSTOM_ID`, carrying where they came from.
+      #
+      # **The attribution is why this is a method and not a `#dup` with
+      # a different id.** `#author`, `#licence` and `#licence_source`
+      # are on this struct precisely so that a scheme derived in an
+      # editor does not lose them on the way through -- their own
+      # declarations say so, and they said it before there was an
+      # editor. A fork of Solarized Light is still Ethan Schoonover's
+      # work under MIT however many slots have since been moved, so the
+      # licence travels verbatim and the *author* line records the
+      # derivation rather than replacing it. "after Solarized Light" is
+      # true the moment it is forked and still true once all sixteen
+      # have changed, which is the property a line nobody will ever
+      # update has to have.
+      #
+      # **The derivation goes in `#name`, not in `#author`.** The author
+      # line is a claim about who made these colours and it stays
+      # literally true; "Custom (after Solarized Light)" is a claim
+      # about where they came from, which is a different sentence and
+      # belongs in the one field an editor is entitled to write.
+      # `Settings::THEME_LABELS` spells the dropdown's "Custom"
+      # separately, so this longer name is only ever read where there is
+      # room for it -- the editor's own header.
+      #
+      # Deriving from an already-custom scheme leaves all of it alone
+      # rather than growing "Custom (after Custom (after Solarized
+      # Light))": the parent already carries the chain.
+      def self.derive(parent : Theme, values : Array(RGB)? = nil) : Theme
+        v = values || parent.slots
+        name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
+        Theme.new(
+          id: CUSTOM_ID, name: name,
+          author: parent.author,
+          licence: parent.licence, licence_source: parent.licence_source,
+          base00: v[0], base01: v[1], base02: v[2], base03: v[3],
+          base04: v[4], base05: v[5], base06: v[6], base07: v[7],
+          base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
+          base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15])
+      end
+
+      # How legible slot `index` is against this scheme's own page, or
+      # `nil` for a slot burl draws nothing with -- and for `base00`
+      # itself, whose contrast against the page is the page's contrast
+      # with itself.
+      #
+      # **One background answers for all ten ink roles**, which is not
+      # an approximation: nothing in burl fills a rectangle behind a
+      # fenced block (checked in `app_markdown.cr` rather than assumed --
+      # it draws no `draw_rectangle` at all), so the four code roles sit
+      # on exactly the page the prose roles do. `palette.cr` says the
+      # code roles are chosen to be legible "against each other"; that
+      # is about how they read as a group, and it is still `base00`
+      # underneath them.
+      def slot_contrast(index : Int32) : Float64?
+        return nil unless SLOT_ROLES[index]
+        return nil if index == 0
+        slot(index).contrast(@base00)
+      end
+
+      # Every slot whose ink would be invisible on this scheme's page.
+      # `theme_spec.cr` asserts it is empty for all three shipped
+      # schemes -- which is the check base16-gruvbox-light would have
+      # failed, and the reason it is not one of them.
+      def illegible_slots : Array(Int32)
+        (0...16).select { |i| (c = slot_contrast(i)) && c < LOW_CONTRAST }
       end
 
       # Shorthand at the two call sites that read a lot of hex at once.

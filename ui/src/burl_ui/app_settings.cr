@@ -82,8 +82,6 @@ module Burl
       # responding where it looks like it should.
       SETTINGS_ROW_FONT_SIZE = 0
       SETTINGS_ROW_AUTOSAVE  = 1
-      SETTINGS_ROW_SAVE_ON_CLOSE = 2
-      SETTINGS_ROW_WRAP_AT       = 3
       # #164's scheme picker, and the one row here that is *not*
       # appended -- which needs saying, because "append it, moving a row
       # costs re-recorded goldens" is the rule the two rows below it
@@ -92,18 +90,28 @@ module Burl
       # That rule does not apply: this row makes the form seven rows
       # tall whichever slot it takes, the popup under it moves either
       # way, and every settings golden is re-recorded either way. With
-      # the cost identical the geometry decides, and the geometry is the
-      # same constraint that pinned `wrap_at` to row 3. An open
-      # `GuiDropdownBox` is (items + 1) rows tall below its own row: at
-      # row 6 this one would reach y=314, and `ui.cr`'s minimum 500x300
-      # window has 280px of content above the footer, so the open list
-      # would paint over it. At row 4 it reaches 262, inside the same
-      # budget the wrap list's 260 already fits.
+      # the cost identical the geometry decides, and the geometry is one
+      # arithmetic constraint that also pinned `wrap_at` to row 3. An
+      # open `GuiDropdownBox` is (items + 1) rows tall below its own
+      # row, and `ui.cr`'s minimum 500x300 window leaves 280px of
+      # content above the footer.
       #
-      # Putting the two dropdowns next to each other is a bonus rather
-      # than the argument, but it is a real one: they are the only two
-      # rows in the panel that behave the same way.
-      SETTINGS_ROW_THEME         = 4
+      # **It moved from row 4 to row 2 in #166, and the reason is
+      # arithmetic rather than taste.** #164 put it at row 4 because
+      # three schemes open to y=262, comfortably inside that budget.
+      # #166 adds a fourth entry (`"custom"` -- see
+      # `Settings::THEME_OPTIONS` for why it is a real option and not
+      # the inert control this panel refuses to ship), and four entries
+      # at row 4 reach **286**: six pixels of open dropdown painted over
+      # the footer at the minimum window size. At row 2 the same list
+      # ends at 234, and `wrap_at` keeps row 3 and its 260. So the two
+      # dropdowns are still adjacent -- which #164 wanted and which is
+      # still a bonus rather than the argument -- and `save_on_close`,
+      # a checkbox that spills nothing, takes the slot that could not
+      # hold a four-item list.
+      SETTINGS_ROW_THEME         = 2
+      SETTINGS_ROW_WRAP_AT       = 3
+      SETTINGS_ROW_SAVE_ON_CLOSE = 4
       # D5's attachment row. Appended rather than slotted next to the
       # other spinner for two reasons: the four rows above already have
       # committed goldens and moving one of them would re-record five
@@ -217,14 +225,15 @@ module Burl
       # has nothing to invalidate and the memo misses by itself on the
       # next frame.
       #
-      # An unknown id cannot reach here (`THEME_OPTIONS` is what the
-      # index came from), so the `Theme.find?` fallback is the same
-      # belt-and-braces `App#initialize` uses rather than a live case.
+      # Resolving the id is `#settings_theme` (`app_theme_editor.cr`),
+      # which is the one place `"custom"` is turned back into sixteen
+      # colours -- three callers need that and a second copy of it would
+      # be a scheme that is live but not stored, or stored but not live.
       private def set_theme_index!(index : Int32) : Nil
         return if index == @settings.theme_index
         @settings.set_theme_index!(index)
         @settings.save
-        Palette.current = Theme.find?(@settings.theme) || Theme.default
+        Palette.current = settings_theme
       end
 
       private def set_wrap_at_index!(index : Int32) : Nil
@@ -331,8 +340,19 @@ module Burl
       # name, and swapping that for a fifth bespoke hit test would be
       # inventing a second dispatch path for the one row that already
       # had one.
+      # What is left of the panel's click-an-entry rows, plus the one
+      # #166 added.
+      #
+      # **"Edit theme..." is a menu row rather than an eighth form
+      # row**, and that is the whole of what the theme editor costs this
+      # panel: a row here is 22px of popup that grows downward from
+      # `settings_form_h` and overhangs nothing, while an eighth form
+      # row would push every dropdown 26px further down the budget the
+      # note beside `SETTINGS_ROW_THEME` is about. It is also the honest
+      # shape -- every form row *is* a value, and this one is a door.
       private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
+          RaylibWidgets::PopupMenu::Entry.new("Edit theme...", "theme-editor"),
           RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
         ]
       end
@@ -520,14 +540,16 @@ module Burl
         # (`Raygui.lock` at the top of this method is what keeps that
         # from being a second control taking the same click).
         draw_popup_entries(@settings_menu)
-        # THEME before WRAP AT, which is the reverse of the row order
+        # WRAP AT before THEME, which is the reverse of the row order
         # and is the point: raygui draws in call order, so an open list
-        # must be drawn *after* everything it overhangs. The wrap list
-        # (row 3) overhangs the theme row (row 4), so wrap goes last.
-        # Two open at once cannot happen -- `Raygui.lock` above means
-        # the frame's press only ever reaches the one already open.
-        draw_theme_dropdown
+        # must be drawn *after* everything it overhangs. The theme list
+        # (row 2) overhangs the wrap row (row 3), so theme goes last.
+        # This pair swapped in #166 when the two rows swapped; it is one
+        # fact stated twice and both statements move together. Two open
+        # at once cannot happen -- `Raygui.lock` above means the frame's
+        # press only ever reaches the one already open.
         draw_wrap_dropdown
+        draw_theme_dropdown
 
         Raygui.unlock if locked
       end

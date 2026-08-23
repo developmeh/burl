@@ -188,6 +188,12 @@ module Burl
               @theme_dropdown_open = false
             end
             close_file_browser! if @mode == Mode::FileBrowser
+            # `Mode::ThemeEditor` needs no cleanup arm either, and for
+            # the reason `Mode::Find` does not: everything it holds is
+            # reloaded on the way *in* (`#open_theme_editor!` reloads
+            # the hex field from the selected slot), the colours are
+            # already persisted and already live, and there is nothing
+            # in the panel that is only true while it is open. #166.
             # `Mode::Find` needs no cleanup branch of its own, and that
             # is a property of the mode rather than an omission: the
             # query is cleared on the way *in* (see `#open_find!` for
@@ -326,6 +332,29 @@ module Burl
             @theme_dropdown_open = !@theme_dropdown_open if @mode == Mode::Settings
             nil
           },
+
+          # --- #166's theme editor ---------------------------------------
+          #
+          # The door, from the settings panel's "Edit theme..." row and
+          # from a scripted step. Everything below it is a verb the
+          # panel's own controls also reach, which is the same "no back
+          # door" rule the settings rows follow one level down at their
+          # `set_*!` methods.
+          "theme-editor" => ->{ open_theme_editor! },
+          # Moving the selection around the swatch grid, in the grid's
+          # own geometry: left/right along a row of eight, up/down
+          # between the ramp (`base00`-`base07`) and the accents
+          # (`base08`-`base0F`). Wrapping at both ends, like every other
+          # stepping verb in this table -- `theme-next` above wraps
+          # through `Settings#set_theme_index!` for the same reason, and
+          # a keyboard that stops dead at slot 15 would make the last
+          # swatch reachable only by mouse.
+          "theme-slot-next" => ->{ select_theme_slot!((@theme_slot + 1) % 16) },
+          "theme-slot-prev" => ->{ select_theme_slot!((@theme_slot + 15) % 16) },
+          "theme-slot-up"   => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
+          "theme-slot-down" => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
+          "theme-slot-reset" => ->{ reset_theme_slot! },
+          "theme-reset-all"  => ->{ reset_theme! },
 
           # Find-as-you-type (this item) -- see `app_find.cr` for the
           # panel itself. Ctrl-K opens it; every other entry below is
@@ -660,6 +689,18 @@ module Burl
         # hunspell happens to return for a given word.
         MAX_SPELL_SUGGESTIONS.times do |i|
           actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
+        end
+
+        # #166's sixteen swatches, on the same pattern and bounded by
+        # the format itself rather than by a `MAX_*` somebody chose:
+        # base16 has sixteen slots, and the day it has seventeen it is a
+        # different format. A clicked swatch resolves its name here
+        # (`app_theme_editor.cr#update_theme_editor`), so a scripted
+        # `theme-slot:13` and a mouse press on the fourteenth swatch are
+        # the identical code path -- which is what lets a golden
+        # photograph a slot being selected at all.
+        16.times do |i|
+          actions[App.theme_slot_action(i)] = ->{ select_theme_slot!(i); nil }
         end
 
         actions
