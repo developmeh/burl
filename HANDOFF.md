@@ -1429,10 +1429,81 @@ drain rolls back. Reproduced against `b5af8d3`. The dry run inherits it
 exactly, which is the sharing working as intended rather than a second
 bug.
 
-Still open on #149: a UI surface for the dry run, marking the source
-consumed from the UI, an MCP tool, attachments (#60), and the git merge
-driver.
+## #149 is finished, and what "finished" means here
 
+All five pieces the ticket splits itself into are built, and so are the
+**three surfaces** its Decided section names — the CLI, `burl-ui` and
+MCP, sharing one engine. Three agents built the last of it in parallel
+worktrees off `b5af8d3`, against an API contract fixed up front so they
+could run at once: `Import.report`, `burl-backend`'s verbs, and
+`burl_merge_report`.
+
+**The dry run runs the drain.** `Import.report` does not re-derive the
+tiers and report its opinion of them — it runs the real `Pass#apply!` on
+a `VACUUM INTO` mirror of home and describes what happened. A second
+differ would have agreed on the day it was written and drifted from the
+first tier anybody edited, and a preview that disagrees with the drain
+it previews is worse than no preview, because a person acts on it. Three
+things were forced rather than chosen: the mirror (`read_source` writes
+— adopting theirs' objects is what lets `Merkle::Diff` run in one
+store), `VACUUM INTO` over `File.copy` (`wal_autocheckpoint=0` keeps
+committed pages in the WAL, so a byte copy mirrors a database missing
+the very work being previewed), and writing the `imports` row on the
+mirror (`merge_conflicts` has a foreign key to it, so skipping it
+crashed the dry run on exactly the drains it exists for).
+
+**Two defects found by finishing, both fixed here.**
+
+*A refusal was a write.* `read_source` adopted every object out of the
+source before `prepare` asked whether the source was ours. A `.burl`
+that is a published copy of **somebody else's** database clears the
+cheap `is_copy` gate, so its notes landed in this store and were only
+then refused for having no common root — measured, 4 objects to 7 with
+the stranger's text among them. Nothing rooted them, so `gc!` would free
+them, but collectable is not gone: until somebody compacted, another
+database's text sat in the file and travelled with the next published
+copy. The lineage check moved ahead of the adoption; 4 to 4 now. The
+existing spec asserted only the refusal and passed throughout, which is
+why it now counts objects and matches on the text — a delta says
+something was written, the text says whose.
+
+That one matters beyond hygiene: `burl_merge_report` hands this path a
+client-chosen file, and ADR-0015 omits `burl_attachment_read` precisely
+so burl's tools cannot compose into an arbitrary-file read. This refusal
+is what keeps that tool from being an arbitrary-`.burl` read.
+
+*#192, extension.* `Merkle::Diff.differing_fields` gained `"extension"`
+with `burl-note-v3` and `SCALAR_FIELDS` never followed, though the
+comment above it says they must track each other. One loud failure (a
+drain crashing over one note's syntax highlighting) and one silent
+(theirs' value dropped when both sides changed the note, with nothing
+recording that a decision was skipped). Both branches added; the silent
+one's regression test asserts a conflict is *queued*, because "no
+conflict" is what the bug looked like.
+
+**The fork-pin lifecycle, which ADR-0026 asked and left open.** Nothing
+ever retired a `fork:<copy_id>` pin — every drain *advances* it, which
+is what lets a copy be drained again — so ten copies over a year is ten
+pinned trees the store can never free, with `garbage_bytes` reporting
+none of it because reachable is the definition of not-garbage.
+`forget_copy!` / `published_copies`, surfaced as `burl-backend copies`
+and `forget`. A verb and not a retention policy: pruning pins by age
+would silently destroy the ability to drain a copy that still exists,
+and only the person knows whether the stick is still in the drawer. The
+amendment in ADR-0026 carries the argument.
+
+**Piece 4 was already done** and is now verified rather than assumed: a
+`0444` source drains, home takes the content and the authoritative
+consumed record, no `-wal`/`-shm` sidecars are stranded beside the copy,
+and it reopens writable afterwards.
+
+**610 backend examples**, `nix flake check` exit 0.
+
+Deliberately *not* in this: attachments, which are #60's and which the
+ticket's own correction narrows to exactly that; and a git merge driver,
+which was floated in a comment but is a fourth surface the Decided
+section never asked for. Both stay open as themselves rather than as
+unfinished business here.
 ---
 
 # Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
