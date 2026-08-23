@@ -1,6 +1,8 @@
 require "json"
 require "../notes"
 require "../attachments"
+require "../tasks"
+require "../blocks"
 require "../database"
 
 module Burl
@@ -154,6 +156,11 @@ module Burl
         # hand this class a connection to a *different* file than the one
         # its notes come from.
         @attachments = Attachments.new(@db.db)
+        # The same argument, and one more on top of it: a task is
+        # addressed by a `notes.id`, which only means anything against
+        # the database `@notes` reads. A `Tasks` handed a different
+        # connection would answer with ids that address nothing here.
+        @tasks = Tasks.new(@db.db)
       end
 
       # Tools that change the database, and therefore the ones after which
@@ -188,6 +195,11 @@ module Burl
         "burl_note_rename", "burl_note_move", "burl_note_set_format",
         "burl_note_delete", "burl_note_restore",
         "burl_attachment_add", "burl_attachment_delete",
+        # Completing a task is a body write and nothing else — it goes
+        # through `Notes#set_body`, the same call `burl_note_set_body`
+        # makes — so it owes the file the same save every other body
+        # write does.
+        "burl_task_complete",
       }
 
       def call(name : String, arguments : JSON::Any) : String
@@ -212,6 +224,8 @@ module Burl
           when "burl_attachment_list"   then attachment_list(arguments)
           when "burl_attachment_add"    then attachment_add(arguments)
           when "burl_attachment_delete" then attachment_delete(arguments)
+          when "burl_task_list"         then task_list(arguments)
+          when "burl_task_complete"     then task_complete(arguments)
           when "burl_database_create"   then database_create(arguments)
           else                               raise UnknownTool.new("Unknown tool: #{name}")
           end
@@ -712,6 +726,180 @@ module Burl
         end
       end
 
+      # --- tasks ---
+      #
+      # Two tools over one idea (ticket #181): an assistant holding this
+      # database can be *asked* what it is meant to be doing, instead of
+      # fetching todotxt notes and parsing them itself, badly, every
+      # time. `Burl::Tasks` (#179) is the reader and `Todotxt` (#175) is
+      # the writer; neither is reimplemented here, and the whole of this
+      # section is argument shapes and JSON around them.
+      #
+      # ## A task is `{note_id, line}`, and `line` is a line of the body
+      #
+      # Every listed task carries that pair because a task nothing can
+      # address is a task nothing can act on — `burl_task_complete` takes
+      # exactly what `burl_task_list` reports, and that is the entire
+      # contract between them.
+      #
+      # `line` is an index into `Blocks.split(body)`: every line of the
+      # note, blank ones counted. It is emphatically *not* a position in
+      # the list of tasks, because `Todotxt.parse` drops blank lines and
+      # the two numbers drift apart the moment a body has one. Nothing
+      # here computes that index — `Tasks` does, which is the reason it
+      # exists, and the reason neither of these methods calls
+      # `Todotxt.parse` at all.
+      #
+      # ## `note_id` is a local rowid
+      #
+      # The same `id` every other tool in this table addresses notes by
+      # (`write_note` emits `stable_id` beside it for the one caller that
+      # needs identity that travels). That is right here and would be
+      # wrong in anything synced: a task address is only meaningful
+      # against the database it was read from, and it is never written
+      # into a note, an object or a payload that leaves this process.
+
+      # Tasks, addressed, filtered.
+      #
+      # The filters go through to `Tasks`, which is where their semantics
+      # are documented and argued for: `project` and `context` are the
+      # tag *without* its sigil, matching is exact including case, and
+      # `done: false` selects open tasks rather than meaning "no filter".
+      # `due_before` is the one argument that is reshaped on the way in —
+      # a `YYYY-MM-DD` string over the wire, because JSON has no date and
+      # the model is going to write one anyway, turned into a `Time` by
+      # `Todotxt.parse_date` so that this file does not become a second
+      # place with an opinion about whether a date token is a date.
+      private def task_list(args : JSON::Any) : String
+        project = arg_s?(args, "project")
+        context = arg_s?(args, "context")
+        done = arg_b?(args, "done")
+        due_before = arg_date?(args, "due_before")
+
+        tasks =
+          if note_id = arg_i64?(args, "note_id")
+            # `Tasks#of` would answer this in one round trip, and it is
+            # deliberately not used: it returns an empty array both for a
+            # note that has no tasks and for a note that is not a task
+            # list at all. That is the right answer for a renderer and
+            # the wrong one for a model, which would read "no tasks" and
+            # believe it. `#todotxt_note` collapses neither case — it
+            # raises with the format the note actually has — and the
+            # `of_body` below is the same parse `#of` would have done.
+            note = todotxt_note(note_id)
+            Tasks.of_body(note.id, note.title, note.body,
+              project: project, context: context, done: done, due_before: due_before)
+          else
+            @tasks.all(project: project, context: context, done: done, due_before: due_before)
+          end
+
+        JSON.build do |json|
+          json.object do
+            json.field "count", tasks.size
+            json.field "tasks" do
+              json.array { tasks.each { |task| write_task(json, task) } }
+            end
+          end
+        end
+      end
+
+      # One task ticked — or un-ticked — and nothing else about the note
+      # touched.
+      #
+      # ## It is a `burl_note_set_body` with a smaller argument
+      #
+      # Literally: `Notes#set_body`, the same call `#note_set_body`
+      # makes, so a task an assistant completed and a task somebody
+      # ticked in the app are indistinguishable afterwards — same link
+      # resync, same block rows, same content hash, same lean tail. A
+      # second write path that only understood tasks would be a second
+      # set of those obligations to keep in step, and the first one to
+      # fall out of step would fail silently.
+      #
+      # The body it writes is the body it read with **one element of
+      # `Blocks.split` replaced**. Not a body rebuilt out of parsed
+      # tasks: that drops every blank line in the note, which is a
+      # reformat of somebody's file as the side effect of ticking a box.
+      #
+      # ## Why the note is read once
+      #
+      # `#todotxt_note` fetches the note and everything below works from
+      # that one string: the line index is computed from it and the write
+      # is that same string with one line changed. Asking for the body a
+      # second time — which is what going through `Tasks#of` for the
+      # index would do — would be indexing into one read and writing over
+      # another, and burl is explicitly meant to be running on this file
+      # at the same time.
+      #
+      # ## Completing twice is not completing twice
+      #
+      # A task already in the state being asked for is left exactly as it
+      # is and reported with `changed: false`, rather than restamped with
+      # today's date. The date on a completed task says when it was
+      # completed, and a retry — which a model does — must not rewrite
+      # history to say it happened now.
+      #
+      # ## `done: false` clears the date with the marker
+      #
+      # Not a courtesy. `TodoLine#to_line` will not write a
+      # `completion_date` onto a line whose `done` is false, because the
+      # format's first date on an open line *is* the creation date: the
+      # value would read back as one, silently, and the task would claim
+      # to have been created on the day it was un-completed.
+      private def task_complete(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+        # Defaulted here rather than in the schema so that a client that
+        # omits it and a client that spells it `null` mean the same
+        # thing, which is what `#arg_b?` guarantees for every other
+        # optional argument in this table.
+        done = arg_b?(args, "done")
+        done = true if done.nil?
+
+        note = todotxt_note(note_id)
+        lines = Blocks.split(note.body)
+        task = Tasks.of_body(note.id, note.title, note.body).find { |found| found.line == line }
+        unless task
+          raise ToolFailure.new(
+            "No task on line #{line} of note #{note_id}. Lines are numbered from 0 and blank " \
+            "ones are counted, so a blank line has no task on it; the note has #{lines.size} " \
+            "lines. burl_task_list reports the line of every task it finds.")
+        end
+
+        before = lines[line]
+        todo = task.todo
+        changed = todo.done != done
+        if changed
+          todo =
+            if done
+              # Today, in the local calendar day. todo.txt dates are days
+              # rather than instants, and a task completed at eleven at
+              # night is completed today — which UTC would call tomorrow
+              # for a good part of the world.
+              todo.copy_with(done: true, completion_date: Time.local.to_s("%Y-%m-%d"))
+            else
+              todo.copy_with(done: false, completion_date: nil)
+            end
+          lines[line] = todo.to_line
+          @notes.set_body(note_id, Blocks.join(lines))
+        end
+
+        JSON.build do |json|
+          json.object do
+            json.field "changed", changed
+            # The line as it was, so a caller that wants to put it back
+            # has the bytes rather than a reconstruction of them.
+            json.field "before", before
+            json.field("task") do
+              write_task(json, Tasks::Task.new(
+                note_id: task.note_id, note_title: task.note_title,
+                line: task.line, todo: todo))
+            end
+          end
+        end
+      end
+
       # --- databases ---
 
       # Creating a `.burl` that this server will never open.
@@ -875,6 +1063,56 @@ module Burl
         @notes.find(id) || raise ToolFailure.new("No note with id #{id}")
       end
 
+      # `#fetch`, plus the one thing a task address needs that a note id
+      # cannot carry: that the note is a task list.
+      #
+      # Loud rather than empty. A markdown note has no tasks in the sense
+      # that matters — parsing prose as todo.txt would answer with a task
+      # per sentence — and the two ways to say so are an empty list and
+      # an error. An empty list reads as "you are done", which is a
+      # dangerous thing to tell somebody about a note that is full of
+      # work; the format is named in the message so the caller can see
+      # what it actually addressed.
+      private def todotxt_note(id : Int64) : Note
+        note = fetch(id)
+        return note if note.format == Tasks::FORMAT
+        raise ToolFailure.new(
+          "Note #{id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so it " \
+          "holds no tasks. Only #{Tasks::FORMAT} notes do — burl_note_set_format can change it.")
+      end
+
+      # One task, address first.
+      #
+      # The fields of the task itself are `Todotxt::TodoLine`'s, flattened
+      # rather than nested under a `todo` key: an assistant reading this
+      # wants `done` and `due` beside the id and the line, and a wrapper
+      # object would be structure with no information in it.
+      #
+      # `raw` is the exact line in the body, and it is worth its bytes —
+      # `TodoLine#to_line` round-trips byte-identically, so a caller can
+      # confirm it is looking at the line it thinks it is before writing
+      # over it, and can see the `key:value` tokens burl does not model.
+      private def write_task(json : JSON::Builder, task : Tasks::Task) : Nil
+        todo = task.todo
+        json.object do
+          json.field "note_id", task.note_id
+          json.field "note_title", task.note_title
+          json.field "line", task.line
+          json.field "raw", todo.to_line
+          json.field "text", todo.text
+          json.field "done", todo.done
+          json.field "priority", todo.priority.try(&.to_s)
+          json.field "completion_date", todo.completion_date
+          json.field "creation_date", todo.creation_date
+          json.field "due", todo.due
+          # Without their sigils, which is how `Tasks`' filters take them
+          # back: a value read out of here round-trips through
+          # `burl_task_list`'s `project`/`context` unchanged.
+          json.field "projects", todo.projects
+          json.field "contexts", todo.contexts
+        end
+      end
+
       private def check_format(format : String) : Nil
         return if FORMATS.includes?(format)
         raise ToolFailure.new("format must be one of #{FORMATS.join(", ")}, got #{format.inspect}")
@@ -1010,6 +1248,34 @@ module Burl
 
       private def arg_i32?(args : JSON::Any, key : String) : Int32?
         arg_i64?(args, key).try(&.to_i32)
+      end
+
+      # `false` is a value here, not an absence, and that is the whole
+      # reason this is written with an explicit nil check instead of the
+      # `|| raise` every reader above uses. `burl_task_list`'s
+      # `done: false` means "the open ones"; an `as_bool? || raise` would
+      # reject it as a missing argument, and an `as_bool? || default`
+      # would silently answer the opposite question.
+      private def arg_b?(args : JSON::Any, key : String) : Bool?
+        value = args[key]?
+        return nil if value.nil? || value.raw.nil?
+        parsed = value.as_bool?
+        raise ToolFailure.new("#{key} must be true or false") if parsed.nil?
+        parsed
+      end
+
+      # A `YYYY-MM-DD` argument as a `Time`. JSON has no date type, and
+      # `Todotxt.parse_date` is the codebase's single opinion on whether
+      # a date token is a date — including the calendar check that makes
+      # `2026-13-45` a well-formed token and not a day. Rejected here
+      # rather than passed through as nil, because a filter argument that
+      # silently stopped filtering would answer a different question than
+      # the one asked.
+      private def arg_date?(args : JSON::Any, key : String) : Time?
+        value = arg_s?(args, key)
+        return nil unless value
+        Todotxt.parse_date(value) ||
+          raise ToolFailure.new("#{key} must be a YYYY-MM-DD date, got #{value.inspect}")
       end
 
       # The table itself. A constant rather than a method because it is
@@ -1263,6 +1529,55 @@ module Burl
                "filename":{"type":"string","description":"Filename exactly as burl_attachment_list reports it"},
                "kind":{"type":"string","enum":["sqlar","chunked","shortcut"],"description":"Only needed when one note has two attachments with the same filename"}},
              "required":["note_id","filename"]}
+            JSON
+        ),
+        # The task pair. Neither schema has a `format` property and
+        # neither should grow one: a task's format is not a choice, it is
+        # the single value `Tasks::FORMAT` names, and it is interpolated
+        # into the prose below rather than typed out so that a format
+        # renamed under this file cannot leave a description lying about
+        # which notes hold tasks.
+        Definition.new(
+          name: "burl_task_list",
+          title: "List tasks",
+          description: "List todo.txt tasks, each with the note id and line index that address " \
+                       "it — burl_task_complete takes exactly that pair. Only notes whose " \
+                       "format is #{Tasks::FORMAT} hold tasks. Filters combine, and matching " \
+                       "is exact including case: project and context name the tag without its " \
+                       "+ or @ sigil, and done true keeps completed tasks while done false " \
+                       "keeps open ones. line counts every line of the note, blank ones " \
+                       "included, so it is not a position in this list.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
+               "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +"},
+               "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @"},
+               "done":{"type":"boolean","description":"true keeps completed tasks, false keeps open ones; omit for both"},
+               "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date"}},
+             "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_complete",
+          title: "Complete a task",
+          description: "Mark one todo.txt task done, stamping today's date — the line gains a " \
+                       "leading \"x \" and a completion date, and nothing else in the note " \
+                       "changes. This is the same edit as ticking the task in burl, so the " \
+                       "result is indistinguishable from one. Address the task with the " \
+                       "note_id and line burl_task_list reports; line is an index into the " \
+                       "note's own lines, counting blank ones, not a position in that list. " \
+                       "Pass done false to reopen a completed task, which clears its " \
+                       "completion date with it. Calling this twice is harmless: a task " \
+                       "already in the state asked for is left alone, keeping the date it " \
+                       "was completed on, and comes back with changed false.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
+               "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"}},
+             "required":["note_id","line"]}
             JSON
         ),
         # Last in the table, and the only entry that names a file other
