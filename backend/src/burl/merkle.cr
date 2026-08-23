@@ -1001,8 +1001,63 @@ module Burl
       )
       SQL
 
-    # Bytes the collector would hand back — the serialisations of every
-    # object no root reaches.
+    # Storage a single `object_edges` row occupies, table and index
+    # together: two 64-character hex hashes and a small integer, in a
+    # fixed-width record plus its `(parent_hash, seq)` autoindex entry.
+    #
+    # A constant rather than a measurement because the row genuinely is
+    # fixed width -- there is no body in it, and a hash is 64 bytes
+    # whatever it hashes. Two unrelated `.burl` files agree to within a
+    # byte: 146.4 and 145.4 bytes of table, 88.9 and 88.5 of index.
+    # Rounded *down* from that ~235 on purpose; see `#garbage_bytes`.
+    EDGE_ROW_BYTES = 230_i64
+
+    # Storage an `objects` row occupies beyond the body that `size`
+    # already counts: the 64-character hash in the row, again in the
+    # primary-key autoindex, and again in `objects_size_idx`.
+    #
+    # Less stable than `EDGE_ROW_BYTES` above, because how well bodies
+    # pack into pages depends on how big they are -- the same two files
+    # measure 220.9 and 270.5. Rounded down to under the smaller.
+    OBJECT_ROW_OVERHEAD = 210_i64
+
+    # Bytes the collector would hand back: the serialisations of every
+    # object no root reaches, **plus the rows that go with them**.
+    #
+    # ## Why the rows are not a rounding error
+    #
+    # `#gc!` deletes from `objects` and `object_edges` follows by
+    # `ON DELETE CASCADE`, so counting body bytes alone measures a
+    # fraction of what a collection frees. Since the v2 serialisation
+    # (ADR-0016 part 3, ticket #40) it is not a large fraction: a note
+    # object stopped carrying its body and started carrying its blocks'
+    # hashes, so a note with N blocks writes N edge rows *per version*.
+    # On this repo's own notes that is 134 edges per note object, and
+    # `object_edges` plus its index is the biggest thing in the file --
+    # larger than `objects` itself.
+    #
+    # What that costs is the gate rather than the number.
+    # `Database#needs_compaction?` requires the reclaimable share to
+    # clear `COMPACT_MIN_RATIO`, and on a 7.4 MB `burl.burl` the
+    # body-only phrasing reported 1.17 MB -- 15.8%, under the threshold
+    # -- where `gc!` plus `VACUUM` actually returned 5.38 MB, or 71% of
+    # the file. Under-reporting by 4.6x meant the gate never fired and
+    # the store grew without bound: exactly the silent failure
+    # `#needs_compaction?`'s own docstring warns about for the freelist,
+    # in the one term that docstring did not cover (ticket #194).
+    #
+    # ## Why constants rather than a real measurement
+    #
+    # The honest number lives in `dbstat`, which walks every page in the
+    # database -- affordable never, let alone on every autosave tick.
+    # These two multiply a *count* instead, which the same query already
+    # computes, and both are rounded down so the estimate under-promises.
+    # That direction is deliberate: a gate that fires slightly late costs
+    # nothing, where one that fires early spends a whole-database
+    # rewrite. Against the 5.38 MB the `VACUUM` above actually returned,
+    # this phrasing predicts 5.10 MB.
+    #
+    # ## Why the subtraction, still
     #
     # **Everything minus what is reachable**, rather than the anti-join
     # the question is literally asking. That phrasing is not style: an
@@ -1014,13 +1069,27 @@ module Burl
     # same subtraction over `LENGTH(body)`) and 3.9 ms (this one, over the
     # `size` column and its index). `Database#needs_compaction?` asks this
     # on every autosave tick, which is what makes the difference matter.
+    #
+    # The two counts below join that same `reachable` set and keep the
+    # shape; on `burl.burl` they take the query from 7 ms to 16 ms, which
+    # is still once-per-autosave work and not per-frame work.
     def garbage_bytes : Int64
-      @db.scalar(<<-SQL).as(Int64)
-        #{REACHABLE_CTE}
-        SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
-             - (SELECT COALESCE(SUM(o.size), 0)
-                FROM reachable r JOIN objects o ON o.hash = r.hash)
-        SQL
+      body_bytes, object_rows, edge_rows =
+        @db.query_one(<<-SQL, as: {Int64, Int64, Int64})
+          #{REACHABLE_CTE}
+          SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
+               - (SELECT COALESCE(SUM(o.size), 0)
+                  FROM reachable r JOIN objects o ON o.hash = r.hash),
+                 (SELECT COUNT(*) FROM objects)
+               - (SELECT COUNT(*)
+                  FROM reachable r JOIN objects o ON o.hash = r.hash),
+                 (SELECT COUNT(*) FROM object_edges)
+               - (SELECT COUNT(*) FROM object_edges e
+                  JOIN reachable r ON e.parent_hash = r.hash)
+          SQL
+      body_bytes +
+        object_rows * OBJECT_ROW_OVERHEAD +
+        edge_rows * EDGE_ROW_BYTES
     end
 
     # Same subtraction, same reason.

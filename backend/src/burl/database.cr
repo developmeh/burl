@@ -511,6 +511,12 @@ module Burl
     # These are not on the freelist -- they are live rows -- so
     # `#reclaimable_bytes` above cannot see them, and `#compact!` gives
     # them back only because it collects them first.
+    #
+    # "Rows", not "bodies", and the distinction is what ticket #194 was:
+    # the `object_edges` that cascade away with those objects outweigh
+    # their bodies on a block-heavy file, and while this counted only
+    # bodies the gate below under-reported by 4.6x and never fired. See
+    # `Merkle#garbage_bytes`.
     def garbage_bytes : Int64
       @merkle.garbage_bytes
     end
