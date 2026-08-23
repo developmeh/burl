@@ -285,7 +285,7 @@ module Burl
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
     # must track `Merkle::Diff.differing_fields`'.
-    SCALAR_FIELDS = %w[parent sort_key title format icon rich_spans]
+    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans]
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -1353,6 +1353,7 @@ module Burl
         when "sort_key"   then note.sort_key
         when "title"      then note.title
         when "format"     then note.format
+        when "extension"  then note.extension
         when "icon"       then note.icon
         when "rich_spans" then note.rich_spans
         else                   raise Error.new("unknown scalar field #{field.inspect}")

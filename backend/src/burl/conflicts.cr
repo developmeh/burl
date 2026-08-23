@@ -233,6 +233,7 @@ module Burl
       when "sort_key"   then note.sort_key
       when "title"      then note.title
       when "format"     then note.format
+      when "extension"  then note.extension
       when "icon"       then note.icon
       when "rich_spans" then note.rich_spans
       else                   raise Error.new("unknown scalar field #{field.inspect}")
@@ -261,9 +262,10 @@ module Burl
 
       fields.each do |field|
         case field
-        when "title"  then notes.rename(note_id, theirs.title)
-        when "format" then notes.set_format(note_id, theirs.format)
-        when "icon"   then notes.set_icon(note_id, theirs.icon)
+        when "title"     then notes.rename(note_id, theirs.title)
+        when "format"    then notes.set_format(note_id, theirs.format)
+        when "extension" then notes.set_extension(note_id, theirs.extension)
+        when "icon"      then notes.set_icon(note_id, theirs.icon)
         end
       end
 

@@ -290,6 +290,54 @@ describe Burl::Import do
         expect_coherent(home)
       end
     end
+    # #192. `Merkle::Diff.differing_fields` gained `"extension"` with
+    # `burl-note-v3` (#169) and `SCALAR_FIELDS` did not follow, though the
+    # comment above that constant says the two vocabularies must track
+    # each other. Two bugs came out of the gap, and they fail in opposite
+    # directions — which is why there are two examples.
+    #
+    # Loud: only theirs changed, so the tree pass takes `#take_theirs`,
+    # which walks `change.fields` and asks `field_of` for each. With no
+    # `"extension"` branch that raised, the transaction rolled back, and
+    # the *whole drain* failed over one note's syntax highlighting.
+    it "drains a note whose extension changed only on the copy" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          notes.set_extension(notes.all.find { |n| n.title == "Alpha" }.not_nil!.id, "cr")
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        Burl::Notes.new(home.db).all.find { |n| n.title == "Alpha" }
+          .not_nil!.extension.should eq("cr")
+        expect_coherent(home)
+      end
+    end
+
+    # Silent, and the worse of the two: both sides changed the note, so
+    # planning goes through `#plan_both_modified`, which iterates
+    # `SCALAR_FIELDS` rather than the diff's own field list. An extension
+    # missing from that constant was therefore neither merged nor queued
+    # — theirs' value was dropped on the floor with nothing recording
+    # that a decision had been skipped.
+    it "queues an extension both sides changed differently" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          notes.set_extension(notes.all.find { |n| n.title == "Alpha" }.not_nil!.id, "cr")
+        end
+        home_notes = Burl::Notes.new(home.db)
+        home_notes.set_extension(note_titled(home, "Alpha").id, "py")
+        home.save
+
+        home.import_from!(copy_path).conflict_count.should eq(1)
+        # Mine stands, theirs is parked — the scalar rule, not a
+        # last-writer-wins.
+        home_notes.all.find { |n| n.title == "Alpha" }.not_nil!.extension.should eq("py")
+        row = home.pending_conflicts.first
+        row.scalar?.should be_true
+        row.theirs_text.should contain("extension: cr")
+        expect_coherent(home)
+      end
+    end
+
 
     # Two assertions, and the second is the one with teeth: the refusal
     # has to happen *before* anything is written.
