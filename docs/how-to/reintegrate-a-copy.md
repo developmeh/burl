@@ -126,16 +126,40 @@ Named here rather than left to be discovered:
   with formatting on either side queues instead. Resolving such a block
   as *theirs* takes theirs' text; if you want theirs' formatting too,
   take the side you want in the editor.
-- **There is no dry run.** You cannot preview a drain before it lands.
-  What you *can* do is undo one: an import is revertible, because the
-  apply retains a history root before touching a row.
+- **There is no dry run in the app.** The menu drains or it does not;
+  nothing here previews one first. `burl-backend report` does preview one
+  (see below), so the capability exists — it just has no button. What you
+  *can* do in either place is undo a drain: an import is revertible,
+  because the apply retains a history root before touching a row.
 - **No git merge driver.** The `.burl`-to-`.burl` path is what exists.
 
 ## Driving it without the UI
 
 The whole flow is scriptable, which is how the screenshots above are
-produced — see `Burl::Database#import_from!`, `#pending_conflicts` and
-`#resolve_conflict!`. There is a playground in the repo root:
+produced. `burl-backend` is the headless end of it — four verbs over the
+same engine the menu drives, with no display and nothing to click:
 
-    crystal run play.cr -- fork     # publish a copy and diverge both sides
-    crystal run play.cr -- merge    # drain it back and report the queue
+    burl-backend report notes.burl travel.burl  # what a drain would do, writing nothing
+    burl-backend merge notes.burl travel.burl   # do it
+    burl-backend conflicts notes.burl           # the queue, all three sides of each row
+    burl-backend resolve notes.burl 17 theirs   # retire one row
+
+**The exit code is the interface**, not the output: `0` when nothing is
+waiting, `1` when a precondition refused (nothing was written, and the
+reason is on stderr), and `2` when the command succeeded *and* conflicts
+are waiting for a person. That third one is the whole reason there are
+three — a drain that queued conflicts has not failed, and a script still
+has to be able to tell it apart from one that did not:
+
+    burl-backend report notes.burl travel.burl
+    case $? in
+      0) burl-backend merge notes.burl travel.burl ;;
+      2) echo "somebody has to look at this one" ;;
+      *) exit 1 ;;
+    esac
+
+stdout carries the answer and nothing else — refusals and usage go to
+stderr — so `burl-backend conflicts notes.burl | grep theirs` works.
+
+Underneath, the library verbs are `Burl::Database#import_report`,
+`#import_from!`, `#pending_conflicts` and `#resolve_conflict!`.
