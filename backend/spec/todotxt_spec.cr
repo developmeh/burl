@@ -318,13 +318,17 @@ describe Burl::Todotxt do
       line.to_line.should eq("x 2026-08-22")
     end
 
-    it "completes a task the way #176 will: set the marker and the date" do
+    it "puts a completed line's priority wherever the record says" do
+      # Both spellings are writable, which is the whole point of
+      # `Layout#priority_after_dates` -- #176's `#toggled` picks between
+      # them (see the `describe` below) and this is the writer underneath
+      # it, asked for each in turn.
       open = Burl::Todotxt.parse_line("(A) 2026-08-01 Call Mom +Family")
-      done = open.copy_with(done: true, completion_date: "2026-08-23")
-      # Completion date first, creation date second -- the format's own
-      # order, and the priority stays in the leading slot the open line
-      # had it in rather than moving because the line changed state.
-      done.to_line.should eq("x (A) 2026-08-23 2026-08-01 Call Mom +Family")
+      open.copy_with(done: true, completion_date: "2026-08-23").to_line
+        .should eq("x (A) 2026-08-23 2026-08-01 Call Mom +Family")
+      open.copy_with(done: true, completion_date: "2026-08-23",
+        layout: open.layout.copy_with(priority_after_dates: true)).to_line
+        .should eq("x 2026-08-23 2026-08-01 (A) Call Mom +Family")
     end
 
     it "refuses to write a completion date onto a line that is not done" do
@@ -419,5 +423,99 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # preserving input is not the same obligation as emitting output.
     original = "x (A) 2026-08-23 Call Mom"
     Burl::Todotxt.parse_line(original).to_line.should eq(original)
+  end
+
+  # --- the same failure, pointed the other way (#176) -----------------
+  #
+  # `#reopened` had the mirror of the bug above, and it survived for the
+  # mirror of the reason. Read the examples as a pair with the ones over
+  # this comment: both are a transition emitting a line burl can read
+  # back and nobody else can use, and both are invisible to a
+  # `to_line == original` check.
+
+  it "keeps a priority when reopening a line that also has a creation date" do
+    # The bug this pins. `priority_after_dates` was cleared only when
+    # there was no creation date left, on the reasoning that a priority
+    # with a date to follow could stay where it was. There is no such
+    # slot on an open line: the writer emitted
+    # `2026-08-01 (B) Deep clean`, and `.parse_line` reads that back as a
+    # task with **no priority** whose text begins "(B)".
+    reopened = Burl::Todotxt.parse_line("x 2026-08-22 2026-08-01 (B) Deep clean @home").reopened
+    reopened.to_line.should eq("(B) 2026-08-01 Deep clean @home")
+
+    # The assertion that actually catches it. `#to_line` of the reparsed
+    # record equalled the string either way -- because the record
+    # genuinely *had* become a task called "(B) Deep clean" -- so only a
+    # question about the field can tell the two apart.
+    back = Burl::Todotxt.parse_line(reopened.to_line)
+    back.priority.should eq('B')
+    back.text.should eq("Deep clean @home")
+    back.creation_date.should eq("2026-08-01")
+  end
+
+  it "returns every open line in the corpus byte-identically" do
+    # The property #176's checkbox leans on, and the one that says
+    # clearing the flag unconditionally gives nothing up: ticking a box
+    # and un-ticking it leaves the line exactly as it was, whitespace,
+    # priority position and unknown key/value pairs included.
+    open = TODOTXT_CORPUS.reject { |line| Burl::Todotxt.parse_line(line).done }
+    open.size.should be > 20
+    open.each do |line|
+      done = Burl::Todotxt.parse_line(line).completed("2026-08-23")
+      Burl::Todotxt.parse_line(done.to_line).reopened.to_line.should eq(line)
+    end
+  end
+
+  it "keeps every field of every done line in the corpus across a reopen" do
+    # The trip from the other end. A *field* property rather than a byte
+    # one, because the completion date is deliberately forgotten -- and
+    # because asserting bytes here is what would have hidden the
+    # priority loss above.
+    done = TODOTXT_CORPUS.select { |line| Burl::Todotxt.parse_line(line).done }
+    done.size.should be > 5
+    done.each do |line|
+      was = Burl::Todotxt.parse_line(line)
+      back = Burl::Todotxt.parse_line(was.reopened.to_line)
+      back.done.should be_false
+      back.priority.should eq(was.priority)
+      back.creation_date.should eq(was.creation_date)
+      back.text.should eq(was.text)
+    end
+  end
+
+  it "writes lines that read back as the records that wrote them" do
+    # `#to_line` promises a round trip for a *parsed* line; a transitioned
+    # one is constructed, so the promise is re-checked rather than
+    # inherited, over the whole corpus and in both directions.
+    TODOTXT_CORPUS.each do |line|
+      parsed = Burl::Todotxt.parse_line(line)
+      {parsed.completed("2026-08-23").to_line, parsed.reopened.to_line}.each do |written|
+        Burl::Todotxt.parse_line(written).to_line.should eq(written)
+      end
+    end
+  end
+
+  it "keeps a removed token's whitespace on the record, but a file cannot" do
+    # Recorded rather than left to be discovered, because the two halves
+    # disagree and `App#toggle_todo!` takes the second path.
+    #
+    # `Layout` stores each gap against the token it *followed*, and
+    # `#reopened` clears fields rather than layout, so the record still
+    # knows the marker was followed by a tab and re-completing the same
+    # record puts it back.
+    line = Burl::Todotxt.parse_line("x\t2026-08-10\tTabs between the fields")
+    reopened = line.reopened
+    reopened.to_line.should eq("Tabs between the fields")
+    reopened.completed("2026-08-23").to_line
+      .should eq("x\t2026-08-23\tTabs between the fields")
+
+    # Through a *file* it cannot: the intermediate line has neither
+    # token, so there is nothing for those gaps to follow. `#toggle_todo!`
+    # re-parses the buffer each time, so a task ticked, un-ticked and
+    # ticked again comes back canonically spelled -- which is the right
+    # trade, since the promise that matters is about a line burl did not
+    # change, and that one is untouched.
+    Burl::Todotxt.parse_line(reopened.to_line).completed("2026-08-23").to_line
+      .should eq("x 2026-08-23 Tabs between the fields")
   end
 end

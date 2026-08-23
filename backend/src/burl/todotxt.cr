@@ -203,16 +203,41 @@ module Burl
       # the line's *creation* date -- a silent corruption rather than a
       # formatting difference.
       #
-      # `priority_after_dates` goes back to false when there is no
-      # creation date left for the priority to follow, so a complete /
-      # reopen pair returns the line it started from rather than a
-      # differently-spelled equivalent.
+      # `priority_after_dates` goes back to false **always**, and that is
+      # a correctness requirement rather than a spelling preference:
+      # **an open line has no after-the-dates slot at all.**
+      #
+      # This condition was `creation_date ? layout : …` — keep the flag
+      # when a date is left for the priority to follow — and that reads
+      # as the careful answer while being the one that loses data.
+      # Reopening `x 2026-08-22 2026-08-01 (B) Deep clean` with it writes
+      # `2026-08-01 (B) Deep clean`, and `.parse_line` reads that back as
+      # a task with **no priority** whose text begins "(B)": the format's
+      # only slot for a priority is in front, `#parse_line` looks for one
+      # after the dates on a *done* line only, and the `(B)` is demoted
+      # from a field to four characters of sentence. Silent, and the same
+      # class of loss as the malformed completion this pair was written
+      # to prevent, pointed the other way.
+      #
+      # It is invisible to a round-trip check, which is why it survived
+      # one: `#to_line` of the reparsed record equals the string it was
+      # given, because the record genuinely *is* now a task called
+      # "(B) Deep clean". Only an assertion about `priority` sees it, and
+      # `#reopened`'s specs have one.
+      #
+      # Nothing is given up by clearing it unconditionally. The reason it
+      # was made conditional — "so a complete / reopen pair returns the
+      # line it started from" — is served by clearing it and broken by
+      # keeping it: `(A) 2026-08-01 Call Mom` completes to
+      # `x 2026-08-23 2026-08-01 (A) Call Mom`, and only `false` brings
+      # the priority back to the front where the open line had it. That
+      # is checked over every open line in the corpus.
       def reopened : TodoLine
         return self unless done
         copy_with(
           done: false,
           completion_date: nil,
-          layout: creation_date ? layout : layout.copy_with(priority_after_dates: false),
+          layout: layout.copy_with(priority_after_dates: false),
         )
       end
 
