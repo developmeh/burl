@@ -112,7 +112,7 @@ module Burl
         # `#editing_body?` gets no arm for it: the keyboard was never in
         # the body. See `app_theme_editor.cr`.
         ThemeEditor
-        # Find-as-you-type (Ctrl-K, mockup rev 2 frame 4). The one mode
+        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). The one mode
         # here that is *not* a modal overlay over the tree: it takes the
         # outline column's contents rather than floating above them, and
         # is a third place the keyboard can genuinely be -- which is why
@@ -2472,12 +2472,31 @@ module Burl
             @actions["edit-body"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
-          elsif Raylib::KeyboardKey::K.pressed?
-            # Ctrl-K: find-as-you-type (mockup rev 2, frame 4). Beside
-            # Ctrl-E and Ctrl-, because it is the same kind of binding --
-            # "go to that surface" -- and because keeping every chord in
-            # one `if` chain is what makes the keyboard model readable in
-            # one place.
+          elsif Raylib::KeyboardKey::F.pressed?
+            # Ctrl/Cmd+F: find-as-you-type (ticket #150; mockup rev 2,
+            # frame 4 drew this as Ctrl-K). Beside Ctrl-E and Ctrl-,
+            # because it is the same kind of binding -- "go to that
+            # surface" -- and because keeping every chord in one `if`
+            # chain is what makes the keyboard model readable in one
+            # place.
+            #
+            # `F` rather than `K` because search is not the place to be
+            # original: every other application the user has open binds
+            # it here, and the cost of being wrong is that people
+            # conclude burl has no search. "Or Cmd" needed nothing new --
+            # `@accel_down` has meant "Ctrl on Linux, Cmd on darwin"
+            # since it was written.
+            #
+            # Ctrl-K is *not* kept as an alias, and that is a decision
+            # rather than an oversight (#150 left it open). Two `elsif`
+            # arms are free at runtime but not free in the keyboard
+            # model, which is a document people read; and in an app whose
+            # bodies are full of `[[wiki links]]`, `K` is the letter an
+            # insert-link chord will want, which an alias for a verb that
+            # already has a menu row would be squatting on. The
+            # discoverable route #150 named as the condition for retiring
+            # it -- the File menu's "Find" row -- landed with this change
+            # (#151), so the condition is met rather than deferred.
             @actions["find"].call
             # The four file verbs the mockup's keyboard model gives a
             # chord (frame 7). `"open-database"` and `"quit"` already

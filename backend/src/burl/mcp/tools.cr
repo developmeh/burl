@@ -234,7 +234,7 @@ module Burl
         rows =
           case mode
           when "text"
-            # FTS5 through `Notes#search`, which is also what Ctrl+K's
+            # FTS5 through `Notes#search`, which is also what Ctrl+F's
             # `all` scope uses.
             @notes.search(query, limit).map { |hit| {hit.id, hit.title} }
           when "regexp"
