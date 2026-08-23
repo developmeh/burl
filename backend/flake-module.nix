@@ -11,8 +11,27 @@
 # shard.yml's version constraints ever change.
 { ... }:
 {
-  perSystem = { pkgs, burlVersion, ... }:
+  perSystem = { pkgs, lib, burlVersion, ... }:
     let
+      # Ticket #168, the same narrowing ui/flake-module.nix explains at
+      # length: `src = ./.` hashed the whole shard, so editing anything
+      # under `spec/` or a `db/*_bench.cr` rebuilt every binary here to
+      # produce identical bytes.
+      #
+      # `lib/` is absent for the reason it is absent there --
+      # `backend/.gitignore` keeps a local `shards install` out of the
+      # flake source, and `vendorShards` below rebuilds it in the sandbox.
+      narrowSrc = paths: lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions paths;
+      };
+      # `db/schema.sql` is a compile-time input, not a data file:
+      # `Burl::Database` bakes it into the binary with
+      # `{{ read_file(...) }}` so a packaged binary does not need it on
+      # disk. The rest of `db/` is benchmarks and reference SQL that
+      # nothing compiled here opens.
+      backendCode = [ ./src ./shard.yml ./shard.lock ./db/schema.sql ];
+
       crystal-db-src = pkgs.fetchFromGitHub {
         owner = "crystal-lang";
         repo = "crystal-db";
@@ -84,7 +103,11 @@
       # separately-maintained lists.
       checks.burl-backend-spec = pkgs.stdenv.mkDerivation {
         name = "burl-backend-spec";
-        src = ./.;
+        # The one derivation here that genuinely needs `spec/`, including
+        # `spec/fixtures/schema_v0.sql` -- migrate_spec.cr bakes that in
+        # with `{{ read_file(...) }}` the same way database.cr does with
+        # the live schema.
+        src = narrowSrc (backendCode ++ [ ./spec ]);
         nativeBuildInputs = [ pkgs.crystal ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
@@ -109,7 +132,7 @@
       packages.burl-mcp = pkgs.stdenv.mkDerivation {
         pname = "burl-mcp";
         version = burlVersion;
-        src = ./.;
+        src = narrowSrc backendCode;
         nativeBuildInputs = [ pkgs.crystal ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
@@ -141,7 +164,7 @@
       packages.burl-backend-docs = pkgs.stdenv.mkDerivation {
         pname = "burl-backend-docs";
         version = burlVersion;
-        src = ./.;
+        src = narrowSrc backendCode;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
@@ -160,7 +183,7 @@
       packages.burl-backend = pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
         version = burlVersion;
-        src = ./.;
+        src = narrowSrc backendCode;
         nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
