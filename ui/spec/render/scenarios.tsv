@@ -1806,3 +1806,59 @@ theme-editor-illegible	expand-all,down,down,edit-body,clipboard:# Heading\n\nA l
 # Only the manifest's `theme` can tell those two apart, which is why
 # the rule exists.
 theme-editor-reset	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828,theme-reset-all
+
+# --- The divider dragged under an open panel (ticket #174) -------------
+#
+# **These three exist because their absence is what shipped the bug.**
+# Both panels are 40+300 wide and were placed by an argument that read
+# "340 is left of the divider's 380 default, so this is inside the tree
+# region and needs no region of its own". `App#initialize` builds the
+# splitter as `Splitter.new(position: 380, min: 200, max: 700)`, so 380
+# is a *default*, not a bound -- at the minimum a 340px panel hangs
+# 140px past a 200px pane, across the `DIVIDER_GAP` strip that belongs
+# to no region at all. The "nothing is drawn outside the declared
+# regions" invariant runs on every scenario and would have failed on
+# sight; no scenario had ever moved the divider, so it was never asked.
+# The panels are declared overlays now (`app_manifest.cr`), and these
+# are the frames that hold the declaration to the pixels.
+#
+# `split-drag:200` is the divider moved the way a mouse moves it --
+# press near it, drag, release, three calls to the same
+# `Splitter#update` `App#update` makes once a frame (`app_script.cr`).
+# The clamp is the widget's own, which is the point: 200 is the
+# minimum because `Splitter` says so, not because the scenario asserts
+# it, so raising `min:` moves these frames instead of silently making
+# them stop testing anything.
+#
+# Deliberately **no `pane_gap_clear`** in the expectation files. That
+# rule asserts the strip beside the divider is empty and these are the
+# three frames where a modal legitimately crosses it -- which is the
+# case its own comment already carved out. What replaces it is the
+# global invariant plus a declaration tight enough to be worth
+# passing: the region is `#settings_panel_bounds`/`#theme_panel_bounds`
+# plus a pixel, not a generous box drawn around the trouble.
+settings-narrow-tree	split-drag:200,settings
+# The same drag with the THEME list down, which is this bug at its
+# worst rather than a second helping of the frame above: an open
+# `GuiDropdownBox` is a solid four-item list drawn from x=190 to x=330,
+# so it straddles the divider at 199 and fills the 200..220 gap
+# outright. If any single frame should have failed the invariant on
+# sight it is this one.
+#
+# Its region is the same 228px-tall box as the closed panel's, and
+# that is worth pinning rather than glossing: `SETTINGS_ROW_THEME` is
+# row 2 precisely so its open list ends at y=234, above the popup menu
+# the panel already reaches to. The declaration is computed from
+# `#settings_panel_bounds`, so a row that moved *down* would grow it --
+# this frame is the assertion that today's rows do not need it to.
+settings-narrow-tree-dropdown-open	split-drag:200,settings,theme-dropdown-toggle
+# The taller of the two panels, over the same 200px pane, with the #164
+# body fixture beside it so there is a body pane to cross into. This is
+# the frame that shows what the fix costs rather than hiding it: the
+# swatch grid and the colour picker have a real 284px minimum
+# (`THEME_SWATCH_W`, `THEME_PICKER_W`), so the panel cannot shrink to
+# fit, and roughly the leftmost third of the note is behind it. The
+# live preview degrades and survives -- which is a photograph worth
+# committing, because the next person to argue for clamping the width
+# can look at this frame and see what they would be trading.
+theme-editor-narrow-tree	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,split-drag:200,settings,theme-editor

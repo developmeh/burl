@@ -32,11 +32,12 @@ module Burl
     #     rich-text toolbar as much as by this panel.
     class App
       # Settings panel (docs/design/0001-ui-overview.md's font-size gap,
-      # closed this session): a fixed spot inside the tree pane, small
-      # enough at `PopupMenu`'s own default 160px width and five 22px
-      # rows to stay inside the "tree" region the render-harness manifest
-      # already declares unconditionally, so no new region is needed for
-      # it. Its own chrome uses a fixed size rather than `@settings.font_size`
+      # closed this session): a fixed spot over the tree pane, and since
+      # #174 a region of its own in the render-harness manifest rather
+      # than something the "tree" region was assumed to cover -- see
+      # `SETTINGS_PANEL_X` for why that assumption held only at one
+      # divider position.
+      # Its own chrome uses a fixed size rather than `@settings.font_size`
       # -- the menu that changes the document's font shouldn't itself
       # balloon along with it.
       #
@@ -47,9 +48,39 @@ module Burl
       # ("Close"). `#settings_control_bounds` says why a raygui control
       # cannot be a `PopupMenu::Entry`.
       #
-      # 40 + 300 = 340, comfortably left of the divider's 380 default:
-      # ink outside a declared region fails every render scenario at
-      # once, and the "tree" region ends at the divider.
+      # **The reason for these two numbers changed in #174; the numbers
+      # did not.** What used to be written here was:
+      #
+      # > 40 + 300 = 340, comfortably left of the divider's 380 default:
+      # > ink outside a declared region fails every render scenario at
+      # > once, and the "tree" region ends at the divider.
+      #
+      # Every clause of that is true and the conclusion does not follow,
+      # because the divider is *draggable*: `App#initialize` builds the
+      # splitter with `min: 200`, and at 200 this panel hangs 140px past
+      # the pane it claimed to be inside -- over the divider, over the
+      # `DIVIDER_GAP` strip that belongs to no region at all, and over
+      # the body pane's first column of text. The invariant it appealed
+      # to would have caught that; nothing ever asked it, because no
+      # scenario moved the splitter.
+      #
+      # The panel is a **declared floating overlay** now
+      # (`app_manifest.cr` emits `settings_panel` from
+      # `#settings_panel_bounds`), which is what the rest of the panel
+      # already behaved like -- a modal, dismissed by clicking away,
+      # listed in `pane_gap_clear`'s own comment as a legitimate crosser.
+      # So the width is free to be whatever the form needs, and 300 is
+      # still what the form needs: `SETTINGS_LABEL_W` (150) plus
+      # `SETTINGS_CONTROL_W` (140) is 290 before the 6px the labels are
+      # inset by, and shrinking it to fit a 200px pane would leave 160px
+      # for a 150px label column -- every label truncated to nothing so
+      # that a panel that is on screen for four seconds can stay inside a
+      # column it does not belong to.
+      #
+      # 40 stays for a smaller reason, now that it is not load-bearing:
+      # the panel reads as floating over the tree rather than replacing
+      # it, and at the default divider it is exactly where every
+      # committed golden already has it.
       SETTINGS_PANEL_X = 40
       SETTINGS_PANEL_Y = 60
       SETTINGS_PANEL_W = 300

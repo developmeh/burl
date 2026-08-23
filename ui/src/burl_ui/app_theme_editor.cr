@@ -77,11 +77,30 @@ module Burl
     # keyboard reaches all of it. What raygui owns is one square of
     # pixels that produces a value.
     class App
-      # The panel, at the settings panel's own x and width -- which is
-      # not laziness, it is inheriting that constant's argument whole:
-      # 40 + 300 = 340 is comfortably left of the divider's 380 default,
-      # so these pixels stay inside the "tree" region the manifest
-      # already declares unconditionally and no new region is needed.
+      # The panel, at the settings panel's own x and width -- inheriting
+      # that constant's argument whole, including the correction #174
+      # made to it. The argument used to be "340 is left of the divider's
+      # 380 default, so no new region is needed"; the divider is
+      # draggable to 200, so a region *was* needed, and
+      # `app_manifest.cr` now emits `theme_editor` from
+      # `#theme_panel_bounds` below.
+      #
+      # 300 is load-bearing here in a way it is not for the settings
+      # panel, which is why the two did not end up with different
+      # answers: the swatch grid measures 278 and raygui's colour picker
+      # 266, both against the 284 this width leaves between the padding
+      # (see `THEME_SWATCH_W` and `THEME_PICKER_W`). A panel clamped to a
+      # 200px tree pane could not draw sixteen swatches in two rows of
+      # eight, and a palette judged one swatch at a time is the one shape
+      # this feature cannot be -- the same argument the file-level
+      # comment makes about why this is a mode and not a settings row.
+      #
+      # What it costs, stated rather than discovered: at the splitter's
+      # minimum this panel covers x=40..340 while the body pane starts at
+      # 220, so roughly the leftmost third of the note is behind it. The
+      # live preview the file comment calls the feature degrades there
+      # and does not disappear -- and it is the user's own drag that
+      # narrowed the column the preview was reading from.
       #
       # Higher and taller than the settings panel, because it has to be:
       # `THEME_PANEL_Y + THEME_PANEL_H` is 274, and `ui.cr`'s minimum
