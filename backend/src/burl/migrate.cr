@@ -37,7 +37,19 @@ module Burl
 
     # The version schema.sql stamps. Bump both together, and add a step
     # below in the same commit.
-    CURRENT_VERSION = 6
+    #
+    # **It jumps 6 -> 9, and the gap is deliberate** (ticket #160). 7 and
+    # 8 are already stamped into `.burl` files somebody is using -- 7 by
+    # the shader lineage's step, 8 by history-153's `merkle_roots.kind`
+    # step -- and neither branch being pushed makes any difference,
+    # because the numbers are in the files rather than in a branch.
+    # Taking either here would mean two different schemas that
+    # `PRAGMA user_version` cannot tell apart, and a file already reading
+    # 7 or 8 would skip a `version < 7` step in silence.
+    #
+    # Which is why step 9 below reads a *probe* alongside the number.
+    # See its comment, and #162, which proposes the same for the rest.
+    CURRENT_VERSION = 9
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -114,6 +126,28 @@ module Burl
             if version < 6 && to_v6(conn)
               migrated = true
             end
+            # v9, and **the probe here is the guard rather than a
+            # belt-and-braces second opinion.** Two unpushed lineages have
+            # already allocated 7 and 8 and stamped them into files in
+            # daily use, so `version < 9` alone would run this step on a
+            # file reading 6 and skip it on a file reading 8 -- leaving
+            # that file without the column and nothing raising anywhere.
+            # `#column?` asks the schema instead of the header, which
+            # makes the step idempotent and order-independent: it runs
+            # when `notes` lacks `extension`, whatever number the file
+            # arrives carrying, and does nothing when it does not.
+            #
+            # Two steps above arrived at the same shape independently
+            # (`version < 3 && !table?` here, `version < 8 && !column?` on
+            # history-153). Generalising it to *every* step is ticket #162
+            # and is deliberately not done here: widening one guard is a
+            # change that can be reasoned about, and doing it to six steps
+            # at once on a migration that rewrites somebody's notes is
+            # not.
+            if version < 9 && !column?(conn, "notes", "extension")
+              to_v9(conn)
+              migrated = true
+            end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
             # Step 10 of SQLite's procedure, and it earns its place here
             # rather than being ceremony: foreign keys were off for the
@@ -157,6 +191,21 @@ module Burl
     # has one would fail on somebody's freshly recovered notes.
     private def self.table?(conn : DB::Connection, name : String) : Bool
       conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = :name", name)
+        .as(Int64) > 0
+    end
+
+    # `#stable_id_column?` generalised to any table and column, for step
+    # 9's guard (ticket #160).
+    #
+    # A second function rather than a rewrite of `#stable_id_column?`
+    # into a call to this one: that method is *v1's* guard, it has to
+    # keep answering the question v1 asks even after this file moves on,
+    # and routing a historical artifact through a helper written for a
+    # later step is the coupling every other step in here avoids by
+    # spelling its own DDL out.
+    private def self.column?(conn : DB::Connection, table : String, name : String) : Bool
+      conn.scalar(
+        "SELECT COUNT(*) FROM pragma_table_info(:table) WHERE name = :name", table, name)
         .as(Int64) > 0
     end
 
@@ -550,6 +599,156 @@ module Burl
       conn.exec "CREATE INDEX sqlar_list_idx ON sqlar " \
                 "(note_id, filename, mime_type, sz, created_at)"
       true
+    end
+
+    # 6 -> 9: `notes.format` admits `'code'`, and `notes` gains
+    # `extension` (ticket #160).
+    #
+    # One step carrying both, because widening a CHECK constraint in
+    # SQLite is a table rebuild and a rebuild is where a new column is
+    # free. Splitting them would be two rebuilds of the same table for
+    # one feature.
+    #
+    # ## Why there is no `to_v7` or `to_v8` above this
+    #
+    # Because those numbers are taken, by branches that are not in this
+    # tree and are in somebody's files -- see `CURRENT_VERSION` and the
+    # guard at the call site. This step is written to be correct on a
+    # file arriving at 6, at 7 or at 8, which is what the probe buys and
+    # is the only reason skipping two numbers is safe rather than merely
+    # tidy.
+    #
+    # ## The rebuild
+    #
+    # SQLite's 12-step ALTER TABLE procedure again, and `#to_v1`'s two
+    # hazards apply here unchanged -- `notes` is the target of five
+    # `ON DELETE CASCADE` foreign keys so the drop needs `foreign_keys`
+    # off (the caller's job), and the four triggers `ON notes` go with
+    # the table and come back in step 8.
+    #
+    # What is different, and what `#to_v1`'s comment predicted in so many
+    # words, is `PRAGMA legacy_alter_table`. It wrote that the tolerance
+    # for leaving it off "is not promised, and the first trigger or view
+    # that names `notes` from *outside* the table -- which ADR-0016 part
+    # 3's `blocks` table would add -- is where a re-parsing rename stops
+    # being harmless". That is now: `blocks_materialise_ai`/`_au`/`_ad`
+    # are triggers on `blocks` whose bodies `UPDATE notes`, and
+    # `notes_fts` is a virtual table declared `content = 'notes'`. At the
+    # instant of the rename none of those can resolve. Legacy mode makes
+    # the rename a change of name and nothing else, which is what it has
+    # to be.
+    #
+    # ## What it deliberately does not touch
+    #
+    #   - **`updated_at`.** The copy is a plain `INSERT ... SELECT` into
+    #     a table that has no triggers on it yet, so every timestamp
+    #     crosses verbatim. A migration that made every note in
+    #     somebody's file report itself as modified today would be a
+    #     visible change made by an invisible one -- `migrate_spec.cr`
+    #     asserts this for v1 and v5 and now for this step too.
+    #   - **`Merkle`.** `extension` is not in `Merkle.serialize_note`,
+    #     so no hash moves and no rehash is needed. That is a real gap
+    #     rather than an oversight and it is ticketed: two peers holding
+    #     the same note with different extensions currently hash
+    #     identically. Fixing it is a serialisation bump
+    #     (`burl-note-v2` -> v3) and a whole-file rehash, which is more
+    #     than this ticket, and #149 is where the question belongs.
+    #   - **Every existing row's `extension`,** which stays NULL. There
+    #     is nothing to infer it from: no note has ever been `'code'`.
+    private def self.to_v9(conn : DB::Connection) : Nil
+      # Step 4. Written out literally rather than sliced out of
+      # `Database::SCHEMA_SQL`, for the reason `#to_v1` gives: a
+      # migration is a historical artifact and has to keep producing
+      # *version 9* after schema.sql moves on. `migrate_spec.cr` compares
+      # a migrated database's `sqlite_schema` against a fresh one's, so
+      # the two agreeing is checked rather than trusted.
+      conn.exec <<-SQL
+        CREATE TABLE notes_new (
+            id            INTEGER PRIMARY KEY,
+            parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+            sort_key      TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            body          TEXT NOT NULL DEFAULT '',
+            icon          TEXT,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            format        TEXT NOT NULL DEFAULT 'markdown'
+                          CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code')),
+            rich_spans    TEXT,
+            stable_id     TEXT NOT NULL UNIQUE,
+            extension     TEXT
+        ) STRICT
+        SQL
+
+      # Step 5, in SQL rather than through Crystal the way `#to_v1` does
+      # it: nothing here is computed per row, so there is no reason to
+      # pull a whole file's notes through the process. `extension` is
+      # left to its default, which is the NULL the column means.
+      conn.exec <<-SQL
+        INSERT INTO notes_new
+            (id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+             format, rich_spans, stable_id)
+        SELECT id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+               format, rich_spans, stable_id
+          FROM notes
+        SQL
+
+      # Steps 6 and 7. See the note above on why legacy mode is load
+      # -bearing here and merely cautious in `#to_v1`.
+      conn.exec "DROP TABLE notes"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE notes_new RENAME TO notes"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+
+      # Step 8: the two indexes and the four triggers that went with the
+      # table. `notes_title_nocase_idx` is v4's and is recreated here
+      # rather than left to v4, which has already run (or has already
+      # declined to, on a file that arrived above 4) by the time this
+      # step drops the table out from under it.
+      conn.exec "CREATE INDEX notes_parent_id_idx ON notes (parent_id)"
+      conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
+      # `extension` joins the `UPDATE OF` list, which is the one
+      # behavioural change in this DDL rather than a re-creation: giving
+      # a note an extension is a change to the note, exactly as changing
+      # its `format` is, and both should move `updated_at`.
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes BEGIN
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+
+      # Rebuilt for `#to_v1`'s reason, which has not weakened: rowids and
+      # text both survived the copy, so in principle the index still
+      # describes the table -- and "in principle" is a bad basis for a
+      # search index nobody looks at until it is wrong, on an
+      # external-content table that spent this procedure pointed at a
+      # table that was dropped and recreated underneath it.
+      conn.exec "INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"
     end
 
     # Does `objects.kind` already admit `'block'`? Read off the stored
