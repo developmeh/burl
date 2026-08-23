@@ -80,6 +80,74 @@ describe Burl::UI::Theme::RGB do
     black.contrast(white).should be_close(21.0, 0.001)
     white.contrast(white).should be_close(1.0, 0.001)
   end
+
+  # --- #172: the dimming rule --------------------------------------
+  #
+  # `LINK_DANGLING` used to be `Raylib::Color.new(120, 140, 170)`, a
+  # blue-grey chosen by eye to be `BLUE` drained and still readable on
+  # `RAYWHITE`. Its own comment said what it was supposed to be --
+  # "whatever `Palette.link` becomes under a theme, this has to become
+  # the same thing dimmed, which is a rule and not a constant" -- and
+  # under Solarized Light the link went red while it stayed blue-grey,
+  # so the half of the sentence that says *this is a link* was simply
+  # false. `RGB#dimmed` is that rule, and these examples are the reason
+  # to trust it over the number it replaced: the old value was legible
+  # because somebody looked at it on one page, and this one is legible
+  # because it cannot be otherwise.
+
+  # The property the whole formula is built around, and the answer to
+  # "is a dangling link still readable under a scheme nobody here has
+  # seen?" -- it is exactly as readable as the link it came from, on
+  # any page, for any scheme, by construction rather than by
+  # inspection. The tolerance is byte rounding at the end of the
+  # conversion and nothing else; the arithmetic itself is exact.
+  it "preserves relative luminance, and so contrast, at every strength" do
+    [Theme::RGB.hex("#0079f1"), Theme::RGB.hex("#dc322f"), Theme::RGB.hex("#ca1243"),
+     Theme::RGB.hex("#50a14f"), Theme::RGB.hex("#b58900"), Theme::RGB.new(17, 0, 0)].each do |c|
+      [0.0, 0.25, Theme::RGB::DIMMED, 0.75, 1.0].each do |t|
+        c.desaturated(t).luminance.should be_close(c.luminance, 0.002)
+      end
+    end
+  end
+
+  it "reaches grey at 1.0, changes nothing at 0.0, and clamps outside" do
+    red = Theme::RGB.hex("#dc322f")
+    red.desaturated(0.0).should eq(red)
+
+    grey = red.desaturated(1.0)
+    grey.r.should eq(grey.g)
+    grey.g.should eq(grey.b)
+
+    red.desaturated(-1.0).should eq(red)
+    red.desaturated(5.0).should eq(grey)
+  end
+
+  # A colour with no colour in it has nothing to take out, which is the
+  # one input where the rule cannot say "it goes nowhere" *and* stay
+  # readable -- see `Palette.link_dangling` for why that is a limit
+  # worth naming rather than a bug worth patching.
+  it "leaves a grey alone" do
+    [Theme::RGB.new(0, 0, 0), Theme::RGB.new(255, 255, 255), Theme::RGB.new(124, 124, 124)].each do |c|
+      c.dimmed.should eq(c)
+    end
+  end
+
+  # Blending the sRGB bytes instead of the linear values is the
+  # plausible one-line version of this, and it is darker than it should
+  # be -- which would drop the contrast by a different amount for every
+  # hue. Asserted rather than argued so that anyone "simplifying"
+  # `#desaturated` back into byte space fails here instead of in the
+  # goldens.
+  it "is not a byte-space average" do
+    blue = Theme::RGB.hex("#0079f1")
+    grey = blue.desaturated(1.0)
+    naive = Theme::RGB.new(
+      ((blue.r.to_i + grey.r.to_i) // 2).to_u8,
+      ((blue.g.to_i + grey.g.to_i) // 2).to_u8,
+      ((blue.b.to_i + grey.b.to_i) // 2).to_u8)
+    blue.dimmed.should_not eq(naive)
+    naive.luminance.should be < blue.luminance
+  end
 end
 
 describe Burl::UI::Theme do
@@ -295,6 +363,62 @@ describe Burl::UI::Theme do
     # page really is reported.
     broken = Theme::BURL.with_slot(5, Theme::RGB.new(244, 244, 244))
     broken.illegible_slots.should eq([5])
+  end
+
+  # **The #172 assertion, and the one worth more than the formula.**
+  # `Palette.link_dangling` is `Palette.link` dimmed, so what a
+  # `[[wiki link]]` pointing at nothing is drawn in is now a function of
+  # whatever slot `base08` holds. This is that function checked against
+  # every scheme burl ships rather than against the one page its old
+  # hand-picked value was eyeballed on.
+  #
+  # `palette.cr` cannot be required here (no raylib in this suite -- see
+  # the file header), so the role's *slot* comes from `MAPPING`, which
+  # is this file's standing second opinion about the mapping. `link` is
+  # `base08`, and `base08` dimmed is what the pixels get.
+  #
+  # Three claims, in the order they matter:
+  #
+  #   1. It is **exactly as legible as the link**, on each scheme's own
+  #      page. Not "legible enough" against a threshold picked here --
+  #      the same number, because `#dimmed` cannot move luminance. That
+  #      is what makes the answer hold for a scheme edited in #166 that
+  #      nobody has seen.
+  #   2. It clears `LOW_CONTRAST` on all three, which follows from (1)
+  #      and `illegible_slots` above but is worth stating where a reader
+  #      is asking about legibility. Nothing here asserts
+  #      `MIN_CONTRAST`: burl's own link is 3.8:1 and Solarized's is
+  #      4.3:1, so a 4.5 floor would be an assertion about which schemes
+  #      ship, which is the job above, not about this rule.
+  #   3. It is **still visibly the link, and visibly not the link** --
+  #      it differs from `link` in bytes, and it is not the flat grey
+  #      that `#desaturated(1.0)` would give. Both halves of "this is a
+  #      link, and it goes nowhere" survive on every scheme.
+  it "draws a dangling link exactly as legibly as a live one, on every scheme" do
+    Theme::ALL.each do |t|
+      link = slot(t, MAPPING[:link])
+      dangling = link.dimmed
+
+      # (1) -- the tolerance is the round back to bytes, nothing else.
+      dangling.contrast(t.base00).should be_close(link.contrast(t.base00), 0.03)
+
+      # (2)
+      dangling.contrast(t.base00).should be > Theme::LOW_CONTRAST
+
+      # (3)
+      dangling.should_not eq(link)
+      dangling.should_not eq(link.desaturated(1.0))
+    end
+
+    # The three schemes' actual numbers, so that a scheme moving is a
+    # deliberate edit here rather than a silent drift. burl's own is the
+    # one #163 hand-picked `(120, 140, 170)` for, and the old value
+    # measured 3.14:1 -- the rule reads *better* on the page it was
+    # tuned by eye against, which is the clearest evidence that the eye
+    # was not the right instrument.
+    Theme::BURL.base08.dimmed.to_hex.should eq("#597ac2")
+    Theme::SOLARIZED_LIGHT.base08.dimmed.to_hex.should eq("#b25b5a")
+    Theme::ONE_LIGHT.base08.dimmed.to_hex.should eq("#a24b57")
   end
 
   it "finds a scheme by id and answers nil for one it has never heard of" do

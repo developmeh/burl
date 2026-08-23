@@ -573,9 +573,9 @@ module Burl
       # inventing a second idea of where a link starts.
       #
       # A **dangling** richtext link is not distinguished, and that is
-      # the honest limit of this: markdown says it in `LINK_DANGLING`,
-      # which is a colour, and a colour is the one thing this view has
-      # already decided it may not spend.
+      # the honest limit of this: markdown says it in
+      # `Palette.link_dangling`, which is a colour, and a colour is the
+      # one thing this view has already decided it may not spend.
       private def append_rich_run(spans : Array(StyledSpan), line : String,
                                   from : Int32, to : Int32,
                                   color : Raylib::Color, size : Int32,

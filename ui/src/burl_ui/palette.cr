@@ -59,16 +59,22 @@ module Burl
     # only reaches into for `TEXT_SIZE` today -- is #171, and a dark
     # scheme waits behind it rather than beside it.
     #
-    # Three cases sit close enough to the line to say so where they
-    # live, because the omission would otherwise read as an oversight:
-    # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`;
-    # `LINK_DANGLING` in `app_body.cr`, which is `link` desaturated and
-    # so is a rule about another colour rather than a role -- a rule
-    # that is not actually being followed yet, #172 (`MISSPELLED`
-    # beside it draws a squiggle *under* glyphs, not the glyphs); and
+    # Two cases sit close enough to the line to say so where they live,
+    # because the omission would otherwise read as an oversight:
+    # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`; and
     # `app_todotxt.cr`'s six, which #164 decided about rather than
     # deferring again -- see that file, and #173 for what implementing
     # the decision needs.
+    #
+    # There were three. `LINK_DANGLING` was the third, and #172 moved
+    # it in here as `#link_dangling` -- the file's twelfth role and the
+    # only derived one. #163 kept it out on the grounds that a module of
+    # roles is the wrong place for a *value* defined as a relationship
+    # to another value; that was right, and it is a function now. See
+    # the method. `MISSPELLED` stayed behind in `app_body.cr` and is
+    # not an oversight either: it draws a squiggle *under* glyphs
+    # rather than the glyphs, so it is not on the ink side of the line
+    # this section draws at all.
     #
     # ## Roles, not constants, and why the change was forced
     #
@@ -118,8 +124,10 @@ module Burl
         @@generation += 1
         # Rebuilt here, not invalidated by its readers -- see
         # `#token_colors` for why one mutation site is the whole
-        # safety argument.
+        # safety argument. `#link_dangling` is derived state on the
+        # same terms and for the same reason.
         @@token_colors = build_token_colors
+        @@link_dangling = build_link_dangling
         theme
       end
 
@@ -327,8 +335,8 @@ module Burl
       end
 
       # Links, both real markdown links and `[[wiki links]]`.
-      # `app_body.cr`'s `LINK_DANGLING` is this colour desaturated for a
-      # link that points at nothing yet.
+      # `#link_dangling` below is this colour dimmed, for a link that
+      # points at nothing yet.
       #
       # **`base08`**, "Variables, XML Tags, **Markup Link Text**, Markup
       # Lists, Diff Deleted" -- the other half of the tie decided above.
@@ -347,6 +355,79 @@ module Burl
       # picking colours by eye again with extra steps.
       def self.link : Raylib::Color
         color(@@current.base08)
+      end
+
+      # A `[[wiki link]]` that points at nothing yet (ticket #42):
+      # `link` above, dimmed. **A derived role, and the only one here
+      # that takes no slot of its own.**
+      #
+      # ## Why it is here now, having deliberately not been in #163
+      #
+      # This was `App::LINK_DANGLING` in `app_body.cr`, and #163 left it
+      # there on an argument worth restating because it was right: "the
+      # module of roles is the wrong place for a value whose whole
+      # definition is a relationship to another one". That argument is
+      # about a **value**. It stopped applying the moment #164 made a
+      # role a method, because a value is exactly what this can no
+      # longer be -- the thing it names is not a colour but the sentence
+      # "the link colour, dimmed", and a `Raylib::Color` constant can
+      # only ever hold the answer for one scheme. It held `(120, 140,
+      # 170)`, `BLUE` drained by eye, and went on holding it under
+      # Solarized Light where a link is `#dc322f` red, so the half of
+      # the sentence that says *this is a link* was false for two
+      # releases (#172).
+      #
+      # As a **function** it belongs beside `link`, because that is what
+      # it is a function of. Everything else here reads `@@current`
+      # every frame through one writer; a rule about a role that lived
+      # in another file would be the one colour in burl that could go
+      # stale, which is precisely how it did.
+      #
+      # ## What it says, and what the formula guarantees
+      #
+      # Two things at once -- *this is a link* (so it keeps the link's
+      # hue) and *it goes nowhere yet* (so it is not the colour of one
+      # that does). Both of the obvious named answers were taken when
+      # #42 picked a colour, and both would have said only one of them:
+      # `Raylib::SKYBLUE` is `HIGHLIGHT` (`app.cr`), the band under a
+      # selected tree row, so blue text in the colour this app already
+      # spells "selected" would be one word saying two things; and
+      # `Raylib::GRAY` is what the CONTEXT column dims its `(new)` rows
+      # to, which is right *there* because a row in a list is already
+      # known to be a link and greying it says the only thing left to
+      # say. A run of prose has both things to say.
+      #
+      # `Theme::RGB#dimmed` says them by taking half the colourfulness
+      # out at **constant relative luminance** -- see there for why 0.5
+      # and why linear light. The consequence that matters here is that
+      # a dangling link is *exactly* as legible against `background` as
+      # a live one, on every scheme, including the sixteen slots
+      # somebody edits in #166 after we have stopped looking. That is
+      # the failure mode #42's comment was already worried about
+      # ("paling `BLUE` towards the background is how a dimmed colour
+      # ends up unreadable"), answered by construction instead of by
+      # eye. `theme_spec.cr` asserts it across all three shipped
+      # schemes.
+      #
+      # **The one input it cannot help**: a scheme whose `base08` is
+      # already grey has no colourfulness to remove, so a dangling link
+      # and a live one come out identical. Nothing can be done about
+      # that without giving up the luminance guarantee -- moving the
+      # colour toward the page is the trade, and it is the wrong one,
+      # because it buys a distinction in a scheme nobody sensible ships
+      # by making every scheme's dangling link harder to read. A
+      # grey-linked scheme has bigger problems and the editor's contrast
+      # warning (#166) is where they surface.
+      #
+      # Cached like `#token_colors` and for the same reason: unlike
+      # `#color`, this one does real arithmetic (six `pow`s), and a
+      # frame asks for it once per drawn link. One writer, `.current=`.
+      def self.link_dangling : Raylib::Color
+        @@link_dangling ||= build_link_dangling
+      end
+
+      private def self.build_link_dangling : Raylib::Color
+        color(@@current.base08.dimmed)
       end
 
       # --- code roles ---------------------------------------------------
@@ -471,6 +552,7 @@ module Burl
       # Nil until first asked for, so this file carries no dependency on
       # the order Crystal happens to initialise two class variables in.
       @@token_colors : Hash(Symbol, Raylib::Color)? = nil
+      @@link_dangling : Raylib::Color? = nil
 
       # Starts at zero rather than at one, so "nothing has set the
       # palette yet" and "the palette is the default" are the same

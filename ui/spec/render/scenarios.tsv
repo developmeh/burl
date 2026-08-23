@@ -1123,7 +1123,7 @@ bound-link-id-hidden	edit-body,type:see [[Getting started::0123456789abcdef01234
 
 # ...and the same body after `escape` flushes it: the read-only
 # structural view, the id gone from there too, the link now drawn in
-# `LINK_DANGLING` because its id resolves to nothing, and LINKS OUT
+# `Palette.link_dangling` because its id resolves to nothing, and LINKS OUT
 # saying `Getting started (new)` beside it -- a row that is *right*
 # even though a note called "Getting started" exists two rows up in the
 # tree, because a bound link resolves by id and deliberately has no

@@ -196,52 +196,45 @@ module Burl
       # colouring costs no per-frame query (see
       # `#refresh_dangling_links!`).
       #
-      # A muted blue, and it is constructed rather than named because
-      # both of the obvious named answers are taken:
+      # **The colour itself lives in `Palette.link_dangling` now, and
+      # #172 is why it had to move.** It was `LINK_DANGLING` here, a
+      # constructed `Raylib::Color.new(120, 140, 170)` -- `BLUE`
+      # drained by eye until it was still readable on `RAYWHITE` --
+      # and its own comment already stated the rule it was meant to
+      # obey: whatever `Palette.link` becomes under a theme, this has
+      # to become the same thing dimmed. #164 shipped themes and a
+      # constant cannot obey a rule, so under Solarized Light a link
+      # went `#dc322f` red while a dangling one stayed blue-grey and
+      # the half of the sentence that says *this is a link* was false.
       #
-      #   - `Raylib::SKYBLUE` is `HIGHLIGHT` (app.cr) -- the selection
-      #     band under every selected tree row. Blue text in the colour
-      #     this app already spells "selected" would be one word saying
-      #     two things.
-      #   - `Raylib::GRAY` is what the CONTEXT column dims its `(new)`
-      #     rows to, and it is right *there*: a row in a list is already
-      #     known to be a link, so greying it says the only thing left
-      #     to say. In a body the run sits in a paragraph of prose and
-      #     has two things to say at once -- *this is a link* (so,
-      #     still blue) and *it goes nowhere yet* (so, not the blue of
-      #     one that does).
+      # #163 kept it in this file deliberately, on the grounds that a
+      # module of roles is the wrong home for a *value* whose whole
+      # definition is a relationship to another value. That was right
+      # about a value and is the reason it is not one any more: it is a
+      # function of `Palette.link`, and it sits next to what it is a
+      # function of. The argument about which of the two obvious named
+      # colours it could not be -- `SKYBLUE` is `HIGHLIGHT`, `GRAY` is
+      # the CONTEXT column's `(new)` -- went with it, because that is
+      # the argument for its shape.
       #
-      # **A derived colour, not a palette role** -- which is why #163
-      # left it here rather than moving it into `Palette`. It is
-      # `Palette.link` with the saturation taken out; the thing it
-      # names is not "some colour a link that goes nowhere is drawn in"
-      # but "that link colour, dimmed", and the module of roles is the
-      # wrong place for a value whose whole definition is a relationship
-      # to another one. Whatever `Palette.link` becomes under a theme,
-      # this has to become the same thing dimmed, which is a rule and
-      # not a constant.
-      #
-      # **#164 shipped themes and this is still a constant, so the rule
-      # above is currently false** -- under Solarized Light a link is
-      # `#dc322f` red and a dangling one is this blue-grey. Not fixed
-      # there because every formula that dims a link correctly gives a
-      # different answer than `(120, 140, 170)` for burl's own scheme,
-      # which was hand-picked rather than computed -- so obeying the
-      # rule moves a golden, and #164's constraint was that the default
-      # does not. Filed as #172, with the formula and the one
-      # deliberate re-record in its scope.
-      #
-      # Desaturated rather than merely lightened, so it stays legible
-      # against `Palette.background` at 7px: paling `BLUE` towards the
-      # background is how a "dimmed" colour ends up unreadable.
-      # `app_rich_text.cr`'s swatches are the standing precedent for
-      # building a `Raylib::Color` here rather than taking a named one.
-      LINK_DANGLING = Raylib::Color.new(r: 120_u8, g: 140_u8, b: 170_u8, a: 255_u8)
+      # What stays here is the *predicate* above it. Which links are
+      # dangling is this file's business; what colour that makes them
+      # is the palette's.
 
       # The spellcheck squiggle (ADR-0022, #114). Red, because every
       # editor a person is arriving from draws this in red and there is
       # nothing to gain by being interesting about it -- and a darker
       # red than raylib's own `RED`, which vibrates against white.
+      #
+      # **It did not follow `LINK_DANGLING` into `Palette` and is not
+      # an oversight.** The line that file draws is "ink that forms a
+      # glyph in a note's own content", and this draws a squiggle
+      # *under* glyphs rather than the glyphs -- `#draw_squiggle` puts
+      # one-pixel rectangles below the baseline and never touches the
+      # text colour. It is chrome that happens to sit inside a body, it
+      # is derived from no palette role, and it is red because of where
+      # the reader is arriving from rather than because of what this
+      # scheme says. A dark scheme is the ticket that has to look at it.
       MISSPELLED = Raylib::Color.new(r: 200_u8, g: 40_u8, b: 40_u8, a: 255_u8)
 
       # One period of the wave, as vertical offsets in pixels. A
@@ -1960,9 +1953,9 @@ module Burl
             #
             # Asked *before* the draw now rather than after it (ticket
             # #42), because the answer decides the colour: a link that
-            # points at nothing is drawn in `LINK_DANGLING`. Still only
-            # for a `:link` run, so nothing else on the line pays for
-            # it.
+            # points at nothing is drawn in `Palette.link_dangling`.
+            # Still only for a `:link` run, so nothing else on the line
+            # pays for it.
             # Asked of the *real* line at the *real* column (ticket
             # #42): the drawn line has had the id taken out of it, and
             # the id is the half that says where the link goes. So the
@@ -1982,20 +1975,21 @@ module Burl
                     line_text = @body_editor.line(wl.logical_row)
                     Burl::WikiLinks.on(line_text, at.col) || ExternalLinks.on(line_text, at.col)
                   end
-            # Never in a richtext body (ticket #77): `LINK_DANGLING` is
-            # a colour, and this view has just decided it may not spend
-            # one -- overwriting a swatch the user applied would be
-            # exactly the overrule the underline exists to avoid. The
-            # cost is stated rather than hidden: a dangling link in a
-            # richtext note is not distinguished from a live one here,
-            # the same limit the read-only half carries.
-            # `is_a?`, because `LINK_DANGLING` is a statement about a
-            # `[[wikilink]]` and only about one: it means "this resolves
-            # to no note in this database", which is a question a URL
-            # cannot be asked. A URL burl would refuse to open is *not*
-            # drawn in this colour either -- see `#followable_link?` for
-            # why the pointer says that instead.
-            color = LINK_DANGLING if ref.is_a?(Burl::WikiLinks::Ref) && !rich && dangling_link?(ref)
+            # Never in a richtext body (ticket #77):
+            # `Palette.link_dangling` is a colour, and this view has
+            # just decided it may not spend one -- overwriting a swatch
+            # the user applied would be exactly the overrule the
+            # underline exists to avoid. The cost is stated rather than
+            # hidden: a dangling link in a richtext note is not
+            # distinguished from a live one here, the same limit the
+            # read-only half carries.
+            # `is_a?`, because `Palette.link_dangling` is a statement
+            # about a `[[wikilink]]` and only about one: it means "this
+            # resolves to no note in this database", which is a question
+            # a URL cannot be asked. A URL burl would refuse to open is
+            # *not* drawn in this colour either -- see
+            # `#followable_link?` for why the pointer says that instead.
+            color = Palette.link_dangling if ref.is_a?(Burl::WikiLinks::Ref) && !rich && dangling_link?(ref)
             # `#prefix_width`, not a bare `measure_text` of the slice: a
             # bold run on this row is wider than the regular atlas would
             # measure it, and the caret, the selection band and this
