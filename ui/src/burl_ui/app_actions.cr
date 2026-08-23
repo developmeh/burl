@@ -1,0 +1,654 @@
+require "./app"
+
+module Burl
+  module UI
+    # `#build_actions` and nothing else: the named-action table every
+    # input path in burl resolves through. Reopens `App` on the pattern
+    # `app_context_menu.cr`, `app_markdown.cr` and `app_draw.cr` set,
+    # for the same reason they do -- every entry closes over `App`
+    # instance state (`@tree`, `@mode`, `@body_editor`, the autosavers),
+    # so a separate type would have to be handed all of it.
+    #
+    # **This is file organisation, not encapsulation, and the
+    # distinction is worth stating plainly.** Crystal's reopened classes
+    # share private methods per *type*, not per file (`app_body.cr`
+    # makes the same note about `#body_hidden_runs`), so nothing here
+    # became more isolated by moving: anything in `App` could call
+    # `#build_actions` before and can still call it now, and every entry
+    # in the table still reaches straight into the rest of the class.
+    # What is actually bought is two things, both modest:
+    #
+    #   - **Fewer three-way conflicts.** This table is the region every
+    #     ticket edits, because the architecture requires it -- adding a
+    #     keypress, a menu item or a scripted step means adding an entry
+    #     here. Six agents worked this repo in one session and five of
+    #     them touched `app.cr`; most of those collisions were in these
+    #     six hundred lines. That benefit is certain.
+    #   - **A smaller `app.cr` to read.** Softer, and honestly so: a
+    #     change to an action often needs the surrounding class anyway,
+    #     and now needs two files open instead of one.
+    #
+    # Nothing else changed when this moved. Ticket #167 was move-only,
+    # and its acceptance test was that all 133 render scenarios report
+    # `0 pixel(s) differ` with no golden re-recorded.
+    class App
+      # Named UI actions.
+      #
+      # The keyboard bindings in `#update` and the scripted steps
+      # `#run_script` replays both dispatch through this one table, and
+      # that is the point of it: a harness that poked the widget through
+      # some private back door would be verifying a code path no user
+      # ever takes. Binding a key and making that behaviour testable are
+      # the same act here.
+      #
+      # Anything added to the keyboard model belongs here, and a render
+      # scenario naming it belongs in ui/spec/render/scenarios.tsv.
+      private def build_actions : Hash(String, Proc(Nil))
+        actions = {
+          "up"    => ->{ @tree.move_selection(-1); nil },
+          "down"  => ->{ @tree.move_selection(1); nil },
+          "left"  => ->{ @tree.move_left; nil },
+          "right" => ->{ @tree.move_right; nil },
+
+          # D3 tree editing. The `tail_autosaver.edited` calls live here
+          # rather than at the binding sites, so a scripted run and a
+          # real keypress leave exactly the same state behind, autosave
+          # timers included.
+          # `#announce_new_links!` (app_context_pane.cr) is ticket #42's
+          # half: creating a note is what makes every `[[that title]]`
+          # elsewhere resolve, and the footer says how many. Here rather
+          # than inside `EditController` for the same reason the
+          # autosaver tick is -- one path, scripted and real alike.
+          # A new note opens in its own title field (ticket #24). Both
+          # create actions end in `#begin_rename!` rather than leaving a
+          # row called "New note" selected for the user to then go and
+          # rename -- which was the complaint, and it is a real one: the
+          # default title is never what anybody wanted, so the only
+          # thing a create was ever a prelude to was a rename.
+          #
+          # `#begin_rename!` and not `@actions["rename"].call`: the
+          # table is the dispatch for *input*, and one entry reaching
+          # into it for another by string would make the table its own
+          # caller. The shared method is the thing both of them mean.
+          #
+          # Safe when nothing was created. `create_child_of_selected`
+          # returns nil exactly when there is no selected row, and
+          # `#begin_rename!` asks for that same row and does nothing
+          # without it, so the empty-tree case stays a no-op instead of
+          # opening a field over a note that does not exist.
+          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
+          # myBase's `[Outline - New child item]`. No keyboard binding
+          # yet -- the right-click menu
+          # (`burl_ui/app_context_menu.cr`) is its first and only
+          # trigger, which is precisely why it belongs in this table
+          # anyway: a menu entry that called `EditController` directly
+          # would be exactly the second path `build_actions` exists to
+          # prevent, and would be unscriptable besides.
+          # myBase's `[Outline - New child item]`, bound to Shift+Enter
+          # since this item (mockup rev 2, frame 7). It was in this table
+          # with no key at all before that, reachable only from the
+          # right-click menu -- which is exactly why it was one line away
+          # from having one.
+          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
+          # Alt+Up / Alt+Down: reorder within the sibling list, leaving
+          # the parent alone. Two entries rather than one taking a
+          # direction, like `font-increase`/`font-decrease` above and for
+          # the same reason -- every entry in this table is
+          # zero-argument, so "up" and "down" are two verbs here even
+          # though they are one method with a sign underneath.
+          "reorder-up"     => ->{ @ctl.reorder_selected(-1); @tail_autosaver.edited },
+          "reorder-down"   => ->{ @ctl.reorder_selected(1); @tail_autosaver.edited },
+          "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
+          "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
+          "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
+          "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
+          "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
+
+          "rename" => ->{ begin_rename!; nil },
+          # The other half of a rename, and the half that had no entry
+          # here until a scenario needed one. Enter in the rename field
+          # dispatches `#commit_rename!` directly (`#update_rename`),
+          # exactly as the keyboard's other in-mode keys do; this is the
+          # same verb named, so a script can finish a rename the way a
+          # person does rather than by a path only the harness takes.
+          #
+          # `"escape"` remains the *abandon* half and is unchanged --
+          # two different outcomes, two entries, rather than one entry
+          # with a flag.
+          "rename-commit" => ->{ commit_rename! },
+
+          # Ctrl+V, wherever the caret happens to be (ticket #16). One
+          # entry rather than one per field, and a router rather than a
+          # guard, for exactly the reason `#type_char` is one:
+          # "paste" is a single gesture whose only variable is which
+          # surface currently owns the caret, and a second table entry
+          # per field would be a second place that has to remember what
+          # mode it is in. `#paste_from_clipboard!` is that router.
+          #
+          # Zero-argument like everything else here, which it can be
+          # because the text is not a parameter -- it comes from the
+          # clipboard, which is process-wide state
+          # (`RaylibWidgets::Clipboard`). That is what lets a render
+          # scenario reach the real paste path at all: the `clipboard:`
+          # script step plays the part of the *other* application, and
+          # this action is then the same one a Ctrl+V dispatches.
+          "paste" => ->{ paste_from_clipboard! },
+
+          # D4. Hands the caret to the body pane. It no longer *opens*
+          # anything: the selected note's body is already loaded and
+          # already on screen (`#sync_body_to_selection!`), so all that
+          # is left here is who receives keystrokes. Still calls the
+          # sync first, because a scripted run replays these actions
+          # before the first `#update` ever runs (`ui.cr` calls
+          # `run_script` before the frame loop), so "the sync already
+          # happened this frame" is true for a real keypress and not for
+          # a script step -- `run_script` calls it per step for the same
+          # reason, and a second call is a no-op once the ids agree.
+          "edit-body" => ->{
+            sync_body_to_selection!
+            @mode = Mode::EditBody if @tree.selected_row
+            nil
+          },
+
+          # "Exactly one way back from every state" (design 0003), so a
+          # scenario can exercise leaving a mode and not only entering it.
+          # Leaving `EditBody` now gives the caret back to the tree and
+          # saves immediately; it does *not* hide the body, which stays
+          # on screen as the read-only view of the selected note. The
+          # `body-closed-again` golden is the visible record of that
+          # difference.
+          # Doubles as the settings panel's "Close" entry and its
+          # click-away dismissal -- nothing settings-specific needs
+          # saving here since `font-increase`/`font-decrease` already
+          # persist immediately, unlike the body editor's debounced flush.
+          # D7 (ticket #1). Both in the table rather than called from
+          # their key handlers for the reason the table exists: a render
+          # scenario naming `"follow-link"` drives the same code a
+          # Ctrl+Enter does, and neither is a path the other cannot
+          # take.
+          "follow-link" => ->{ follow_link_at_caret! },
+          "nav-back"    => ->{ navigate_back! },
+
+          "escape" => ->{
+            # `SpellMenu` alongside `EditBody`: this action is the global
+            # "back to the tree", and leaving the editor is leaving the
+            # editor whether or not a suggestion menu happens to be open
+            # over it. The menu's *own* Escape is `#update_spell_menu`'s
+            # and returns to the body instead (#115).
+            flush_body! if @mode == Mode::EditBody || @mode == Mode::SpellMenu
+            close_spell_menu if @mode == Mode::SpellMenu
+            if @mode == Mode::Settings
+              @settings_menu.close
+              # Leaving the panel with the dropdown still flagged open
+              # would reopen it that way next time -- the flag is the
+              # control's whole memory (see `@wrap_dropdown_open`), and
+              # nothing else clears it.
+              @wrap_dropdown_open = false
+            end
+            close_file_browser! if @mode == Mode::FileBrowser
+            # `Mode::Find` needs no cleanup branch of its own, and that
+            # is a property of the mode rather than an omission: the
+            # query is cleared on the way *in* (see `#open_find!` for
+            # why), the results are recomputed from it, and the note the
+            # last keystroke landed on is a real tree selection that the
+            # tree should keep. Leaving with the found note selected is
+            # the whole point of having found it.
+            # ...and abandons a drag-to-reparent in progress. Added by
+            # the footer item rather than found there: the status line
+            # the mockup specifies for a drag ends in `esc cancels`, and
+            # nothing implemented that -- a drag could only ever be
+            # committed, by releasing. Shipping the sentence without the
+            # behaviour would make the footer lie about the one operation
+            # it is narrating, and this is the same "exactly one way back
+            # from every state" rule (docs/design/0003-ui-patterns.md)
+            # every other mode already follows.
+            #
+            # It clears the *press* as well as the drag, so the still-held
+            # button cannot immediately start a second drag from the same
+            # gesture: `#handle_tree_mouse`'s drag branch is guarded on
+            # `@press_item_id`, so a cancelled drag stays cancelled until
+            # the button goes up and comes down again.
+            cancel_drag
+            # ...and abandons an armed attachment removal, for the same
+            # "exactly one way back from every state" reason: the
+            # CONTEXT column's red `remove outline.md?` row is a state
+            # the app can sit in, and Escape is what every other such
+            # state leaves by. Unconditional rather than gated on there
+            # being one, unlike `cancel_drag`'s caller in `#update_tree`
+            # -- this is a two-field reset with no side effects, and
+            # `Mode::Tree`'s Escape is already gated on the drag anyway.
+            disarm_attachment!
+            @mode = Mode::Tree
+            nil
+          },
+
+          # Settings/fonts (this session) -- a small floating panel built
+          # on `RaylibWidgets::PopupMenu`, the same widget a future
+          # right-click context menu will use. `refresh_settings_menu`
+          # rebuilds the entries so the "Font size: N" label reflects the
+          # new value immediately rather than on next open.
+          "settings" => ->{
+            @mode = Mode::Settings
+            refresh_settings_menu
+            nil
+          },
+          # The keyboard's (and a scenario's) way to every value the
+          # panel's raygui controls can set with the mouse. They are not
+          # a parallel implementation of those controls: each one calls
+          # the very same `set_*!` method the control's own read-back
+          # calls (see `#draw_settings_panel`), so "clicked the spinner"
+          # and "pressed +" cannot drift apart in what they persist or in
+          # what they push into the live autosaver.
+          #
+          # Zero-argument, like every other entry in this table, which is
+          # what decides their shape: stepping verbs rather than setters.
+          # A `"wrap-at"` that took a value would need a second dispatch
+          # mechanism for exactly one caller.
+          "font-increase" => ->{ set_font_size!(@settings.font_size + 1) },
+          "font-decrease" => ->{ set_font_size!(@settings.font_size - 1) },
+          "autosave-interval-increase" => ->{
+            set_autosave_interval!(@settings.autosave_interval_seconds + 1)
+          },
+          "autosave-interval-decrease" => ->{
+            set_autosave_interval!(@settings.autosave_interval_seconds - 1)
+          },
+          "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
+          "spellcheck-toggle"    => ->{ set_spellcheck!(!@settings.spellcheck) },
+          # #115's menu entries. `MAX_SPELL_SUGGESTIONS` of them,
+          # registered unconditionally, exactly as the recent-files list
+          # registers `MAX_RECENT_PATHS` `open-recent:n` entries: the
+          # *contents* vary per open, the length does not, and an action
+          # table that grew and shrank would be a table nothing could
+          # dispatch against by name.
+          "spell-learn"          => ->{ learn_spell_word! },
+          # Ctrl+A / Cmd+A in the body editor (ticket #99). Registered
+          # unconditionally like every other entry; it is the *binding*
+          # that is mode-gated, in `#update_edit_body`, exactly as the
+          # clipboard verbs are.
+          "select-all"           => ->{ @body_editor.select_all },
+          "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # Ticket #158's two verbs and the number the second of them
+          # uses (`app_reflow.cr`). Here rather than only on the CONTEXT
+          # column's buttons because *this table is the dispatch*: the
+          # buttons resolve an action name like everything else, so a
+          # scripted step and a click reach the identical code and an
+          # input path with no entry here would be invisible to the
+          # render harness by construction.
+          #
+          # The column is a *separate* number from `wrap-at-next` above
+          # it, and that adjacency is the whole hazard: `wrap_at` moves
+          # where the pane draws its soft wrap and touches nothing, while
+          # `reflow-fill` rewrites the buffer. `Settings#fill_columns`
+          # keeps them apart and `reflow.cr`'s header says why the fill
+          # column does not even default from the view one.
+          #
+          # Stepping verbs, zero-argument like every other entry -- a
+          # `"reflow-columns"` that took a value would need a second
+          # dispatch mechanism for exactly one caller, the same call
+          # `wrap-at-next` and `find-scope-next` already made.
+          "reflow-unwrap"           => ->{ reflow_body!(nil) },
+          "reflow-fill"             => ->{ reflow_body!(@settings.fill_columns_clamped) },
+          "reflow-columns-increase" => ->{ set_fill_columns!(@settings.fill_columns_clamped + 1) },
+          "reflow-columns-decrease" => ->{ set_fill_columns!(@settings.fill_columns_clamped - 1) },
+          # D5's attachment threshold, in the same stepping-verb shape as
+          # the autosave interval above. Here for the same reason all of
+          # these are: a render scenario cannot manufacture the click that
+          # drives the spinner, so this is how the value path gets
+          # photographed at all.
+          "attachment-threshold-increase" => ->{
+            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb + 1)
+          },
+          "attachment-threshold-decrease" => ->{
+            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
+          },
+          # Not a preference -- the dropdown's open/closed state, which
+          # is the one thing about these three rows a click can change
+          # without changing a value. In the table because a render
+          # scenario has no other way to photograph an *open* dropdown:
+          # scripted steps run before the first frame, so raygui never
+          # sees the mouse press that would open it.
+          "wrap-dropdown-toggle" => ->{
+            @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
+            nil
+          },
+
+          # Find-as-you-type (this item) -- see `app_find.cr` for the
+          # panel itself. Ctrl-K opens it; every other entry below is
+          # something the panel's own keys and clicks dispatch by name,
+          # which is what makes a render scenario able to reach a typed
+          # query, a different scope chip and a moved selection without
+          # an interactive user.
+          #
+          # Deliberately *not* here: a `"find-type"` step. Typing goes
+          # through `#type_char` (app_body.cr) like every other typed
+          # character in the app, so `BURL_UI_SCRIPT`'s existing
+          # `"type:"` already reaches the query field -- adding a second
+          # typing primitive would be exactly the parallel path this
+          # table exists to prevent.
+          "find" => ->{ open_find! },
+          # Stepping verbs rather than setters, like `wrap-at-next`
+          # above and for the identical reason: every entry in this
+          # table is zero-argument, and a `"find-scope"` that took a
+          # value would need a second dispatch mechanism for one caller.
+          "find-scope-next" => ->{ set_find_scope!(Find.next_scope(@find_scope)) },
+          "find-up"         => ->{ move_find_selection(-1) },
+          "find-down"       => ->{ move_find_selection(1) },
+          "find-backspace"  => ->{ find_backspace! },
+          # Enter: accept the highlighted result and go back to the tree.
+          # The note is already selected and already shown -- moving the
+          # highlight did that (see `#sync_find_selection!`) -- so all
+          # this does is hand the keyboard back, which is why it is a
+          # no-op on an empty list rather than an exit.
+          "find-open" => ->{
+            @mode = Mode::Tree unless @find_results.empty?
+            nil
+          },
+
+          # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
+          # for the surface itself, and for why it is a sub-state of
+          # `Mode::EditBody` rather than a mode.
+          #
+          # Deliberately *not* here: an entry that opens it. Nothing
+          # opens this list; it appears because the caret is inside an
+          # unclosed `[[`, which is a fact about the text and is decided
+          # once, in `#sync_link_picker!`. A `"link-picker"` action would
+          # be a second way into a state that has no trigger -- and a
+          # scenario would then be able to photograph a dropdown with no
+          # `[[` above it, which is a frame the app cannot produce.
+          # `"type:see [[note"` is how a script gets here, through the
+          # same `#type_char` a keyboard uses.
+          "link-picker-up"      => ->{ move_link_picker_selection(-1) },
+          "link-picker-down"    => ->{ move_link_picker_selection(1) },
+          # Enter, and a click on a row. One entry for both, so the
+          # create-on-miss path cannot be reached one way and not the
+          # other.
+          "link-picker-accept"  => ->{ accept_link_picker! },
+          # Escape. Its own entry rather than a branch inside `"escape"`:
+          # that action flushes the body and hands the keyboard back to
+          # the tree, and dismissing a suggestion list should do neither
+          # -- the caret stays exactly where it is, mid-sentence, with the
+          # `[[` still typed.
+          "link-picker-dismiss" => ->{ dismiss_link_picker! },
+
+          # File menu (this session) -- see `app_file_menu.cr` for the
+          # panel itself, and for why F10 opens it. Every entry in the
+          # dropdown dispatches through this same table by name, exactly
+          # as the settings panel's entries do, so "click File > Quit"
+          # and the scripted `"quit"` step are the same code path rather
+          # than two that have to be kept agreeing.
+          "file-menu" => ->{ open_menu_with(file_menu_entries) },
+          # "Open recent >" -- replaces the dropdown's contents with the
+          # remembered databases (ticket #11). See `open_recent_menu!`
+          # (`app_file_menu.cr`) for why that is the same panel rather
+          # than a second one.
+          "open-recent" => ->{ open_recent_menu! },
+          # The five entries that lead to the file browser. Each closes
+          # the dropdown and opens the one panel with a different purpose
+          # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about
+          # them differs, which is the point of there being one panel.
+          "open-database" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::OpenDatabase)
+            nil
+          },
+          # Starts over against a brand-new database that has never been
+          # written to disk -- the same `Database.in_memory` `ui.cr`
+          # opens with when burl is launched with no `.burl` argument,
+          # reached from inside a running app instead of at startup. The
+          # empty-state screen (`app_empty_state.cr`) is what that leaves
+          # on screen.
+          #
+          # It exists here, and not only in `ui.cr`, for two reasons.
+          # The first is that a first launch is otherwise the *only* way
+          # to see this screen: someone who opened a real `.burl` could
+          # never get back to "no database yet" without quitting.
+          # The second is the rule `build_actions`' own comment states --
+          # a state no named action can reach is a state no render
+          # scenario can photograph, and `ui/spec/render/harness.sh`
+          # hands every scenario a `.burl` path by construction, so the
+          # startup path alone is unphotographable.
+          #
+          # Named `new-empty-database`, not `new-database`: Item A2 of
+          # this batch adds a File > "New database..." entry that asks
+          # for a path first, and these are two different verbs -- that
+          # one should be built *on* this one (pick a path, then write
+          # this database to it), not instead of it.
+          "new-empty-database" => ->{
+            @file_menu.close
+            flush_body! if @mode == Mode::EditBody
+            # Same ordering `#open_database!` documents: the replacement
+            # is constructed before anything about the current database
+            # is touched, so a failure leaves the user looking at the
+            # file they had.
+            fresh = Burl::Database.in_memory(App.untitled_path)
+            @db.save if dirty_needs_save?
+            @db.close
+            reset_to!(Notes.new(fresh.db), fresh)
+            nil
+          },
+          # "New database...": the menu's own way to reach the same
+          # destination as `"new-empty-database"` above, but via a real
+          # path the user picks instead of an in-memory placeholder --
+          # see `BrowsePurpose::NewDatabase` (`app_file_menu.cr`) for
+          # why these are two verbs, not one.
+          "new-database" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::NewDatabase)
+            nil
+          },
+          # "Save as...": give this session a file and keep working in
+          # it. Distinct from `"save-copy"` directly below, which
+          # snapshots and leaves the session where it was --
+          # `BrowsePurpose::SaveAs` says why both exist.
+          "save-as" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::SaveAs)
+            nil
+          },
+          "save-copy" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::SaveCopy)
+            nil
+          },
+          "export-sql" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportSql)
+            nil
+          },
+          "export-markdown" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportMarkdown)
+            nil
+          },
+          # D8 (ticket #6): the same browser again, writing a directory
+          # of linked HTML pages instead of one of markdown files.
+          "export-html" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportHtml)
+            nil
+          },
+          # D5's `+ add file` row in the CONTEXT column
+          # (`app_attachments.cr`), which is the mockup's own affordance
+          # for this and the only one it draws. A sixth
+          # `BrowsePurpose`, not a second browser-opening mechanism --
+          # see `BrowsePurpose::AttachFile`.
+          #
+          # Guarded on there being a note to attach *to*: the row is
+          # only drawn when one is selected, but this entry is also
+          # reachable from a script and from any future keybinding, and
+          # `Attachments#add_file` takes a `note_id` that would
+          # otherwise have to be invented.
+          "add-attachment" => ->{
+            open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id
+            nil
+          },
+          # "Save" / Ctrl+S. One entry, two callers, no second save path
+          # -- see `#save_now!` for why this one does not go through
+          # `#update`'s announce-then-write delay.
+          "save" => ->{
+            @file_menu.close
+            save_now!
+          },
+          # Sets a flag the frame loop reads; it does *not* call
+          # `Raylib.close_window` (see `quit_requested?`). The actual
+          # flush/save/close is `#shutdown!`, which runs once after the
+          # loop for every way of leaving it -- so quitting from the menu
+          # and closing the window with the title bar's X save exactly the
+          # same amount.
+          "quit" => ->{
+            @file_menu.close
+            @quit_requested = true
+            nil
+          },
+
+          # Rich text (this item). One entry per toolbar button, because
+          # every entry in this table is zero-argument and "bold" and
+          # "red" are different verbs, not one verb with an argument --
+          # the same shape the settings panel's `font-increase`/
+          # `font-decrease` pair already has.
+          #
+          # These are in the table rather than called from the toolbar's
+          # click handler directly for the reason the whole table exists:
+          # a button that reached `RichText.apply` by itself would be a
+          # path no render scenario could take, and the scenarios that
+          # cover this feature name these strings.
+          #
+          # No keyboard bindings yet (no Ctrl+B): the toolbar is this
+          # item's stated surface, and a binding would need a decision
+          # about what Ctrl+B does in a *non*-richtext note that nothing
+          # has asked for yet. Being in this table is what makes adding
+          # one later a one-line change in `#update_edit_body`.
+          "rich-bold"       => ->{ rich_apply_to_selection(bold: true) },
+          "rich-italic"     => ->{ rich_apply_to_selection(italic: true) },
+          "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
+          "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
+
+          # Ticket #154: the selected note's `burl-mcp` reference onto
+          # the system clipboard. Right-click menu only, like the four
+          # format entries below and for the same reason -- a chord for
+          # it would need a free key and a decision about what it means
+          # while the caret is in the body, and neither has been asked
+          # for. Being in this table is what makes that a one-line
+          # change later, and what makes the entry scriptable today:
+          # `context-menu-copy-reference` in scenarios.tsv drives this
+          # name and then pastes the result back to prove what it wrote.
+          "copy-note-ref" => ->{ copy_selected_note_ref! },
+
+          # Format switching (ticket #2). One entry per format for the
+          # same reason the four above are one per button: every entry
+          # here is zero-argument, so "make this note todo.txt" and
+          # "make this note plain" are two verbs, not one verb with a
+          # parameter. The names are `App.format_action`'s, which is what
+          # the right-click menu's entries build too, so the menu cannot
+          # name an action this table doesn't have.
+          #
+          # No keyboard bindings: the context menu is this feature's
+          # stated surface, and four more chords would need four free
+          # keys and a decision about what they mean while the caret is
+          # in the body. Being in this table is what makes adding one
+          # later a one-line change -- and what makes the switch
+          # scriptable, and therefore photographable, today.
+          "set-format-plain"    => ->{ set_selected_format!("plain") },
+          "set-format-markdown" => ->{ set_selected_format!("markdown") },
+          "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
+          "set-format-richtext" => ->{ set_selected_format!("richtext") },
+          "set-format-code"     => ->{ set_selected_format!("code") },
+
+          # Ticket #160's EXTENSION control (`app_code.cr`), one entry per
+          # offered profile plus the one that clears it.
+          #
+          # The keys go through `App.extension_action` rather than being
+          # spelled out, which is the same discipline
+          # `App.format_action` imposes one line up and for the same
+          # reason: the buttons are built by calling it too, so the name
+          # a click produces and the name this table answers to cannot
+          # drift apart. Spelling them here would make that a thing to
+          # keep in step by hand.
+          #
+          # In this table at all for the reason every other surface's
+          # verbs are: an input path with no entry here is invisible to
+          # the render harness by construction, and being here is what
+          # lets a scenario reach a code note's extension with no mouse.
+          #
+          # No keyboard bindings, on `#set_selected_format!`'s own
+          # argument: the CONTEXT control is this feature's stated
+          # surface, and six more chords would need six free keys and a
+          # decision about what they mean while the caret is in the body.
+          App.extension_action(".cr")  => ->{ set_selected_extension!(".cr") },
+          App.extension_action(".py")  => ->{ set_selected_extension!(".py") },
+          App.extension_action(".sql") => ->{ set_selected_extension!(".sql") },
+          App.extension_action(".nix") => ->{ set_selected_extension!(".nix") },
+          App.extension_action(".sh")  => ->{ set_selected_extension!(".sh") },
+          EXTENSION_NONE_ACTION        => ->{ set_selected_extension!(nil) },
+
+          # The file browser's own verbs. Keyboard (arrows/Enter in
+          # `update_file_browser`), a double-click on a row, the panel's
+          # two buttons, and a scripted step all go through these three
+          # rather than each poking `FileBrowser` directly.
+          "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
+          "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
+          "browse-open" => ->{ activate_browser_selection; nil },
+          # ...and the verb the other four purposes confirm with: write
+          # the new database/copy/export into the directory on screen.
+          # Separate from `"browse-open"` because they are separate
+          # gestures (Enter walks into a folder, Ctrl+Enter or the button
+          # writes) -- and because being a named action is what lets a
+          # render scenario reach the written state at all, the same
+          # reason every other entry here is one.
+          "browse-confirm" => ->{ confirm_browse_destination; nil },
+
+          # Not a keybinding — a harness convenience, so a scenario can
+          # reach a deep tree without spelling out a long path of arrow
+          # presses. Still goes through the same public expand API the
+          # right-arrow does.
+          "expand-all" => ->{
+            loop do
+              collapsed = @tree.visible_rows.select { |r| r.has_children && !r.expanded }
+              break if collapsed.empty?
+              collapsed.each { |r| @tree.expand(r.item.id) }
+            end
+            nil
+          },
+        }
+
+        # "Open recent" (ticket #11), one entry per row the recent menu
+        # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up
+        # front whether or not that many databases have been opened
+        # yet -- the table is built once in `#initialize` and the list
+        # grows while the app runs.
+        #
+        # ## Why these are named actions and `open-attachment:n` is not
+        #
+        # Both are "do the thing at index n" and the table holds only
+        # zero-argument entries, so both faced the same choice.
+        # `open-attachment:n` answered it by staying *out* of `@actions`
+        # and living in `#run_script`, and it was right to: the CONTEXT
+        # column's rows are hit-tested by pixel, so nothing but a script
+        # ever names one, and n is bounded by however many files a note
+        # happens to have.
+        #
+        # A menu entry cannot take that route. `PopupMenu::Entry` carries
+        # an action *string* and `#update_file_menu` raises if `@actions`
+        # has no such key -- the index has to be in the name for a click
+        # to reach anything at all. What makes that affordable here and
+        # not there is the bound: this list is capped at
+        # `MAX_RECENT_PATHS` on both write and read, so "N named actions"
+        # is a fixed, small, statically known set rather than one that
+        # grows with the database. A script step reaches them for free,
+        # which is what makes the whole feature photographable.
+        Settings::MAX_RECENT_PATHS.times do |i|
+          actions["open-recent:#{i}"] = ->{ open_recent!(i); nil }
+        end
+
+        # #115's suggestion entries, on exactly the pattern above and
+        # bounded the same way -- `MAX_SPELL_SUGGESTIONS` names, whatever
+        # hunspell happens to return for a given word.
+        MAX_SPELL_SUGGESTIONS.times do |i|
+          actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
+        end
+
+        actions
+      end
+    end
+  end
+end
