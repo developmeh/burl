@@ -1,0 +1,215 @@
+# How to reintegrate a copy
+
+Take a `.burl` you published, worked on somewhere else, and want back —
+and drain its changes into the database you are sitting in front of.
+
+This is ticket #149. The engine is [ADR-0026](../adr/0026-merkle-roots-are-named-roots-with-lifecycles.md)
+and `backend/src/burl/import.cr`; what follows is the part you touch.
+
+## Before you start: what makes a file importable
+
+Not any `.burl`. Reintegration works on a **published copy of this
+database** — a file burl itself produced with *File > Save a copy...*,
+which stamps both files with a shared lineage id and a fork point.
+
+That stamp is the whole precondition. Without it there is no agreed
+common ancestor, and a three-way merge with a guessed base is worse than
+no merge at all: it reads every change either side made since the guess
+as a change to be applied, in both directions. burl refuses rather than
+guessing, and says which reason:
+
+| refusal | what it means |
+|---|---|
+| not a copy of this lineage | the file carries no fork pin, or one from a different database |
+| already consumed at this state | you drained this copy and nothing has changed on it since |
+| the source is a newer schema | the copy came from a later burl than this binary |
+
+A refusal leaves the picker open with the reason on its hint line, so
+the next move is picking a different file out of the list you are
+already looking at.
+
+## 1. Where you are starting
+
+Home, before anything is drained. Two notes here matter: **Old idea**,
+which both sides have edited, and **Written at home**, which only this
+side has.
+
+![The tree before importing](img/merge-01-home.png)
+
+## 2. Open the system menu
+
+`F10`, or the `menu` button at the far left of the footer.
+
+![The system menu, with Import from a copy](img/merge-02-file-menu.png)
+
+**Import from a copy...** sits directly under **Save a copy...**,
+because it is the other end of it. One publishes the file, the other
+drains it back.
+
+Note the spelling: `...` and not `>`. Every `...` in this menu opens the
+file browser and `>` means "this menu, with other rows in it". This
+opens the file browser.
+
+## 3. Pick the copy
+
+The same picker *Open database...* uses, in a different purpose — same
+listing, same keys, same Escape. What changes is the title and the
+button, and that is deliberate: the two rows sit inches apart in the
+menu and do opposite things to your session. **Opening replaces it.
+Importing writes into it.**
+
+![The import picker](img/merge-03-import-browser.png)
+
+Arrow keys move, `Enter` or **Import** confirms, `..` goes up a level.
+
+![The travel copy selected](img/merge-04-copy-selected.png)
+
+## 4. Answer whatever could not be merged
+
+Most of a drain is silent. A block only one side changed takes that
+side; a block both sides changed is merged character-region by
+character-region within the line, so `(A) task` against `(A) task +tag`
+and `(B) task` composes to `(B) task +tag` without asking you anything.
+
+What cannot compose is queued, and **the merge does not stop for it**.
+Your text stays exactly where it was and the incoming side is parked, so
+the database is always in a state you can keep working in. The resolver
+is a to-do list, not a modal you have to clear before burl will let you
+back in — Escape leaves it and the queue waits.
+
+![The conflict resolver](img/merge-05-resolver.png)
+
+Three sides, and each one is a real thing rather than a label:
+
+- **base** — the text at the moment the copy was published.
+- **mine** — what is in this database right now.
+- **theirs** — what the copy has.
+
+`M` or **Keep mine** keeps your text and writes nothing. `T` or **Take
+theirs** writes the incoming text over the block. Left/Right move
+through a queue of more than one, and the count says how many are left
+rather than how many arrived.
+
+There is deliberately **no "keep both"**. Every shape of it burl could
+offer — concatenate, interleave, mine-then-theirs — is a guess at an
+ordering you are better placed to make by taking one side and editing
+it. The body editor is right there.
+
+There is also no default answer bound to `Enter`. Both answers lose
+something somebody wrote, and a resolver whose Enter key silently picks
+one is the kind of affordance that gets pressed on the way past.
+
+## 5. Done
+
+Answering the last conflict closes the panel and puts you back in the
+tree, with **Written on the road** now beside **Written at home**.
+
+![After taking theirs](img/merge-06-theirs-taken.png)
+
+## Draining the same copy twice
+
+Supported, and the common case: you keep working on the laptop and drain
+it again next week. burl diffs from *the state it last drained*, not
+from the original fork point, so the second drain sees only what changed
+since the first.
+
+Draining a copy that has not moved is a friendly non-event — the picker
+stays open and says which import consumed it and when.
+
+## What this cannot do yet
+
+Named here rather than left to be discovered:
+
+- **Attachments do not merge** (#60). Blocks and note fields do.
+- **Rich-text spans are never auto-merged.** Spans are offsets into
+  block text, and no text merge can reposition them honestly, so a block
+  with formatting on either side queues instead. Resolving such a block
+  as *theirs* takes theirs' text; if you want theirs' formatting too,
+  take the side you want in the editor.
+- **The menu has no dry run.** Nothing between picking the copy and the
+  merge landing shows you what is in it. The preview exists in three
+  places — `burl-backend report`, `Burl::Database#import_report`, and
+  `burl_merge_report` over MCP, all below — but no screen in burl calls
+  any of them yet. What you *can* do from here is undo a drain: an
+  import is revertible, because the apply retains a history root before
+  touching a row.
+- **No git merge driver.** The `.burl`-to-`.burl` path is what exists.
+
+## Asking what a drain would do
+
+`Burl::Database#import_report` answers that, and answers it without
+writing to either file — not a row, not a pin, not a byte. It returns
+which notes would be created, deleted, moved, renamed or retitled;
+which blocks would be added, removed, or merged; and — the part worth
+asking for — how many blocks would **conflict**, before any of them is
+queued.
+
+    report = db.import_report("/media/usb/travel.burl")
+    report.clean?          # nothing would need answering
+    report.empty?          # nothing would change at all
+    report.nothing_to_do   # already drained at exactly this state
+    report.conflict_count
+
+It refuses what a drain refuses, with the same message: previewing a
+refusal has to *be* a refusal, or the preview is lying about the one
+case where you most need the truth. And `nothing_to_do` comes back the
+friendly way it does from a real drain, naming the import that consumed
+the copy, rather than as an error.
+
+It is not a second opinion about the merge. It runs the actual drain
+against a throwaway copy of your database and reports what that drain
+did, which is why it cannot disagree with the drain you run afterwards —
+see the "dry run" section of `backend/src/burl/import.cr`. Running one
+changes nothing about the drain that follows: report as often as you
+like, then import.
+
+## Driving it without the UI
+
+The whole flow is scriptable, which is how the screenshots above are
+produced. `burl-backend` is the headless end of it — four verbs over the
+same engine the menu drives, with no display and nothing to click:
+
+    burl-backend report notes.burl travel.burl  # what a drain would do, writing nothing
+    burl-backend merge notes.burl travel.burl   # do it
+    burl-backend conflicts notes.burl           # the queue, all three sides of each row
+    burl-backend resolve notes.burl 17 theirs   # retire one row
+    burl-backend copies notes.burl              # copies this database has published
+    burl-backend forget notes.burl COPY_ID      # release one, permanently
+
+**The exit code is the interface**, not the output: `0` when nothing is
+waiting, `1` when a precondition refused (nothing was written, and the
+reason is on stderr), and `2` when the command succeeded *and* conflicts
+are waiting for a person. That third one is the whole reason there are
+three — a drain that queued conflicts has not failed, and a script still
+has to be able to tell it apart from one that did not:
+
+    burl-backend report notes.burl travel.burl
+    case $? in
+      0) burl-backend merge notes.burl travel.burl ;;
+      2) echo "somebody has to look at this one" ;;
+      *) exit 1 ;;
+    esac
+
+stdout carries the answer and nothing else — refusals and usage go to
+stderr — so `burl-backend conflicts notes.burl | grep theirs` works.
+
+Underneath, the library verbs are `Burl::Database#import_report`,
+`#import_from!`, `#pending_conflicts` and `#resolve_conflict!`.
+
+### From an assistant
+
+`burl-mcp` ([ADR-0015](../adr/0015-mcp-server-and-two-writer-burl.md))
+exposes the two **reads** and neither write:
+
+- `burl_merge_report` — hand it the path to a copy this database
+  published and it answers what draining it would change, which blocks
+  would conflict, and whether the copy has moved at all. It writes
+  nothing, and a `.burl` that is *not* a copy of this database is
+  refused rather than read.
+- `burl_conflict_list` — the queue a past drain left behind, with base,
+  mine and theirs as text.
+
+There is deliberately no tool that drains a copy or answers a conflict.
+Both answers to a conflict discard something somebody wrote, which is
+the same reason the resolver above binds neither of them to `Enter`;
+that decision stays with the person looking at the screen.

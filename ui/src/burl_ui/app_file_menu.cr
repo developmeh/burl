@@ -82,13 +82,30 @@ module Burl
         # went on diverging from the snapshot.
         SaveAs
 
-        # Which files this purpose's browser lists. Exhaustive, so an
-        # eighth purpose fails to compile here rather than silently
+        # #149: pick a published copy of *this* database and drain its
+        # changes back in. A file-picking purpose, so it lists databases
+        # exactly as `OpenDatabase` does -- and the resemblance stops
+        # there, which is worth saying because the two rows end up inches
+        # apart in the menu. Opening *replaces* the session; importing
+        # keeps it and writes into it.
+        #
+        # Nothing here validates the pick, and nothing here should:
+        # `Burl::Import`'s preconditions are the authority on what may be
+        # drained (a file that is not a copy of this lineage, a copy
+        # already consumed at this exact state, a source from a newer
+        # schema), they refuse by name, and the refusal lands in the
+        # panel's hint line with the browser still open on the list the
+        # user is already looking at. A second, weaker check here could
+        # only ever disagree with them.
+        ImportCopy
+
+        # Which files this purpose's browser lists. Exhaustive, so a
+        # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
         def listing : RaylibWidgets::FileBrowser::Listing
           case self
-          in OpenDatabase then RaylibWidgets::FileBrowser::Listing::Databases
-          in AttachFile   then RaylibWidgets::FileBrowser::Listing::AnyFile
+          in OpenDatabase, ImportCopy then RaylibWidgets::FileBrowser::Listing::Databases
+          in AttachFile               then RaylibWidgets::FileBrowser::Listing::AnyFile
           in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown, ExportHtml
             RaylibWidgets::FileBrowser::Listing::Directories
           end
@@ -252,6 +269,23 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
           RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
           RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
+          # Reintegration (#149), directly under the row that produces
+          # the thing it consumes. "Save a copy..." publishes a `.burl`
+          # stamped with this database's lineage and fork point; this
+          # drains one of those back in.
+          #
+          # **`...` and not the `Import >` the ticket names.** `>` in
+          # this menu means one specific thing -- the row replaces the
+          # menu with a list of its own, which is what "Open recent >"
+          # does -- and `...` means it opens the file browser. This opens
+          # the file browser. A `>` here would promise a submenu, and the
+          # submenu would today hold exactly one row, so the suffix would
+          # be describing a surface built to justify the punctuation. If
+          # a second import source ever lands (the git merge driver
+          # #149 sketches is the obvious one) this becomes `Import >` and
+          # the two sources become its rows; until then the honest
+          # spelling is the one that says where the click goes.
+          RaylibWidgets::PopupMenu::Entry.new("Import from a copy...", "import-copy"),
           # "Find" (ticket #151), beside "Settings" rather than in a block
           # of its own, because it is the same *kind* of row: both leave
           # this menu for a mode (`Mode::Find`, `Mode::Settings`) that
@@ -335,7 +369,30 @@ module Burl
         # edge, so the y it opens at is that minus its own height. Both
         # pages of the menu land here, so there is still exactly one
         # place that decides where this menu appears.
-        @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
+        # Clamped at 0 (#149). The arithmetic above is a subtraction, so
+        # a menu taller than the space above the footer opens at a
+        # *negative* y and its first rows are drawn off the top of the
+        # window -- silently, because nothing measures a popup against
+        # the window it is in.
+        #
+        # That was already reachable before this row existed and is
+        # worth being exact about rather than quietly fixing: the
+        # window's minimum is 500x300, of which 280px is content, so
+        # twelve rows (264px) is the ceiling `Settings::MAX_RECENT_PATHS`
+        # was sized against. The fixed menu is now twelve rows on its
+        # own and thirteen with "Open recent >" present, so at the
+        # smallest window size the top row or two are already off-screen
+        # and this row makes it one worse.
+        #
+        # The clamp turns "invisible rows at the top" into "the bottom
+        # rows tuck under the footer", which is the better failure of the
+        # two -- the menu still opens where the eye expects, and the rows
+        # it hides are the ones a user is not reaching for at a 300px
+        # window. It is *not* the fix. The fix is a menu that scrolls or
+        # a real menu bar, and that is its own ticket; what this stops is
+        # a row silently not existing.
+        top = {footer_y - entries.size * FILE_MENU_ROW_H, 0}.max
+        @file_menu.open_at(FILE_MENU_X, top, entries)
       end
 
       # The recent list as menu rows. Row *n* is `open-recent:n`, with
@@ -504,6 +561,7 @@ module Burl
       # contract this no longer has to keep.
       private def browse_title : String
         case @browse_purpose
+        in BrowsePurpose::ImportCopy     then "Import from a copy"
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
         in BrowsePurpose::NewDatabase    then "New database"
         in BrowsePurpose::SaveCopy       then "Save a copy"
@@ -520,6 +578,7 @@ module Burl
       # should fail to compile, not silently render a blank button.
       private def browse_confirm_label : String
         case @browse_purpose
+        in BrowsePurpose::ImportCopy     then "Import"
         in BrowsePurpose::OpenDatabase   then "Open"
         in BrowsePurpose::NewDatabase    then "Create"
         in BrowsePurpose::SaveCopy       then "Save copy"
@@ -539,8 +598,9 @@ module Burl
       private def destination_name : Tuple(String, String)?
         base = File.basename(@db.path, RaylibWidgets::FileBrowser::EXTENSION)
         case @browse_purpose
-        # The two purposes that pick a file that already exists write
+        # The three purposes that pick a file that already exists write
         # nothing and so name nothing.
+        in BrowsePurpose::ImportCopy     then nil
         in BrowsePurpose::OpenDatabase   then nil
         in BrowsePurpose::AttachFile     then nil
         in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
@@ -634,6 +694,13 @@ module Burl
           in BrowsePurpose::OpenDatabase
             open_database!(path)
             close_file_browser!
+          in BrowsePurpose::ImportCopy
+            # The one arm here that decides for itself whether the panel
+            # closes. A drain with nothing to do leaves the browser open
+            # with the reason in its hint line, because the next move is
+            # almost certainly to pick a different file out of the list
+            # already on screen. See `#import_copy!`.
+            import_copy!(path)
           in BrowsePurpose::AttachFile
             attach_file!(path)
             close_file_browser!
@@ -677,6 +744,7 @@ module Burl
         begin
           flush_body! if @body_autosaver.dirty?
           case @browse_purpose
+          in BrowsePurpose::ImportCopy     then return
           in BrowsePurpose::OpenDatabase   then return
           in BrowsePurpose::NewDatabase    then new_database!(path)
           in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)

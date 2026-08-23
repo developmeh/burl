@@ -681,19 +681,121 @@ CREATE TABLE note_hashes (
 
 -- The GC root set, and the only thing that keeps an object alive.
 --
--- `'live'` is the current tree; `Burl::Merkle` maintains it on every
--- write. Every other name is a pin somebody put there on purpose -- a
--- peer's fork point, a snapshot -- and history exists exactly as long as
--- a row here reaches it. An object nothing names is garbage by
--- definition, which is what stops the store growing without bound.
+-- A row is one concept -- a name that pins a whole tree against
+-- collection -- and rows differ only in *lifecycle*, which is what
+-- `kind` spells out (ADR-0026):
+--
+--   'live'    -- the current tree. `Burl::Merkle` maintains it on every
+--                write, replaces it in place, and never retires it. The
+--                partial unique index below says "exactly one" in the
+--                schema rather than in prose.
+--   'pin'     -- a sync fork point (ADR-0016 part 6, ticket #149):
+--                where this database and a published copy last agreed.
+--                Created by publication, advanced and retired by the
+--                apply that consumes it -- so a 'pin' with no live
+--                import is a *checkable* leak, not a mystery.
+--   'history' -- a retention snapshot (ticket #153): the tree as it
+--                stood immediately before a destructive write. Created
+--                by `Merkle#retain!`, pruned by policy inside
+--                `Database#compact!`, and the only reason a deleted
+--                note is recoverable at all.
+--
+-- Garbage collection deliberately knows none of this: `REACHABLE_CTE`
+-- walks from every row whatever its kind, because an object nothing
+-- names is garbage by definition and that definition must not grow
+-- cases. `reason` is a human-facing annotation for 'history' rows
+-- ("delete <stable id>", "revert to <name>"); it binds nothing.
 --
 -- The foreign key is a safety net with teeth: it makes deleting an
 -- object a named root still points at fail loudly instead of leaving a
--- root hash with nothing under it.
+-- root hash with nothing under it. The provenance tables below carry
+-- root hashes too and deliberately do *not* get this foreign key --
+-- they record what happened, and must not stop `gc!` freeing a tree
+-- whose pin was legitimately retired.
 CREATE TABLE merkle_roots (
     name       TEXT PRIMARY KEY,
     hash       TEXT NOT NULL REFERENCES objects(hash),
+    kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
+    reason     TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live';
+
+-- ------------------------------------------------- reintegration (#149)
+--
+-- Provenance for draining an offline copy back into this file -- one
+-- design with the `kind` column above, shipped in the same version bump
+-- on purpose (ADR-0026). The code that writes these arrives with ticket
+-- #149; until then the tables are empty and cost nothing.
+--
+-- One row per publication, written into *both* files by
+-- `publish_copy_to`: the travelled copy's row is marked `is_copy`, and
+-- that mark is what proves a file is a published copy rather than a
+-- live database -- nothing else in a `.burl` says which it is. The home
+-- side's row is authoritative for consumption: `consumed_at` and
+-- `consumed_root` record the version a drain took, and a copy is pinned
+-- to that version rather than spent -- draining the same file again
+-- finds nothing to do, draining *newer* work from the same lineage is
+-- allowed, and a file whose claimed lineage does not chain from its
+-- consumed root is refused.
+CREATE TABLE published_copies (
+    copy_id       TEXT PRIMARY KEY,
+    fork_root     TEXT NOT NULL,
+    is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
+    consumed_at   TEXT,
+    consumed_root TEXT,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- One row per drain event. Lineage, version and import event are three
+-- different things (two copies published from one byte-identical state
+-- are still two copies), which is why this exists separately from
+-- `published_copies` and why a root hash alone could never carry the
+-- identity. `copy_id` is nullable with `source_kind` saying why: a git
+-- merge driver hands over base/ours/theirs as files that never went
+-- through `publish_copy_to`, and none of the consumed-copy rules apply
+-- to them (ADR-0026).
+--
+-- One import id names everything an import did -- its fork point, its
+-- pre-import 'history' root, and every conflict it queued -- which is
+-- exactly the handle a revert needs.
+CREATE TABLE imports (
+    import_id       TEXT PRIMARY KEY,
+    source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+    copy_id         TEXT REFERENCES published_copies(copy_id),
+    fork_root       TEXT NOT NULL,
+    theirs_root     TEXT NOT NULL,
+    pre_import_root TEXT NOT NULL,
+    merged_root     TEXT,
+    started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    finished_at     TEXT
+) STRICT;
+
+-- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
+-- it lands here, both sides stay reachable through the import's pins,
+-- and burl resolves it later.
+--
+-- Keyed on (import, block) and never UNIQUE on the block alone: a
+-- second import while conflicts are pending simply queues more, and two
+-- conflicts on one block are two entries a resolver can only tell apart
+-- because each carries its provenance. Sides are object hashes into the
+-- store, not text -- the store is content-addressed and already holds
+-- them; a text copy would be a second, unhashed truth. Per-block
+-- resolution order is ascending `id` (insertion order), which keeps an
+-- older entry's `mine_hash` describing text that is actually there.
+CREATE TABLE merge_conflicts (
+    id              INTEGER PRIMARY KEY,
+    import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+    note_stable_id  TEXT NOT NULL,
+    block_stable_id TEXT NOT NULL,
+    base_hash       TEXT,
+    mine_hash       TEXT,
+    theirs_hash     TEXT NOT NULL,
+    resolved_at     TEXT,
+    resolution      TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
 -- ------------------------------------------------------------- version
@@ -710,17 +812,24 @@ CREATE TABLE merkle_roots (
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
 --
--- **6 to 9, skipping two, and the gap is the point.** 7 and 8 are
--- already stamped into `.burl` files somebody is using: 7 by the shader
--- lineage's step, 8 by history-153's `merkle_roots.kind` step. Neither
--- branch is pushed and that makes no difference -- the numbers are in
--- the files. Taking either here would produce two different schemas
--- that `PRAGMA user_version` cannot tell apart, and a file already
--- reading 7 or 8 would *skip* this step in silence.
+-- **6 to 10, skipping three, and the gap is the point.** 7, 8 and 9
+-- have each been stamped into `.burl` files somebody is using: 7 by the
+-- shader lineage's step, 8 by this lineage's own `merkle_roots.kind`
+-- step before it rebased, 9 by `notes.extension` (#160) on master.
+-- Taking a number that is already in the wild would produce two
+-- different schemas that `PRAGMA user_version` cannot tell apart, and a
+-- file already reading it would *skip* the step in silence.
 --
--- So the number is bookkeeping and the guard is a probe:
--- `Migrate.run`'s step reads `!column?(conn, "notes", "extension")`
--- alongside `version < 9`, which makes it idempotent and
--- order-independent whatever number a file arrives carrying. Ticket
--- #162 proposes the same treatment for every other step.
-PRAGMA user_version = 9;
+-- 8 is the one worth naming, because it was ours. The retention and
+-- merge steps below were written when this branch was the only thing
+-- past 6 and 8 was free; master reached 9 first, and the only files
+-- ever stamped 8 are this worktree's playgrounds. They come forward
+-- like anything else -- the step probes for its column, finds it, and
+-- the number moves without the work repeating.
+--
+-- So the number is bookkeeping and the guard is a probe. No step in
+-- `Migrate.run` reads `version` at all any more (ADR-0026, ticket
+-- #162); every one of them asks the schema what it is missing, which
+-- is what makes them idempotent and order-independent whatever number
+-- a file arrives carrying.
+PRAGMA user_version = 10;

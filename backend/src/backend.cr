@@ -2,25 +2,15 @@
 # convenience for scripting/import tools and manual smoke-testing, not the
 # application's real entrypoint (that's `ui/`, once it links this as a
 # `path:` dependency).
+#
+# Since #149 it is also the display-less end of reintegration: `report`,
+# `merge`, `conflicts` and `resolve` drive the same engine the menu and
+# the resolver panel do. That did not change what this file is — every
+# decision those verbs make lives in `Burl::CLI`, which takes an `argv`
+# and two `IO`s and can therefore be specced without spawning anything
+# (`spec/cli_spec.cr`). What is left here is the process: the arguments in,
+# the status code out.
 require "./burl"
+require "./burl/cli"
 
-def usage
-  STDERR.puts "usage: burl-backend (create|open) PATH"
-  exit 1
-end
-
-command, path = ARGV[0]?, ARGV[1]?
-usage unless command && path
-
-db =
-  case command
-  when "create" then Burl::Database.create(path)
-  when "open"   then Burl::Database.open(path)
-  else                usage
-  end
-
-if db
-  count = db.db.scalar("SELECT count(*) FROM notes").as(Int64)
-  puts "#{path}: #{count} note(s)"
-  db.close
-end
+exit Burl::CLI.run(ARGV)

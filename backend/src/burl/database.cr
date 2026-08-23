@@ -481,6 +481,16 @@ module Burl
     # small files, the ratio stops expensive work on large ones.
     COMPACT_MIN_RATIO = 0.25
 
+    # Retention policy (ticket #153, ADR-0026): how many 'history' roots
+    # `#compact!` keeps, and how old the oldest may be. Both bounds, not
+    # either -- the count stops a delete-happy afternoon pinning the
+    # whole store forever, the age stops two hundred ancient snapshots
+    # surviving on count alone. Retained history is *reachable*, so
+    # `garbage_bytes` never counted it and these bounds are the only
+    # thing standing between a `.burl` and monotonic growth.
+    HISTORY_KEEP_COUNT    = 200
+    HISTORY_KEEP_MAX_DAYS = 90
+
     # Pages SQLite has freed but kept -- a removed attachment's blob,
     # mostly -- expressed as the bytes they occupy in the file.
     #
@@ -602,13 +612,84 @@ module Burl
     # the file from 17.2 MB to 1.6 MB. That is roughly 100 us per object
     # freed, so the cost is proportional to the garbage rather than to the
     # database -- which is why the gate above measures the garbage.
-    def compact! : Nil
+    # History pruning sits immediately before the collection, inside the
+    # same lock, because dropping a `'history'` root frees nothing by
+    # itself -- it makes objects collectable, `gc!` makes them freelist
+    # pages, and the `VACUUM` makes those pages bytes. Three steps, one
+    # composition, each useless without the next (ADR-0026; the
+    # gc!/VACUUM half of that argument is ADR-0014's, above).
+    def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
+                 history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
+        @merkle.prune_history!(history_keep, history_max_age_days)
         @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)
       end
+    end
+
+    # Rewrite the tree to match the root named `name` — a retained
+    # `'history'` snapshot or a sync pin — returning the name of the
+    # snapshot taken of the tree it replaced, so a revert is itself
+    # always revertible. The verb of ticket #153; `Burl::Checkout` owns
+    # the mechanics and the guarantees.
+    #
+    # An ordinary write from the file's point of view: the autosave/save
+    # cycle owns the WAL and the lean tail afterwards, exactly as it does
+    # for any other mutation.
+    def revert_to!(name : String) : String
+      Checkout.revert!(self, name)
+    end
+
+    # Drain a published copy's changes back into this database — the
+    # reintegration verb of ticket #149. `Burl::Import` owns the
+    # preconditions, the merge tiers and the conflict queue; see its
+    # module comment for the whole story.
+    #
+    # An ordinary write from the file's point of view, exactly as
+    # `#revert_to!` is: the autosave/save cycle owns the WAL and the
+    # lean tail afterwards.
+    def import_from!(source_path : String) : Import::Result
+      Import.apply!(self, source_path)
+    end
+
+    # What `#import_from!` *would* do, having done none of it (#149).
+    #
+    # Not a write at all from this file's point of view — no WAL, no
+    # save, no lean tail — which is the one property the whole method
+    # exists for. `Burl::Import.report` gets there by draining onto a
+    # `VACUUM INTO` mirror of this database and describing what happened
+    # there; see its module comment for why that rather than a second
+    # differ.
+    #
+    # Here beside `#import_from!` for that method's reason: a caller
+    # holding a `Database` should not have to know which module
+    # implements a verb.
+    def import_report(source_path : String) : Import::Report
+      Import.report(self, source_path)
+    end
+
+    # The conflict queue a drain left behind, and the two verbs over it
+    # (#149). `Burl::Conflicts` owns the reasoning; these are here for
+    # the same reason `#import_from!` is, which is that the UI and the
+    # MCP server hold a `Database` and should not have to know which
+    # module implements a verb.
+    #
+    # `#pending_conflict_count` is a COUNT and `#pending_conflicts` is
+    # not: the footer asks how many every frame, and answering that by
+    # building the list would resolve three store objects per row, per
+    # frame, to render one number.
+    def pending_conflicts : Array(Conflicts::Pending)
+      Conflicts.pending(self)
+    end
+
+    def pending_conflict_count : Int32
+      Conflicts.pending_count(self)
+    end
+
+    def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution) : Nil
+      Conflicts.resolve!(self, id, resolution)
     end
 
     # Writes the whole database out to a second path, leaving this one
@@ -688,20 +769,135 @@ module Burl
     # One-way, and only as far as the bytes: this publishes a copy for
     # something else to carry. Copying a `.burl` *back* over a live one is
     # not sync and is not made safe by any of this (ADR-0016).
-    def publish_copy_to(path : String) : Nil
+    #
+    # ## The fork stamp (#149, ADR-0026)
+    #
+    # Every publication is also the start of a lineage the reintegration
+    # engine can later drain, so it mints a `copy_id` and stamps three
+    # things before returning it:
+    #
+    # - a `published_copies` row *here* (`is_copy = 0`): the home-side
+    #   record of the lineage and the root it forked from;
+    # - a `fork:<copy_id>` pin on that root, which both keeps the fork
+    #   tree reachable across `compact!` and names the merge base a
+    #   drain will diff against — found, never guessed;
+    # - the same row inside the copy, flipped to `is_copy = 1` in the
+    #   temporary *before* the rename, so the published artifact is born
+    #   complete — that flag is what later *proves* a file is a published
+    #   copy rather than somebody's live database, because nothing else
+    #   in a `.burl` says.
+    #
+    # Row and pin are written before the `VACUUM INTO` so the copy
+    # carries both inside itself. The other writer (ADR-0015) can commit
+    # between the pin and the copy; that leaves the copy slightly ahead
+    # of its own fork pin, which the drain reads back as ordinary
+    # theirs-side changes — consistent, just not simultaneous.
+    def publish_copy_to(path : String) : String
       if File.expand_path(path) == File.expand_path(@path)
         raise ArgumentError.new("#{path} is this database; publish elsewhere")
       end
 
+      copy_id = UUID.random.hexstring
+      fork_root = @merkle.root_hash
+      @db.exec(<<-SQL, copy_id, fork_root)
+        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+        SQL
+      @merkle.pin!("fork:#{copy_id}", fork_root)
+
       temp = File.join(File.dirname(path),
         ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
       begin
-        write_polyglot_copy(temp)
+        write_polyglot_copy(temp, mark_copy: copy_id)
         File.rename(temp, path)
       rescue ex
         File.delete(temp) if File.exists?(temp)
+        # A failed publish must not leave home claiming a copy that never
+        # existed: that pin would be exactly the unretireable leak
+        # ADR-0026 warns `garbage_bytes` cannot report.
+        @merkle.unpin!("fork:#{copy_id}")
+        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
         raise ex
       end
+      copy_id
+    end
+
+    # One row of `published_copies` as a person would need to read it.
+    record PublishedCopy,
+      copy_id : String,
+      fork_root : String,
+      consumed_at : String?,
+      created_at : String do
+      def consumed? : Bool
+        !consumed_at.nil?
+      end
+    end
+
+    # Every copy this database has published and not forgotten, newest
+    # first. The list `#forget_copy!` is meant to be chosen from.
+    def published_copies : Array(PublishedCopy)
+      rows = [] of PublishedCopy
+      @db.query(<<-SQL) do |rs|
+        SELECT copy_id, fork_root, consumed_at, created_at
+        FROM published_copies WHERE is_copy = 0
+        ORDER BY created_at DESC
+        SQL
+        rs.each do
+          rows << PublishedCopy.new(rs.read(String), rs.read(String),
+            rs.read(String?), rs.read(String))
+        end
+      end
+      rows
+    end
+
+    # Forget a published copy: drop its fork pin and its row. Returns
+    # false if this database never published that copy.
+    #
+    # ## The question this answers
+    #
+    # ADR-0026 asks it directly and leaves it open: *who removes a pin
+    # once a reintegration is finished?* Nothing did. `#publish_copy_to`
+    # mints `fork:<copy_id>`, every drain **advances** it (deliberately —
+    # that is what lets a copy be drained again next week), and no code
+    # path ever retired one. So a fork pin is a root that lives forever,
+    # and a root keeps a whole tree reachable: publish ten copies over a
+    # year and this database carries ten pinned trees it can never free.
+    # `garbage_bytes` reports none of it, because reachable is the
+    # definition of not-garbage. That is the slow leak the ADR names.
+    #
+    # ## Why this is a verb and not a policy
+    #
+    # The obvious alternative was retention, the way `'history'` roots
+    # already work (`#compact!` prunes by count and age). It was rejected,
+    # and not on effort: an age policy would silently destroy the ability
+    # to drain a copy that still exists. The USB stick in a drawer is the
+    # whole point of reintegration, and "burl refuses my file" three
+    # months later — with the reason being a background sweep nobody
+    # watched — is precisely the failure #149 rejected when it chose to
+    # let a consumed copy keep living rather than refusing it on sight.
+    #
+    # A copy stops mattering when the person says so, because only they
+    # know whether the stick is still in the drawer.
+    #
+    # ## What forgetting costs
+    #
+    # It is not reversible and it is not meant to be: the copy can never
+    # be drained again, because the fork pin *is* the agreed common
+    # ancestor and a merge with a guessed base is the thing this whole
+    # feature refuses to do. Draining a forgotten copy fails the same way
+    # a stranger's file does — "not published from this database" — which
+    # is the honest message, since after this it wasn't.
+    #
+    # The objects the pin was holding are not deleted here, only
+    # unrooted. They become ordinary garbage, `garbage_bytes` starts
+    # reporting them, and the next `#compact!` frees them — which is the
+    # point: the leak was that they could never *become* garbage.
+    def forget_copy!(copy_id : String) : Bool
+      return false unless @db.query_one?(
+                            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
+                            copy_id, as: Int64)
+      @merkle.unpin!("fork:#{copy_id}")
+      @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      true
     end
 
     # A whole `.burl` at `path`, built from the live connection: the
@@ -746,14 +942,42 @@ module Burl
     #   for exactly that reason: a pool decides for itself when its
     #   connections close, and here the close has to be an event this
     #   method can order against.
-    private def write_polyglot_copy(path : String) : Nil
+    private def write_polyglot_copy(path : String, mark_copy : String? = nil) : Nil
       @db.exec "VACUUM INTO :path", path
+      Database.mark_as_copy(path, mark_copy) if mark_copy
       Database.enter_wal_mode_on_new_file(path)
       File.open(path, "a") do |f|
         f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
         f.flush
         f.fsync
       end
+    end
+
+    # Flip the copy's own `published_copies` row to `is_copy = 1` — the
+    # one byte of the stamp that must differ between the two files, and
+    # it happens in the temporary, before the WAL flip and the tail, so
+    # no observer ever sees a published copy that does not yet know it is
+    # one. Raw `LibSQLite3` for the same close-ordering reason
+    # `enter_wal_mode_on_new_file` gives below; the id is a UUID
+    # hexstring minted two statements ago, which is why inlining it into
+    # the SQL is not an injection surface.
+    protected def self.mark_as_copy(path : String, copy_id : String) : Nil
+      handle = uninitialized LibSQLite3::SQLite3
+      code = LibSQLite3.open_v2(path, pointerof(handle),
+        SQLite3::Flag::READWRITE, nil)
+      raise SQLite3::Exception.new(handle) unless code.zero?
+
+      begin
+        code = LibSQLite3.exec(handle,
+          "UPDATE published_copies SET is_copy = 1 WHERE copy_id = '#{copy_id}';",
+          nil, nil, nil)
+        raise SQLite3::Exception.new(handle) unless code.zero?
+      rescue ex
+        LibSQLite3.close(handle)
+        raise ex
+      end
+
+      raise SQLite3::Exception.new(handle) unless LibSQLite3.close(handle).zero?
     end
 
     # `PRAGMA journal_mode=WAL` on a database nobody else has open, with

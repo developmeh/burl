@@ -1,5 +1,6 @@
 require "digest/sha256"
 require "db"
+require "uuid"
 require "./blocks"
 
 module Burl
@@ -562,7 +563,7 @@ module Burl
       text = Merkle.serialize_root(children)
       hash = store(Blob.new(Merkle.digest(text), "root", text, children))
       @db.exec(<<-SQL, LIVE_ROOT, hash)
-        INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
         ON CONFLICT(name) DO UPDATE
           SET hash = excluded.hash,
               created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -574,10 +575,14 @@ module Burl
     # object it reaches. This is how a sync peer records a fork point and
     # how history is kept at all: an object nothing names is garbage by
     # definition.
+    #
+    # `kind = 'pin'` (ADR-0026): a fork point somebody will *retire* when
+    # the apply that uses it advances -- as against `#retain!` below,
+    # whose rows are pruned by policy instead. GC treats both identically.
     def pin!(name : String, hash : String = root_hash) : Nil
       raise Error.new("cannot pin over the live root") if name == LIVE_ROOT
       @db.exec(<<-SQL, name, hash)
-        INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
         ON CONFLICT(name) DO UPDATE
           SET hash = excluded.hash,
               created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -587,6 +592,83 @@ module Burl
     def unpin!(name : String) : Nil
       raise Error.new("cannot unpin the live root") if name == LIVE_ROOT
       @db.exec("DELETE FROM merkle_roots WHERE name = :name", name)
+    end
+
+    # Name the tree at `hash` (the live tree, by default) as a retention
+    # snapshot, and return the name (ticket #153, ADR-0026).
+    #
+    # This is the whole of history capture: the objects are already in
+    # the store -- every `#touch!` wrote them -- and what a destructive
+    # operation is about to orphan stays reachable exactly as long as a
+    # row here names it. Callers are the destructive operations
+    # themselves (`Notes#delete`, `Checkout.revert!`, and eventually
+    # #149's import apply), each *before* it writes anything.
+    #
+    # The name is opaque on purpose; `created_at` is the human-readable
+    # half and lives outside the hash for the same reason
+    # `serialize_note` excludes wall clocks. `reason` is annotation for a
+    # future browse surface, never an identifier.
+    def retain!(reason : String? = nil, hash : String = root_hash) : String
+      name = "history:#{UUID.random.hexstring}"
+      @db.exec(<<-SQL, name, hash, reason)
+        INSERT INTO merkle_roots (name, hash, kind, reason)
+        VALUES (:name, :hash, 'history', :reason)
+        SQL
+      name
+    end
+
+    # Drop retention snapshots past policy: keep the newest `keep`, and
+    # nothing older than `max_age_days`. Returns how many rows went.
+    #
+    # Only `kind = 'history'` is ever touched -- the live root and sync
+    # pins have owners with their own retirement rules. Dropping a row
+    # frees nothing by itself; it makes objects *collectable*, and
+    # `Database#compact!` calls this immediately before `#gc!` so the
+    # two compose the same way `gc!` and `VACUUM` do.
+    def prune_history!(keep : Int32, max_age_days : Int32) : Int64
+      @db.exec(<<-SQL, max_age_days, keep).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'history'
+          AND (created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+               OR name NOT IN (SELECT name FROM merkle_roots
+                               WHERE kind = 'history'
+                               ORDER BY created_at DESC, name DESC
+                               LIMIT :keep))
+        SQL
+    end
+
+    record Root,
+      name : String,
+      hash : String,
+      kind : String,
+      reason : String?,
+      created_at : String
+
+    # Every named root, newest first, optionally filtered by kind --
+    # what a history browser lists, and what the specs read back.
+    def roots(kind : String? = nil) : Array(Root)
+      rows = [] of Root
+      sql = String.build do |io|
+        io << "SELECT name, hash, kind, reason, created_at FROM merkle_roots"
+        io << " WHERE kind = :kind" if kind
+        io << " ORDER BY created_at DESC, name DESC"
+      end
+      if kind
+        @db.query(sql, kind) { |rs| rs.each { rows << read_root(rs) } }
+      else
+        @db.query(sql) { |rs| rs.each { rows << read_root(rs) } }
+      end
+      rows
+    end
+
+    private def read_root(rs : DB::ResultSet) : Root
+      Root.new(
+        name: rs.read(String),
+        hash: rs.read(String),
+        kind: rs.read(String),
+        reason: rs.read(String?),
+        created_at: rs.read(String),
+      )
     end
 
     # The stored hash for a note, hashing its whole subtree first if it has
@@ -837,8 +919,24 @@ module Burl
         computed.note_hashes.each do |note_id, hash|
           @db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)", note_id, hash
         end
+        # `kind` is named here, and the reason it once was not is worth
+        # keeping. This INSERT used to run inside `Migrate.to_v5` --
+        # before the step that adds the column -- so naming it would have
+        # failed every 0.x-to-current migration, and the step's backfill
+        # `CASE` stamped the `'live'` name afterwards instead. Ticket
+        # #169 moved the tree rebuild to the end of `Migrate.run`, and
+        # the step that adds `kind` now runs before it, so both callers
+        # reach this line with the column already there: the migration
+        # last, `Checkout` at runtime.
+        #
+        # Naming it is not merely now-safe, it is *required*. The
+        # backfill only fires on a table the step is rebuilding, so on
+        # every file where that step is skipped as already-done, an
+        # unnamed INSERT takes the column DEFAULT and publishes the live
+        # tree as a `'pin'`. `migrate_spec.cr`'s fresh-vs-migrated
+        # comparison is what caught it.
         @db.exec(<<-SQL, LIVE_ROOT, computed.root_hash)
-          INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+          INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
                 created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')

@@ -86,22 +86,28 @@ module Burl
     # the thing an integer with three uncoordinated allocators can still
     # honestly do.
     #
-    # **It jumps 6 -> 9, and the gap is deliberate** (ticket #160). 7 and
-    # 8 are already stamped into `.burl` files somebody is using -- 7 by
-    # the shader lineage's step, 8 by history-153's `merkle_roots.kind`
-    # step -- and neither branch being pushed makes any difference,
-    # because the numbers are in the files rather than in a branch.
-    # Taking either here would mean two different schemas that
-    # `PRAGMA user_version` cannot tell apart.
+    # **It jumps 6 -> 10, and the gap is deliberate** (tickets #160,
+    # #153, #149). 7, 8 and 9 are each stamped into `.burl` files
+    # somebody is using -- 7 by the shader lineage's step, 8 by this
+    # lineage's own `merkle_roots.kind` step before it rebased, 9 by
+    # `notes.extension` on master. Taking a number already in the wild
+    # would mean two different schemas that `PRAGMA user_version` cannot
+    # tell apart.
     #
-    # The gap is kept rather than closed back to 7 because it is now
+    # 8 is the one worth naming, because it was ours. Master's copy of
+    # this comment predicted the resolution exactly -- "a branch cutting
+    # from here is free to take 10" -- and that is all this is. The only
+    # files ever stamped 8 are this worktree's playgrounds, and they come
+    # forward like any other file: the steps below probe for what they
+    # create, find it already there, and do nothing but let the number
+    # move.
+    #
+    # The gap is kept rather than closed because it is now
     # *documentation of a real collision*, and because closing it would
     # buy nothing: no guard reads this number, so which value it holds
-    # cannot make a step run or not run. A branch cutting from here is
-    # free to take 10, and a file it stamps will still receive every step
-    # this tree adds afterwards.
+    # cannot make a step run or not run.
     #
-    # **It stays at 9 through ticket #169**, which rehashes every note
+    # **It stayed at 9 through ticket #169**, which rehashes every note
     # into `burl-note-v3`. That step changes no schema -- not a table, not
     # a column, not an index -- so a file it has run on and a file it has
     # not are the same database as far as this number describes one, and
@@ -109,7 +115,7 @@ module Burl
     # a fresh one's on exactly that understanding. The serialisation
     # version it *does* change is recorded where it has always been: in
     # the first field of every note object. See `#live_tree_current?`.
-    CURRENT_VERSION = 9
+    CURRENT_VERSION = 10
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -253,6 +259,33 @@ module Burl
             # asking `notes` for a column, and that is the whole guard.
             if !column?(conn, "notes", "extension")
               to_v9(conn)
+              migrated = true
+            end
+            # Retention and reintegration (tickets #153 and #149):
+            # `merkle_roots` gains `kind` and `reason`, and the three
+            # provenance tables arrive beside it.
+            #
+            # **Above the tree rebuild, and that is load-bearing.**
+            # `Merkle#rebuild!` writes its live row with an explicit
+            # `kind` column, so on a file whose `merkle_roots` is still
+            # the pre-`kind` shape this is not a question of migrating in
+            # a tidy order -- the INSERT fails outright on a column that
+            # is not there. The rule this file acquired in #169, that the
+            # tree is built last, is untouched by moving this above it:
+            # the step hashes nothing and adds no column `Merkle`
+            # serialises.
+            #
+            # Guarded by a probe and nothing else (ADR-0026, ticket
+            # #162). It arrived here reading `version < 8 && !column?(...)`
+            # and that `&&` is the exact shape #162 exists to remove: the
+            # number was 8 when this branch was the only thing past 6,
+            # master reached 9 first, and the step now sits under 10. A
+            # version gate would need rewriting every time the branch
+            # moved -- and in between would skip in silence on any file
+            # already stamped higher. Asking `merkle_roots` for its
+            # column is true at every number.
+            if !column?(conn, "merkle_roots", "kind")
+              to_v10(conn)
               migrated = true
             end
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
@@ -1110,12 +1143,13 @@ module Burl
     #
     # ## Why there is no `to_v7` or `to_v8` above this
     #
-    # Because those numbers are taken, by branches that are not in this
-    # tree and are in somebody's files -- see `CURRENT_VERSION` and the
-    # guard at the call site. This step is written to be correct on a
-    # file arriving at 6, at 7 or at 8, which is what the probe buys and
-    # is the only reason skipping two numbers is safe rather than merely
-    # tidy.
+    # Because those numbers are taken by work that is not in this tree
+    # and is in somebody's files -- see `CURRENT_VERSION`. 7 is the
+    # shader lineage's, still unmerged. 8 was this lineage's own, until
+    # it rebased past master's 9 and its step became `#to_v10` below.
+    # This step is written to be correct on a file arriving at 6, at 7 or
+    # at 8, which is what the probe buys and is the only reason skipping
+    # numbers is safe rather than merely tidy.
     #
     # ## The rebuild
     #
@@ -1406,6 +1440,105 @@ module Burl
       # that from reading every body (3.9 ms against 87 ms, measured in
       # `merkle_perf_bench.cr`).
       conn.exec "CREATE INDEX objects_size_idx ON objects (size)"
+    end
+
+    # 9 -> 10: ADR-0026. A `merkle_roots` row is a
+    # named root with a *lifecycle*, and this step makes it explicit:
+    # `kind` is `'live'` (the current tree, exactly one row), `'pin'` (a
+    # sync fork point, retired by the apply that consumes it) or
+    # `'history'` (a retention snapshot, pruned by policy in
+    # `Database#compact!`). GC is deliberately untouched -- every row
+    # keeps pinning whatever it reaches, whatever its kind.
+    #
+    # The three tables are reintegration's provenance (#149), created
+    # here before their code exists because they and the `kind` column
+    # are one design and one bump -- see ADR-0026 for why splitting the
+    # migration was judged worse than shipping empty tables.
+    private def self.to_v10(conn : DB::Connection) : Nil
+      # `merkle_roots` gains `kind` and `reason` by rebuild rather than
+      # `ADD COLUMN`: `migrate_spec.cr` holds a migrated file's
+      # `sqlite_schema` against a freshly created one's, and SQLite
+      # records an added column as a textual edit to the stored CREATE
+      # that never normalises equal to schema.sql's spelling. No inbound
+      # foreign keys, no triggers and no views name this table, so the
+      # rename needs none of `widen_object_kinds`' precautions.
+      conn.exec <<-SQL
+        CREATE TABLE merkle_roots_new (
+            name       TEXT PRIMARY KEY,
+            hash       TEXT NOT NULL REFERENCES objects(hash),
+            kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
+            reason     TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      # Every pre-`kind` row that is not the live root was put there by
+      # `pin!`, which is exactly what `'pin'` names; there is nothing a
+      # backfilled `reason` could truthfully say, so it stays NULL.
+      conn.exec <<-SQL
+        INSERT INTO merkle_roots_new (name, hash, kind, reason, created_at)
+        SELECT name, hash,
+               CASE WHEN name = 'live' THEN 'live' ELSE 'pin' END,
+               NULL, created_at
+        FROM merkle_roots
+        SQL
+      conn.exec "DROP TABLE merkle_roots"
+      conn.exec "ALTER TABLE merkle_roots_new RENAME TO merkle_roots"
+      conn.exec <<-SQL
+        CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'
+        SQL
+      # Each table individually guarded, not because the step's own gate
+      # is loose but because presence is not all-or-nothing here: a file
+      # can arrive with these tables and still need the `kind` rebuild
+      # above -- merkle_spec.cr's v1-rewind spec constructs exactly that
+      # by dropping the four store tables from a current file, and a
+      # recovered `SqlExport` can land anywhere in between. Individually
+      # rather than one check for all three: "created together, so
+      # present together" is a habit, not an invariant, and this file
+      # does not trade on habits.
+      unless table?(conn, "published_copies")
+        conn.exec <<-SQL
+          CREATE TABLE published_copies (
+              copy_id       TEXT PRIMARY KEY,
+              fork_root     TEXT NOT NULL,
+              is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
+              consumed_at   TEXT,
+              consumed_root TEXT,
+              created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+          ) STRICT
+          SQL
+      end
+      unless table?(conn, "imports")
+        conn.exec <<-SQL
+          CREATE TABLE imports (
+              import_id       TEXT PRIMARY KEY,
+              source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+              copy_id         TEXT REFERENCES published_copies(copy_id),
+              fork_root       TEXT NOT NULL,
+              theirs_root     TEXT NOT NULL,
+              pre_import_root TEXT NOT NULL,
+              merged_root     TEXT,
+              started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+              finished_at     TEXT
+          ) STRICT
+          SQL
+      end
+      unless table?(conn, "merge_conflicts")
+        conn.exec <<-SQL
+          CREATE TABLE merge_conflicts (
+              id              INTEGER PRIMARY KEY,
+              import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+              note_stable_id  TEXT NOT NULL,
+              block_stable_id TEXT NOT NULL,
+              base_hash       TEXT,
+              mine_hash       TEXT,
+              theirs_hash     TEXT NOT NULL,
+              resolved_at     TEXT,
+              resolution      TEXT,
+              created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+              UNIQUE (import_id, block_stable_id)
+          ) STRICT
+          SQL
+      end
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

@@ -388,6 +388,24 @@ module Burl
       @merkle.touch!(id)
     end
 
+    # The note's icon, or `nil` to clear it -- and clearing is a real
+    # value here rather than a refusal to set one, which is why this
+    # parameter is nilable where `#set_format`'s is not. Same reasoning
+    # as `#set_extension` below, which had the question first.
+    #
+    # Added for `Burl::Conflicts` (#149): resolving a note-scalar
+    # conflict as theirs has to write *every* field the two sides
+    # disagreed about, and `icon` was the one with no setter -- it had
+    # only ever been written by `#create` and `#restore`. Going through
+    # here rather than a direct UPDATE in that module is what stops the
+    # `touch!` being something each caller remembers separately, which
+    # is a mistake nothing reports: the note's hash simply stays wrong
+    # until something else touches it.
+    def set_icon(id : Int64, icon : String?) : Nil
+      @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      @merkle.touch!(id)
+    end
+
     # The file extension a `'code'` note carries, and therefore which
     # highlighting profile it gets. `nil` clears it, which is a real
     # value and not an absence of one: a code note with no extension is
@@ -496,9 +514,18 @@ module Burl
       # rows go with them by `ON DELETE CASCADE`. The *objects* stay,
       # which is what makes "present in the fork-point tree, absent in
       # mine" mean deleted without a tombstone anywhere.
-      parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+      row = @db.query_one?("SELECT parent_id, stable_id FROM notes WHERE id = :id", id,
+        as: {Int64?, String})
+      # The objects staying is necessary but not sufficient: nothing
+      # naming them, they are garbage, and the next `compact!` frees
+      # them. Naming the pre-delete tree is what turns "gone" into
+      # "unreachable but present" (ticket #153, ADR-0026) -- every
+      # destructive operation retains before it writes, and a delete is
+      # the archetype. The stable id in the reason is for a future
+      # browse surface; it identifies nothing to the code.
+      @merkle.retain!("delete #{row[1]}") if row
       @db.exec "DELETE FROM notes WHERE id = :id", id
-      @merkle.touch!(parent_id)
+      @merkle.touch!(row.try(&.[0]))
     end
 
     # Every block of `id` and of its whole subtree, in the order

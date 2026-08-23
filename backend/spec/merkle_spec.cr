@@ -628,6 +628,14 @@ describe Burl::Merkle do
         block_hashes.each { |hash| notes.merkle.object(hash).should_not be_nil }
 
         notes.delete(doomed.id)
+        # Since ADR-0026 a delete *retains* the tree it is about to
+        # orphan, so the collector alone no longer frees these objects --
+        # which is that ticket's whole point, and the reason this spec
+        # now prunes first. The scenario stays real: it is a delete whose
+        # retention has aged out of `Database#compact!`'s policy bounds
+        # before the undo arrives, which is exactly when a restore meets
+        # a store that genuinely freed its objects.
+        notes.merkle.prune_history!(0, 0)
         notes.merkle.gc!
 
         # The scenario is real rather than hypothetical: the collector

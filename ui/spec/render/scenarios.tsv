@@ -493,6 +493,23 @@ recent-opened	file-menu,open-recent,open-recent:0
 # needs the harness to be able to pin a directory first.
 open-database-browser	file-menu,open-database
 
+# Reintegration's entry point (#149). The same panel again, in a sixth
+# purpose: it lists databases exactly as "Open database..." does, and
+# everything that distinguishes it is text -- the title says "Import
+# from a copy" and the button says "Import" rather than "Open".
+#
+# That resemblance is why this golden is worth having. The two rows sit
+# inches apart in the menu and do opposite things to the session
+# (opening replaces it, importing writes into it), so the panel saying
+# which one you are in is the only thing standing between them. A rule
+# asserting the title would still pass on a panel that had silently
+# kept "Open"'s button; the picture checks both at once.
+#
+# The queue is asserted empty rather than left unsaid: this scenario
+# stops at the browser, so `conflicts_queued 0` is what says opening
+# the panel has not somehow drained anything.
+import-browser-open	file-menu,import-copy
+
 # The system menu's four new destination entries (Item A2) all lead to
 # the very same panel, in a different `BrowsePurpose`: the listing drops
 # to directories only, the title says what is about to happen, the button

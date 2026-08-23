@@ -590,6 +590,43 @@ module Burl
             open_file_browser!(BrowsePurpose::SaveCopy)
             nil
           },
+          # The other end of "Save a copy..." (#149): that one publishes
+          # a copy to work on elsewhere, this one drains such a copy back
+          # in. They sit next to each other in the menu for that reason
+          # and not merely because both say "copy" -- a published copy is
+          # stamped with a lineage and a fork point (`publish_copy_to`),
+          # and this is the only thing that reads that stamp.
+          "import-copy" => ->{
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ImportCopy)
+            nil
+          },
+          # The resolver's four verbs (#149). Named actions rather than
+          # inline key handling for the reason every other panel here has
+          # them: `BURL_UI_SCRIPT` drives this table directly, so a
+          # scenario can queue a drain and answer its conflicts without a
+          # window manager -- and the render harness can screenshot each
+          # step.
+          #
+          # Wrapping, like the theme editor's slots and for the same
+          # argument: a queue of two that stops dead at the second is a
+          # queue you have to walk backwards out of.
+          "conflict-next" => ->{
+            @conflict_index = (@conflict_index + 1) % {conflict_count, 1}.max
+            nil
+          },
+          "conflict-prev" => ->{
+            @conflict_index = (@conflict_index + {conflict_count, 1}.max - 1) % {conflict_count, 1}.max
+            nil
+          },
+          "conflict-keep-mine" => ->{
+            resolve_current!(Burl::Conflicts::Resolution::Mine)
+            nil
+          },
+          "conflict-take-theirs" => ->{
+            resolve_current!(Burl::Conflicts::Resolution::Theirs)
+            nil
+          },
           "export-sql" => ->{
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportSql)
