@@ -29,6 +29,16 @@ module RaylibWidgets
   # ticket #157). The division of labour is which *language* a line is
   # in, not which view is asking.
   #
+  # Since ticket #161 a fence is not the only block it decides:
+  # CommonMark's other code block is four spaces of indent, and
+  # `Result#indented_code` is that answer. It is the one construct here
+  # whose *rule* needs to know what block encloses the line rather than
+  # what the line says, so it is also the one with a stated limit —
+  # `#indented_code?` colours the case it can prove and declines the
+  # rest, which under-colours rather than contradicting the view next
+  # door. `Container` is how much of "what encloses this line" the
+  # module is willing to carry, and its comment argues the boundary.
+  #
   # Since ticket #160 `#tokenize_code` takes a `Language`, and the
   # `LANGUAGES` table beside it is the second thing in this module that
   # is not about markdown. It is here for the same reason and by the
@@ -93,19 +103,84 @@ module RaylibWidgets
     # Columns, not bytes, matching `TextEditor`'s own `Pos#col`.
     record Token, start_col : Int32, end_col : Int32, kind : Symbol
 
-    # `in_code_block` and `paragraph` are the state to thread into the
-    # *next* line's call. A fenced block spans lines, so a caller
-    # walking a document top-down carries the first along; a caller
-    # colouring one line in isolation passes `false` for both and gets
-    # that line treated as prose outside any block.
+    # What a container block above this line can still be doing to it
+    # (ticket #161).
+    #
+    # A list item and a block quote are CommonMark's two *container*
+    # blocks, and they are the reason four spaces of indent is not a
+    # fact but a question: inside a container, indentation is measured
+    # from the container's own content column, so `    text` under a
+    # bullet is the item's hanging indent and ordinary prose, while the
+    # same line at the top level is an indented code block.
+    #
+    # Three states rather than a `Bool` because the second half of the
+    # question is what closed the container. A list survives a blank
+    # line; what ends it is a non-blank line indented less than its
+    # content column — *unless* that line is a lazy continuation of a
+    # paragraph the item still has open, which looks identical. A blank
+    # line closes any open paragraph, so a blank is exactly what makes
+    # an unindented line below it provably not lazy, and `AfterBlank` is
+    # that fact carried one line.
+    #
+    # **This is an over-approximation on purpose, and it is not the list
+    # tracking ticket #161 refused.** It carries no marker column, no
+    # content column and no nesting depth, so it can never say where a
+    # container's indent baseline *is* — it only ever says that one may
+    # be open, which makes `#tokenize` decline to read an indent as a
+    # code block. Every imprecision in it therefore costs a colour and
+    # can never invent one. Knowing the baseline is what a block parser
+    # is for, and this module is defined by not being one.
+    enum Container
+      # Nothing above this line is an open list item or block quote, so
+      # indentation means what it says.
+      None
+
+      # One may still be open, and the line above was not blank — so an
+      # unindented line here could be a lazy continuation of a paragraph
+      # inside it, and closes nothing.
+      Open
+
+      # One may still be open and the line above was blank. The blank
+      # closed any paragraph it held, so the next unindented non-blank
+      # line closes the container itself.
+      AfterBlank
+    end
+
+    # `in_code_block`, `paragraph` and `container` are the state to
+    # thread into the *next* line's call. A fenced block spans lines, so
+    # a caller walking a document top-down carries the first along; a
+    # caller colouring one line in isolation passes the defaults and
+    # gets that line read as if it stood at the top of a document with
+    # nothing open above it.
     #
     # `paragraph` says this line is paragraph text — which is the only
     # thing that makes the line *below* it ambiguous. `---` under a
     # paragraph is a setext h2 underline; anywhere else it is a thematic
     # break, and CommonMark says the underline wins when both readings
     # fit. See `#thematic_break` for what that costs and what it
-    # deliberately does not attempt.
-    record Result, tokens : Array(Token), in_code_block : Bool, paragraph : Bool = false
+    # deliberately does not attempt. Since ticket #161 it is read twice:
+    # an indented code block may not interrupt a paragraph either, and
+    # that is the same fact about the line above.
+    #
+    # `indented_code` is an answer about *this* line rather than state
+    # for the next one, and is the one field here that is both: it says
+    # the line is a four-space (or tab) indented code block, and a
+    # caller that colours the inside of a fence with `#tokenize_code`
+    # should give this line the same treatment (`BodyTokens.for_lines`
+    # does). It is **not** folded into `in_code_block`, which stays the
+    # fenced answer, because the two blocks begin and end on different
+    # events: a fence's first and last lines are delimiters and the
+    # block is what lies between them, while an indented block has no
+    # delimiter at all — every line of it is content, and it ends
+    # wherever the indent does. A caller that told them apart by
+    # `in_code_block` alone would read a fence tag off a line of code
+    # and treat the block's first line as a marker.
+    record Result,
+      tokens : Array(Token),
+      in_code_block : Bool,
+      paragraph : Bool = false,
+      indented_code : Bool = false,
+      container : Container = Container::None
 
     # `#tokenize_code`'s answer: one line's tokens, plus the `Delimiter`
     # still open at the end of it -- a `/*` with no `*/` yet, a `"""`
@@ -128,6 +203,14 @@ module RaylibWidgets
     # next kind of cross-line state joins whichever of the two it
     # actually belongs to, by adding a field, without touching a call
     # site that has no opinion about it.
+    #
+    # Ticket #161 was the next kind and went to `Result` by exactly that
+    # test. An indented code block is *markdown*: it is decided by how
+    # far a line is indented and by which container blocks are open
+    # above it, both of which `#tokenize` can see and `#tokenize_code`
+    # cannot — a language has no opinion about whether four spaces open
+    # a block, and inside a fence the question does not arise at all,
+    # because the fence already answered it.
     record CodeResult, tokens : Array(Token), open : Delimiter? = nil
 
     # The number of leading `#` that still counts as a heading; a
@@ -146,14 +229,41 @@ module RaylibWidgets
     # The shortest run of `-`, `_` or `*` that is a thematic break, and
     # the deepest indent a block-level construct may still start at.
     # Both are CommonMark's: `--` is prose, and four spaces opens an
-    # indented code block instead, which is why a `    ---` is left
-    # alone here.
+    # indented code block instead.
+    #
+    # That last clause used to end "which is why a `    ---` is left
+    # alone here" — the break rules could see that four spaces meant
+    # something else without being able to say what, so they said
+    # nothing. Ticket #161 gave the module the other half: where
+    # `#indented_code?` can prove the block, `    ---` never reaches
+    # these rules at all and is coloured as the code it is; where it
+    # cannot — under a paragraph, or with a container open — the line
+    # still falls through to here and is still left alone, for the
+    # reason it always was.
     MIN_BREAK_RUN    = 3
     MAX_BLOCK_INDENT = 3
 
     def self.tokenize(line : String, in_code_block : Bool = false,
-                      after_paragraph : Bool = false) : Result
+                      after_paragraph : Bool = false,
+                      container : Container = Container::None) : Result
       tokens = [] of Token
+
+      # An indented code block (ticket #161), and it is decided **before
+      # the fence** on purpose. Four spaces beat three backticks in
+      # CommonMark -- a `    ```crystal` standing at the top level after
+      # a blank line is a code block containing the text "```crystal",
+      # not a fence -- and getting that order wrong costs more than one
+      # line's colour: `#fence?` would flip `in_code_block` on a fence
+      # that never opened, and every line below it to the end of the
+      # buffer would be coloured code until some other backtick run put
+      # the state back.
+      #
+      # `in_code_block` still wins over both, because inside a fence
+      # nothing is markup at all.
+      if !in_code_block && indented_code?(line, after_paragraph, container)
+        tokens << Token.new(0, line.size, :code)
+        return Result.new(tokens, false, indented_code: true, container: container)
+      end
 
       # A fence line belongs to the block either way -- opening or
       # closing -- so it is coloured as code and flips the state for
@@ -161,7 +271,7 @@ module RaylibWidgets
       # (an indented fence inside a list item is still a fence).
       if fence?(line)
         tokens << Token.new(0, line.size, :code) unless line.empty?
-        return Result.new(tokens, !in_code_block)
+        return Result.new(tokens, !in_code_block, container: container_after(line, container))
       end
 
       # Inside a fence nothing else is markup: a `#` or a `*` in a code
@@ -170,8 +280,19 @@ module RaylibWidgets
       # forgets its state.
       if in_code_block
         tokens << Token.new(0, line.size, :code) unless line.empty?
-        return Result.new(tokens, true)
+        return Result.new(tokens, true, container: container)
       end
+
+      # Everything below this point is a markdown line, so this is where
+      # the container state moves (ticket #161). The two branches above
+      # deliberately carry theirs through untouched: their lines are not
+      # markdown, and a `- item` inside a fenced block must not open a
+      # list any more than it opens one in the reading view.
+      #
+      # Reassigned rather than kept beside the incoming value because
+      # nothing below wants the incoming one: `#tokenize`'s answer is
+      # always about the line *after* this one.
+      container = container_after(line, container)
 
       # A thematic break, before the list marker below it: `- - -` opens
       # with exactly what a bullet does, and CommonMark resolves that
@@ -181,9 +302,9 @@ module RaylibWidgets
       # first because CommonMark says the underline wins: `Foo` then
       # `---` is an h2, not a paragraph and a rule.
       if run = thematic_break(line)
-        return Result.new(tokens, false) if after_paragraph && setext_underline?(line)
+        return Result.new(tokens, false, container: container) if after_paragraph && setext_underline?(line)
         tokens << Token.new(run[0], run[1], :marker)
-        return Result.new(tokens, false)
+        return Result.new(tokens, false, container: container)
       end
 
       # A setext underline that is *not* also a thematic break -- `===`,
@@ -191,14 +312,14 @@ module RaylibWidgets
       # what this branch is for is `paragraph` going false, so that a
       # `---` on the line *after* an underline is read as the break it
       # is rather than as a second underline.
-      return Result.new(tokens, false) if after_paragraph && setext_underline?(line)
+      return Result.new(tokens, false, container: container) if after_paragraph && setext_underline?(line)
 
       # The whole line, markers included -- a heading is a block, and
       # colouring only the `##` while its text stays prose-coloured
       # reads as a stray artefact rather than as a heading.
       if heading_level(line)
         tokens << Token.new(0, line.size, :heading)
-        return Result.new(tokens, false)
+        return Result.new(tokens, false, container: container)
       end
 
       # A list item's marker, then the item's own text scanned as prose.
@@ -213,7 +334,7 @@ module RaylibWidgets
       if marker = list_marker(line)
         tokens << Token.new(marker[0], marker[1], :marker)
         tokens.concat(inline_tokens(line, marker[1]))
-        return Result.new(tokens, false)
+        return Result.new(tokens, false, container: container)
       end
 
       # The only line kind that leaves `paragraph` true, which is what
@@ -223,16 +344,104 @@ module RaylibWidgets
       # -- `> quoted` then `---` is a quote and a rule in CommonMark,
       # not an h2, and `>` is the one block construct this module has no
       # other reason to know about.
-      Result.new(inline_tokens(line), false, paragraph?(line))
+      Result.new(inline_tokens(line), false, paragraph?(line), container: container)
     end
 
     # Whether a `---` on the *next* line would be this line's setext
     # underline rather than a rule of its own.
     private def self.paragraph?(line : String) : Bool
       return false if line.blank?
+      return false if indent_of(line) > MAX_BLOCK_INDENT
+      !block_quote?(line)
+    end
+
+    # A block quote's `>`, at an indent a block-level construct may
+    # still start at.
+    #
+    # Split out of `#paragraph?` by ticket #161, which needed the same
+    # fact for a different reason: a quote is a *container*, so the line
+    # below it is measured from the quote's content column rather than
+    # from the margin, and four spaces there is a lazy continuation
+    # rather than a code block. `>` remains the one block construct this
+    # module knows about without tokenizing — no `:marker` is emitted for
+    # it, and nothing here colours a quote.
+    private def self.block_quote?(line : String) : Bool
       indent = indent_of(line)
-      return false if indent > MAX_BLOCK_INDENT
-      line[indent]? != '>'
+      indent <= MAX_BLOCK_INDENT && line[indent]? == '>'
+    end
+
+    # Whether this line is an indented code block (ticket #161).
+    #
+    # Three conditions, and the last one is the only one that looks at
+    # the line itself.
+    #
+    # **It may not interrupt a paragraph.** That is CommonMark's rule
+    # verbatim, and it is why `after_paragraph` is read here as well as
+    # by the setext branch: `Foo` / `    bar` is one paragraph whose
+    # second line happens to be indented, not a paragraph and a code
+    # block. The ticket proposed "the previous line is blank", which is
+    # the same rule seen from one side — a blank line is the commonest
+    # thing that ends a paragraph, but a heading, a thematic break and a
+    # closing fence end one too, and after all four CommonMark starts a
+    # code block at four spaces. Reading the state that already exists
+    # gets those three for free.
+    #
+    # **No container may be open**, which is the half a line-at-a-time
+    # lexer cannot know exactly and this module deliberately only
+    # over-approximates. See `Container`.
+    #
+    # **Four spaces or a tab**, which is `Reflow`'s test in burl's own
+    # `reflow.cr` and is deliberately the same one: a tab is a four-
+    # column stop in CommonMark, so a leading tab opens the block on its
+    # own. The count is characters rather than expanded columns, so
+    # `  <tab>x` — two spaces and a tab, four columns in a real parser —
+    # is not recognised. That is an under-colour of a line nobody types
+    # on purpose, and expanding tab stops properly would mean this
+    # module disagreeing with `#indent_of`, which every other rule here
+    # measures with.
+    #
+    # A blank line is never a code block even when it is all spaces:
+    # CommonMark calls it blank, cmark folds it into whatever block
+    # surrounds it, and a whole-line token on it would be a coloured
+    # run of nothing.
+    private def self.indented_code?(line : String, after_paragraph : Bool,
+                                    container : Container) : Bool
+      return false if after_paragraph
+      return false unless container.none?
+      return false if line.blank?
+      line.starts_with?("    ") || line.starts_with?('\t')
+    end
+
+    # The `Container` state for the line *below* this one (ticket #161).
+    #
+    # Four rules, and every one of them errs towards `Open`:
+    #
+    # - A list marker or a `>` opens one. At any indent, because a
+    #   nested item is indented by definition and this module cannot
+    #   tell a nesting from a code block that happens to start with a
+    #   bullet — the caller has already asked `#indented_code?` about
+    #   that, and this is only reached when the answer was no.
+    # - A blank line closes nothing. That is what a list *is* — a blank
+    #   line between two items leaves the list open — and it is what
+    #   makes the state worth having, since a `Bool` cleared on blank
+    #   lines would be indistinguishable from no state at all.
+    # - An unindented, non-blank line closes one, but only from
+    #   `AfterBlank`. From `Open` the same line could be a lazy
+    #   continuation of a paragraph still open inside the item, which is
+    #   what hand-wrapping a long bullet at column zero produces, and
+    #   closing on it would colour that item's next indented line as
+    #   code while the reading view drew it as prose.
+    # - An indented, non-blank line closes nothing: it is exactly what a
+    #   container's content looks like. It also takes `AfterBlank` back
+    #   to `Open`, because it may itself have opened a paragraph inside
+    #   the item — which is what makes the *next* unindented line lazy
+    #   again.
+    private def self.container_after(line : String, container : Container) : Container
+      return Container::Open if list_marker(line) || block_quote?(line)
+      return container.none? ? Container::None : Container::AfterBlank if line.blank?
+      return Container::None if container.none?
+      return Container::None if container.after_blank? && indent_of(line) == 0
+      Container::Open
     end
 
     # The `[start_col, end_col)` of a thematic break's run, trailing
