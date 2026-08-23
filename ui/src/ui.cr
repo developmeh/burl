@@ -306,7 +306,7 @@ until Raylib.close_window? || app.quit_requested?
   app.update
 
   Raylib.begin_drawing
-  Raylib.clear_background(Burl::UI::App::BACKGROUND)
+  Raylib.clear_background(Burl::UI::Palette.background)
   app.draw
   Raylib.end_drawing
 

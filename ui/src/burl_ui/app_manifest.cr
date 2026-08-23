@@ -41,7 +41,7 @@ module Burl
             # a lie.
             j.field "colors" do
               j.object do
-                j.field "background" { j.array { colour.call(BACKGROUND).each { |v| j.number v } } }
+                j.field "background" { j.array { colour.call(Palette.background).each { |v| j.number v } } }
                 j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
               end
             end

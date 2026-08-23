@@ -84,6 +84,26 @@ module Burl
       SETTINGS_ROW_AUTOSAVE  = 1
       SETTINGS_ROW_SAVE_ON_CLOSE = 2
       SETTINGS_ROW_WRAP_AT       = 3
+      # #164's scheme picker, and the one row here that is *not*
+      # appended -- which needs saying, because "append it, moving a row
+      # costs re-recorded goldens" is the rule the two rows below it
+      # were placed by.
+      #
+      # That rule does not apply: this row makes the form seven rows
+      # tall whichever slot it takes, the popup under it moves either
+      # way, and every settings golden is re-recorded either way. With
+      # the cost identical the geometry decides, and the geometry is the
+      # same constraint that pinned `wrap_at` to row 3. An open
+      # `GuiDropdownBox` is (items + 1) rows tall below its own row: at
+      # row 6 this one would reach y=314, and `ui.cr`'s minimum 500x300
+      # window has 280px of content above the footer, so the open list
+      # would paint over it. At row 4 it reaches 262, inside the same
+      # budget the wrap list's 260 already fits.
+      #
+      # Putting the two dropdowns next to each other is a bonus rather
+      # than the argument, but it is a real one: they are the only two
+      # rows in the panel that behave the same way.
+      SETTINGS_ROW_THEME         = 4
       # D5's attachment row. Appended rather than slotted next to the
       # other spinner for two reasons: the four rows above already have
       # committed goldens and moving one of them would re-record five
@@ -102,11 +122,14 @@ module Burl
       # dropdown whose one honest option is the thing that already
       # happens is an inert control that looks like a choice -- and this
       # panel already made that call three times, which is why the
-      # mockup's Compression, Show link targets and Theme rows are not
-      # here either. If "always link, whatever the size" ever becomes a
+      # mockup's Compression and Show link targets rows are not here
+      # either. Its Theme row *was* in that list until #164, and it came
+      # off it the moment there was a second honest option to put in it
+      # -- which is the standard this paragraph sets, met rather than
+      # waived. If "always link, whatever the size" ever becomes a
       # behaviour someone can point at, it arrives as a real second
       # option and this row ships with it.
-      SETTINGS_ROW_ATTACH_THRESHOLD = 4
+      SETTINGS_ROW_ATTACH_THRESHOLD = 5
       # Spellcheck (ADR-0022, ticket #117), appended for exactly the
       # reason the attachment row above was: every row before it already
       # has committed goldens, and slotting this one next to the other
@@ -114,8 +137,8 @@ module Burl
       # nothing about spellcheck. It also has to stay below row 3, whose
       # *open* wrap dropdown reaches y=260 and would paint over anything
       # sharing its columns.
-      SETTINGS_ROW_SPELLCHECK       = 5
-      SETTINGS_FORM_ROWS            = 6
+      SETTINGS_ROW_SPELLCHECK       = 6
+      SETTINGS_FORM_ROWS            = 7
 
       # --- settings: one committing path per value ---------------------
       #
@@ -175,6 +198,33 @@ module Burl
           @speller.try(&.close)
           @speller = nil
         end
+      end
+
+      # The text palette, live (#164). The live half is the whole point,
+      # for the reason `#set_spellcheck!` gives below: a setting that
+      # only took effect on the next launch is indistinguishable from
+      # one that does nothing.
+      #
+      # Two things have to happen and both are here rather than spread
+      # out. `Palette.current=` is the only writer of the module state
+      # every glyph in the app reads, and it rebuilds the token-colour
+      # table with it. Then `@body_structured_memo` has to be told: it
+      # holds `Array(StyledLine)` computed under the *old* scheme,
+      # keyed on content that has not changed, so without naming the
+      # theme in that key a themed body would keep its old colours until
+      # the next keystroke. It is named in `StructuredKey` rather than
+      # forgotten here, which is `BodyMemo`'s own rule -- so this method
+      # has nothing to invalidate and the memo misses by itself on the
+      # next frame.
+      #
+      # An unknown id cannot reach here (`THEME_OPTIONS` is what the
+      # index came from), so the `Theme.find?` fallback is the same
+      # belt-and-braces `App#initialize` uses rather than a live case.
+      private def set_theme_index!(index : Int32) : Nil
+        return if index == @settings.theme_index
+        @settings.set_theme_index!(index)
+        @settings.save
+        Palette.current = Theme.find?(@settings.theme) || Theme.default
       end
 
       private def set_wrap_at_index!(index : Int32) : Nil
@@ -255,15 +305,21 @@ module Burl
       # panel is what a dropdown looks like.
       def settings_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
         h = settings_form_h + @settings_menu.menu_bounds.h
-        if @wrap_dropdown_open
-          row = settings_control_bounds(SETTINGS_ROW_WRAP_AT)
-          # raygui's own arithmetic, from `GuiDropdownBox`: the open box
-          # is (items + 1) rows tall, counting the closed control itself.
-          open_bottom = row.y.to_i +
-                        (Settings::WRAP_AT_OPTIONS.size + 1) * (SETTINGS_CONTROL_H + SETTINGS_DROPDOWN_SPACING)
-          h = {h, open_bottom - SETTINGS_PANEL_Y}.max
-        end
+        h = {h, dropdown_bottom(SETTINGS_ROW_WRAP_AT, Settings::WRAP_AT_OPTIONS.size) - SETTINGS_PANEL_Y}.max if @wrap_dropdown_open
+        h = {h, dropdown_bottom(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size) - SETTINGS_PANEL_Y}.max if @theme_dropdown_open
         {SETTINGS_PANEL_X, SETTINGS_PANEL_Y, SETTINGS_PANEL_W, h}
+      end
+
+      # raygui's own arithmetic, from `GuiDropdownBox`: the open box is
+      # (items + 1) rows tall, counting the closed control itself.
+      # Written once rather than at each dropdown since #164 added the
+      # second one -- the two rows are the same shape and the number
+      # they produce feeds the manifest's occlusion bookkeeping, where
+      # two copies that drift is a rule quietly asserting a dropdown is
+      # see-through.
+      private def dropdown_bottom(row : Int32, items : Int32) : Int32
+        settings_control_bounds(row).y.to_i +
+          (items + 1) * (SETTINGS_CONTROL_H + SETTINGS_DROPDOWN_SPACING)
       end
 
       # What is left of the panel's click-an-entry rows now that every
@@ -305,8 +361,9 @@ module Burl
           # can be inside, and dismissing the whole panel because you
           # changed your mind about one row would cost more than the
           # keypress asked for.
-          if @wrap_dropdown_open
+          if @wrap_dropdown_open || @theme_dropdown_open
             @wrap_dropdown_open = false
+            @theme_dropdown_open = false
           else
             @actions["escape"].call
           end
@@ -328,7 +385,7 @@ module Burl
         # landed, for the same reason plus one: raygui closes the list on
         # a press outside it, and that press must not also close the
         # panel underneath.
-        return if @wrap_dropdown_open || in_settings_form?(mx, my)
+        return if @wrap_dropdown_open || @theme_dropdown_open || in_settings_form?(mx, my)
         idx = @settings_menu.index_at(mx, my)
         action = idx ? @settings_menu.entries[idx].action : "escape" # click-away dismisses
         unless act = @actions[action]?
@@ -365,7 +422,7 @@ module Burl
         # bookkeeping, which has to account for the overhang even though
         # nothing paints a box around it.
         box_h = settings_form_h + @settings_menu.menu_bounds.h
-        Raylib.draw_rectangle(px, py, pw, box_h, BACKGROUND)
+        Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
         Raylib.draw_rectangle_lines(px, py, pw, box_h, Raylib::DARKGRAY)
 
         # raygui sizes its own text from a global style property rather
@@ -398,7 +455,7 @@ module Burl
         # the frame the list is dismissed, so re-reading the ivar would
         # skip the unlock on exactly that frame and leave raygui locked
         # for the rest of the session.
-        locked = @wrap_dropdown_open
+        locked = @wrap_dropdown_open || @theme_dropdown_open
         Raygui.lock if locked
 
         draw_settings_label("Font size", SETTINGS_ROW_FONT_SIZE)
@@ -427,6 +484,7 @@ module Burl
         set_save_on_close!(save_on_close)
 
         draw_settings_label("Wrap at", SETTINGS_ROW_WRAP_AT)
+        draw_settings_label("Theme", SETTINGS_ROW_THEME)
 
         # The unit rides in the label rather than sitting after the
         # control the way the mockup draws it ("Link instead above [50]
@@ -462,6 +520,13 @@ module Burl
         # (`Raygui.lock` at the top of this method is what keeps that
         # from being a second control taking the same click).
         draw_popup_entries(@settings_menu)
+        # THEME before WRAP AT, which is the reverse of the row order
+        # and is the point: raygui draws in call order, so an open list
+        # must be drawn *after* everything it overhangs. The wrap list
+        # (row 3) overhangs the theme row (row 4), so wrap goes last.
+        # Two open at once cannot happen -- `Raygui.lock` above means
+        # the frame's press only ever reaches the one already open.
+        draw_theme_dropdown
         draw_wrap_dropdown
 
         Raygui.unlock if locked
@@ -470,8 +535,9 @@ module Burl
       # `Raygui.dropdown_box` takes one `;`-separated string of options
       # and an index into it -- not an array, and not one call per option
       # (checked against `GuiTextSplit(text, ';', ...)` in raygui.h; this
-      # is burl's first dropdown, so there was no existing call site to
-      # copy). It also does not remember whether it is open: `edit_mode`
+      # was burl's first dropdown, so there was no existing call site to
+      # copy -- `#draw_theme_dropdown` below is the second and copies
+      # this one whole). It also does not remember whether it is open: `edit_mode`
       # goes *in* every frame, and a click asks the caller to flip it by
       # returning non-zero. That is what `@wrap_dropdown_open` is, and
       # why a checkbox needs no equivalent.
@@ -487,6 +553,18 @@ module Burl
           pointerof(active), @wrap_dropdown_open)
         set_wrap_at_index!(active)
         @wrap_dropdown_open = !@wrap_dropdown_open unless clicked.zero?
+      end
+
+      # #164's scheme picker, the same control as the wrap row above and
+      # deliberately the same six lines -- see that method for what
+      # every one of them is doing and why raygui needs the flag.
+      private def draw_theme_dropdown : Nil
+        active = @settings.theme_index
+        clicked = Raygui.dropdown_box(settings_control_bounds(SETTINGS_ROW_THEME),
+          Settings::THEME_LABELS.to_unsafe.as(Pointer(LibC::Char)),
+          pointerof(active), @theme_dropdown_open)
+        set_theme_index!(active)
+        @theme_dropdown_open = !@theme_dropdown_open unless clicked.zero?
       end
 
       # A form row's label, in the app's own font at the panel's fixed

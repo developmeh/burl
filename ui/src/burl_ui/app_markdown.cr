@@ -45,9 +45,9 @@ module Burl
       # **Two font faces since ticket #64, so "bold" is a weight *and* a
       # colour -- but "italic" is still only a colour.** `Fonts.load`
       # rasterises DejaVu Sans regular and `Fonts.load_bold` its bold,
-      # so `**strong**` below is drawn in `Palette::STRONG` *and* in the
+      # so `**strong**` below is drawn in `Palette.strong` *and* in the
       # bold atlas. There is no oblique atlas and raylib offers no
-      # synthetic slanting, so `*emphasis*` is `Palette::EMPHASIS` and
+      # synthetic slanting, so `*emphasis*` is `Palette.emphasis` and
       # nothing else.
       #
       # Body text keeps the plain path's own grey deliberately: a
@@ -81,7 +81,7 @@ module Burl
       # is the only markdown colour left behind: `Palette` is ink that
       # forms a glyph in the user's own words, and these two draw a rule
       # *around* words. `MD_TABLE_RULE` sharing `GRAY` with
-      # `Palette::CODE_COMMENT` is one more coincidence, not a
+      # `Palette.code_comment` is one more coincidence, not a
       # relationship. A theme will very likely want both of these
       # eventually; when it does they arrive on the strength of being
       # chrome a theme should own, not on the strength of the value they
@@ -139,7 +139,7 @@ module Burl
           heading_size = {size + (HEADING_BUMP[level]? || 0), ROW_HEIGHT, Fonts::BASE_FONT_SIZE}.min
           # **Bold, at every level -- this is ticket #64's fix.** The
           # bug was that `###` and deeper drew at exactly body-text
-          # size, leaving `Palette::HEADING`'s black-vs-darkgray as the only
+          # size, leaving `Palette.heading`'s black-vs-darkgray as the only
           # difference, which at a glance reads as "not formatted"; the
           # reporter's words were that the view "is not showing its
           # weight". Weight is now what it shows.
@@ -154,7 +154,7 @@ module Burl
           # or two larger than an h2 where there is room for it, which
           # is now a refinement on top of the weight rather than the
           # whole of the distinction.
-          append_wrapped(lines, inline_spans(node, Palette::HEADING, heading_size, bold: true), indent)
+          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, bold: true), indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)
@@ -214,7 +214,7 @@ module Burl
         when node.type.block_quote?
           node.children.each { |child| append_block(lines, child, indent + STRUCT_INDENT_PX) }
         when node.type.thematic_break?
-          lines << StyledLine.new([StyledSpan.new("- - - - -", Palette::MARKER, size)], indent)
+          lines << StyledLine.new([StyledSpan.new("- - - - -", Palette.marker, size)], indent)
         else
           # Paragraphs, and everything cmark-gfm can hand back that this
           # has no dedicated treatment for (HTML blocks, footnote
@@ -225,14 +225,14 @@ module Burl
           # rows and cells hold no literal of their own, so every cell
           # in the table concatenated into one wrapped paragraph with no
           # grid, no alignment and no row boundaries (ticket #84).
-          append_wrapped(lines, inline_spans(node, Palette::TEXT, size), indent)
+          append_wrapped(lines, inline_spans(node, Palette.text, size), indent)
         end
       end
 
       # One line of a fenced code block, split into coloured runs
       # (ticket #85).
       #
-      # `Palette::CODE` is the base: everything `tokenize_code` does *not*
+      # `Palette.code` is the base: everything `tokenize_code` does *not*
       # cover keeps the exact colour the whole line used to be drawn in.
       # That is what makes this change invisible where it has nothing to
       # say -- a block of `foo.bar(baz)` produces no tokens, takes the
@@ -240,17 +240,17 @@ module Burl
       # did, so the goldens that move are only the ones with something
       # in them to colour.
       #
-      # The kind-to-colour lookup is `TOKEN_COLORS`, the editing view's
-      # own map (app_body.cr), rather than a second table beside
-      # `Palette::CODE`: the whole complaint behind this ticket was the two
+      # The kind-to-colour lookup is `Palette.token_colors`, the same
+      # map the editing view reads, rather than a second table beside
+      # `Palette.code`: the whole complaint behind this ticket was the two
       # views disagreeing about a fenced block, and a copied palette is
-      # how they would start disagreeing again. That cross-file reach is
-      # the one place this file and the *editing* view's colouring meet,
-      # and it is deliberate -- see app_body.cr's note on `TOKEN_COLORS`
-      # from the other end. `|| Palette::CODE` rather than
-      # `|| TOKEN_COLORS[:plain]` for a kind that map has not heard of,
-      # so an unmapped token degrades to the surrounding code colour
-      # instead of to body-text grey.
+      # how they would start disagreeing again. It lived in
+      # `app_body.cr` as `TOKEN_COLORS` until #164 moved it next to the
+      # roles it is built from -- see that file's note, which still
+      # carries the reasoning, from the other end. `|| Palette.code`
+      # rather than `|| Palette.token_colors[:plain]` for a kind that
+      # map has not heard of, so an unmapped token degrades to the
+      # surrounding code colour instead of to body-text grey.
       #
       # **`tokens` used to be a `language`, and this method used to do
       # its own tokenising** (ticket #165). The note here argued that
@@ -264,16 +264,16 @@ module Burl
       # into coloured spans.
       private def code_spans(code : String, size : Int32,
                              tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array(StyledSpan)
-        return [StyledSpan.new(code, Palette::CODE, size)] if tokens.empty?
+        return [StyledSpan.new(code, Palette.code, size)] if tokens.empty?
         spans = [] of StyledSpan
         at = 0
         tokens.each do |token|
-          spans << StyledSpan.new(code[at...token.start_col], Palette::CODE, size) if token.start_col > at
+          spans << StyledSpan.new(code[at...token.start_col], Palette.code, size) if token.start_col > at
           spans << StyledSpan.new(code[token.start_col...token.end_col],
-            TOKEN_COLORS[token.kind]? || Palette::CODE, size)
+            Palette.token_colors[token.kind]? || Palette.code, size)
           at = token.end_col
         end
-        spans << StyledSpan.new(code[at..], Palette::CODE, size) if at < code.size
+        spans << StyledSpan.new(code[at..], Palette.code, size) if at < code.size
         spans
       end
 
@@ -313,7 +313,7 @@ module Burl
           # The marker goes on the item's first line, pulled back to the
           # item's own indent. An item that laid out to nothing at all
           # (an empty `-`) still gets a line, so the list keeps its shape.
-          marker_span = StyledSpan.new(marker, Palette::MARKER, size)
+          marker_span = StyledSpan.new(marker, Palette.marker, size)
           if head = lines[first_line]?
             lines[first_line] = StyledLine.new([marker_span] + head.spans, indent)
           else
@@ -374,11 +374,11 @@ module Burl
         # measuring a cell means measuring its spans, and its spans are
         # what get drawn, so this is the same "measure what you draw"
         # rule `StyledSpan#size` exists for. A header cell inherits
-        # `Palette::HEADING` the way a heading's plain words do; a
+        # `Palette.heading` the way a heading's plain words do; a
         # `**bold**` or `[[wikilink]]` run inside it still comes out of
         # `#inline_spans` with its own colour and its own `link`.
         cells = rows.map do |row|
-          # The header row is bold as well as `Palette::HEADING`-coloured
+          # The header row is bold as well as `Palette.heading`-coloured
           # now that there is a face for it (ticket #64) -- the same
           # treatment a heading gets, for the same reason, and it is
           # what makes the header separator a confirmation of where the
@@ -388,7 +388,7 @@ module Burl
           # getting it wrong would be the column-width version of the
           # measure-what-you-draw rule this method is built on.
           header = Markdown.table_header_row?(row)
-          color = header ? Palette::HEADING : Palette::TEXT
+          color = header ? Palette.heading : Palette.text
           row.children.select { |cell| Markdown.table_cell?(cell) }
             .map { |cell| inline_spans(cell, color, size, bold: header) }
         end
@@ -549,20 +549,20 @@ module Burl
             # a quotation of source, and the one thing that must stay
             # true of it is that it looks like the characters that were
             # typed.
-            spans << StyledSpan.new(BodyDisplay.strip(child.literal), Palette::CODE, size,
+            spans << StyledSpan.new(BodyDisplay.strip(child.literal), Palette.code, size,
               strike: strike)
           when Markdown.strong?(child)
             # Bold is *weight* now, not only a colour (ticket #64). The
-            # `Palette::STRONG` colour stays alongside it rather than being
+            # `Palette.strong` colour stays alongside it rather than being
             # retired: at `MIN_FONT_SIZE` on a 2x-reduced atlas the
             # weight difference is a stem a pixel wider, which is real
             # but not much, and the colour was never the complaint.
-            append_inline(spans, child, Palette::STRONG, size, true, strike)
+            append_inline(spans, child, Palette.strong, size, true, strike)
           when Markdown.emphasis?(child)
             # Still colour only. There is no oblique atlas, and
             # synthetic slanting is a shear raylib does not offer --
             # `Fonts` loads faces, it does not transform them.
-            append_inline(spans, child, Palette::EMPHASIS, size, bold, strike)
+            append_inline(spans, child, Palette.emphasis, size, bold, strike)
           when Markdown.strikethrough?(child)
             # GFM `~~text~~` (ticket #86). The colour is *inherited*
             # rather than set to something dimmer, because a rule
@@ -596,7 +596,7 @@ module Burl
             # asset a paragraph is displaying would be answering a
             # question nobody asked. When #87 draws them, that ticket
             # decides what a click on one means.
-            append_inline(spans, child, Palette::LINK, size, bold, strike)
+            append_inline(spans, child, Palette.link, size, bold, strike)
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
             # now ends the line for real (ticket #86). It was a space
@@ -668,7 +668,7 @@ module Burl
       private def append_link(spans : Array(StyledSpan), node : Markdown::Node,
                               size : Int32, bold : Bool, strike : Bool) : Nil
         first = spans.size
-        append_inline(spans, node, Palette::LINK, size, bold, strike)
+        append_inline(spans, node, Palette.link, size, bold, strike)
         url = node.url
         return if url.empty?
         target = ExternalLinks::Ref.new(url)
@@ -690,7 +690,7 @@ module Burl
       # structural rendering is cmark's, and this is one more inline
       # style laid over its output, not a change to how it parses.
       #
-      # `Palette::LINK`, the same colour a real markdown link gets,
+      # `Palette.link`, the same colour a real markdown link gets,
       # because it is the same thing to the reader: text that names
       # somewhere else.
       # The brackets stay visible (the editing view keeps them too, and
@@ -721,7 +721,7 @@ module Burl
           # link pointing at nothing is drawn in `LINK_DANGLING`, from
           # the list `#refresh_dangling_links!` keeps, so this stays a
           # layout pass with no database in it.
-          link_color = dangling_link?(ref) ? LINK_DANGLING : Palette::LINK
+          link_color = dangling_link?(ref) ? LINK_DANGLING : Palette.link
           spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
             bold: bold, strike: strike)
           at = ref.end_index

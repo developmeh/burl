@@ -213,20 +213,32 @@ module Burl
       # it would land.
       DEPTH_INDENT_PX = 16
 
-      # The page colour. The *value* lives in `Palette` with the rest
-      # of the text palette (#163); the name stays here because half the
-      # app and the render harness already reach for `App::BACKGROUND`
-      # -- `ui.cr`'s `clear_background`, every popup panel that fills
-      # itself so the text underneath cannot show through, and
-      # `app_manifest.cr`, which publishes it so `rules.cr` can fail any
-      # frame with a pixel outside a declared region that is not exactly
-      # it. By reference and not by value, for the reason `Palette`
-      # gives at length: a copied colour is how two palettes drift.
-      BACKGROUND = Palette::BACKGROUND
-      HIGHLIGHT  = Raylib::SKYBLUE
+      # The page colour used to be `App::BACKGROUND` here, aliasing
+      # `Palette::BACKGROUND` so that `ui.cr`'s `clear_background`,
+      # every popup panel that fills itself so the text underneath
+      # cannot show through, and `app_manifest.cr` could keep the short
+      # name they already used.
+      #
+      # **It is `Palette.background` at every one of those call sites
+      # now (#164), and the alias could not survive.** A constant is
+      # fixed at compile time; a theme chosen from the settings panel
+      # changes the page colour while the app is running, and an alias
+      # would have gone on returning `RAYWHITE` after the page stopped
+      # being white. There is no way to write that alias correctly, so
+      # there is no alias -- which is the same conclusion `Palette`
+      # reached about its own ten constants, for the same reason.
+      #
+      # `HIGHLIGHT` stays a constant, and stays here, because the
+      # selection band is chrome rather than ink: it is the app's
+      # furniture, not a glyph in the user's note, which is exactly the
+      # line `palette.cr`'s scope section draws. `Theme::BURL` records
+      # it in `base02` ("Selection Background") and nothing reads that
+      # slot; reading it is the smallest first step of #171, which is
+      # where the app's furniture becomes themed.
+      HIGHLIGHT = Raylib::SKYBLUE
       # The rename field's own fill: pure white against the page's
       # off-white, the ordinary desktop convention for "this is a box you
-      # type into". Deliberately *not* `BACKGROUND` -- the field is drawn
+      # type into". Deliberately *not* `Palette.background` -- the field is drawn
       # over the selected row's highlight, so painting it the page colour
       # would leave the row being renamed looking less active than every
       # other selected row in the app, and would break the render rule
@@ -525,6 +537,16 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
+        # The text palette, before anything can draw with it (#164).
+        # `Palette` is module state rather than something `App` holds,
+        # because everything that draws a glyph reaches it directly and
+        # threading a `Theme` through eleven call sites would be a
+        # parameter nobody could forget to pass *and* nobody could see.
+        # An id `Theme.find?` does not know -- a scheme removed since
+        # this `settings.json` was written, or one a newer burl added --
+        # falls back to burl's own rather than raising, matching what
+        # `Settings#theme_index` shows in the dropdown for it.
+        Palette.current = Theme.find?(@settings.theme) || Theme.default
         # The spellchecker (ADR-0022), opened only if the setting says
         # so -- a session with it off never loads a dictionary, which is
         # what makes "off" mean the work does not happen. `.open` answers
@@ -548,6 +570,12 @@ module Burl
         # spinners need nothing like this: they mutate their value
         # through the pointer they are given and are done.
         @wrap_dropdown_open = false
+        # The THEME row's own copy of the same flag (#164). A second
+        # `Bool` rather than one "which dropdown is open" index because
+        # raygui's contract is per control: each `GuiDropdownBox` is
+        # handed *its* `editMode` every frame, and an index would have
+        # to be unpacked back into two booleans at both call sites.
+        @theme_dropdown_open = false
         # The File dropdown, the same widget the settings panel uses --
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this

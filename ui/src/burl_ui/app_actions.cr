@@ -182,8 +182,10 @@ module Burl
               # Leaving the panel with the dropdown still flagged open
               # would reopen it that way next time -- the flag is the
               # control's whole memory (see `@wrap_dropdown_open`), and
-              # nothing else clears it.
+              # nothing else clears it. Both dropdowns, since #164:
+              # either one left flagged is the same bug.
               @wrap_dropdown_open = false
+              @theme_dropdown_open = false
             end
             close_file_browser! if @mode == Mode::FileBrowser
             # `Mode::Find` needs no cleanup branch of its own, and that
@@ -267,6 +269,15 @@ module Burl
           # clipboard verbs are.
           "select-all"           => ->{ @body_editor.select_all },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # #164's scheme picker, in the same stepping-verb shape and
+          # here for the same reason every other settings verb is: a
+          # render scenario cannot manufacture the click that drives a
+          # `GuiDropdownBox`, so this is how a theme gets photographed
+          # at all. It is also the only way a *golden* can pick a
+          # scheme, which is what keeps the default's 133 frames
+          # untouched -- a theme costs one deliberate frame, not 133
+          # re-recorded ones.
+          "theme-next"           => ->{ set_theme_index!(@settings.theme_index + 1) },
           # Ticket #158's two verbs and the number the second of them
           # uses (`app_reflow.cr`). Here rather than only on the CONTEXT
           # column's buttons because *this table is the dispatch*: the
@@ -309,6 +320,10 @@ module Burl
           # sees the mouse press that would open it.
           "wrap-dropdown-toggle" => ->{
             @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
+            nil
+          },
+          "theme-dropdown-toggle" => ->{
+            @theme_dropdown_open = !@theme_dropdown_open if @mode == Mode::Settings
             nil
           },
 

@@ -472,9 +472,9 @@ module Burl
 
         # Filled, then outlined: this floats over the user's own
         # paragraph, and a transparent list would be unreadable against
-        # the text it covers. `BACKGROUND` rather than white so it stays
+        # the text it covers. `Palette.background` rather than white so it stays
         # the app's own paper colour.
-        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
         Raylib.draw_rectangle_lines(x, y, w, h, LINK_PICKER_BORDER)
 
         each_visible_list_row(rows, @link_picker_scroll, y + LINK_PICKER_PAD,

@@ -1704,3 +1704,47 @@ code-extension-crystal	set-format-code,set-extension-cr
 # it.
 code-extension-python	expand-all,down,down,edit-body,clipboard:# select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not,paste,escape,set-format-code,set-extension-py
 code-extension-sql	expand-all,down,down,edit-body,clipboard:# select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not,paste,escape,set-format-code,set-extension-sql
+
+# --- Themes (ticket #164) ----------------------------------------------
+#
+# **Three frames for a whole theme system, and that is the design, not
+# a shortcut.** Burl's own ten colours are `Theme::BURL` and stay
+# selected, so every scenario above this block photographs the default
+# and none of them moved. A scheme costs a frame only where a scenario
+# reaches for one deliberately -- which is what `theme-next` is for
+# (`app_actions.cr`), a scripted step being the only way a render
+# scenario can drive a control raygui hit-tests with a real mouse.
+#
+# The body is the code-block fixture from `code-block-highlighted` with
+# markdown prose in front of it, chosen because one frame has to carry
+# the argument: a heading (base0D), `**strong**` (base0A), `*emphasis*`
+# (base0C), a list bullet and the fence lines (base0F), a `[[wiki
+# link]]` (base08), the fence's own base colour (base0B), and a
+# keyword, a string and a comment inside it (base0E, base09, base03).
+# Ten of the eleven roles in one photograph; the eleventh is the page
+# behind them.
+#
+# The two schemes are compared against each other as much as against
+# burl: Solarized Light's page is `#fdf6e3` and One Light's is
+# `#fafafa`, so a diff of these two frames against `theme-default`
+# below is what "the mapping is doing something" looks like.
+#
+# `theme-default` runs the identical script with no `theme-next` at
+# all, and exists for exactly that reason -- without it the two themed
+# frames could only be read against a *different* body, and "these
+# colours differ" would be unfalsifiable. It is also the one frame that
+# would catch the mapping being applied to burl's own scheme wrongly
+# without any of the 133 above noticing, since none of them draws this
+# particular body.
+theme-default	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape
+theme-solarized-light	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,theme-next
+theme-one-light	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,theme-next,theme-next
+
+# The THEME row's list open, the same photograph
+# `settings-wrap-dropdown-open` takes of the row above it and for the
+# same reason: a scripted step runs before the first frame, so raygui
+# never sees the press that would open it, and `theme-dropdown-toggle`
+# is how the state becomes reachable at all. It is also the one frame
+# that shows all three scheme *names*, which is the surface a person
+# actually picks from.
+settings-theme-dropdown-open	settings,theme-dropdown-toggle

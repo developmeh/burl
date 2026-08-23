@@ -268,7 +268,7 @@ module Burl
       # gets whatever is left and is truncated to fit.
       #
       # No filled background bar, unlike the mockup's grey strip: every
-      # other surface in this app is `BACKGROUND` with 1px rules dividing
+      # other surface in this app is `Palette.background` with 1px rules dividing
       # it (the pane divider is exactly this), and a filled bar here
       # would also make the render harness's "is the footer actually
       # drawn" ink check trivially true no matter what was in it.
