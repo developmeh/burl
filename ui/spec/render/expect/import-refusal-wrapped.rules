@@ -3,12 +3,15 @@
 # the only frame in this suite where the browser hint is more than one
 # line (#197).
 #
-# Read the golden, not these rules, for the thing the scenario is named
-# after: `rules.cr` has no expectation that reads the hint line at all,
-# so every rule in this file passes just as well against a hint clipped
-# back to one. That is the gap the frame exists to close, and it is why
-# what these rules do is pin the panel *around* the hint so a golden
-# difference reads as "the hint changed" rather than "something moved".
+# This file used to say "read the golden, not these rules" for the thing
+# the scenario is named after, because `rules.cr` read the hint line
+# nowhere and every rule here passed just as well against a hint clipped
+# back to one. #200 closed that: the drawn lines are compared against
+# the untruncated hint on every frame that draws one, this frame
+# included, so a message that outgrows the panel now fails here rather
+# than waiting for someone to look at the picture. What the rules below
+# still do is pin the panel *around* the hint, so a golden difference
+# reads as "the hint changed" rather than "something moved".
 mode FileBrowser
 rows 1
 selected 0
@@ -38,3 +41,15 @@ conflict_index -1
 # inside is a line taller: that difference is `#file_browser_chrome_h`
 # being a per-frame question instead of the constant it used to be.
 region file_browser 159 64 482 302
+
+# The refusal in full, before it wraps (#200) -- the string
+# `Import.discover_base` raises for two files with no named tree in
+# common, with `#activate_browser_selection`'s `could not use <file>: `
+# prefix on the front. 128 characters, against the roughly 140 two
+# lines hold at this panel's width, which is the budget the comment
+# beside that `raise` is written to.
+#
+# The invariant is what fails when it stops fitting; this line is what
+# fails when it stops *being this message*. #195 rewrote both refusals
+# from another file for another ticket and nothing said so.
+hint could not use scenario.burl: no common root: this database names no tree that file also names, so there is nothing to merge from
