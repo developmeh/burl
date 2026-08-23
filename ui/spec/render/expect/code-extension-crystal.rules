@@ -1,0 +1,21 @@
+# The same note and the same frame as `code-extension-controls`, with
+# `.cr` chosen -- so the difference between the two goldens is one lit
+# button moving from `none` to `.cr`, which is the whole of what this
+# control does.
+#
+# Still `Mode::Tree`, and still no `edit-body` in the script: the
+# extension was set through the action table, which is exactly where
+# `#handle_extension_click` sends a real click. An input path with no
+# entry in that table would be invisible to this harness by
+# construction, which is why a `RaylibWidgets::Button` carries an action
+# name rather than a callback.
+rows 2
+selected 0
+mode Tree
+format code
+extension .cr
+
+# Unchanged again, and this is the line that says the control is inert
+# with respect to the text: an extension changes which keyword table the
+# tokenizer reads, and not one byte of what it reads.
+body_text Start here.

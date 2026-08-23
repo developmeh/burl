@@ -1567,3 +1567,74 @@ reflow-columns-stepped	expand-all,edit-body,reflow-columns-decrease,reflow-colum
 # is what makes a hard-wrapped fixture expressible at all.
 reflow-unwrapped	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is\nhard-wrapped and this repo's own\nprose sits at seventy-two columns.,paste,reflow-unwrap
 reflow-filled	expand-all,down,down,edit-body,clipboard:Markdown source in the wild is hard-wrapped and this repo's own prose sits at seventy-two columns.,paste,reflow-fill
+
+# --- ticket #160: a note that *is* a source file ----------------------
+#
+# `code` is the fifth `notes.format`, and the CONTEXT column grows an
+# EXTENSION section for it (`app_code.cr`). The extension is what selects
+# the highlighting profile, through the same
+# `SyntaxHighlighter.language` a fence's info string goes through.
+#
+# All four reach `code` through `set-format-code` at runtime rather than
+# through a seeded sixth fixture note, and that is a deliberate saving
+# rather than laziness: the footer prints the `.burl`'s size, so a seed
+# change re-records every golden in this file to prove one rendering
+# change. `demo_seed.cr`'s own header makes the same argument about the
+# markdown and todotxt fixtures.
+
+# **The one that photographs the interface decision.** No `edit-body`
+# anywhere in the script -- the frame is `Mode::Tree`, and the EXTENSION
+# section is drawn anyway.
+#
+# That is where this section differs from #158's REFLOW one slot up,
+# which *is* gated on `editing_body?` because its two verbs act on a
+# selection or a caret that does not exist outside `Mode::EditBody`. An
+# extension is a property of the note, the note is named by the tree
+# selection, and the tree selection is visible in every mode -- so
+# setting one is not an editing act and the control does not pretend it
+# is. A scenario that edited first would photograph the same pixels and
+# assert none of that.
+#
+# `none` is the lit button, because `Welcome` has never been given an
+# extension. That state is reachable and real rather than an absence:
+# `#language` reads it as the language-less rules, exactly as a bare
+# fence is read, so a code note with no extension is coloured exactly as
+# every fenced block was before #160.
+code-extension-controls	set-format-code
+
+# The same note with `.cr` chosen -- the lit button moves from `none` to
+# `.cr`, which is the whole of what the control does.
+#
+# Still `Mode::Tree`, still no `edit-body`: reaching the buttons from the
+# action table is what a real click reaches too
+# (`#handle_extension_click` -> `@actions[name]`), and an input path with
+# no entry in that table would be invisible here by construction.
+code-extension-crystal	set-format-code,set-extension-cr
+
+# **The pair that proves the extension is doing the work.** One buffer,
+# two profiles, and every difference between these two goldens is a
+# colour.
+#
+# The fixture is chosen to discriminate rather than to look plausible,
+# and each of its three lines disagrees with itself across the two:
+#
+#   - `# select the notes` is a comment in Python and ordinary text in
+#     SQL -- and in *markdown* it would be a level-one heading, which is
+#     the other half of what `code` means. A code note's body is code
+#     from the first byte, so `BodyTokens.for_lines` skips the fence
+#     scan entirely and `#` never gets to be a heading.
+#   - `SELECT ... FROM ... WHERE` are keywords in SQL, case-insensitively
+#     (the one profile that is), and nothing at all in Python, which is
+#     case-sensitive and would only know the lowercase `from`.
+#   - `-- and the ones that are not` is a whole-line comment in SQL. In
+#     Python it is plain text with one keyword in it, `not`, which is
+#     therefore coloured in one golden and swallowed by a comment in the
+#     other.
+#
+# Pasted rather than typed so the source is exact, and `escape` before
+# the format switch so both frames are read-only views of the same
+# committed buffer -- `clipboard:`'s `\n` is what makes a three-line
+# fixture expressible at all, the same way #158's reflow scenarios use
+# it.
+code-extension-python	expand-all,down,down,edit-body,clipboard:# select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not,paste,escape,set-format-code,set-extension-py
+code-extension-sql	expand-all,down,down,edit-body,clipboard:# select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not,paste,escape,set-format-code,set-extension-sql
