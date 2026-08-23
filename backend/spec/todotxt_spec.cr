@@ -1,9 +1,8 @@
 require "./spec_helper"
-require "../src/burl_ui/todotxt"
 
-describe Burl::UI::Todotxt do
+describe Burl::Todotxt do
   it "parses a plain line as an open, unprioritised, untagged task" do
-    line = Burl::UI::Todotxt.parse_line("Buy milk")
+    line = Burl::Todotxt.parse_line("Buy milk")
     line.done.should be_false
     line.priority.should be_nil
     line.text.should eq("Buy milk")
@@ -12,45 +11,45 @@ describe Burl::UI::Todotxt do
   end
 
   it "parses a done line, dropping the marker and its completion date" do
-    line = Burl::UI::Todotxt.parse_line("x 2026-08-10 2026-08-01 Renew passport")
+    line = Burl::Todotxt.parse_line("x 2026-08-10 2026-08-01 Renew passport")
     line.done.should be_true
     line.text.should eq("Renew passport")
   end
 
   it "only treats a leading 'x' followed by whitespace as the done marker" do
-    Burl::UI::Todotxt.parse_line("xylophone lesson").done.should be_false
-    Burl::UI::Todotxt.parse_line("xylophone lesson").text.should eq("xylophone lesson")
+    Burl::Todotxt.parse_line("xylophone lesson").done.should be_false
+    Burl::Todotxt.parse_line("xylophone lesson").text.should eq("xylophone lesson")
     # A bare "x" with nothing after it is a task named "x", not a task
     # marked done with no text.
-    Burl::UI::Todotxt.parse_line("x").done.should be_false
-    Burl::UI::Todotxt.parse_line("x").text.should eq("x")
+    Burl::Todotxt.parse_line("x").done.should be_false
+    Burl::Todotxt.parse_line("x").text.should eq("x")
     # ...and "x" mid-line is just a word.
-    Burl::UI::Todotxt.parse_line("Draw an x here").done.should be_false
+    Burl::Todotxt.parse_line("Draw an x here").done.should be_false
   end
 
   it "parses a priority, and only an uppercase one" do
-    line = Burl::UI::Todotxt.parse_line("(A) Call Mom")
+    line = Burl::Todotxt.parse_line("(A) Call Mom")
     line.priority.should eq('A')
     line.text.should eq("Call Mom")
 
-    Burl::UI::Todotxt.parse_line("(Z) Later").priority.should eq('Z')
+    Burl::Todotxt.parse_line("(Z) Later").priority.should eq('Z')
 
     # Lowercase is not a priority per the format; eating it would silently
     # delete a real word from the task.
-    lower = Burl::UI::Todotxt.parse_line("(a) Call Mom")
+    lower = Burl::Todotxt.parse_line("(a) Call Mom")
     lower.priority.should be_nil
     lower.text.should eq("(a) Call Mom")
   end
 
   it "strips a creation date but keeps the priority that precedes it" do
-    line = Burl::UI::Todotxt.parse_line("(B) 2026-08-01 Water the plants")
+    line = Burl::Todotxt.parse_line("(B) 2026-08-01 Water the plants")
     line.priority.should eq('B')
     line.done.should be_false
     line.text.should eq("Water the plants")
   end
 
   it "collects multiple projects and contexts, keeping them in the text" do
-    line = Burl::UI::Todotxt.parse_line(
+    line = Burl::Todotxt.parse_line(
       "x 2026-08-10 (A) Email +burl release notes to @paul and @list about +docs")
     line.done.should be_true
     line.priority.should eq('A')
@@ -62,40 +61,40 @@ describe Burl::UI::Todotxt do
   end
 
   it "accepts a completed line's priority before the completion date too" do
-    line = Burl::UI::Todotxt.parse_line("x (A) 2026-08-10 Email release notes")
+    line = Burl::Todotxt.parse_line("x (A) 2026-08-10 Email release notes")
     line.done.should be_true
     line.priority.should eq('A')
     line.text.should eq("Email release notes")
   end
 
   it "deduplicates repeated tags, in first-appearance order" do
-    line = Burl::UI::Todotxt.parse_line("Tidy +home again +home @weekend @weekend")
+    line = Burl::Todotxt.parse_line("Tidy +home again +home @weekend @weekend")
     line.projects.should eq(["home"])
     line.contexts.should eq(["weekend"])
   end
 
   it "does not mistake an infix + or @ for a tag" do
-    line = Burl::UI::Todotxt.parse_line("Mail alice@example.com about C++")
+    line = Burl::Todotxt.parse_line("Mail alice@example.com about C++")
     line.projects.should be_empty
     line.contexts.should be_empty
     line.text.should eq("Mail alice@example.com about C++")
   end
 
   it "handles empty and whitespace-only lines without raising" do
-    blank = Burl::UI::Todotxt.parse_line("")
+    blank = Burl::Todotxt.parse_line("")
     blank.done.should be_false
     blank.priority.should be_nil
     blank.text.should eq("")
     blank.projects.should be_empty
     blank.contexts.should be_empty
 
-    spaces = Burl::UI::Todotxt.parse_line("   \t  ")
+    spaces = Burl::Todotxt.parse_line("   \t  ")
     spaces.text.should eq("")
     spaces.done.should be_false
   end
 
   it "parses a whole body, dropping blank lines" do
-    lines = Burl::UI::Todotxt.parse(<<-TODO)
+    lines = Burl::Todotxt.parse(<<-TODO)
       (A) Ship the format column +burl
 
       x 2026-08-10 Read the todo.txt spec @research
