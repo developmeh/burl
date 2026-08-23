@@ -873,7 +873,7 @@ module Burl
         draw_todo_calendar_header(picker, x, y, w)
         draw_todo_calendar_weekdays(picker, x, y + TODO_CAL_HEADER_H)
         draw_todo_calendar_grid(picker, x, y + TODO_CAL_HEADER_H + TODO_CAL_WEEKDAY_H)
-        draw_todo_calendar_footer(x, y + h - TODO_CAL_FOOTER_H, w)
+        draw_todo_calendar_footer
       end
 
       # `Sep 2026`, with the two month steppers either side of it.
@@ -955,7 +955,7 @@ module Burl
       # the widget suggests (Delete, Backspace) are the body editor's
       # while this section is on screen. See `#build_actions` for what a
       # script uses instead.
-      private def draw_todo_calendar_footer(x : Int32, y : Int32, w : Int32) : Nil
+      private def draw_todo_calendar_footer : Nil
         draw_todo_button(@todo_due_today)
         draw_todo_button(@todo_due_none)
       end
@@ -1008,6 +1008,12 @@ module Burl
       # rendering it, not by reading it.
       private def sync_todo_row! : Nil
         return unless todo_popup_open?
+        # The line stopped being a task without the caret moving off it
+        # -- the user selected it and deleted it, which is one keystroke.
+        # An open dropdown over a section that is about to draw itself
+        # disabled would be a control raygui greys out and stops
+        # answering, i.e. stuck open with no way to dismiss it.
+        return close_todo_popups! if todo_line.nil?
         return if todo_selected_row == @todo_picker_row
         close_todo_popups!
       end
@@ -1097,7 +1103,7 @@ module Burl
         false
       end
 
-      def in_todo_due_control? (px : Int32, py : Int32) : Bool
+      def in_todo_due_control?(px : Int32, py : Int32) : Bool
         todo_row_contains?(TODO_ROW_DUE, px, py)
       end
 
