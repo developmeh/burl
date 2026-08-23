@@ -350,12 +350,37 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
           Raylib.close_window
           @db.close
           exit 2
         end
         action.call
+      end
+
+      # `@actions`' keys for the "you meant one of these" line, with
+      # each indexed family collapsed to one `name:0..N` entry.
+      #
+      # Four families are registered by index now -- `open-recent`,
+      # `spell-suggest`, `theme-slot` and #176's `todo-toggle` -- and
+      # the last of them alone is 512 names. Listed one per name they
+      # bury the forty entries somebody scanning this line is actually
+      # looking for, which turns the one diagnostic a mistyped scenario
+      # gets into something nobody reads. The range says strictly more
+      # than the names did anyway: it is the *bound*, which is the half
+      # of an indexed action a caller can get wrong.
+      private def known_action_names : Array(String)
+        families = Hash(String, Int32).new
+        plain = [] of String
+        @actions.each_key do |name|
+          if (colon = name.rindex(':')) && (index = name[(colon + 1)..].to_i?)
+            stem = name[0...colon]
+            families[stem] = {families[stem]? || 0, index}.max
+          else
+            plain << name
+          end
+        end
+        (plain + families.map { |stem, max| "#{stem}:0..#{max}" }).sort
       end
     end
   end

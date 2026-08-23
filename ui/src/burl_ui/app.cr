@@ -1589,7 +1589,17 @@ module Burl
           # `run_script`'s `click:x:y` arrives at this same method in
           # every mode, so a guard written on this side would let a
           # scripted click reach an outcome a real one cannot.
-          unless follow_body_link_at?(px, py)
+          #
+          # #176 adds the second half of the same rule and deliberately
+          # in the same `unless`: a click on a todo.txt `[ ]` ticks the
+          # task instead of taking the caret. The two are asked in
+          # drawing order rather than in priority order, because there
+          # is no priority to settle -- a span carries a link or an
+          # action and never both (`StyledSpan#action`), so no pixel can
+          # answer yes to both and swapping these two lines would change
+          # nothing. Everything else in the pane still falls through to
+          # the click this has always been.
+          unless trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
             # Safe to switch mode before positioning only because the body
             # pane's origin does not depend on the mode -- see
             # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug

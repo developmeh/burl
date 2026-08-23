@@ -170,6 +170,34 @@ module Burl
       # nilable field keeps "is this a link?" one question at all four
       # readers, and moves the branching to the one method that genuinely
       # has two answers.
+      #
+      # ## `action`: the second thing a span can be (#176)
+      #
+      # A named UI action this run triggers when it is clicked, or nil
+      # for ordinary text -- `"todo-toggle:2"` on the `[ ]` at the head
+      # of a todo.txt task, and nothing else so far.
+      #
+      # **Beside `link` rather than inside it.** The tempting move is a
+      # third member of the `LinkTarget` union, since both fields mean
+      # "this run does something when clicked" and one field would keep
+      # that one question. It is the wrong shape here for a reason that
+      # is about the union and not about this record: `LinkTarget` is
+      # *where a run points*, and every reader of it -- the hand cursor,
+      # `#dangling_link?`, `#link_manifest_target`, the manifest's
+      # `body_links` -- asks a question about a destination that a
+      # checkbox has no answer to. A checkbox does not resolve, cannot
+      # dangle, and goes nowhere. Two nilable fields that are never both
+      # set is the honest reading; they are disjoint by construction
+      # here (a producer sets one or the other on a run, never both) and
+      # `#structured_hit_at` finds either in one pass, so "is this run
+      # interactive?" is still one question at the one call site that
+      # asks it.
+      #
+      # A `String` and not a `Proc`, which is `RaylibWidgets::Button`'s
+      # rule in this file's own terms: the owner looks the name up in
+      # `App#build_actions`, so a click cannot reach anything a scripted
+      # step or a future keybinding cannot, and this record stays a
+      # value with no reach into `App`.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
@@ -177,7 +205,8 @@ module Burl
         bold : Bool = false,
         strike : Bool = false,
         hard_break : Bool = false,
-        underline : Bool = false
+        underline : Bool = false,
+        action : String? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -320,21 +349,71 @@ module Burl
         placed
       end
 
-      # The `[[target]]` under the pixel (`px`, `py`) in the structural
-      # view, or nil (ticket #17).
+      # The interactive span under the pixel (`px`, `py`) in the
+      # structural view, or nil -- a `[[link]]` (ticket #17) or a
+      # checkbox carrying a named action (#176).
       #
       # A row band rather than a glyph-exact box vertically: rows tile
       # the pane on the `ROW_HEIGHT` grid the plain path also uses, and
       # a click between two lines of text belongs to one of them, not
       # to nothing.
-      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : LinkTarget?
+      #
+      # ## Where a checkbox's hit target is, exactly (#176)
+      #
+      # **The rectangle the `[ ]` run was drawn into, and nothing
+      # else.** It is `#place_structured`'s output, so it is the drawn
+      # rectangle by identity rather than by agreement -- which is the
+      # sentence that method is written under, and a checkbox hit test
+      # computed from the row's origin and a hardcoded glyph width would
+      # be exactly the second computation it forbids.
+      #
+      # The two alternatives were both worse in a specific way:
+      #
+      #   * **The whole line.** A todo.txt task can contain a
+      #     `[[wikilink]]` (`demo_seed.cr`'s fixture does), and a
+      #     line-wide checkbox would swallow the click that means
+      #     "follow it". Ticking a task by clicking a word in the middle
+      #     of the sentence is also just wrong: nothing is drawn there
+      #     to say the click would do that.
+      #   * **A fixed box, or a minimum width.** `[ ]` measures 16px at
+      #     the default `font_size` of 18 (probed against the running
+      #     binary, not estimated), and a constant near that is the
+      #     trouble rather than the fix: `Settings` allows 10 to 20, so
+      #     the moment somebody moves the size the box and the glyphs
+      #     part company and the pixels between them either ignore
+      #     clicks or take ones aimed past them. A *floor* is the same
+      #     objection wearing a hat -- at `font_size: 10` a 16px floor
+      #     reaches past `]` and into the task text, which is the
+      #     swallowing this whole section is about, just narrower. The
+      #     run's own width is right at every size because it is the
+      #     size.
+      #
+      # What that leaves is small in one axis -- 16px at the default --
+      # and generous in the other: `ROW_HEIGHT` gives it the full 22px
+      # band whether or not the glyphs fill it, so a pointer aimed at
+      # the box has a 16x22 target and the two rows either side of it
+      # belong to the tasks drawn there. A wrapped task's continuation
+      # rows have no checkbox run at all, so a click on the second line
+      # of a long task takes the caret, which is the honest answer:
+      # there is nothing drawn there to tick.
+      #
+      # The trailing space after `]` deliberately does *not* widen it;
+      # `#wrap_rows` gives a separating space the *following* run's
+      # style, so that space belongs to the task text, and the run this
+      # finds is the two brackets and the gap between them.
+      private def structured_hit_at(lines : Array(StyledLine), px : Int32, py : Int32) : StyledSpan?
         hit = place_structured(lines).find do |placed|
-          next false unless placed.span.link
+          next false unless placed.span.link || placed.span.action
           w = span_width(placed.span)
           px >= placed.x && px < placed.x + w &&
             py >= placed.y && py < placed.y + ROW_HEIGHT
         end
-        hit.try(&.span.link)
+        hit.try(&.span)
+      end
+
+      # The `[[target]]` under the pixel, or nil (ticket #17).
+      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : LinkTarget?
+        structured_hit_at(lines, px, py).try(&.link)
       end
 
       private def append_wrapped(lines : Array(StyledLine), spans : Array(StyledSpan), indent : Int32) : Nil
@@ -405,7 +484,8 @@ module Burl
               pending = false
             elsif pending
               # The separating space takes the *following* run's style,
-              # `link` included -- which is what puts the space inside
+              # `link` and `action` included -- which is what puts the
+              # space inside
               # `[[Getting started]]` back together with both of its
               # halves in `#coalesce` below. It also means the space
               # before a link belongs to the link, widening its click
@@ -417,12 +497,14 @@ module Burl
               # two blue runs measured separately and drawn a pixel
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,
-                bold: span.bold, strike: span.strike, underline: span.underline)
+                bold: span.bold, strike: span.strike, underline: span.underline,
+                action: span.action)
               x += gap
               pending = false
             end
             current << StyledSpan.new(token, span.color, span.size, span.link,
-              bold: span.bold, strike: span.strike, underline: span.underline)
+              bold: span.bold, strike: span.strike, underline: span.underline,
+              action: span.action)
             x += width
           end
         end
@@ -496,13 +578,19 @@ module Burl
           # regular one would measure the whole of it in the wrong
           # atlas. `hard_break` is absent from the key on purpose --
           # `#wrap_rows` consumes those and none ever reaches here.
+          # `action` is in it on exactly `link`'s argument (#176): two
+          # runs merged into one are hit-tested as one rectangle, so
+          # merging a checkbox into the text beside it would make the
+          # whole task line tick it. It *has* to merge with itself,
+          # though -- `#wrap_rows` splits `[ ]` into three tokens on the
+          # way to measuring them, and this is what puts them back.
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
              last.color == span.color && last.size == span.size && last.link == span.link &&
              last.bold == span.bold && last.strike == span.strike &&
-             last.underline == span.underline
+             last.underline == span.underline && last.action == span.action
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, bold: last.bold, strike: last.strike,
-              underline: last.underline)
+              underline: last.underline, action: last.action)
           else
             merged << span
           end
