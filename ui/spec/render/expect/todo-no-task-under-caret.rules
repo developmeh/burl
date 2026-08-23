@@ -1,0 +1,22 @@
+# The other "no line": a todo.txt note whose caret is on a blank line.
+#
+# The whole note is replaced with one task and a trailing newline, so the
+# caret ends up on line 1, which is empty. The section is **drawn**, with
+# all four rows present, every label dimmed and every control disabled
+# and reading `(none)`.
+#
+# Present-but-inert rather than absent, and that is a deliberate
+# different answer from the one the section gives to "not a todo.txt
+# note" (where it is not drawn at all). This is a state the user walks
+# *through*: pressing Return at the end of a task puts the caret here for
+# as long as it takes to type the next one, and a section that vanished
+# and reappeared under the pointer while they typed would be the worst of
+# both. `Todotxt.parse` drops blank lines for the reading view because a
+# row of nothing is noise; here a blank line is not a task and the
+# section says so rather than offering to make one out of a keystroke's
+# worth of whitespace.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family\n

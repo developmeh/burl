@@ -1,0 +1,23 @@
+# Set, then cleared -- and the line is byte-identical to the one the
+# fixture seeded.
+#
+# That round trip is the point of the scenario. Removing `due:2026-08-20`
+# has to take its *separator* with it, or the line comes back as
+# `(A) Call Mom @phone +family ` with a space nobody typed, and burl has
+# quietly reformatted a file it was asked to edit one token of.
+# `Todotxt.rewrite_token` matches on the `(?:\A|\s)` word-start anchor
+# every tag pattern already opens with, so `match[0]` carries the
+# separator and taking the whole match out is what makes this exact.
+#
+# It is also `DatePicker#clear` reached by the gesture the widget asks
+# its owner to invent: re-selecting the chosen day deliberately does
+# *not* toggle it off, because "a click that undoes itself is a trap",
+# so the `(none)` button under the grid is burl's answer. The keys the
+# widget suggests -- Delete, Backspace -- belong to the body editor while
+# this section is on screen, which is why they are not bound and why this
+# is a button rather than a shortcut.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

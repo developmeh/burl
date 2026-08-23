@@ -125,6 +125,12 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # above: the footer prints `saved HH:MM`, and a real wall clock in a
   # pixel-exact golden would make every committed image expire within
   # the minute. See App::CLOCK_OVERRIDE.
+  # BURL_UI_TODAY is the same hazard one step worse (#178): the CONTEXT
+  # column's date picker marks today and opens on today's month, so an
+  # unpinned calendar golden would expire at midnight *and* be a
+  # different picture every month. See App::TODAY_OVERRIDE. The date is
+  # a Thursday inside the demo fixture's own August, so the pinned grid
+  # shows spill at both ends.
   # BURL_UI_NO_LAUNCH: a scripted click on an `http` URL in a note body
   # reaches the real `Platform.open_url` (ticket #156). In the sandbox
   # that finds no `xdg-open` and does nothing; on a developer's machine
@@ -133,6 +139,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # gesture is not.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_NO_LAUNCH=1 \
+       BURL_UI_TODAY="2026-08-20" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"

@@ -169,11 +169,23 @@ module Burl
       # the pair.
       TODO_PRIORITY_OPTIONS = ["", "A", "B", "C", "D"]
       # The same list as raygui wants it: `GuiDropdownBox` takes one
-      # `;`-separated string plus an index into it, not an array. Kept
-      # next to `TODO_PRIORITY_OPTIONS` because the two must stay the
-      # same length and the same order; a spec asserts exactly that, the
-      # way `theme_spec.cr` already does for `THEME_OPTIONS`.
-      TODO_PRIORITY_LABELS = "#{TODO_NONE_LABEL};A;B;C;D"
+      # `;`-separated string plus an index into it, not an array
+      # (`GuiTextSplit(text, ';', ...)`, which `#draw_wrap_dropdown`
+      # checked against raygui.h rather than assuming).
+      #
+      # **Derived from the array rather than written out beside it**,
+      # which is where this departs from `Settings::WRAP_AT_LABELS` --
+      # and the departure is the point rather than a shortcut.
+      # `wrap_at`'s two lists have to be written twice because its labels
+      # are prose ("80 columns") that its values ("80") do not contain,
+      # so `settings_spec.cr` guards them; a mismatch there shows up as
+      # the dropdown quietly setting the wrong value. A priority's label
+      # *is* its value, so deriving makes the drift unrepresentable
+      # instead of merely detected -- which is worth more than a spec,
+      # and is what `#todo_tag_labels` does for the two open sets for
+      # exactly the same reason.
+      TODO_PRIORITY_LABELS =
+        TODO_PRIORITY_OPTIONS.map { |v| v.empty? ? TODO_NONE_LABEL : v }.join(';')
 
       # How many existing tags a `+project`/`@context` dropdown will
       # offer, before `(none)`.
@@ -181,11 +193,12 @@ module Burl
       # **A cap, because an open dropdown has to fit above the footer**,
       # and this is #164's constraint arriving one column over. The
       # arithmetic, at burl's default 800x450 with the demo fixture:
-      # `CONTEXT` is the lowest row, its control sits at y=290, an open
+      # `CONTEXT` is the lowest row, its control sits at y=312, an open
       # `GuiDropdownBox` is `(items + 1)` rows tall below its own top at
       # `TODO_CONTROL_H + TODO_DROPDOWN_SPACING` = 20px each, and the
-      # content area ends at 430. So `(items + 1) * 20 <= 140`, i.e. six
-      # entries, i.e. five tags plus `(none)`.
+      # content area ends at 430. So `(items + 1) * 20 <= 118`, i.e. four
+      # entries, i.e. three tags plus `(none)` -- which is what
+      # `todo-context-dropdown-open` photographs.
       #
       # `#todo_tag_limit` recomputes that from the live geometry rather
       # than trusting this number, because `#context_todo_top` moves with
@@ -376,25 +389,30 @@ module Burl
       # Its label and four control rows. No trailing gap: nothing follows
       # it.
       #
-      # **Measured before it was committed to, as #164 and #166 were.**
-      # At burl's default 800x450 the content area is 430px
-      # (`content_h`), and with the demo's todo.txt note -- no backlinks,
-      # no attachments, one link out -- this section's top is 200 and its
-      # bottom 310. It fits, with the open-dropdown budget accounted for
-      # separately at `TODO_TAG_OPTIONS_MAX`.
+      # **Measured before it was committed to, as #164 and #166 were, and
+      # then measured again against the running binary at four window
+      # sizes rather than only in arithmetic.** At burl's default 800x450
+      # the content area is 430px (`content_h`); the demo's todo.txt note
+      # -- no backlinks, two attachments, one link out -- puts this
+      # section's top at 222 and its bottom at 332, with 98px to spare.
+      # The open-dropdown budget is accounted for separately, at
+      # `TODO_TAG_OPTIONS_MAX` and `#todo_tag_limit`.
       #
       # **What gives, and it is worth stating plainly: at the 500x300
-      # minimum window this section is not drawn.** 110px of section from
-      # a top of 200 needs 310 of the 280 that window has, so
+      # minimum window this section is not drawn.** 110px of section
+      # wants more than the 280 that window has below its top, so
       # `#draw_todo_section`'s `content_h` guard drops it -- the same
       # degradation every other section in this column already has, and
       # the reason nothing else had hit it is that this section is a
-      # third taller than REFLOW's and EXTENSION's 66. The threshold is
-      # `@window_h >= 330` for that note; a note with more backlinks
-      # needs more. That is the honest trade against the alternative,
-      # which would have been to drop a control or to stack labels above
-      # their controls at eight rows, and neither is a better answer than
-      # "a 300px-tall window does not have room for a form".
+      # third taller than REFLOW's and EXTENSION's 66. The threshold for
+      # that note, watched live: drawn at 800x360, gone at 800x330, so it
+      # wants `@window_h >= 352`. A note with more backlinks wants more,
+      # and one with none wants 330.
+      #
+      # That is the honest trade against the alternatives, which were to
+      # drop one of the four controls or to stack each label above its
+      # control at eight rows. Neither beats "a 300px-tall window does
+      # not have room for a form".
       def context_todo_height : Int32
         ROW_HEIGHT * TODO_ROWS
       end
@@ -546,15 +564,13 @@ module Burl
         TODO_PRIORITY_OPTIONS + [value]
       end
 
-      # Derived from the array rather than written out beside it, unlike
-      # `TODO_PRIORITY_LABELS` -- because this one can have an entry the
-      # constant does not, and two lists that must agree are better as
-      # one list plus a join than as two lists plus a spec. The spec
-      # still asserts the constant pair agrees, which is what fixes the
-      # order the entries appear in.
+      # The constant's labels, plus the off-list entry when this line has
+      # one. Same derivation as `TODO_PRIORITY_LABELS`, extended -- so
+      # the appended entry cannot land in a different slot from the
+      # appended option.
       def todo_priority_labels : String
         options = todo_priority_options
-        return TODO_PRIORITY_LABELS if options.same?(TODO_PRIORITY_OPTIONS)
+        return TODO_PRIORITY_LABELS if options.size == TODO_PRIORITY_OPTIONS.size
         "#{TODO_PRIORITY_LABELS};#{options.last}"
       end
 
@@ -591,7 +607,7 @@ module Burl
       # why a tag past the cap is not lost: it is a word, and words can
       # be typed.
       def todo_project_options : Array(String)
-        [""] + todo_tag_pool[0].first(todo_tag_limit)
+        todo_tag_options(todo_tag_pool[0], todo_line.try(&.projects.first?))
       end
 
       def todo_project_labels : String
@@ -605,7 +621,7 @@ module Burl
 
       # `@context`, on exactly the terms above.
       def todo_context_options : Array(String)
-        [""] + todo_tag_pool[1].first(todo_tag_limit)
+        todo_tag_options(todo_tag_pool[1], todo_line.try(&.contexts.first?))
       end
 
       def todo_context_labels : String
@@ -615,6 +631,35 @@ module Burl
       def todo_context_index : Int32
         current = todo_line.try(&.contexts.first?) || ""
         todo_context_options.index(current) || 0
+      end
+
+      # `(none)`, the pool truncated to what fits, and -- always -- the
+      # tag this line actually carries.
+      #
+      # **That last clause is the fix for a bug the cap introduced, found
+      # by resizing the real window rather than by reading this
+      # method.** At 800x360 `#todo_tag_limit` computes to zero, and
+      # without this the `PROJECT` row read `(none)` on a line that
+      # visibly said `+family` one pane to the left -- a control lying
+      # about the text beside it, and one click from overwriting it. It
+      # is the same allowance `#todo_priority_options` makes for an
+      # off-list priority, for the same reason, and it can exceed the cap
+      # by exactly one entry.
+      #
+      # Which means a very short window can produce a list that overhangs
+      # the footer, and that is the trade taken deliberately: an
+      # overhanging popup is a cosmetic fault in something transient,
+      # while a wrong readout is a data hazard that persists in the file.
+      # #164's budget wins where the two do not conflict and loses where
+      # they do.
+      private def todo_tag_options(pool : Array(String),
+                                   current : String?) : Array(String)
+        offered = pool.first(todo_tag_limit)
+        if current && !offered.includes?(current)
+          offered = offered.dup
+          offered << current
+        end
+        [""] + offered
       end
 
       # The sigil goes on the *label*, not on the option: the option is
@@ -667,17 +712,45 @@ module Burl
           next if row == TODO_ROW_LABEL
           draw_todo_label(label, row, live)
         end
-        # DUE first, so an open calendar paints over the two tag rows
-        # rather than under them. The three dropdowns are drawn after
-        # their own rows for the same reason raygui needs
-        # `#draw_wrap_dropdown` last in the settings panel: an open list
-        # overhangs whatever is beneath it, and z-order here is call
-        # order.
+        # `GuiLock` while anything is open, which is raygui's own answer
+        # to an immediate-mode control hit-testing itself against the
+        # very press that is picking an item out of the list overhanging
+        # it -- one click choosing a `@context` *and* opening the
+        # `PROJECT` box under it. `GuiDropdownBox` alone reads
+        # `(editMode || !guiLocked)` (raygui.h:2340), so the list that is
+        # already open still responds, which is what makes this work
+        # rather than freeze. `#draw_settings_panel` states the same rule
+        # at length; the calendar joins the condition here because it is
+        # burl's own drawing sitting on top of two raygui boxes that
+        # would otherwise still be listening.
+        #
+        # Held in a local rather than re-read at the unlock, for the bug
+        # that comment records: the read-back below flips the flag on the
+        # frame a list is dismissed, so re-reading the ivar would skip
+        # the unlock on exactly that frame and leave raygui locked for
+        # the rest of the session.
+        locked = todo_popup_open?
+        Raygui.lock if locked
+        # DUE first, then the three dropdowns in **reverse row order**,
+        # and that reversal is the whole of the z-order: raygui draws in
+        # call order, an open list overhangs every row below its own, so
+        # a list must be drawn after everything it can cover. PRIORITY
+        # (row 1) overhangs all three rows under it, PROJECT (row 3)
+        # overhangs CONTEXT (row 4), and CONTEXT overhangs nothing.
+        #
+        # Found by driving the real binary with xdotool rather than by
+        # reading this method: the scripted scenarios photograph the
+        # CONTEXT list, which is the one row order happened to get right,
+        # and an open PRIORITY list came out with `+family` and `@phone`
+        # painted across its middle two entries.
         draw_todo_due_control(live)
-        draw_todo_priority_dropdown(live)
-        draw_todo_project_dropdown(live)
         draw_todo_context_dropdown(live)
+        draw_todo_project_dropdown(live)
+        draw_todo_priority_dropdown(live)
+        # Last of all: it overhangs everything above, and it is not a
+        # raygui control, so nothing after it could cover it anyway.
         draw_todo_calendar
+        Raygui.unlock if locked
       end
 
       # Truncated with `Footer.truncate` and this column's own
