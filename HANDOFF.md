@@ -1,10 +1,30 @@
-# Handoff — 2026-08-23 (#160's second half: a note that is a source file)
+# Handoff — 2026-08-23 (v1.10.0: a note that is a source file)
 
-**This is a branch handoff, not a release.** `master` is still v1.9.0
-(`86ece9d`); what follows is #160's deferred half, committed in a
-worktree and not pushed.
+**`master` is v1.10.0 and pushed** — #160's deferred half merged onto
+v1.9.0, plus the version bump.
 
-`nix flake check` green on it: **seven checks, exit 0**, captured into a
+**#168 rode along**, and it is the change you will feel every day:
+each derivation's `src` was narrowed to what it actually reads, so
+editing a golden or a `.rules` file no longer rebuilds the binary.
+`nix build .#burl-ui` after a `.rules` edit went **42.5 s to 1.3 s**.
+The larger half was not even in the ticket: `vendorShards` interpolated
+`${../backend}` and `${../raylib-widgets}` whole, so editing
+`backend/spec/` relinked `burl-ui` too.
+
+**Minor, not major, even though it carries a schema migration**, and
+there is precedent rather than a judgement call: `user_version` 4 and 5
+shipped in v1.1.0 and 6 in v1.3.1-rc1-perf. The asymmetry the middle
+number is for — a 1.9 file opens here, a 1.10 file may not open
+correctly in 1.9 — is exactly this shape.
+
+**Downgrading is not supported, and this is the first release where it
+is actively wrong.** Files are stamped `user_version = 9`. An older burl
+opening one runs *none* of its steps (they all guard `version < N`, and
+9 exceeds every one), then reads a `notes` table carrying an `extension`
+column it has never heard of, possibly with rows whose `format` is
+`'code'` and whose renderer it has no branch for.
+
+`nix flake check` green before the push: **seven checks, exit 0**, captured into a
 file and read before anything piped it, and the render check's own log
 read rather than inferred — **133 scenarios, 133 goldens, 0 pixel
 differences**.
