@@ -221,6 +221,16 @@ module Burl
       # this has to become the same thing dimmed, which is a rule and
       # not a constant.
       #
+      # **#164 shipped themes and this is still a constant, so the rule
+      # above is currently false** -- under Solarized Light a link is
+      # `#dc322f` red and a dangling one is this blue-grey. Not fixed
+      # there because every formula that dims a link correctly gives a
+      # different answer than `(120, 140, 170)` for burl's own scheme,
+      # which was hand-picked rather than computed -- so obeying the
+      # rule moves a golden, and #164's constraint was that the default
+      # does not. Filed as #172, with the formula and the one
+      # deliberate re-record in its scope.
+      #
       # Desaturated rather than merely lightened, so it stays legible
       # against `Palette.background` at 7px: paling `BLUE` towards the
       # background is how a "dimmed" colour ends up unreadable.

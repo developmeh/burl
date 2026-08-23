@@ -92,7 +92,7 @@ module Burl
       # `DARKBLUE` to `BLUE` -- and `TODO_DONE` needs a role renamed.
       # #164's hard constraint is that the default does not move, so
       # this could not have shipped with it even if the format had room.
-      # Filed rather than left here as a paragraph.
+      # Filed as #173 rather than left here as a paragraph.
       TODO_TEXT     = Raylib::DARKGRAY
       # A completed task stays legible but recedes -- the todo.txt
       # equivalent of a strikethrough, which no font face can draw --

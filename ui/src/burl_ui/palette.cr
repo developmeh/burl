@@ -54,17 +54,21 @@ module Burl
     #
     # That line is also why v1 ships light schemes only: the furniture
     # is drawn in fixed light-scheme colours, so a dark `base00` would
-    # put grey-on-grey chrome around perfectly themed text. See
-    # `theme.cr`.
+    # put grey-on-grey chrome around perfectly themed text. Themeing it
+    # -- along with raygui's own global style, which the settings panel
+    # only reaches into for `TEXT_SIZE` today -- is #171, and a dark
+    # scheme waits behind it rather than beside it.
     #
     # Three cases sit close enough to the line to say so where they
     # live, because the omission would otherwise read as an oversight:
     # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`;
     # `LINK_DANGLING` in `app_body.cr`, which is `link` desaturated and
-    # so is a rule about another colour rather than a role (`MISSPELLED`
+    # so is a rule about another colour rather than a role -- a rule
+    # that is not actually being followed yet, #172 (`MISSPELLED`
     # beside it draws a squiggle *under* glyphs, not the glyphs); and
     # `app_todotxt.cr`'s six, which #164 decided about rather than
-    # deferring again -- see that file.
+    # deferring again -- see that file, and #173 for what implementing
+    # the decision needs.
     #
     # ## Roles, not constants, and why the change was forced
     #

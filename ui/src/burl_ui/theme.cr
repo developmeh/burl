@@ -53,7 +53,8 @@ module Burl
     # `base00` puts light-grey chrome on a dark page, which is a
     # rendering change the rules would *not* catch and a person would.
     # Light schemes leave all of that alone, which is why they are the
-    # honest first cut and dark is its own ticket.
+    # honest first cut and dark is its own ticket (#171, which is about
+    # the chrome and raygui's style rather than about `base00`).
     #
     # ## There is no italic atlas, so a scheme is colour and nothing else
     #

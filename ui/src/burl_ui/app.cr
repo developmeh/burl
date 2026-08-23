@@ -232,9 +232,9 @@ module Burl
       # selection band is chrome rather than ink: it is the app's
       # furniture, not a glyph in the user's note, which is exactly the
       # line `palette.cr`'s scope section draws. `Theme::BURL` records
-      # it in `base02` ("Selection Background") for #166's benefit and
-      # nothing reads that slot; the day chrome becomes themed is the
-      # day it should.
+      # it in `base02` ("Selection Background") and nothing reads that
+      # slot; reading it is the smallest first step of #171, which is
+      # where the app's furniture becomes themed.
       HIGHLIGHT = Raylib::SKYBLUE
       # The rename field's own fill: pure white against the page's
       # off-white, the ordinary desktop convention for "this is a box you
