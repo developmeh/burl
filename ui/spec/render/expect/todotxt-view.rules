@@ -3,6 +3,22 @@
 # +project/@context tokens coloured in place rather than pulled out of the
 # sentence (which is what `Todotxt` parses them as -- see todotxt.cr).
 #
+# **This golden moved at #173, deliberately, and it is the frame that
+# ticket is about.** The view used to name six `Raylib::` colours of its
+# own; it now draws in `Palette` roles, and two of the six changed value
+# under burl's own scheme as a result. `[ ]`/`[x]` went from `DARKGRAY`
+# to `DARKBLUE` -- it is `marker`, this format's punctuation, the same
+# role as a markdown bullet -- and `+burl`/`+family` went from
+# `DARKGREEN` to `BLUE`, because a `+project` names a thing you could
+# follow and that is what `link` is. `@phone`/`@errands`/`@desk` are
+# unchanged: they are `qualifier`, which reads `burl00`, the slot #173
+# added to the format precisely so this pair could stay two colours.
+#
+# Nothing else in the app moved. `Theme::BURL` gained no pigment -- the
+# `DARKBLUE` in `burl00` was already two of burl's ten -- so every
+# golden drawing prose, markdown or a fenced block is byte-identical.
+# Only the frames drawing a task list are here.
+#
 # ASCII "[x]"/"[ ]" and not U+2611: `Fonts.load` rasterises raylib's
 # default 95-glyph ASCII set and nothing else, so a real checkbox
 # character would draw as the atlas fallback. Checked by rendering it.

@@ -8,17 +8,23 @@ nix's own exit code captured into a file rather than a pipe's, and the
 render check's derivation built — which *is* the pixel assertion, since
 `MAX_DIFF_PIXELS=0` fails the build on one differing pixel.
 
-**146 golden renders now**, up from 133. Thirteen were added by new
-scenarios, and of the original 133 exactly **seven moved — every one of
-them a `settings-*` frame**. The panel gained a THEME row (#164), and
-then that row moved from position 4 to 2 (#166, once `"custom"` made a
-fourth entry and four items at row 4 opened past the 280px
-minimum-window budget).
+**146 golden renders at v1.12.0**, up from 133. Thirteen were added by
+new scenarios, and of the original 133 exactly **seven moved — every
+one of them a `settings-*` frame**. The panel gained a THEME row
+(#164), and then that row moved from position 4 to 2 (#166, once
+`"custom"` made a fourth entry and four items at row 4 opened past the
+280px minimum-window budget).
 
 **No frame that draws a note body moved anywhere in this release**, and
 that is the assertion to check first if any of this needs re-deriving.
 It is what says the default palette did not change: burl's own ten
 colours became a scheme named for what they are and stayed selected.
+
+> **After v1.12.0**, #173 moved eighteen of them — twelve drawing a
+> task list and six drawing the theme editor — and added one, for 151.
+> That is the *todotxt* palette changing, not burl's ten colours; see
+> "the seventeenth slot" below for why each one moved and for the check
+> that the rest did not.
 
 ## The two that change how future work is written
 
@@ -82,11 +88,13 @@ expected, not a regression.
 
 The scope line is **ink that forms a glyph in a note's own content**.
 Sixteen other files still name a stock `Raylib::` colour and that is
-deliberate; three borderline cases say why in place. `app_todotxt.cr`'s
-six colours all collide with a `Palette` value and none of the
-collisions is meant — recorded rather than renamed, because calling
-`TODO_CONTEXT` "`MARKER`" because both are `DARKBLUE` asserts exactly
-the relationship #163 exists to stop fabricating.
+deliberate; three borderline cases said why in place. `app_todotxt.cr`
+was one of them: its six colours all collided with a `Palette` value
+and none of the collisions was meant — recorded rather than renamed,
+because calling `TODO_CONTEXT` "`MARKER`" because both are `DARKBLUE`
+asserts exactly the relationship #163 exists to stop fabricating.
+**#173 has since closed that one** (see below); the file names no
+colour now.
 
 ## The rest
 
@@ -299,6 +307,93 @@ The THEME row moved from 4 to **2**: `"custom"` is a fourth
 280px minimum-window budget. That is what moved the eight settings
 goldens.
 
+### #173 — the seventeenth slot, and why it is burl's not base24's
+
+**The format is `base16 + burl00`.** base16's sixteen are unchanged, in
+base16's order, still argued from `styling.md`; one slot is appended
+after them, and a scheme that does not carry it gets it derived. Every
+`.yaml` in `tinted-theming` is still a scheme burl reads whole.
+
+**base24 lost on its own specification.** Read `styling.md` in
+`tinted-theming/base24` before re-opening this: it is a table of ANSI
+terminal indices and it *retracts* the sentences burl's mapping is
+argued from — `base08` stops being "Markup Link Text" and becomes "1 —
+Red", `base03` stops being "Comments, Invisibles" and becomes "8 —
+Bright Black (Gray)". The eight it adds are two background shades plus
+six *bright* ANSI variants, and base24's own semantic column gives all
+six the description **"NA"**. burl adopted base16 because its slots
+carry documented roles; base24 hands back hues, which is #163's
+starting position with a version number on it. The bright six are also
+the wrong direction for a light-only v1. And the ticket's premise did
+not hold: `schemes/base24/` carries neither `solarized-light.yaml` nor
+`one-light.yaml`, so two of the three shipped schemes had no rendition
+to adopt and no licence chain to reuse, and `BURL` would have needed
+eight invented values regardless.
+
+**No licence work was needed and none was done.** No scheme was added,
+removed or edited; `THIRD-PARTY-LICENSES.md` is untouched and still
+correct. base24 would have required the whole chain again.
+
+The six todotxt colours are six roles: `[ ]`→`marker`, `(A)`→`strong`,
+words→`text`, a done line→`muted`, `+project`→`link`,
+`@context`→**`qualifier`**, which reads `burl00`. The split between the
+last two is the one #164 could not make: a `+project` names a thing you
+could follow (a note could *be* `+kitchen-remodel`), a `@context` is a
+condition on doing. base16 has a slot for the first and no word for the
+second.
+
+**`code_comment` is `muted`.** base03 is "Comments, **Invisibles**" and
+a done task is that role, but a finished errand cannot honestly be
+called a code comment — so the *role* was renamed rather than the new
+reader borrowing a name that did not fit. No pixel of a fenced comment
+moved.
+
+**The default did not move, and that is checkable.** `Theme::BURL`
+*carries* `burl00` (`DARKBLUE`, what a `@context` has always been)
+rather than deriving it — derived it would be `MAROON`. No new pigment
+entered burl's ten; `DARKBLUE` was already `base0E` and `base0F`, so
+this is a third coincidence in exactly #163's shape, three slots and
+one value, each free to move alone.
+
+**Two colours moved under the default, on purpose**: `[ ]`/`[x]`
+`DARKGRAY`→`DARKBLUE` and `+project` `DARKGREEN`→`BLUE`. Twelve
+goldens moved for that — `todotxt-view`,
+`format-switched-to-todotxt`, and the ten other frames that happen to
+have "Second root note" selected (the five `attachment-*`,
+`click-selects-second-root`, both `context-menu-*`, both
+`rename-double-click*`). Verified pixel-by-pixel that the diff is the
+box and the project token and nothing else. **No frame drawing prose,
+markdown or a fenced block moved.**
+
+**Six more goldens moved for geometry**, all `theme-editor-*`. The
+editor had to show the new slot, and a third swatch row was impossible:
+another row costs 22px and `THEME_PANEL_Y + THEME_PANEL_H` is already
+274 against 280. So the panel did not grow and the swatches did — 33px
+to 29px, nine per row where eight fit (9·29 + 8·2 = 277, inside 284).
+The grid is two *uneven* rows now, and that is the format's shape: the
+ramp's eight, then base16's eight accents with `burl00` as a ninth cell
+carrying on past where base16 stops. `App.theme_swatch_other_row`
+replaced `+8 % 16` for Up/Down, and one scenario was added
+(`theme-editor-qualifier`, 151 now).
+
+**`settings.json` stores seventeen hexes and still accepts sixteen.**
+Not leniency: sixteen is what burl itself wrote until this ticket, so
+rejecting it would discard every custom scheme on disk over a slot its
+owner never saw. `Theme.derive` fills the missing one. Fifteen is still
+nothing.
+
+**Legibility is not a second mechanism**, which the ticket asked for
+explicitly: `burl00` is in `SLOT_ROLES`, so it is in `#slot_contrast`
+and `#illegible_slots`, and a `@context` nobody can read fails the same
+assertion base16-gruvbox-light failed. `theme_spec.cr` asserts it.
+
+The derivation is `base09`, not a dim of `base08`. base09's own words
+include "**XML Attributes**", which is what a qualifier is, and base16
+already pairs it with the tag slot `link` takes. A dim of `base08` was
+tempting and wrong twice over: `link_dangling` (#172) is already
+exactly that, and a derived value is the right shape only for a role
+*defined as* a relationship to another one.
+
 ### #167, #169 — shipped in v1.11.0, see that entry
 
 ## Filed by this work, and open
@@ -308,10 +403,8 @@ goldens.
   what `rules.cr` checks "no ink outside a declared region" against.
 - **#172** — `LINK_DANGLING` does not follow `link` under a theme,
   despite its own comment saying it must.
-- **#173** — todotxt's six colours want a ninth accent. A `@context` and
-  a `+project` are both cross-references, so both land on base08 and
-  collapse into one colour. The two real options are base24 or a burl
-  extension, which is a *format* call and therefore #166's.
+- **#173** — **done, and it is a format change.** See "the seventeenth
+  slot" below.
 
 ## Still open, unchanged
 
@@ -1941,7 +2034,7 @@ a second.
 | --- | --- |
 | `app_structured_view.cr` | the engine — the `StyledSpan`/`StyledLine`/`PlacedSpan` records, `#place_structured`, `#draw_structured`, `#structured_link_at`, the wrap/`#coalesce` passes, `#widest_word`. Knows nothing about any format. |
 | `app_markdown.cr` | the markdown producer and the `MD_*` palette |
-| `app_todotxt.cr` | the todo.txt producer and the `TODO_*` palette |
+| `app_todotxt.cr` | the todo.txt producer. Named its own `TODO_*` colours until #173; draws in `Palette` roles now |
 | `app_rich_text.cr` | the richtext producer, unchanged — it is the precedent the other two were named after (a producer beside its raylib-free parser) |
 
 So **#86 and #87 land in `app_markdown.cr`**, and the `SpanBox` they
