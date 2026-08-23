@@ -23,6 +23,8 @@
 | [0019](0019-a-window-layer-inside-one-window.md) | A window layer, inside the one window burl is allowed | **Rejected** — the OS opens the file instead (#87/#93) |
 | [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — nothing built (#98–#102) |
 | [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
+| [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** |
+| [0023](0023-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
