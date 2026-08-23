@@ -26,6 +26,7 @@
 | [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** |
 | 0023, 0024 | *Reserved.* Both are written and Accepted on the unpushed `adr-0023-shaders-local` branch — icons-are-shaders and decoration-binds-a-shader-to-a-named-region. The numbers are held here so a shader merge stays a merge. | **Reserved** |
 | [0025](0025-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
+| 0026 | *Reserved.* `merkle_roots` are named roots with lifecycles, written and Accepted on the unpushed `history-153` branch (#153). **It was written as 0025 first, on 2026-08-22, and this file did not exist to stop 0025 being taken again on 2026-08-23.** Master's 0025 is released and cited from `migrate.cr`, so the branch is the cheap side to renumber — it is unpushed and cites its own number in two places. | **Reserved** |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
