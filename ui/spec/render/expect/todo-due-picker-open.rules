@@ -4,7 +4,7 @@
 # nothing selected -- which is the constructor's own documented
 # behaviour and why it takes `selected` rather than making every caller
 # write `selected || today`. Today is `BURL_UI_TODAY`, pinned by the
-# harness to 2026-08-20 for exactly the reason `BURL_UI_CLOCK` is
+# harness to 2026-08-23 for exactly the reason `BURL_UI_CLOCK` is
 # pinned: an unpinned calendar golden would expire at midnight and be a
 # different picture every month.
 #

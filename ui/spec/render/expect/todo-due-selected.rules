@@ -1,6 +1,6 @@
-# Choosing the focused day -- today, 2026-08-20 -- and writing it.
+# Choosing the focused day -- today, 2026-08-23 -- and writing it.
 #
-# **`due:2026-08-20` lands at the end of the sentence, and that is the
+# **`due:2026-08-23` lands at the end of the sentence, and that is the
 # assertion.** `due` is an index into `text` and not a lifted-out field,
 # so setting one is a token rewrite: appended here because this line had
 # none, and the end of the line is where the format says key/value pairs
@@ -21,4 +21,4 @@ rows 6
 selected 5
 mode EditBody
 format todotxt
-body_text (A) Call Mom @phone +family due:2026-08-20\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+body_text (A) Call Mom @phone +family due:2026-08-23\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

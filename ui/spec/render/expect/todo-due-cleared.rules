@@ -1,7 +1,7 @@
 # Set, then cleared -- and the line is byte-identical to the one the
 # fixture seeded.
 #
-# That round trip is the point of the scenario. Removing `due:2026-08-20`
+# That round trip is the point of the scenario. Removing `due:2026-08-23`
 # has to take its *separator* with it, or the line comes back as
 # `(A) Call Mom @phone +family ` with a space nobody typed, and burl has
 # quietly reformatted a file it was asked to edit one token of.
