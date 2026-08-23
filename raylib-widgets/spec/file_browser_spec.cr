@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/burl_ui/file_browser"
+require "../src/raylib-widgets/file_browser"
 
 # `FileBrowser` is the "Open database" picker's whole brain, and it is
 # raylib-free on purpose (see its own comment), so all of it is checkable
@@ -11,7 +11,7 @@ require "../src/burl_ui/file_browser"
 # spec_helper.cr), not a stubbed filesystem: what these specs are actually
 # asserting is how this behaves against `Dir`/`File`, so faking those out
 # would leave the interesting half unexercised.
-describe Burl::UI::FileBrowser do
+describe RaylibWidgets::FileBrowser do
   it "lists .burl files and subdirectories, and nothing else" do
     with_test_dir do |dir|
       File.write(File.join(dir, "notes.burl"), "")
@@ -22,7 +22,7 @@ describe Burl::UI::FileBrowser do
       File.write(File.join(dir, ".hidden.burl"), "")
       Dir.mkdir(File.join(dir, "projects"))
 
-      browser = Burl::UI::FileBrowser.new(dir)
+      browser = RaylibWidgets::FileBrowser.new(dir)
       browser.entries.map(&.name).should eq ["..", "projects", "archive.burl", "notes.burl"]
       browser.entries.map(&.directory).should eq [true, true, false, false]
       browser.entries.last.path.should eq File.join(dir, "notes.burl")
@@ -36,7 +36,7 @@ describe Burl::UI::FileBrowser do
       File.write(File.join(dir, "z.burl"), "")
       File.write(File.join(dir, "a.burl"), "")
 
-      Burl::UI::FileBrowser.new(dir).entries.map(&.name)
+      RaylibWidgets::FileBrowser.new(dir).entries.map(&.name)
         .should eq ["..", "alpha", "zeta", "a.burl", "z.burl"]
     end
   end
@@ -47,7 +47,7 @@ describe Burl::UI::FileBrowser do
       Dir.mkdir(File.join(dir, "inner"))
       File.write(File.join(dir, "inner", "nested.burl"), "")
 
-      browser = Burl::UI::FileBrowser.new(dir)
+      browser = RaylibWidgets::FileBrowser.new(dir)
       browser.entries.map(&.name).should eq ["..", "aaa", "inner"]
 
       browser.select_index(2)
@@ -67,7 +67,7 @@ describe Burl::UI::FileBrowser do
     with_test_dir do |dir|
       Dir.mkdir(File.join(dir, "aaa"))
       Dir.mkdir(File.join(dir, "inner"))
-      browser = Burl::UI::FileBrowser.new(File.join(dir, "inner"))
+      browser = RaylibWidgets::FileBrowser.new(File.join(dir, "inner"))
       browser.selected_entry.not_nil!.name.should eq ".."
       browser.activate.should be_nil
       browser.directory.should eq File.expand_path(dir)
@@ -83,7 +83,7 @@ describe Burl::UI::FileBrowser do
   it "returns the full path of a selected .burl file on activate" do
     with_test_dir do |dir|
       File.write(File.join(dir, "notes.burl"), "")
-      browser = Burl::UI::FileBrowser.new(dir)
+      browser = RaylibWidgets::FileBrowser.new(dir)
       browser.select_index(1)
       browser.activate.should eq File.join(dir, "notes.burl")
       # Confirming does not navigate anywhere -- the caller opens the
@@ -95,7 +95,7 @@ describe Burl::UI::FileBrowser do
   it "clamps the selection instead of wrapping or going out of range" do
     with_test_dir do |dir|
       File.write(File.join(dir, "one.burl"), "")
-      browser = Burl::UI::FileBrowser.new(dir)
+      browser = RaylibWidgets::FileBrowser.new(dir)
       browser.entries.size.should eq 2
 
       browser.move_selection(-1)
@@ -111,7 +111,7 @@ describe Burl::UI::FileBrowser do
   end
 
   it "has no .. entry at the filesystem root" do
-    browser = Burl::UI::FileBrowser.new("/")
+    browser = RaylibWidgets::FileBrowser.new("/")
     browser.parent_directory.should be_nil
     browser.entries.map(&.name).should_not contain ".."
     browser.go_up # a no-op rather than an error
@@ -120,7 +120,7 @@ describe Burl::UI::FileBrowser do
 
   it "survives a directory that cannot be listed" do
     missing = File.join(File.tempname("burl-ui-spec-gone"), "child")
-    browser = Burl::UI::FileBrowser.new(missing)
+    browser = RaylibWidgets::FileBrowser.new(missing)
     # Nothing to list, but the way back out is still there, so the user
     # is not stranded in a dead-end picker.
     browser.entries.map(&.name).should eq [".."]
@@ -132,8 +132,8 @@ describe Burl::UI::FileBrowser do
       Dir.mkdir(File.join(dir, "projects"))
       File.write(File.join(dir, "notes.burl"), "")
 
-      browser = Burl::UI::FileBrowser.new(dir,
-        listing: Burl::UI::FileBrowser::Listing::Directories)
+      browser = RaylibWidgets::FileBrowser.new(dir,
+        listing: RaylibWidgets::FileBrowser::Listing::Directories)
       browser.listing.directories?.should be_true
       # No `.burl` row: "New database..."/"Save a copy..."/the exports
       # choose a directory and let burl name the file, so a file row here
@@ -161,8 +161,8 @@ describe Burl::UI::FileBrowser do
       # so it applies to all three listings alike.
       File.write(File.join(dir, ".hidden.txt"), "")
 
-      browser = Burl::UI::FileBrowser.new(dir,
-        listing: Burl::UI::FileBrowser::Listing::AnyFile)
+      browser = RaylibWidgets::FileBrowser.new(dir,
+        listing: RaylibWidgets::FileBrowser::Listing::AnyFile)
       # Directories first, then files, each sorted -- the same total
       # order the default listing keeps, so a golden of this panel is
       # reproducible.
@@ -181,15 +181,15 @@ describe Burl::UI::FileBrowser do
       File.write(File.join(dir, "notes.burl"), "")
       File.write(File.join(dir, "photo.png"), "")
 
-      browser = Burl::UI::FileBrowser.new(dir)
-      browser.listing.should eq Burl::UI::FileBrowser::Listing::Databases
+      browser = RaylibWidgets::FileBrowser.new(dir)
+      browser.listing.should eq RaylibWidgets::FileBrowser::Listing::Databases
       browser.entries.map(&.name).should eq ["..", "notes.burl"]
     end
   end
 
   it "picks up files created after it was constructed, on refresh" do
     with_test_dir do |dir|
-      browser = Burl::UI::FileBrowser.new(dir)
+      browser = RaylibWidgets::FileBrowser.new(dir)
       browser.entries.map(&.name).should eq [".."]
       File.write(File.join(dir, "new.burl"), "")
       browser.refresh
