@@ -38,18 +38,22 @@ module Burl
     #
     # ## Scope: this is the text palette, not the whole app's colours
     #
-    # Fifteen files under `ui/src/` name a stock `Raylib::` colour, and
-    # most of them are not here. The line is **ink that forms a glyph
-    # in a note's own content**. Panel fills, borders, toolbar buttons,
-    # the footer's chips, the find bar, menu chrome and markdown's table
-    # rules (`MD_TABLE_RULE`/`MD_TABLE_COLUMN`) draw the app's furniture
-    # rather than the user's words, and they stay beside the widget that
-    # draws them where their reasoning already lives. `LINK_DANGLING`
-    # and `MISSPELLED` are text ink but are built `Raylib::Color`s
-    # derived from a role rather than roles of their own, and stay in
-    # `app_body.cr` with the notes explaining what they were derived
-    # *from*. `app_todotxt.cr`'s five colours are a genuine third token
-    # palette and deliberately still separate -- see the note there.
+    # Sixteen other files under `ui/src/` still name a stock `Raylib::`
+    # colour directly, and that is fine. The line is **ink that forms a
+    # glyph in a note's own content**. Panel fills, borders, toolbar
+    # buttons, the footer's chips, the find bar, menu chrome and
+    # markdown's table rules draw the app's furniture rather than the
+    # user's words, and stay beside the widget that draws them, where
+    # their reasoning already lives.
+    #
+    # Three cases sit close enough to the line to say so where they
+    # live, because the omission would otherwise read as an oversight:
+    # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`;
+    # `LINK_DANGLING` in `app_body.cr`, which is `LINK` desaturated and
+    # so is a rule about another colour rather than a role (`MISSPELLED`
+    # beside it draws a squiggle *under* glyphs, not the glyphs); and
+    # `app_todotxt.cr`'s six, a fourth token palette whose relationship
+    # to this one nobody has decided yet.
     #
     # A theme (#164, #166) will eventually want more of that surface
     # than this module covers. Growing it is fine; what must not happen
