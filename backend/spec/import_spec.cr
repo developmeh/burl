@@ -291,16 +291,64 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a file that was never published from this database" do
+    # Two assertions, and the second is the one with teeth: the refusal
+    # has to happen *before* anything is written.
+    #
+    # A foreign published copy clears the cheap `is_copy` gate -- it
+    # really is a published copy, just of somebody else's database -- so
+    # for a while it got all the way to `#read_source`'s adoption step
+    # and had every one of its objects copied into this store before
+    # being refused for having no common root. Nothing rooted them, so
+    # `#gc!` would free them and that made it hygiene rather than a leak;
+    # but collectable is not gone. Until somebody compacted, another
+    # database's note text sat in this file and would travel with the
+    # next `publish_copy_to` or export.
+    #
+    # The refusal on its own cannot catch that regression -- it passed
+    # throughout -- which is why this example counts objects. And it
+    # matches on the *text* rather than only a count delta: a delta says
+    # something was written, the text says whose.
+    it "refuses a file that was never published from this database, without writing" do
       with_test_db do |other|
-        Burl::Notes.new(other.db).create(nil, "Stranger", body: "different lineage")
+        Burl::Notes.new(other.db).create(nil, "Stranger", body: "a different lineage's secret")
         other.save
         with_scratch_path do |foreign_path|
           other.publish_copy_to(foreign_path)
           with_fork do |home, _, _|
+            before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
             expect_raises(Burl::Import::Refused, /not published from this database/) do
               home.import_from!(foreign_path)
             end
+            home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+            home.db.scalar(
+              "SELECT count(*) FROM objects WHERE body LIKE '%different lineage''s secret%'")
+              .as(Int64).should eq(0)
+          end
+        end
+      end
+    end
+
+    # The same property for the dry run, which reaches `#read_source`
+    # through a different door (a `VACUUM INTO` mirror of home).
+    #
+    # It has an extra reason to care. `burl_merge_report` hands this verb
+    # a path chosen by an MCP client, and ADR-0015 leaves out
+    # `burl_attachment_read` precisely so burl's tools cannot compose
+    # into an arbitrary-file read. This refusal is the only thing keeping
+    # `burl_merge_report` from being an arbitrary-`.burl` read, so it has
+    # to land before any of the source's content is in hand.
+    it "refuses a foreign copy from the dry run too, without writing" do
+      with_test_db do |other|
+        Burl::Notes.new(other.db).create(nil, "Stranger", body: "a different lineage's secret")
+        other.save
+        with_scratch_path do |foreign_path|
+          other.publish_copy_to(foreign_path)
+          with_fork do |home, _, _|
+            before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+            expect_raises(Burl::Import::Refused, /not published from this database/) do
+              home.import_report(foreign_path)
+            end
+            home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
           end
         end
       end

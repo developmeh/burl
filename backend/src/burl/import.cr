@@ -816,6 +816,35 @@ module Burl
           end
           raise Refused.new("ambiguous source: #{count} rows claim to be the copy") if count > 1
 
+          # **Lineage before adoption, and the order is the whole point.**
+          #
+          # `#prepare` asks this same question below and raises the same
+          # refusal, so as a *gate* this is redundant. What it is not
+          # redundant about is when it runs. The adoption a few lines
+          # down copies every object out of the source into this store,
+          # and until this check moved up here it ran first — so a
+          # `.burl` that is a published copy of somebody *else's*
+          # database would clear the `is_copy` gate above, have its notes
+          # adopted, and only then be refused for having no common root,
+          # leaving another database's note text inside this one.
+          #
+          # It is collectable (nothing roots it, so `garbage_count`
+          # reports it and `#gc!` frees it), which is what makes this
+          # hygiene rather than a leak. But collectable is not gone:
+          # until somebody compacts, those bytes are in the file and they
+          # travel with the next `publish_copy_to` or export. **A
+          # refusal must not be a write.**
+          #
+          # Unqualified `published_copies` is *this* database's, not
+          # `theirs.` — the source's own row is what the `is_copy` query
+          # above already read, and a file claiming a lineage is exactly
+          # the thing that must not be taken at its word.
+          unless conn.query_one?(
+                   "SELECT 1 FROM published_copies WHERE copy_id = :copy_id", copy_id, as: Int64)
+            raise Refused.new(
+              "no common root: copy #{copy_id} was not published from this database")
+          end
+
           theirs_root = conn.query_one?(
             "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
                         raise Refused.new("the source has no live merkle root to drain")

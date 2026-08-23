@@ -173,6 +173,8 @@ same engine the menu drives, with no display and nothing to click:
     burl-backend merge notes.burl travel.burl   # do it
     burl-backend conflicts notes.burl           # the queue, all three sides of each row
     burl-backend resolve notes.burl 17 theirs   # retire one row
+    burl-backend copies notes.burl              # copies this database has published
+    burl-backend forget notes.burl COPY_ID      # release one, permanently
 
 **The exit code is the interface**, not the output: `0` when nothing is
 waiting, `1` when a precondition refused (nothing was written, and the

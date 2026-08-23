@@ -821,6 +821,85 @@ module Burl
       copy_id
     end
 
+    # One row of `published_copies` as a person would need to read it.
+    record PublishedCopy,
+      copy_id : String,
+      fork_root : String,
+      consumed_at : String?,
+      created_at : String do
+      def consumed? : Bool
+        !consumed_at.nil?
+      end
+    end
+
+    # Every copy this database has published and not forgotten, newest
+    # first. The list `#forget_copy!` is meant to be chosen from.
+    def published_copies : Array(PublishedCopy)
+      rows = [] of PublishedCopy
+      @db.query(<<-SQL) do |rs|
+        SELECT copy_id, fork_root, consumed_at, created_at
+        FROM published_copies WHERE is_copy = 0
+        ORDER BY created_at DESC
+        SQL
+        rs.each do
+          rows << PublishedCopy.new(rs.read(String), rs.read(String),
+            rs.read(String?), rs.read(String))
+        end
+      end
+      rows
+    end
+
+    # Forget a published copy: drop its fork pin and its row. Returns
+    # false if this database never published that copy.
+    #
+    # ## The question this answers
+    #
+    # ADR-0026 asks it directly and leaves it open: *who removes a pin
+    # once a reintegration is finished?* Nothing did. `#publish_copy_to`
+    # mints `fork:<copy_id>`, every drain **advances** it (deliberately —
+    # that is what lets a copy be drained again next week), and no code
+    # path ever retired one. So a fork pin is a root that lives forever,
+    # and a root keeps a whole tree reachable: publish ten copies over a
+    # year and this database carries ten pinned trees it can never free.
+    # `garbage_bytes` reports none of it, because reachable is the
+    # definition of not-garbage. That is the slow leak the ADR names.
+    #
+    # ## Why this is a verb and not a policy
+    #
+    # The obvious alternative was retention, the way `'history'` roots
+    # already work (`#compact!` prunes by count and age). It was rejected,
+    # and not on effort: an age policy would silently destroy the ability
+    # to drain a copy that still exists. The USB stick in a drawer is the
+    # whole point of reintegration, and "burl refuses my file" three
+    # months later — with the reason being a background sweep nobody
+    # watched — is precisely the failure #149 rejected when it chose to
+    # let a consumed copy keep living rather than refusing it on sight.
+    #
+    # A copy stops mattering when the person says so, because only they
+    # know whether the stick is still in the drawer.
+    #
+    # ## What forgetting costs
+    #
+    # It is not reversible and it is not meant to be: the copy can never
+    # be drained again, because the fork pin *is* the agreed common
+    # ancestor and a merge with a guessed base is the thing this whole
+    # feature refuses to do. Draining a forgotten copy fails the same way
+    # a stranger's file does — "not published from this database" — which
+    # is the honest message, since after this it wasn't.
+    #
+    # The objects the pin was holding are not deleted here, only
+    # unrooted. They become ordinary garbage, `garbage_bytes` starts
+    # reporting them, and the next `#compact!` frees them — which is the
+    # point: the leak was that they could never *become* garbage.
+    def forget_copy!(copy_id : String) : Bool
+      return false unless @db.query_one?(
+                            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
+                            copy_id, as: Int64)
+      @merkle.unpin!("fork:#{copy_id}")
+      @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      true
+    end
+
     # A whole `.burl` at `path`, built from the live connection: the
     # database by `VACUUM INTO`, then the same lean tail `#save` writes.
     # Shared by `#save_copy_to` and `#publish_copy_to` so a backup and a

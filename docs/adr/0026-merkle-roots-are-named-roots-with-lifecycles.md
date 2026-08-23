@@ -249,6 +249,44 @@ exactly this class of reason).
   guard). Recorded here, in the merge-planning note, and in the
   migration step's comment.
 
+## Amendment, 2026-08-23: who retires a fork pin
+
+This ADR left one question open — the one #149 records as *"who removes
+a pin once a reintegration is finished, since a pin nobody retires is a
+slow leak `garbage_bytes` will never report as garbage"*. Nothing did.
+The answer is **a person, through a verb**, and not a policy.
+
+`#publish_copy_to` mints `fork:<copy_id>`, and every drain **advances**
+it to theirs' consumed root — deliberately, because that is what lets a
+copy be drained again next week. No path retired one. So a fork pin was
+a root that lived forever, and a root keeps a whole tree reachable:
+publish ten copies over a year and the database carries ten pinned trees
+it can never free, with `garbage_bytes` reporting none of them, because
+reachable is the definition of not-garbage.
+
+`Database#forget_copy!(copy_id)` drops the pin and the
+`published_copies` row; `#published_copies` is the list to choose from;
+`burl-backend copies` and `burl-backend forget` are the surface. The
+objects are not deleted, only unrooted — they become ordinary garbage
+that `#compact!` frees, which is the entire point, since the leak was
+that they could never *become* garbage.
+
+**Retention was the obvious alternative and is rejected.** `'history'`
+roots already prune by count and age in `#compact!`, and reusing that
+machinery for `'pin'` would have been cheap. It loses on the only
+question that matters: an age policy silently destroys the ability to
+drain a copy that still exists. The USB stick in a drawer is what
+reintegration is *for*, and "burl refuses my file" three months later,
+because of a background sweep nobody watched, is exactly the failure
+#149 rejected when it chose to let a consumed copy keep living rather
+than refusing it on sight. A copy stops mattering when the person says
+so, because only they know whether the stick is still in the drawer.
+
+The cost, stated plainly: forgetting is irreversible, and a later drain
+of a forgotten copy is refused with *"not published from this
+database"* — the same message a stranger's file gets, which is honest,
+because after this it is one.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,

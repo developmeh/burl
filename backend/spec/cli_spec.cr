@@ -461,4 +461,92 @@ describe Burl::CLI do
       end
     end
   end
+
+
+  # --- copies / forget: the fork-pin lifecycle -------------------------
+  #
+  # ADR-0026 asks who retires a fork pin and leaves it open. Nothing did,
+  # which is why these two verbs exist: a pin is a root, a root keeps a
+  # whole tree reachable, and `garbage_bytes` reports none of it because
+  # reachable is the definition of not-garbage.
+  describe "copies and forget" do
+    it "lists a published copy and says what pinning it costs" do
+      with_fork do |home_path, _, copy_id|
+        run = cli("copies", home_path)
+        run.status.should eq(0)
+        run.stdout.should contain(copy_id)
+        run.stdout.should contain("never drained")
+        run.stdout.should contain("cannot free")
+      end
+    end
+
+    it "says so plainly when there are none" do
+      with_scratch_path do |path|
+        Burl::Database.create(path).close
+        run = cli("copies", path)
+        run.status.should eq(0)
+        run.stdout.should contain("no published copies")
+      end
+    end
+
+    # The copy has to have actually moved. A drain of a copy that has not
+    # is `nothing_to_do` and deliberately records nothing, so a fixture
+    # that skipped the edit would be asserting "drained" against a merge
+    # that never happened — which is how the first draft of this example
+    # managed to fail for the right reason and pass for the wrong one.
+    it "reports a drained copy as drained" do
+      with_fork do |home_path, copy_path, _|
+        editing(copy_path) do |_, notes, _|
+          notes.create(nil, "Written on the road", body: "only the laptop has this")
+        end
+        cli("merge", home_path, copy_path).status.should eq(0)
+        cli("copies", home_path).stdout.should contain("drained ")
+      end
+    end
+
+    # The point of the verb: the pin goes, and what it was holding
+    # becomes ordinary garbage that `#compact!` can free. Before this,
+    # those objects could never *become* garbage.
+    it "releases the pin and lets the tree it held become collectable" do
+      with_fork do |home_path, _, copy_id|
+        reading(home_path) do |home|
+          home.merkle.root_hash_named("fork:#{copy_id}").should_not be_nil
+        end
+
+        run = cli("forget", home_path, copy_id)
+        run.status.should eq(0)
+        run.stdout.should contain("never be drained here again")
+
+        reading(home_path) do |home|
+          home.merkle.root_hash_named("fork:#{copy_id}").should be_nil
+          home.published_copies.should be_empty
+        end
+      end
+    end
+
+    # Forgetting is not reversible, and the refusal a later drain gets is
+    # the same one a stranger's file gets -- which is honest, because
+    # after this it *is* one.
+    it "makes the copy undrainable, with the refusal a foreign file gets" do
+      with_fork do |home_path, copy_path, copy_id|
+        editing(copy_path) do |_, notes, _|
+          notes.create(nil, "Written on the road", body: "only the laptop has this")
+        end
+        cli("forget", home_path, copy_id).status.should eq(0)
+
+        run = cli("merge", home_path, copy_path)
+        run.status.should eq(1)
+        run.stderr.should contain("not published from this database")
+      end
+    end
+
+    it "refuses an id it never published, and points at the listing" do
+      with_fork do |home_path, _, _|
+        run = cli("forget", home_path, "0123456789abcdef0123456789abcdef")
+        run.status.should eq(1)
+        run.stderr.should contain("no published copy")
+        run.stderr.should contain("burl-backend copies")
+      end
+    end
+  end
 end

@@ -80,6 +80,8 @@ module Burl
              burl-backend (report|merge) PATH COPY
              burl-backend conflicts PATH
              burl-backend resolve PATH ID (mine|theirs)
+             burl-backend copies PATH
+             burl-backend forget PATH COPY_ID
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -113,6 +115,12 @@ module Burl
       when "resolve"
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
+      when "copies"
+        return usage(stderr) unless rest.size == 1
+        copies(rest[0], stdout)
+      when "forget"
+        return usage(stderr) unless rest.size == 2
+        forget(rest[0], rest[1], stdout, stderr)
       else
         usage(stderr)
       end
@@ -315,6 +323,51 @@ module Burl
           render_side(stdout, "theirs", row.theirs_text, "absent")
         end
         CONFLICTS
+      end
+    end
+
+    # Every copy this database has published and not forgotten.
+    #
+    # Always `OK`, never `CONFLICTS`: a pinned copy is not something
+    # waiting for a person the way a queued conflict is. It is a fact
+    # about the file, and a script that lists copies is asking a
+    # question, not checking a gate.
+    private def self.copies(path : String, stdout : IO) : Int32
+      with_database(path) do |db|
+        rows = db.published_copies
+        if rows.empty?
+          stdout.puts "no published copies"
+          next OK
+        end
+        rows.each do |row|
+          state = row.consumed? ? "drained #{row.consumed_at}" : "never drained"
+          stdout.puts "#{row.copy_id}  published #{row.created_at}  #{state}"
+        end
+        stdout.puts
+        stdout.puts "#{rows.size} copy(s) pinned — each holds a tree this database cannot free."
+        stdout.puts "burl-backend forget #{path} COPY_ID  releases one, permanently."
+        OK
+      end
+    end
+
+    # Release a copy's fork pin.
+    #
+    # The warning in the output is not decoration. Forgetting is the one
+    # verb here that cannot be undone and whose cost is invisible at the
+    # moment you pay it: nothing changes in the tree, nothing is deleted,
+    # and the price arrives weeks later as a refusal on a file the person
+    # still has. Saying so at the point of the write is the only place it
+    # can be said usefully.
+    private def self.forget(path : String, copy_id : String,
+                            stdout : IO, stderr : IO) : Int32
+      with_database(path) do |db|
+        unless db.forget_copy!(copy_id)
+          stderr.puts "no published copy #{copy_id} — burl-backend copies #{path} lists them"
+          next REFUSED
+        end
+        db.save
+        stdout.puts "forgot #{copy_id}; that copy can never be drained here again"
+        OK
       end
     end
 
