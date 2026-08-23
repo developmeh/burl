@@ -1,0 +1,44 @@
+# File > Import from a copy..., pointed at the database this session was
+# saved from. Discovery finds the tree both files name, sees theirs' live
+# root already *is* that tree, and reports a no-op (#195).
+#
+# Renamed from `import-refusal-wrapped`, which is what it was when the
+# same pick still raised `Refused`. Nothing about the frame is a refusal
+# any more, so nothing here claims one.
+mode FileBrowser
+rows 2
+selected 0
+row 0 title Welcome
+body_text Start here.
+
+# The session is the copy `save-as` wrote and switched into, not the
+# database the scenario launched on -- which is what puts a second
+# `.burl` in the listing and, more to the point, what gives the two files
+# a tree in common for `.discover_base` to find. A footer still naming
+# `scenario.burl` would mean `save-as` had snapshotted and stayed put,
+# and then the row the script opens would be the live database itself and
+# the message an entirely different one.
+footer_file scenario-2.burl - 246.1 KB - 6 notes
+footer_chip nav
+
+# Nothing to drain is not a partial drain. The queue has to be exactly as
+# empty as it was before the click -- and `#import_copy!` returns early
+# on `nothing_to_do` without so much as a `#reset_to!`, which is why the
+# tree behind is still the six-note demo and still selected where it was.
+conflicts_queued 0
+conflict_index -1
+
+# The panel is the one `import-browser-open` photographs, to the pixel:
+# a one-line hint changes no geometry. `import-refusal-wrapped` is
+# where the same numbers matter, because there the hint is two lines and
+# these still have to hold.
+region file_browser 159 64 482 302
+
+# The message itself, before it is wrapped (#200), which is what the
+# comment at the top of this file describes and nothing here could
+# previously assert. Two things it pins that the picture only implies:
+# there is no `could not use scenario-2.burl: ` prefix, because
+# `nothing_to_do` is a returned result rather than a raised `Refused`
+# and `#import_copy!` assigns `result.detail` straight to
+# `@browse_error`; and it is short enough to be the one-line case.
+hint that file holds no tree this database is missing

@@ -187,6 +187,17 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The file browser's hint line (ticket #200): the message in full,
+  # the lines it was drawn as, and the band those lines went into.
+  # Empty on every frame the browser is shut, and for any manifest that
+  # predates the field -- which is what those frames meant.
+  #
+  # Two spellings of one string, and the gap between them is the point:
+  # the wrap truncates, so `hint_lines` is what a reader gets and
+  # `hint_full` is what the app meant to say.
+  getter hint_full : String
+  getter hint_lines : Array(String)
+  getter hint_bbox : Array(Int32)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -274,6 +285,10 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    hint = j["browse_hint"]?
+    @hint_full = hint.try(&.["full"].as_s) || ""
+    @hint_lines = hint.try(&.["lines"].as_a.map(&.as_s)) || [] of String
+    @hint_bbox = hint.try(&.["bbox"].as_a.map(&.as_i)) || [] of Int32
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -691,6 +706,60 @@ class Rules
       end
     end
 
+    # Ticket #200: the file browser's hint is the one line in this app
+    # whose entire job is to be read. It is where a refusal says what
+    # to do instead, and `#browse_hint_lines` wraps it to the panel and
+    # then truncates -- so a message that outgrew its budget draws a
+    # frame that is valid in every other respect and says the opposite
+    # of what it knows, ending `agreed on t..` with the actionable half
+    # gone. That is not hypothetical: it is what #195 did to #197's fix
+    # three commits later, from another file, for another ticket.
+    #
+    # An invariant rather than a rule an expectations file opts into,
+    # and that is the point rather than a convenience. The regression
+    # reached master through the frames nobody had thought to write an
+    # expectation for; a rule that must be remembered fails in exactly
+    # the same way, on exactly the next panel somebody adds. Nor is
+    # there anything here to waive: unlike a filename in a narrow list,
+    # which is *meant* to clip, a hint that does not fit is a hint that
+    # lies. Frames with the browser shut report no hint and skip it.
+    #
+    # Compared against the untruncated `#browse_hint` rather than
+    # sniffed for `Footer.truncate`'s `..` tail. The tail is cheaper and
+    # would have caught the known bug, but it tests a symptom: it says
+    # nothing when the truncation lands on a word boundary, nothing when
+    # `Footer.truncate` gives up and returns "" because not even two
+    # dots fit, and it would fire on a message that legitimately ended
+    # in an ellipsis. Comparing the two strings asks the question the
+    # ticket actually asks -- is the hint on screen the hint.
+    #
+    # Whitespace-normalised on both sides, because the wrapper splits on
+    # spaces and rejoins on single ones. That is a fact about the wrap,
+    # not a thing worth failing a frame over.
+    unless m.hint_lines.empty?
+      hint_drawn = m.hint_lines.join(" ").split.join(" ")
+      hint_whole = m.hint_full.split.join(" ")
+      # The failure message is the deliverable here: whoever sees this
+      # has to decide between shortening the message and giving the
+      # panel more room, so it prints what was lost and what it was
+      # lost from rather than merely that they differ.
+      check "file browser hint is drawn in full -- #{m.hint_lines.size} line(s) " \
+            "hold #{hint_drawn.size} of #{hint_whole.size} characters, ending " \
+            "#{m.hint_lines.last.inspect}; the hint is #{hint_whole.inspect}" do
+        hint_drawn == hint_whole
+      end
+      # And the display half of the same claim: the manifest would
+      # report a perfectly untruncated hint for a panel that drew it in
+      # the background colour, or off the bottom of itself.
+      if m.hint_bbox.size == 4
+        hx, hy, hw, hh = m.hint_bbox
+        hint_ratio = f.ink_ratio(hx, hy, hw, hh, m.background)
+        check "file browser hint has visible ink (ratio #{hint_ratio.round(4)})" do
+          hint_ratio > 0.0
+        end
+      end
+    end
+
     # The footer is drawn on every frame in every mode, so it is always
     # assertable -- and it is the one surface whose entire content is
     # text, which makes "did anything reach the framebuffer" the exact
@@ -757,6 +826,7 @@ class Rules
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   menu Open database..., Quit
+  #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
   #   body_selection 2
@@ -1299,6 +1369,27 @@ class Rules
         expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
         check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
           @manifest.menu == expected_menu
+        end
+      when "hint"
+        # The file browser's hint line, as the panel holds it *before*
+        # wrapping: `hint could not use scenario.burl: no common root...`.
+        # Rest of line, unquoted, like `footer_file` above.
+        #
+        # The invariant already fails if what was drawn is not this in
+        # full, so this is the other half of the same subject: *which*
+        # message the panel is showing. Worth stating on a frame whose
+        # point is the message -- a golden proves some grey text of
+        # about that shape is in the panel, and only this says the
+        # refusal is the no-common-root one rather than the empty-forest
+        # one beside it, or that the "Attach file" panel names its own
+        # button rather than telling the user to press "Open".
+        #
+        # It is also what makes a rewrite of those strings show up as an
+        # edit somebody makes on purpose. #195 rewrote them from another
+        # file without anything saying so.
+        hint_want = line.split(' ', 2)[1]? || ""
+        check "hint: expected #{hint_want.inspect}, got #{@manifest.hint_full.inspect}" do
+          @manifest.hint_full == hint_want
         end
       when "selected"
         want = parts[1].to_i

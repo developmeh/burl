@@ -950,13 +950,26 @@ module Burl
       #   other tool goes on acting on the served database, exactly as
       #   after a create.
       # - The engine's own lineage gate does the containment. A report
-      #   is only produced for a **published copy of this database** —
-      #   `Import` refuses anything with no `published_copies` row for
-      #   its `copy_id` and no matching `fork:<copy_id>` pin. An
-      #   arbitrary `.burl` on the host, or somebody else's notes, is a
-      #   refusal and not a listing. That is the difference between this
-      #   and a tool that reads any database given a path, and it is
-      #   why this one is not the latter wearing a different name.
+      #   is only produced for a `.burl` that **shares history with this
+      #   database** — either a published copy of it (a
+      #   `published_copies` row for the source's `copy_id`, and a
+      #   matching `fork:<copy_id>` pin) or a file whose store names a
+      #   tree this one also names. An arbitrary `.burl` on the host, or
+      #   somebody else's notes, is a refusal and not a listing. That is
+      #   the difference between this and a tool that reads any database
+      #   given a path, and it is why this one is not the latter wearing
+      #   a different name.
+      #
+      #   #195 widened that gate from "burl stamped this file" to "these
+      #   two files share a tree" — a *weaker* claim about provenance and
+      #   the same claim about reach, since a stranger's `.burl` names no
+      #   tree this one names and is refused exactly as before. What the
+      #   widening had to keep, and what `import_spec.cr` asserts by
+      #   counting objects *and* grepping for the stranger's text, is
+      #   that the check still runs before the adoption noted below,
+      #   reading root hashes and nothing else. A refusal that had
+      #   already adopted the source's objects would make this tool the
+      #   arbitrary-`.burl` read it is not.
       # - The result is a report, not a handle: no id, no session, and
       #   nothing a later call could name to reach that file again.
       #
@@ -1867,13 +1880,15 @@ module Burl
         Definition.new(
           name: "burl_merge_report",
           title: "Preview a merge from a copy",
-          description: "Report what draining a published copy back into this database WOULD do, " \
+          description: "Report what draining a copy back into this database WOULD do, " \
                        "without doing any of it. NOTHING IS WRITTEN and there is no tool here " \
                        "that performs the drain — a person does that with \"Import from a " \
-                       "copy...\" in burl. The path must name a copy this database itself " \
-                       "published (File > Save a copy...); any other .burl is refused, because " \
-                       "without a shared fork point there is no honest common ancestor to merge " \
-                       "from. Reports changed notes (kind: created, deleted, moved, renamed, " \
+                       "copy...\" in burl. The path must name a copy that shares history with " \
+                       "this database: one it wrote itself (File > Save as...), or one copied " \
+                       "outside burl whose store still names a tree this one also names. A .burl " \
+                       "from another database is refused, and so is one that shares no named " \
+                       "tree, because without a state both sides held there is no honest common " \
+                       "ancestor to merge from. Reports changed notes (kind: created, deleted, moved, renamed, " \
                        "retitled) and changed blocks (kind: added, removed, merged, conflict), " \
                        "plus clean — true when nothing would conflict — and empty, true when " \
                        "nothing would change at all. A copy that has not moved since it was last " \

@@ -299,7 +299,7 @@ describe Burl::Import do
         with_scratch_path do |foreign_path|
           other.publish_copy_to(foreign_path)
           with_fork do |home, _, _|
-            expect_raises(Burl::Import::Refused, /not published from this database/) do
+            expect_raises(Burl::Import::Refused, /no common root/) do
               home.import_report(foreign_path)
             end
           end
@@ -307,15 +307,54 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a backup, and a source newer than this binary's schema" do
-      with_fork do |home, copy_path, _|
-        with_scratch_path do |backup_path|
-          home.save_copy_to(backup_path)
-          expect_raises(Burl::Import::Refused, /not a published copy/) do
-            home.import_report(backup_path)
+    # The preview takes exactly what the drain takes, which is the
+    # property this whole file is about -- so both halves of #195 had to
+    # arrive here too: the `#save_copy_to` file the File menu writes, and
+    # the bytes somebody copied outside burl entirely. The second used to
+    # be this example's refusal; discovery answers it now, and the
+    # preview has to say so or it would be talking the user out of a
+    # drain that works.
+    #
+    # `copy_id` is the visible difference between the two, and it is
+    # asserted rather than left implied: the stamped source reports the
+    # id it was published under, and the discovered one reports none at
+    # all -- which is what the CLI and `burl_merge_report` render.
+    it "previews a copy made by save_copy_to, and bytes copied outside burl" do
+      with_fork do |home, _, _|
+        with_scratch_path do |copy_path|
+          home.save_copy_to(copy_path)
+          with_copy(copy_path) do |copy, _, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "reworked on the copy")
           end
+          report = home.import_report(copy_path)
+          report.nothing_to_do.should be_false
+          report.empty?.should be_false
+          report.copy_id.should_not be_nil
         end
 
+        with_scratch_path do |raw_path|
+          # Saved first: `wal_autocheckpoint=0` keeps the publish's pin
+          # in home's WAL, and `cp` only takes the main file.
+          home.save
+          File.copy(home.path, raw_path)
+          with_copy(raw_path) do |copy, _, blocks|
+            blocks.set_text(block_sid(copy, "Beta", 0), "typed on the other machine")
+          end
+          before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+          report = home.import_report(raw_path)
+          report.copy_id.should be_nil
+          report.nothing_to_do.should be_false
+          report.empty?.should be_false
+          # The dry run's own rule, unchanged by the wider gate: home is
+          # only ever read. Everything above happened on a `VACUUM INTO`
+          # mirror.
+          home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+        end
+      end
+    end
+
+    it "refuses a source newer than this binary's schema" do
+      with_fork do |home, copy_path, _|
         with_copy(copy_path) do |copy, _, _|
           copy.db.exec "PRAGMA user_version = 99"
         end

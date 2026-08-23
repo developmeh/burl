@@ -6,3 +6,9 @@
 mode FileBrowser
 footer_file no file - in-memory
 footer_save unsaved -- never written
+
+# The hint, before it is wrapped (#200). Identical to
+# `new-database-browser`'s and reached from Ctrl+S instead of the menu,
+# which is the claim worth making here: Save on an in-memory session
+# asks the destination question in the destination panel's own words.
+hint writes untitled.burl here; double-click or Enter opens a folder

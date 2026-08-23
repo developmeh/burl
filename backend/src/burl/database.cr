@@ -733,9 +733,53 @@ module Burl
     # what turns that into burl's own error rather than a raw SQLite
     # one). `#publish_copy_to` is the sibling that *does* replace, for
     # the one case where repeatedly overwriting one path is the point.
-    def save_copy_to(path : String) : Nil
+    #
+    # **Stamps a fork point, like its sibling** (#195). It did not, and
+    # that made the copy this menu entry produces the one kind of `.burl`
+    # reintegration refuses: every drain needs an agreed base, only a
+    # stamp recorded one, and only `#publish_copy_to` stamped — which
+    # nothing outside the specs and `play.cr` calls. So *Save a copy...*
+    # wrote a file that could never be drained back, and said so with a
+    # message about `is_copy` rows that no user could act on.
+    #
+    # The stamp is not bookkeeping for its own sake. Measured on this
+    # repo's own `burl.burl`: **one** row in `merkle_roots`, the live
+    # one. Nothing names the tree a copy forked from, so once both sides
+    # move on the fork tree is an unnamed object waiting for the next
+    # `#compact!` — and a base that may or may not still exist is not a
+    # base. Naming it is what makes the drain a promise rather than a
+    # race, and it costs one root: the *intermediate* trees stay
+    # collectable, which is the whole reason `#compact!`'s history policy
+    # exists.
+    def save_copy_to(path : String) : String
       raise AlreadyExistsError.new(path) if File.exists?(path)
-      write_polyglot_copy(path)
+      stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
+    end
+
+    # Mint a copy id, record the fork point, pin the tree it names, and
+    # let the caller write the bytes. Shared by `#save_copy_to` and
+    # `#publish_copy_to` so that "burl produced this file" means exactly
+    # one thing to `Import` no matter which verb produced it.
+    #
+    # Row and pin are written *before* the block so the copy carries both
+    # inside itself; both are rolled back if the write fails, because a
+    # home claiming a copy that never existed holds a pin nothing can
+    # ever retire — the unreachable-forever leak ADR-0026 warns about.
+    private def stamp_fork!(path : String, &) : String
+      copy_id = UUID.random.hexstring
+      fork_root = @merkle.root_hash
+      @db.exec(<<-SQL, copy_id, fork_root)
+        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+        SQL
+      @merkle.pin!("fork:#{copy_id}", fork_root)
+      begin
+        yield copy_id
+      rescue ex
+        @merkle.unpin!("fork:#{copy_id}")
+        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        raise ex
+      end
+      copy_id
     end
 
     # The same complete copy, published *over* whatever is at `path`, and
@@ -803,28 +847,22 @@ module Burl
         raise ArgumentError.new("#{path} is this database; publish elsewhere")
       end
 
-      copy_id = UUID.random.hexstring
-      fork_root = @merkle.root_hash
-      @db.exec(<<-SQL, copy_id, fork_root)
-        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
-        SQL
-      @merkle.pin!("fork:#{copy_id}", fork_root)
-
       temp = File.join(File.dirname(path),
         ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
-      begin
-        write_polyglot_copy(temp, mark_copy: copy_id)
-        File.rename(temp, path)
-      rescue ex
-        File.delete(temp) if File.exists?(temp)
-        # A failed publish must not leave home claiming a copy that never
-        # existed: that pin would be exactly the unretireable leak
-        # ADR-0026 warns `garbage_bytes` cannot report.
-        @merkle.unpin!("fork:#{copy_id}")
-        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
-        raise ex
+      # The rollback that used to live here — unpin, delete the row — is
+      # `#stamp_fork!`'s now, because a failed publish and a failed
+      # *Save a copy...* leave home wrong in exactly the same way: it
+      # claims a copy that never existed, holding a pin nothing can ever
+      # retire.
+      stamp_fork!(path) do |copy_id|
+        begin
+          write_polyglot_copy(temp, mark_copy: copy_id)
+          File.rename(temp, path)
+        rescue ex
+          File.delete(temp) if File.exists?(temp)
+          raise ex
+        end
       end
-      copy_id
     end
 
     # One row of `published_copies` as a person would need to read it.
@@ -886,12 +924,21 @@ module Burl
     #
     # ## What forgetting costs
     #
-    # It is not reversible and it is not meant to be: the copy can never
-    # be drained again, because the fork pin *is* the agreed common
-    # ancestor and a merge with a guessed base is the thing this whole
-    # feature refuses to do. Draining a forgotten copy fails the same way
-    # a stranger's file does — "not published from this database" — which
-    # is the honest message, since after this it wasn't.
+    # It is not reversible and it is not meant to be: the stamp is gone,
+    # so a later drain of that copy is judged as a stranger's file would
+    # be, and once home has moved off the tree they forked at nothing
+    # names it any more and the drain refuses with "no common root".
+    #
+    # **What it stopped promising, since #195.** It used to say *never
+    # drained again*, full stop, and that was true while a resolving
+    # `copy_id` was the only route to a base. `Import` discovers one from
+    # the two stores' shared roots now, and this verb cannot un-share a
+    # tree something else still names — most obviously home's own live
+    # root, when home has not written since the copy went out. That
+    # residue is a fast-forward of the copy's work onto an unchanged
+    # home, not the accident the warning is about; the accident is a
+    # stale stick landing on a database that moved on, and moving on is
+    # exactly what takes the last name off the fork tree.
     #
     # The objects the pin was holding are not deleted here, only
     # unrooted. They become ordinary garbage, `garbage_bytes` starts

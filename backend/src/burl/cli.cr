@@ -194,7 +194,13 @@ module Burl
       end
 
       stdout.puts "#{copy} -> #{path}"
-      stdout.puts "copy #{report.copy_id}"
+      # A source burl did not stamp has no id to print, and an empty one
+      # would read as a bug (#195). Naming how the base was arrived at is
+      # the useful line there — the difference between "this database
+      # issued that copy" and "these two files were found to share a
+      # tree" is exactly what somebody reading a preview wants to know.
+      stdout.puts(report.copy_id.try { |id| "copy #{id}" } ||
+                  "copy (unstamped; base discovered from a shared root)")
       stdout.puts "base #{short(report.base_root)}  theirs #{short(report.theirs_root)}"
       stdout.puts
 
@@ -358,6 +364,13 @@ module Burl
     # and the price arrives weeks later as a refusal on a file the person
     # still has. Saying so at the point of the write is the only place it
     # can be said usefully.
+    #
+    # The wording is careful about what #195 left it able to promise: the
+    # pin goes and the stamp goes, and a drain of that copy refuses once
+    # nothing here still names the tree they parted at. It is not "never
+    # again" any more — `Import` can discover a base from a shared root,
+    # and while home is still sitting on the fork tree its own live root
+    # is one. `Database#forget_copy!` carries the argument.
     private def self.forget(path : String, copy_id : String,
                             stdout : IO, stderr : IO) : Int32
       with_database(path) do |db|
@@ -366,7 +379,8 @@ module Burl
           next REFUSED
         end
         db.save
-        stdout.puts "forgot #{copy_id}; that copy can never be drained here again"
+        stdout.puts "forgot #{copy_id}; nothing here holds its fork tree, " \
+                    "and draining that copy refuses once this database moves on"
         OK
       end
     end

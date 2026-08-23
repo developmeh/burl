@@ -2049,3 +2049,78 @@ todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,t
 # end of a task is how every user arrives here and a section that
 # vanished under the pointer while they typed would be the worst of both.
 todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste
+
+# Import from a copy..., pointed at the file the session was saved *from*
+# -- and the answer is "nothing to drain", not a refusal (#195).
+#
+# This scenario was written as `import-refusal-wrapped` and named a claim
+# it stopped being able to make. Before discovery, this exact pick was
+# refused with a 125-character "not a published copy: no is_copy row..."
+# that wrapped to two lines, which was the whole point of the frame. Now
+# `.discover_base` intersects the two files' named roots, finds the tree
+# they share, sees theirs' live root *is* that tree, and reports a no-op.
+# The frame is still worth having; the name it had was a lie, and a green
+# scenario that no longer tests its own name is worse than no scenario.
+#
+# What it is worth having *for* is that no other frame here shows
+# discovery working. `save-as` + `browse-confirm` writes
+# `scenario-2.burl` and continues in it (#196), so the session is a copy
+# whose store still names the tree it was cut from; two `browse-down`s --
+# past `..`, then past `scenario-2.burl`, which lists first because the
+# browser sorts by name and `-` precedes `.` -- land on the original. The
+# copy carries `is_copy = 1` and the *original* does not, so the stamped
+# fast path does not resolve and this goes through discovery on the root
+# hashes alone. Measured on the two files this scenario writes:
+# `scenario.burl` names one root (`live`), the copy names that same hash
+# plus its fork pin, and the intersection is the tree they parted at.
+#
+# Two things only the picture says. The hint is the error red and carries
+# **no `could not use ...:` prefix**, because `nothing_to_do` is a
+# returned result rather than a raised `Refused` -- `#import_copy!`
+# assigns `result.detail` straight to `@browse_error`. And it is one
+# line: this is the `#browse_hint_lines` common case, the panel unchanged
+# from `import-browser-open` beside it. `import-refusal-wrapped`
+# below is the frame for the other case.
+import-nothing-to-drain	save-as,browse-confirm,import-copy,browse-down,browse-down,browse-open
+
+# The hint line wrapping, which after #195 is the *only* way to see it:
+# every refusal a user can still reach is too long for one line, and this
+# is the frame that proves the panel draws more than one (#197).
+#
+# `new-database` + `browse-confirm` writes an unrelated `untitled.burl`
+# and switches the session into it; `create-sibling` gives it the one
+# note the row invariants need. Measured rather than assumed -- the two
+# files' `merkle_roots` were read directly -- `scenario.burl` names
+# exactly one root and the fresh database names exactly one, and the
+# **intersection is empty**. So `.discover_base` reaches its second
+# refusal, the one for two files with no named tree in common, and not
+# the empty-root-coincidence one above it: a database that has never made
+# a destructive write retains no old root, so neither file names the
+# empty tree and that arm is unreachable from this harness at all.
+#
+# **This frame caught the bug it was built to catch, before a user
+# did.** Recorded first against #195's original refusals -- 247
+# characters with the `could not use scenario.burl: ` prefix, against a
+# two-line budget of about 140 -- it photographed a message ending
+# `agreed on t..`, with the actionable half ("either it is not a copy of
+# this database...") gone. That is the #197 failure exactly, put back by
+# a change made in another file for another ticket, three commits after
+# #197 was called fixed. A unit test over `#browse_hint_lines` would have
+# passed throughout: it was the *strings* that outgrew the panel.
+#
+# Both ends moved in answer. `.discover_base`'s two refusals are near 100
+# characters now and carry a comment saying why they have to stay there,
+# and `HINT_MAX_LINES` went to 3 for the headroom a long *filename*
+# needs. What this frame owed from here was that neither could quietly
+# stop being true -- and #200 is what took that off one frame's
+# shoulders: every frame with the browser open now has its hint's drawn
+# lines compared against the untruncated string, so the next over-long
+# message fails in whichever frame is nearest rather than waiting to be
+# photographed. This one is still the frame that proves the wrap draws
+# two lines at all.
+#
+# What it does verify outright: two lines are drawn where every other
+# browser frame draws one, `#file_browser_chrome_h` gave the second line
+# up out of the *list* rather than by growing the panel (the region rule
+# in the expectations pins that), and the buttons did not move.
+import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-copy,browse-down,browse-open

@@ -25,6 +25,6 @@ mode FileMenu
 # exists, which is the condition #150 named for a chord not being a
 # feature's whole affordance; the cost is one row of the menu's upward
 # height budget and this golden, re-recorded to show it.
-menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Import from a copy..., Find, Tasks, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
 row 0 title Welcome
 row 1 title Second root note

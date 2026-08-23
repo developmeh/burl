@@ -12,3 +12,11 @@ selected 0
 mode FileBrowser
 row 0 title Welcome
 body_text Start here.
+
+# The hint, before it is wrapped (#200). The invariant already fails if
+# what was drawn is not this in full; what this adds is *which* message,
+# and here that is the verb: `App.file_browser_hint` takes the confirm
+# button's own label rather than a hardcoded "Open", so this line and
+# `attach-browser-open`'s are the pair that would notice the day one
+# panel started telling the user to press a button it does not have.
+hint Double-click, Enter or Open to choose, Esc to cancel
