@@ -58,6 +58,100 @@ describe Burl::UI::BodyTokens do
         Burl::UI::BodyTokens.for_lines(["```", "foo.bar(baz)", "```"])[1]
           .map(&.kind).should eq [:code]
       end
+    end
+
+    # Ticket #160's other half: a note that *is* a source file. The
+    # profile arrives from `notes.extension` (through
+    # `App#code_language`) instead of from a fence line, and everything
+    # downstream of that is the machinery #157 already built.
+    describe "a code note" do
+      it "tokenizes every line as code, with no fence anywhere" do
+        lines = Burl::UI::BodyTokens.for_lines(
+          ["def greet", "  puts 1", "end"],
+          RaylibWidgets::SyntaxHighlighter::CRYSTAL)
+        lines[0].map(&.kind).should eq [:keyword, :code]
+        lines[2].map(&.kind).should eq [:keyword]
+      end
+
+      it "reads `#` as a comment and not as a heading" do
+        # **The one that says a code note is not markdown-with-a-hint.**
+        # Run the markdown lexer first and this line is an h1; run it as
+        # Python and it is a comment. Every `#` in a shell script, a Nix
+        # expression and a Python file is on the wrong side of that.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["# not a heading"], RaylibWidgets::SyntaxHighlighter::PYTHON)[0]
+        tokens.map(&.kind).should eq [:comment]
+      end
+
+      it "reads a line of three backticks as three backticks" do
+        # A code note has no fences to open or close, so a line that
+        # looks like one is source. Anything else would make a note
+        # containing a markdown example uncolourable from that line on.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["```", "def greet", "```"], RaylibWidgets::SyntaxHighlighter::CRYSTAL)
+        # Still tokenized as code either side of it -- no state was
+        # entered and none was left.
+        tokens[1].map(&.kind).should eq [:keyword, :code]
+        tokens[0].map(&.kind).should eq [:code]
+        tokens[2].map(&.kind).should eq [:code]
+      end
+
+      it "tiles every line, so nothing falls back to prose grey" do
+        # `App#token_runs` fills a gap with `:plain`, which is body-text
+        # grey. The whole buffer is inside the block here, so a gap
+        # anywhere would draw a stripe of prose through a source file.
+        line = %(x = "hi" # why)
+        tokens = Burl::UI::BodyTokens.for_lines([line], RaylibWidgets::SyntaxHighlighter::PYTHON)[0]
+        tokens.first.start_col.should eq 0
+        tokens.each_cons(2) { |(a, b)| a.end_col.should eq b.start_col }
+        tokens.last.end_col.should eq line.size
+      end
+
+      it "gives an unknown or absent extension exactly the shared rules" do
+        # The degradation promise, asserted by comparing against the
+        # profile itself rather than by describing it: a note whose
+        # extension is `.wombat` -- or which has none -- is coloured as
+        # `SHARED`, which is byte-for-byte what every fenced block got
+        # before any of this landed.
+        line = %(x = "hi" # why)
+        shared = Burl::UI::BodyTokens.for_lines([line], RaylibWidgets::SyntaxHighlighter::SHARED)
+        Burl::UI::BodyTokens.for_lines(
+          [line], RaylibWidgets::SyntaxHighlighter.language(".wombat")).should eq(shared)
+        Burl::UI::BodyTokens.for_lines(
+          [line], RaylibWidgets::SyntaxHighlighter.language(nil)).should eq(shared)
+      end
+
+      it "reaches the same profile from an extension as from a fence tag" do
+        # `.cr` and ```` ```crystal ```` are one question asked by two
+        # callers, and the answer has to be one answer -- a note whose
+        # extension is `.cr` and a block tagged `crystal` had better look
+        # the same.
+        body = ["def greet", "  puts 1", "end"]
+        from_extension = Burl::UI::BodyTokens.for_lines(
+          body, RaylibWidgets::SyntaxHighlighter.language(".cr"))
+        fenced = Burl::UI::BodyTokens.for_lines(["```crystal"] + body + ["```"])
+        from_extension.should eq(fenced[1, body.size])
+      end
+
+      it "drops a wikilink inside a code note, the way a fence already does" do
+        # Not a new rule and not a special case: `#code_tokens` tiles the
+        # line, and `#with_link_tokens` drops any link that overlaps an
+        # existing token. A `[[link]]` in a source file is text in a
+        # source file.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["see [[Getting started]]"], RaylibWidgets::SyntaxHighlighter::CRYSTAL)[0]
+        tokens.map(&.kind).should_not contain :link
+      end
+
+      it "is the markdown walk again when no language is given" do
+        # `nil` is every format that is not `code`, and it has to be the
+        # old behaviour untouched -- this is the same assertion the
+        # fence examples above make, restated as "the new parameter
+        # defaults to doing nothing".
+        lines = ["# a heading", "```crystal", "def greet", "```"]
+        Burl::UI::BodyTokens.for_lines(lines, nil)
+          .should eq(Burl::UI::BodyTokens.for_lines(lines))
+      end
 
       it "highlights a fence with no language tag, because the reading view does" do
         # #157's decision, and the half of it ticket #160 did not

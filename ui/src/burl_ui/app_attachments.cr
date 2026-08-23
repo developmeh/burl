@@ -437,6 +437,10 @@ module Burl
         # the order between them is arbitrary, exactly as it is for the
         # link sections below.
         return if handle_reflow_click(px, py)
+        # #160's EXTENSION buttons (`app_code.cr`), which occupy the same
+        # band REFLOW does and can never be visible at the same time --
+        # so asking both in turn is one question, not an ordering.
+        return if handle_extension_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return

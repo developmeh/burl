@@ -479,9 +479,113 @@ describe Burl::MCP::Tools do
         end
       end
     end
+
+    # --- ticket #160: `code`, and the extension that goes with it -------
+
+    it "offers `code` in both format enums, and accepts it" do
+      # The tool schemas carry their own copy of the format set, and a
+      # value the database accepts but `tools/list` does not advertise is
+      # a value no model will ever send. Read out of the published
+      # schema rather than out of `FORMATS`, because the published
+      # schema is what a client actually sees.
+      with_tools do |tools, notes|
+        Burl::MCP::Tools::FORMATS.should contain("code")
+        {"burl_note_create", "burl_note_set_format"}.each do |name|
+          definition = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == name }.not_nil!
+          schema = JSON.parse(definition.input_schema)
+          schema["properties"]["format"]["enum"].as_a.map(&.as_s)
+            .should eq(["plain", "markdown", "todotxt", "richtext", "code"])
+          # And the extension reaches the same surface, or a model can
+          # make a code note it has no way to say the language of.
+          schema["properties"]["extension"]?.should_not be_nil
+        end
+
+        note = notes.create(nil, "Note")
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code"})))
+        notes.find(note.id).not_nil!.format.should eq("code")
+      end
+    end
+
+    it "creates a code note with its extension in one call" do
+      with_tools do |tools, _|
+        created = JSON.parse(tools.call("burl_note_create",
+          args(%({"title":"main.cr","body":"puts 1","format":"code","extension":".cr"}))))
+        created["format"].should eq("code")
+        created["extension"].should eq(".cr")
+      end
+    end
+
+    it "reports extension on every note, null included" do
+      # Always present, never omitted. A field that vanished when unset
+      # would make "no extension" and "this build does not report one"
+      # the same observation -- and `burl_note_restore` reads it back off
+      # exactly this shape.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Prose")
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        read["extension"].raw.should be_nil
+      end
+    end
+
+    it "sets, leaves alone and clears the extension through set_format" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "main.cr", body: "puts 1")
+
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":".cr"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+
+        # Omitted leaves it alone: switching a note's format is not a
+        # reason to lose the language it was written in, and this is what
+        # makes a round trip out of `code` and back lossless.
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"plain"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+
+        # Explicit null clears it. Distinguishing this from "omitted" is
+        # the whole reason `#note_set_format` asks about key *presence*
+        # rather than about the value `#arg_s?` hands back.
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":null})))
+        notes.find(note.id).not_nil!.extension.should be_nil
+      end
+    end
+
+    it "never rewrites a body when a note becomes code, or stops being one" do
+      # The rule `#set_selected_format!` states on the UI side and this
+      # tool has to obey identically: a format is how the same text is
+      # *interpreted*. No fence is added on the way in and none is
+      # stripped on the way out, so the switch is reversible.
+      with_tools do |tools, notes|
+        body = "def greet\n  puts \"hi\"\nend"
+        note = notes.create(nil, "greet.cr", body: body)
+
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":".cr"})))
+        notes.find(note.id).not_nil!.body.should eq(body)
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"markdown"})))
+        notes.find(note.id).not_nil!.body.should eq(body)
+      end
+    end
   end
 
   describe "delete and restore" do
+    it "brings a code note's extension back with it" do
+      # `burl_note_delete`'s payload is the only undo on this side, so
+      # every column that says what a note *is* has to survive the round
+      # trip. Without this, undoing a delete would hand back a note still
+      # calling itself code and having lost the one thing that says which
+      # language it is in.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "main.cr", body: "puts 1", format: "code", extension: ".cr")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted["notes"][0]["extension"].should eq(".cr")
+
+        tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
+        back = notes.all.find { |n| n.title == "main.cr" }.not_nil!
+        back.format.should eq("code")
+        back.extension.should eq(".cr")
+      end
+    end
+
     it "round-trips a whole subtree, links in both directions included" do
       with_tools do |tools, notes|
         root = notes.create(nil, "Root", body: "down to [[Leaf]]")

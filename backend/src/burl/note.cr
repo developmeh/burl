@@ -19,9 +19,10 @@ module Burl
     # both get 42 — so this is what a `[[Text::id]]` link and a content
     # hash are allowed to name.
     getter stable_id : String
-    # How `body` is meant to be read: "plain", "markdown", "todotxt" or
-    # "richtext" (the schema's CHECK constraint is the authority). Last,
-    # not next to `body`, because `notes` appends it last — see below.
+    # How `body` is meant to be read: "plain", "markdown", "todotxt",
+    # "richtext" or "code" (the schema's CHECK constraint is the
+    # authority). Last, not next to `body`, because `notes` appends it
+    # last — see below.
     getter format : String
     # Styling runs for a `"richtext"` body, as the JSON
     # `ui/src/burl_ui/rich_text.cr` writes; `nil` for a note that has never
@@ -30,6 +31,17 @@ module Burl
     # UI owns its meaning (the same division `format` already keeps), and
     # `burl-backend` has no business depending on the renderer's model.
     getter rich_spans : String?
+    # The file extension a `"code"` note carries — `".cr"`, `".py"` —
+    # and `nil` for a note that has never been given one, which is every
+    # note of every other format. It is what picks the highlighting
+    # profile; `RaylibWidgets::SyntaxHighlighter.language` owns what a
+    # given string means and answers `nil` with its language-less rules,
+    # so there is deliberately no validation and no enumeration here.
+    #
+    # A raw `String?` for the same reason `rich_spans` above is one: the
+    # backend stores it and the UI owns its meaning, and `burl-backend`
+    # has no business knowing what languages the renderer can colour.
+    getter extension : String?
 
     # `stable_id` is required and sits before the two defaulted
     # parameters, which is a deliberate difference from the column order
@@ -38,12 +50,13 @@ module Burl
     # Every caller passes arguments by name, so the parameter order here
     # is free to say that while `#from_result_set` keeps the column order.
     def initialize(@id, @parent_id, @sort_key, @title, @body, @icon, @created_at, @updated_at,
-                   @stable_id : String, @format = "markdown", @rich_spans = nil)
+                   @stable_id : String, @format = "markdown", @rich_spans = nil,
+                   @extension = nil)
     end
 
     # Reads one row in `notes`' own column order (`id, parent_id,
     # sort_key, title, body, icon, created_at, updated_at, format,
-    # rich_spans, stable_id`) — every
+    # rich_spans, stable_id, extension`) — every
     # query in `Notes` that returns full rows does `SELECT n.*` against
     # exactly that order (see backend/db/queries.sql), and
     # `Notes::RETURNING_NOTE` spells the same order out by hand. All three
@@ -66,6 +79,7 @@ module Burl
       format = rs.read(String)
       rich_spans = rs.read(String?)
       stable_id = rs.read(String)
+      extension = rs.read(String?)
       Note.new(
         id: id,
         parent_id: parent_id,
@@ -78,6 +92,7 @@ module Burl
         stable_id: stable_id,
         format: format,
         rich_spans: rich_spans,
+        extension: extension,
       )
     end
   end

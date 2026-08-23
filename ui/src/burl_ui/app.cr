@@ -471,6 +471,12 @@ module Burl
         # format off the selection there would write one note's spans
         # against another note's format.
         @body_format = nil.as(String?)
+        # The selected note's `notes.extension` (ticket #160), beside
+        # `@body_format` and loaded from the same row for the same
+        # reason: the CONTEXT column's EXTENSION control and
+        # `#code_language` both read the ivar rather than the row, so
+        # neither can be looking at a different note than the pane is.
+        @body_extension = nil.as(String?)
         @rich_spans = [] of RichText::Span
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
@@ -705,6 +711,7 @@ module Burl
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil
         @body_format = nil
+        @body_extension = nil
         @rich_spans = [] of RichText::Span
         @press_item_id = nil
         @drag_item_id = nil
@@ -1253,6 +1260,7 @@ module Burl
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.
         @body_format = row.try(&.item.format)
+        @body_extension = row.try(&.item.extension)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
       end
@@ -1829,6 +1837,34 @@ module Burl
           "set-format-markdown" => ->{ set_selected_format!("markdown") },
           "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
           "set-format-richtext" => ->{ set_selected_format!("richtext") },
+          "set-format-code"     => ->{ set_selected_format!("code") },
+
+          # Ticket #160's EXTENSION control (`app_code.cr`), one entry per
+          # offered profile plus the one that clears it.
+          #
+          # The keys go through `App.extension_action` rather than being
+          # spelled out, which is the same discipline
+          # `App.format_action` imposes one line up and for the same
+          # reason: the buttons are built by calling it too, so the name
+          # a click produces and the name this table answers to cannot
+          # drift apart. Spelling them here would make that a thing to
+          # keep in step by hand.
+          #
+          # In this table at all for the reason every other surface's
+          # verbs are: an input path with no entry here is invisible to
+          # the render harness by construction, and being here is what
+          # lets a scenario reach a code note's extension with no mouse.
+          #
+          # No keyboard bindings, on `#set_selected_format!`'s own
+          # argument: the CONTEXT control is this feature's stated
+          # surface, and six more chords would need six free keys and a
+          # decision about what they mean while the caret is in the body.
+          App.extension_action(".cr")  => ->{ set_selected_extension!(".cr") },
+          App.extension_action(".py")  => ->{ set_selected_extension!(".py") },
+          App.extension_action(".sql") => ->{ set_selected_extension!(".sql") },
+          App.extension_action(".nix") => ->{ set_selected_extension!(".nix") },
+          App.extension_action(".sh")  => ->{ set_selected_extension!(".sh") },
+          EXTENSION_NONE_ACTION        => ->{ set_selected_extension!(nil) },
 
           # The file browser's own verbs. Keyboard (arrows/Enter in
           # `update_file_browser`), a double-click on a row, the panel's

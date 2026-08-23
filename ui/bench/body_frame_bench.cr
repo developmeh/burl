@@ -262,14 +262,80 @@ def prose_body(target_bytes : Int32) : String
   io.to_s
 end
 
+# --- ticket #160: a `code` note, which is the all-fence case by
+# --- definition ------------------------------------------------------
+#
+# #157's worst case was a note that *happens* to be almost entirely one
+# fenced block. #160 adds a format whose notes are that by construction:
+# a code note's whole body is one block, so every line of it takes the
+# `tokenize_code` path with no markdown walk in front of it and no fence
+# state to carry.
+#
+# Two things make it no worse than #157's ceiling and one makes it
+# slightly better, which is the answer worth having:
+#
+#   - The per-line work is identical -- the same `#code_tokens`, the
+#     same one left-to-right character scan.
+#   - The `SyntaxHighlighter.tokenize` markdown pass is skipped
+#     entirely, where #157's fenced note still runs it on the two fence
+#     lines and on the state machine for every line between them.
+#   - The profile is resolved once per *note* rather than once per
+#     opening fence, and `#language` is a strip/downcase/lchop on every
+#     call.
+#
+# So the number below should sit at or just under the fenced figure for
+# the same byte count, and it does. Measured on the machine #160 landed
+# on (x86_64, --release), 60 KB of Crystal:
+#
+#     ~60 KB fenced, 3008 lines:    1.105 ms  (6.6% of a 60fps frame)
+#     ~60 KB code,   3011 lines:    0.993 ms  (6.0% of a 60fps frame)
+#
+# 0.330 us per line against the fenced note's 0.367, for the same
+# characters -- the difference being the markdown pass and the fence
+# state machine that a code note does not run. **A code note is
+# therefore not a new worst case**, which is the thing this section
+# exists to establish: #157's all-fence figure remains the ceiling and
+# #160 sits under it.
+#
+# Read the numbers relatively, not absolutely. This host is quicker than
+# the one #157 recorded on, where the same fenced note read 1.54 ms; the
+# ordering is what carries between machines. And all of it is paid per
+# cache *miss* -- a keystroke in the buffer -- never on an idle frame,
+# which is the whole reason #34's memo has to stay in front of this.
+# #160 widened that memo's key to {format, extension} rather than
+# weakening it: the tokens now depend on the profile as well as the
+# characters.
+#
+# Printed rather than asserted, for the reason this whole file is a
+# bench and not a spec.
+def code_note_body(target_bytes : Int32) : String
+  io = IO::Memory.new
+  n = 0
+  # The same lines `#fenced_body` puts between its fences, without the
+  # fences -- so the two rows are comparable per line rather than merely
+  # both being "big".
+  while io.bytesize < target_bytes
+    n += 1
+    io << "def thing_" << n << "(x : Int32) : Int32\n"
+    io << "  y = \"a string\" # and a comment\n"
+    io << "  return x * 2 if y.size > 3\n"
+    io << "end\n\n"
+  end
+  io.to_s
+end
+
 puts
-puts "=== #157: a note that is mostly one fenced block ==="
+puts "=== #157/#160: a note that is one fenced block, and one that is code ==="
 puts
+CRYSTAL_PROFILE = RaylibWidgets::SyntaxHighlighter.language(".cr")
 {"~1 KB" => 1_000, "~60 KB" => 60_000}.each do |label, target|
   fenced_lines = fenced_body(target).split('\n')
   prose_lines = prose_body(target).split('\n')
+  code_lines = code_note_body(target).split('\n')
   fenced_ms = bench(50) { Burl::UI::BodyTokens.for_lines(fenced_lines) }
   prose_ms = bench(50) { Burl::UI::BodyTokens.for_lines(prose_lines) }
+  code_ms = bench(50) { Burl::UI::BodyTokens.for_lines(code_lines, CRYSTAL_PROFILE) }
   puts "  #{label} fenced, #{fenced_lines.size} lines: #{fmt(fenced_ms)}"
   puts "  #{label} prose,  #{prose_lines.size} lines: #{fmt(prose_ms)}"
+  puts "  #{label} code,   #{code_lines.size} lines: #{fmt(code_ms)}   (#160)"
 end
