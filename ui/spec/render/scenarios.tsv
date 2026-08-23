@@ -1162,7 +1162,7 @@ richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see 
 # Syntax highlighting inside a fenced code block, in the *structural*
 # view (ticket #85). Until this, rendering a markdown note lost colour
 # that its own source view already had: a fence was drawn flat
-# `MD_CODE` green, line for line.
+# `Palette::CODE` green, line for line.
 #
 # `Examples` (row 2 after expand-all) is the fixture, and it is chosen
 # for being the one seeded note with an empty body -- the block is
@@ -1220,7 +1220,7 @@ code-block-languages	expand-all,down,down,edit-body,clipboard:```sql\n-- a comme
 
 # Headings have weight (ticket #64). The bug this photographs was that
 # `###` and deeper drew at *exactly* body-text size, leaving
-# `MD_HEADING`'s black-against-darkgray as the only difference -- which
+# `Palette::HEADING`'s black-against-darkgray as the only difference -- which
 # the reporter read, correctly, as the view not rendering the heading at
 # all. Every level is drawn in the bold atlas now.
 #

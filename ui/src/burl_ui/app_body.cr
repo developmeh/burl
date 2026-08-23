@@ -215,6 +215,16 @@ module Burl
       #     still blue) and *it goes nowhere yet* (so, not the blue of
       #     one that does).
       #
+      # **A derived colour, not a palette role** -- which is why #163
+      # left it here rather than moving it into `Palette`. It is
+      # `Palette::LINK` with the saturation taken out; the thing it
+      # names is not "some colour a link that goes nowhere is drawn in"
+      # but "that link colour, dimmed", and the module of roles is the
+      # wrong place for a value whose whole definition is a relationship
+      # to another one. Whatever `Palette::LINK` becomes under a theme,
+      # this has to become the same thing dimmed, which is a rule and
+      # not a constant.
+      #
       # Desaturated rather than merely lightened, so it stays legible
       # against `BACKGROUND` at 7px: paling `BLUE` towards the
       # background is how a "dimmed" colour ends up unreadable.

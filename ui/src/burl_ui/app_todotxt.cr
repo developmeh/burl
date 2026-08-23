@@ -16,6 +16,27 @@ module Burl
     # `todotxt.cr` beside it is the raylib-free parser, the pairing
     # `app_rich_text.cr`/`rich_text.cr` set.
     class App
+      # **This view's six colours are deliberately not in `Palette`**,
+      # and the reason is the same judgement #163 was about rather than
+      # an exception to it.
+      #
+      # Every one of them collides with a text-palette value:
+      # `TODO_TEXT` and `TODO_BOX` are `Palette::TEXT`'s `DARKGRAY`,
+      # `TODO_PRIORITY` is `STRONG`'s `MAROON`, `TODO_PROJECT` is
+      # `CODE`'s `DARKGREEN`, `TODO_CONTEXT` is `MARKER`'s `DARKBLUE`,
+      # and `TODO_DONE` is `CODE_COMMENT`'s `GRAY`. **None of those
+      # collisions is meant.** They are six more
+      # reaches into raylib's small box of names, made here for how they
+      # read against each other on a task line, with no reference to what
+      # markdown or a code fence does. Recording that is the point;
+      # renaming them to the roles they happen to match would assert a
+      # relationship nobody has decided on, which is precisely the state
+      # #163 existed to get out of.
+      #
+      # What a `@context` tag *is*, in a scheme with named roles, is a
+      # real question -- and it is #164's, answered with all sixteen
+      # slots and this view in front of it, not one guessable from the
+      # fact that `DARKBLUE` appears twice in the source.
       TODO_TEXT     = Raylib::DARKGRAY
       # A completed task stays legible but recedes -- the todo.txt
       # equivalent of a strikethrough, which no font face can draw --

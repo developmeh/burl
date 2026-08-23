@@ -12,10 +12,10 @@
 #
 # **Ticket #157 is the same failure surviving in the two constructs
 # #155's table did not list**, and this frame is where it was visible:
-# the fence's contents were flat `MD_CODE` green in here and blue,
+# the fence's contents were flat `Palette::CODE` green in here and blue,
 # maroon and grey next door, because the two views ran different
 # *tokenizers* rather than different palettes -- and `---` was
-# uncoloured prose in here against `MD_MARKER` there. Both are the
+# uncoloured prose in here against `Palette::MARKER` there. Both are the
 # reading view's colours now: `def`/`end` blue, `"hi"` maroon,
 # `# a comment` grey, the rest of each fenced line green, and the `---`
 # a marker. The fence lines themselves stay one flat green run, which is

@@ -75,6 +75,17 @@ module Burl
       # two because it is the one a reader uses to find the head of the
       # table; the column rules are chrome and should stay behind the
       # text rather than compete with it.
+      #
+      # **Kept here rather than moved to `Palette` with the rest of this
+      # file's colours** (#163), which is a line worth stating because it
+      # is the only markdown colour left behind: `Palette` is ink that
+      # forms a glyph in the user's own words, and these two draw a rule
+      # *around* words. `MD_TABLE_RULE` sharing `GRAY` with
+      # `Palette::CODE_COMMENT` is one more coincidence, not a
+      # relationship. A theme will very likely want both of these
+      # eventually; when it does they arrive on the strength of being
+      # chrome a theme should own, not on the strength of the value they
+      # already hold.
       MD_TABLE_RULE   = Raylib::GRAY
       MD_TABLE_COLUMN = Raylib::LIGHTGRAY
 
