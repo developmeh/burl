@@ -78,8 +78,16 @@ CREATE TABLE notes (
     -- 'richtext' is burl's own minimal rich body (bold/italic/colour runs
     -- over the plain `body` text, held in `rich_spans` below), not RTF the
     -- file format, which docs/design/0001-ui-overview.md SS4 rules out.
+    --
+    -- 'code' (ticket #160) is a note that *is* a source file rather than
+    -- one quoting a source file: its whole body is one fenced block, so
+    -- there is no fence line to carry a language and `extension` below
+    -- carries it instead. Nothing about `body` changes when a note
+    -- becomes one -- see `Notes#set_format`, and
+    -- `App#set_selected_format!` above it, on why a format switch is
+    -- lossless in every direction.
     format        TEXT NOT NULL DEFAULT 'markdown'
-                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code')),
     -- Styling runs for a 'richtext' note: a JSON array of
     -- {from, to, bold, italic, color} objects whose `from`/`to` are
     -- half-open *character* offsets into `body`. See
@@ -117,7 +125,32 @@ CREATE TABLE notes (
     --
     -- Appended last for the third time, for the third time for the same
     -- reason: this table is read positionally.
-    stable_id     TEXT NOT NULL UNIQUE
+    stable_id     TEXT NOT NULL UNIQUE,
+    -- The file extension a 'code' note carries (ticket #160): '.cr',
+    -- '.py', '.sql'. It is what picks the highlighting profile, through
+    -- `RaylibWidgets::SyntaxHighlighter.language`, which normalises
+    -- '.CR' / 'cr' / 'Crystal' onto one answer and falls back to its
+    -- language-less rules for anything it does not know -- so an
+    -- extension nobody wrote a profile for degrades to exactly the
+    -- colouring an untagged fence already gets, and this column
+    -- deliberately carries no CHECK constraint listing them.
+    --
+    -- A column rather than the title, which was the other candidate: a
+    -- code note *is* a file and `main.cr` is what a file is called, but
+    -- titles are what `[[Wiki links]]` resolve against and what
+    -- `#resolve_title` indexes COLLATE NOCASE, so an extension in the
+    -- title would become part of every link to the note and renaming
+    -- the language would rename the note.
+    --
+    -- NULL for every note that has never been given one, which is every
+    -- note of every other format -- and for a 'code' note too, which is
+    -- the "no profile" case `#language` already answers with nil-in.
+    -- Not cleared when a note leaves 'code', for the same reason
+    -- `rich_spans` above is not: the switch has to be reversible.
+    --
+    -- Appended last for the fourth time, for the fourth time for the
+    -- same reason: this table is read positionally.
+    extension     TEXT
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -159,7 +192,7 @@ CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
 -- self-updating trigger ran to its own depth limit, with it OFF it ran
 -- exactly one level.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -660,4 +693,18 @@ CREATE TABLE merkle_roots (
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 6;
+--
+-- **6 to 9, skipping two, and the gap is the point.** 7 and 8 are
+-- already stamped into `.burl` files somebody is using: 7 by the shader
+-- lineage's step, 8 by history-153's `merkle_roots.kind` step. Neither
+-- branch is pushed and that makes no difference -- the numbers are in
+-- the files. Taking either here would produce two different schemas
+-- that `PRAGMA user_version` cannot tell apart, and a file already
+-- reading 7 or 8 would *skip* this step in silence.
+--
+-- So the number is bookkeeping and the guard is a probe:
+-- `Migrate.run`'s step reads `!column?(conn, "notes", "extension")`
+-- alongside `version < 9`, which makes it idempotent and
+-- order-independent whatever number a file arrives carrying. Ticket
+-- #162 proposes the same treatment for every other step.
+PRAGMA user_version = 9;
