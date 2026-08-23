@@ -35,6 +35,34 @@ module Burl
     #     toolbar); `app_structured_view.cr` is the engine all three of
     #     them produce `StyledLine`s for. This file only decides *which*
     #     of those runs.
+    #
+    # ## Why this file was *not* split again in ticket #167
+    #
+    # #167 moved `#build_actions` and `#run_script` out of `app.cr` and
+    # named this file a candidate for the same treatment -- "its drawing
+    # and its input handling are separable" -- conditional on the split
+    # falling out cleanly. It does not, and the reason is worth leaving
+    # here so the next reader does not have to rediscover it.
+    #
+    # There is a third cluster sitting between the two halves: the pixel
+    # <-> character arithmetic. `#prefix_width`, `#segment_bold_ranges`,
+    # `#token_runs`, `#body_line_tokens`, `#visual_column_for_pixel` and
+    # `#body_misspellings` are each called from *both* sides -- from
+    # `#draw_body_pane` to place a glyph, and from `#body_position_at`
+    # (plus `app_spell_menu.cr` and `app_link_picker.cr`) to resolve a
+    # click back to a column. That sharing is the point of them: it is
+    # what keeps a caret landing on the pixel it was clicked on. A
+    # draw/input cut would have to assign every one of those methods to
+    # a side by judgement, which is not a move-only change and is
+    # exactly what #167's acceptance test -- zero pixels differ --
+    # cannot check.
+    #
+    # The declaration order is interleaved too:
+    # `#select_word_on_double_click!` is input handling and sits between
+    # two drawing helpers near the end, so even the mechanical part is
+    # not a contiguous slice. If this is split later it wants its own
+    # ticket and its own argument about where the geometry lives, not a
+    # rider on a file move.
     class App
       # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
       # in. The mapping lives *here*, on the raylib side, and not in the
