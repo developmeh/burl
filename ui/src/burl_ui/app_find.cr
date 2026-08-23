@@ -26,8 +26,8 @@ module Burl
     #     `"find-down"`/`"find-open"`/`"find-backspace"`/
     #     `"find-scope-next"` entries in `build_actions` -- that table
     #     staying whole in one findable place is the "no back door" rule
-    #     itself -- and keeps `Ctrl-K` beside the other `Ctrl-` bindings
-    #     in `#update_tree`.
+    #     itself -- and keeps `Ctrl/Cmd+F` beside the other accelerator
+    #     bindings in `#update_tree`.
     #   - `app.cr`'s `"escape"` action is the one way out, with a branch
     #     per mode rather than a second dismissal mechanism per overlay.
     #   - `app.cr` keeps `#handle_click`, the one router that decides
@@ -304,7 +304,7 @@ module Burl
 
       # Entering the mode. Clears the query rather than restoring the
       # last one: a preserved query would re-run on open and *move the
-      # tree's selection* to its first hit, so merely pressing Ctrl-K
+      # tree's selection* to its first hit, so merely pressing Ctrl+F
       # would navigate somewhere. Opening a search box should ask a
       # question, not answer an old one.
       #
@@ -370,10 +370,12 @@ module Burl
         @actions["find-scope-next"].call if Raylib::KeyboardKey::Tab.pressed?
 
         if @accel_down.call
-          # Ctrl-K again closes, the same "a trigger that cannot undo
+          # Ctrl/Cmd+F again closes, the same "a trigger that cannot undo
           # itself is one people press twice" reasoning the footer's menu
-          # button already documents.
-          @actions["escape"].call if Raylib::KeyboardKey::K.pressed?
+          # button already documents. This half has to move with the
+          # opening half or the reasoning stops holding (ticket #150) --
+          # they are one binding, written twice.
+          @actions["escape"].call if Raylib::KeyboardKey::F.pressed?
           # Ctrl+V (ticket #16). No Ctrl+C companion, deliberately: this
           # field has no selection model at all -- no caret to move, no
           # anchor, Backspace is the entire editing model (see

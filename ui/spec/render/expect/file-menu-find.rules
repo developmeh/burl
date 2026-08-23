@@ -1,0 +1,19 @@
+# Find, opened from the File menu's "Find" row (ticket #151) instead of
+# from the chord. The frame should be indistinguishable from
+# `find-open`'s -- same mode, same empty query, same `all` scope, same
+# zero rows -- and that sameness is the assertion: one surface, reached
+# two ways, not a menu route that builds a second one.
+mode Find
+rows 0
+find_query
+find_scope all
+find_results 0
+
+# `mode Find`, not `FileMenu`, is the load-bearing line. `#open_find!`
+# moves the mode, and `app_draw.cr` gates `#draw_file_menu` on
+# `@mode == Mode::FileMenu`, so this is what says the dropdown is gone
+# rather than sitting on top of the panel it just opened.
+
+# The footer's third chip, the same one `find-open` asserts: whichever
+# route got here, the footer has to agree about where the keyboard is.
+footer_chip find

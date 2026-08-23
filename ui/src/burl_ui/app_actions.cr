@@ -365,7 +365,8 @@ module Burl
           "theme-reset-all"  => ->{ reset_theme! },
 
           # Find-as-you-type (this item) -- see `app_find.cr` for the
-          # panel itself. Ctrl-K opens it; every other entry below is
+          # panel itself. Ctrl/Cmd+F opens it (#150), as does the File
+          # menu's "Find" row (#151); every other entry below is
           # something the panel's own keys and clicks dispatch by name,
           # which is what makes a render scenario able to reach a typed
           # query, a different scope chip and a moved selection without

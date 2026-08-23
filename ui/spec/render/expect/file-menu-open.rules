@@ -12,6 +12,12 @@ mode FileMenu
 # moment this run opened its `.burl` -- the entry is drawn only when
 # there is something openable behind it (ticket #11), so this line is
 # also the assertion that the launch path records at all.
-menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
+#
+# "Find" (ticket #151) sits beside "Settings" because it is the same
+# kind of row -- both leave this menu for a mode Escape comes back
+# from -- and it is bare, with neither `...` nor `>`, because every
+# `...` here opens the file browser and `>` means "this menu, with
+# other rows in it". Find is neither: it takes the outline column.
+menu New database..., Open database..., Open recent >, Save, Save as..., Save a copy..., Find, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
 row 0 title Welcome
 row 1 title Second root note

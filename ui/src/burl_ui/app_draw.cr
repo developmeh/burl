@@ -105,7 +105,7 @@ module Burl
           # Gated on the same `@mode != Mode::Find` the manifest's own
           # region declaration uses, not just on `empty_tree?`: a
           # database with zero notes can still have Find open (nothing
-          # stops Ctrl-K), and that column is the find panel's, already
+          # stops Ctrl+F), and that column is the find panel's, already
           # showing its own "no results yet" state -- drawing the
           # outline's placeholder text underneath/instead would be
           # asserting two different things occupy the same pixels.
