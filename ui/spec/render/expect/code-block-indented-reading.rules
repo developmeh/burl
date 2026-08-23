@@ -1,0 +1,22 @@
+# A four-space indented code block in `Examples`' body, drawn by the
+# structural view (ticket #161). `mode Tree` for the reason
+# code-block-highlighted.rules gives: the same buffer in `EditBody` is
+# the raw source, and this is the frame the rendering produced.
+#
+# What this file pins and the golden cannot is the *text*, which is the
+# whole comparison with `code-block-indented-editing`: the two frames
+# are two renderers over one buffer, so if the buffers ever stopped
+# matching, a colour difference between them would prove nothing.
+#
+# What the two frames must agree about: `def greet` and `end` are a code
+# block in both, and `    hanging indent` is the list item's prose in
+# both. cmark decides the first by the indent and the second by the
+# bullet above it; the lexer next door decides the first by the same
+# indent and *declines* the second, which is the same answer reached the
+# only way a line-at-a-time lexer can reach it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent
