@@ -46,7 +46,10 @@ module Burl
     # read-only views' layout engine, with `app_markdown.cr` and
     # `app_todotxt.cr` the two producers feeding it; `app_settings.cr` is the
     # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
-    # is find-as-you-type;
+    # is find-as-you-type; `app_tasks.cr` is the top-level task list,
+    # which is the *other* occupant of the outline column and is written
+    # on find's own shape for that reason (its raylib-free half is
+    # `task_list.cr`, as `find.cr` is find's);
     # `app_context_pane.cr` is the CONTEXT column's frame and its two
     # link sections; `app_attachments.cr` is that column's ATTACHMENTS
     # section, whole -- its query, its rows, its hit testing and the

@@ -13,6 +13,15 @@ module Burl
     # and splitting a concern by *kind* across two large files is what
     # made every one of them expensive to read.
     #
+    # It has a sibling since ticket #180: `app_tasks.cr` is the
+    # top-level task list, and it takes this file's shape whole --
+    # replacing the column rather than floating over it, a chip row it
+    # cycles with Tab, a virtualised list through `#each_visible_list_row`
+    # below, `TreeView#reveal` on the selection, and a raylib-free half
+    # of its own. Where the two diverge is stated there; what is worth
+    # knowing here is that `#stepped_selection` and
+    # `#each_visible_list_row` now have three callers rather than two.
+    #
     # The raylib-free half already lives elsewhere: `find.cr` holds the
     # scope enum, the search dispatch and the TITLES/BODY grouping
     # (`Find.run`, `Find.build`, `Find.header`), and is specced against a
