@@ -1,3 +1,407 @@
+# Handoff — 2026-08-23 (v1.13.0: todo.txt becomes a format burl can write)
+
+**`master` is v1.13.0 and pushed.** Thirteen tickets on top of v1.12.0,
+run as agents in three dependency-ordered waves of parallel worktrees.
+
+`nix flake check` green before the push: **seven checks, exit 0**, nix's
+own exit code captured into a file rather than a pipe's.
+
+**169 golden renders**, up from 146. Twenty-three added; of the frames
+that existed at v1.12.0, the ones that moved were the todo.txt palette
+(#173), the dangling link (#172), the File menu gaining a row (#151),
+and the checkbox becoming its own measurable run (#176) — each named in
+its own section below with the count and the reason.
+
+**Minor, not major.** `user_version` stays 9: nothing here touches the
+schema. What changed is that `Todotxt` moved between shards and four
+modules moved into `raylib-widgets`, which would be breaking for an
+outside consumer — burl is the only consumer of either. Ctrl-K stopped
+opening Find, which is the sort of behaviour change the middle number is
+for.
+
+## todo.txt became a first-class format
+
+Seven tickets, and the order they had to land in is the shape of the
+feature: a lossless writer, then a reader that can address a task, then
+three surfaces over it.
+
+### #175 — `Todotxt` moves down a shard, keeps its dates, and can write
+
+It lived in `ui/`, and `burl-mcp` and any cross-note reader live in
+`backend/`. `ui/shard.yml` already depends on `burl-backend`, so it
+moved with no new shard. **The reason is reach, not shape** — a reason
+`docs/design/0004-bounded-contexts.md` did not have a name for, and its
+survey's blind spot is now recorded: it measured "requires nothing" when
+the question is "requires nothing *outside the destination*".
+
+`TodoLine` gains `completion_date`, `creation_date`, `due` and a
+`Layout`. Two decisions everything downstream inherits:
+
+  * **The dates are `String?`, not `Time?`.** `2026-13-45` is a
+    well-formed todo.txt date *token* and not a date, and files contain
+    `due:tomorrow`. `Todotxt.parse_date` is the single place with an
+    opinion.
+  * **`due` is an index into `text`**, like `projects` and `contexts`.
+    That makes "unknown `key:value` pairs survive verbatim" true *by
+    construction*: `t:`, `rec:`, `pri:` and `id:` are never lifted out,
+    so they can never be dropped.
+
+`Layout` keys each whitespace run by **which token it followed**, not by
+position — marking a task done inserts two tokens at the front, and a
+positional list would smear every gap one slot left.
+
+The round trip is asserted over 58 lines of mostly other people's
+todo.txt, including the format README's own counter-examples (`(b)`,
+`xylophone`, `X 2012-01-01`). Fuzzed out of band over 1M token
+combinations and 500k random strings, zero mismatches — not committed,
+because that is a search rather than a regression.
+
+### The completion bug, and its mirror
+
+**Found by driving `burl_task_complete` against a live database, not by
+reading.** Completing `(A) Call Mom` produced `x (A) 2026-08-23 Call
+Mom`. The format requires the completion date **directly after the
+`x`**, so that is a line no other tool writes — a reader finds no date
+there, takes `(A) 2026-08-23 Call Mom` as the task text, and loses the
+date in silence.
+
+`#to_line` was not wrong. `priority_after_dates` is false on an open
+`(A) Call Mom` because the priority genuinely came first, and nothing
+updated it when `done` flipped. **The error was treating a transition as
+a field edit.**
+
+Hence `#completed` / `#reopened`, which set marker, date and layout
+together. Reordering inside `#to_line` would have fixed the transition
+and broken the round trip on a file that genuinely contains the
+malformed shape — there is an example asserting that file still comes
+back byte-identical.
+
+**Two things about how it hid, both worth keeping.** `.parse_line`
+deliberately accepts a done line's priority in either position, so burl
+read its own malformed output back perfectly and every round-trip
+example passed: *the property that protects a tool from itself is silent
+about interop.* And two `mcp_spec.cr` expectations had the wrong string
+written into them — the specs asserted the bug. A spec here should
+assert what a **stricter** reader sees, not that we can re-read our own
+output.
+
+#176 then found the exact mirror in the fix: `#reopened` cleared
+`priority_after_dates` only when no creation date remained, so un-ticking
+`x 2026-08-22 2026-08-01 (B) Deep clean` wrote a line that re-parses as
+priority-less text beginning `(B)`. Same hiding place — `to_line` of the
+reparse equals the string, so only an assertion about `priority` sees
+it.
+
+### #179 — a task knows which line of which note it is
+
+`Burl::Tasks`, beside `Notes`. A `Task` is `{note_id, note_title, line,
+todo}`, filterable by bare tag (no sigil, matched exactly — **a filter
+UI can fold case, it cannot unfold it**).
+
+**`line` indexes `Blocks.split(body)`** — every line, blanks counted —
+not `Todotxt.parse`'s array, which drops them. Because `notes.body ==
+blocks.map(&.text).join("\n")` (ADR-0016), that same number is the
+*ordinal of the block* holding the task, so a block-level write path is
+free. And `Blocks.split` over `String#lines` because `#lines` chomps a
+`\r\n`, which would hand `parse_line` a line the file does not contain
+and cost #175's round trip on a Windows-written file.
+
+Filtering happens **after** the parse: `LIKE '%+Family%'` matches
+`+FamilyDinner` and `LIKE '%@example%'` matches an email address.
+
+**The blocks-instead-of-body optimisation is priced and declined**: of
+11.8 ms over 8,000 tasks, the parse alone is 8.6, so the entire ceiling
+is 3.2 ms — bought by coupling the reader to the block representation,
+which breaks the day a block stops being a line.
+
+### #176 — a checkbox is clickable in the reading view
+
+The hit target is **the rectangle the `[ ]` run is drawn into, banded to
+`ROW_HEIGHT`** — 16×22px at the default font, straight out of
+`#place_structured`, so drawn and hit-tested are the same arithmetic by
+identity. The whole line was rejected (it would swallow a click meant
+for a `[[wikilink]]` in the task text, and the fixture has one) and so
+was a fixed width (it parts company with the glyphs the moment
+`font_size` moves, and `Settings` allows 10–20).
+
+**`RaylibWidgets::Button` was examined and not used**, with the reason in
+the code: its value is bounds-plus-state for a control an owner *lays
+out*, and a checkbox here has no layout of its own — its rectangle is a
+byproduct of word wrap, font metrics and scroll offset. Placing a
+`Button` from `#place_structured`'s output puts a second copy of that
+rectangle beside the drawing's, which is exactly the two-computations
+bug that method exists to prevent. What it kept is the rule:
+`StyledSpan#action` is a **`String` resolved in `#build_actions`**, not
+a `Proc`.
+
+Twelve goldens moved, and the reason is worth knowing rather than
+blaming on drift: a done line draws its box and its words in the same
+`Palette.muted`, so `#coalesce` used to merge `[x] ` into the sentence.
+`action` joins the merge key, so it no longer can — and `#measure_text`
+rounds to whole pixels, which is `#coalesce`'s own stated reason for
+existing.
+
+### #180 — a read-only task list, and a view per tag
+
+`Mode::Tasks`, in the shape `Mode::Find` set rather than
+`Mode::Settings`: it replaces the outline column's contents and floats
+over nothing.
+
+**The synthetic tree root lost on a checkable claim.** `TreeView(T)`
+projects `parent_id`/`sort_key` over items with an id, so rename,
+delete, indent, reorder, drag-to-reparent's drop targets, the context
+menu, `#sync_body_to_selection!` and `EditController`'s undo would each
+grow a guard whose whole content is "…unless it is the fake row" — the
+must-not-be-a-`notes`-row constraint leaking out of the database into a
+dozen call sites instead of being enforced in one.
+
+The mode also **composes with read-only**: the body pane keeps drawing
+beside the list, moving the highlight reveals the task's note, and Enter
+puts the caret on that task's line. The aggregate is the way *to* where
+#176 allows editing, not a second place that allows it.
+
+**No named action per tag**, and that is forced rather than chosen:
+`build_actions` holds zero-argument entries, and its `open-recent:n`
+comment says a named-index action is affordable only for a set that is
+"fixed, small, statically known". A tag vocabulary is none of those.
+
+### #173 — the seventeenth slot, and why it is burl's not base24's
+
+**The format is `base16 + burl00`.** base16's sixteen are unchanged, in
+base16's order, still argued from `styling.md`; one slot is appended
+after them, and a scheme that does not carry it gets it derived. Every
+`.yaml` in `tinted-theming` is still a scheme burl reads whole.
+
+**base24 lost on its own specification.** Read `styling.md` in
+`tinted-theming/base24` before re-opening this: it is a table of ANSI
+terminal indices and it *retracts* the sentences burl's mapping is
+argued from — `base08` stops being "Markup Link Text" and becomes "1 —
+Red", `base03` stops being "Comments, Invisibles" and becomes "8 —
+Bright Black (Gray)". The eight it adds are two background shades plus
+six *bright* ANSI variants, and base24's own semantic column gives all
+six the description **"NA"**. burl adopted base16 because its slots
+carry documented roles; base24 hands back hues, which is #163's
+starting position with a version number on it. The bright six are also
+the wrong direction for a light-only v1. And the ticket's premise did
+not hold: `schemes/base24/` carries neither `solarized-light.yaml` nor
+`one-light.yaml`, so two of the three shipped schemes had no rendition
+to adopt and no licence chain to reuse, and `BURL` would have needed
+eight invented values regardless.
+
+**No licence work was needed and none was done.** No scheme was added,
+removed or edited; `THIRD-PARTY-LICENSES.md` is untouched and still
+correct. base24 would have required the whole chain again.
+
+The six todotxt colours are six roles: `[ ]`→`marker`, `(A)`→`strong`,
+words→`text`, a done line→`muted`, `+project`→`link`,
+`@context`→**`qualifier`**, which reads `burl00`. The split between the
+last two is the one #164 could not make: a `+project` names a thing you
+could follow (a note could *be* `+kitchen-remodel`), a `@context` is a
+condition on doing. base16 has a slot for the first and no word for the
+second.
+
+**`code_comment` is `muted`.** base03 is "Comments, **Invisibles**" and
+a done task is that role, but a finished errand cannot honestly be
+called a code comment — so the *role* was renamed rather than the new
+reader borrowing a name that did not fit. No pixel of a fenced comment
+moved.
+
+**The default did not move, and that is checkable.** `Theme::BURL`
+*carries* `burl00` (`DARKBLUE`, what a `@context` has always been)
+rather than deriving it — derived it would be `MAROON`. No new pigment
+entered burl's ten; `DARKBLUE` was already `base0E` and `base0F`, so
+this is a third coincidence in exactly #163's shape, three slots and
+one value, each free to move alone.
+
+**Two colours moved under the default, on purpose**: `[ ]`/`[x]`
+`DARKGRAY`→`DARKBLUE` and `+project` `DARKGREEN`→`BLUE`. Twelve
+goldens moved for that — `todotxt-view`,
+`format-switched-to-todotxt`, and the ten other frames that happen to
+have "Second root note" selected (the five `attachment-*`,
+`click-selects-second-root`, both `context-menu-*`, both
+`rename-double-click*`). Verified pixel-by-pixel that the diff is the
+box and the project token and nothing else. **No frame drawing prose,
+markdown or a fenced block moved.**
+
+**Six more goldens moved for geometry**, all `theme-editor-*`. The
+editor had to show the new slot, and a third swatch row was impossible:
+another row costs 22px and `THEME_PANEL_Y + THEME_PANEL_H` is already
+274 against 280. So the panel did not grow and the swatches did — 33px
+to 29px, nine per row where eight fit (9·29 + 8·2 = 277, inside 284).
+The grid is two *uneven* rows now, and that is the format's shape: the
+ramp's eight, then base16's eight accents with `burl00` as a ninth cell
+carrying on past where base16 stops. `App.theme_swatch_other_row`
+replaced `+8 % 16` for Up/Down, and one scenario was added
+(`theme-editor-qualifier`, 151 now).
+
+**`settings.json` stores seventeen hexes and still accepts sixteen.**
+Not leniency: sixteen is what burl itself wrote until this ticket, so
+rejecting it would discard every custom scheme on disk over a slot its
+owner never saw. `Theme.derive` fills the missing one. Fifteen is still
+nothing.
+
+**Legibility is not a second mechanism**, which the ticket asked for
+explicitly: `burl00` is in `SLOT_ROLES`, so it is in `#slot_contrast`
+and `#illegible_slots`, and a `@context` nobody can read fails the same
+assertion base16-gruvbox-light failed. `theme_spec.cr` asserts it.
+
+The derivation is `base09`, not a dim of `base08`. base09's own words
+include "**XML Attributes**", which is what a qualifier is, and base16
+already pairs it with the tag slot `link` takes. A dim of `base08` was
+tempting and wrong twice over: `link_dangling` (#172) is already
+exactly that, and a derived value is the right shape only for a role
+*defined as* a relationship to another one.
+
+### #167, #169 — shipped in v1.11.0, see that entry
+
+### #181 — burl-mcp lists tasks and completes one
+
+`burl_task_list` and `burl_task_complete`. Completing goes through the
+same `set_body` `burl_note_set_body` calls, so a task ticked by an
+assistant and one ticked in the app are indistinguishable afterwards.
+Already-done is a no-op with `changed:false`, so a model's retry does
+not restamp a date set a week ago.
+
+It declined `Tasks#of` for the write path, with the reason in a comment:
+that method returns `[] of Task` both for a todotxt note with no tasks
+*and* for a note that is not a task list, which is right for a renderer
+and dangerous for a model reading "you are done" about a note whose
+every line is work.
+
+### The two that shared a file
+
+`app_todotxt.cr` was the collision point three times, and the last one
+had a decision in it. #180 extracted `#todo_spans` so the aggregate and
+the body pane render a task identically; #176, branched earlier, added
+an `action:` to the checkbox span in that same loop. Merging naively
+would have made **the aggregate's boxes clickable**, silently undoing
+#180's read-only decision. `#todo_spans` now takes an optional
+`toggle_index` — the body pane passes one, the aggregate does not — so
+read-only is a property of the caller rather than a second renderer,
+which is the whole reason the method is shared.
+
+### #178 — CONTEXT gets a TODO section, and it is the first per-line one
+
+PRIORITY, DUE, PROJECT and CONTEXT in the right-hand column, in the slot
+REFLOW and EXTENSION share. Unlike either of those it is about one
+*line*.
+
+**It drives the caret's line, and is drawn only in `EditBody` on a
+todotxt note.** That is `app_reflow.cr`'s own argument for its own gate,
+met rather than borrowed: a control whose subject is the caret is honest
+exactly while the caret is visible. Outside `EditBody` the caret is
+still *somewhere*, which is what makes showing the section there a trap
+— it would name a task the user cannot see it is pointing at, and one
+click rewrites that task's text.
+
+Two different "no line"s, drawn differently on purpose: a note that is
+not todotxt draws nothing at all, and a caret on a blank line draws all
+four rows disabled reading `(none)` — because that is a state users walk
+*through* every time they press Return.
+
+**It built nothing on #176.** The reading view has no selection today;
+`#structured_link_at` is its only hit test. `#todo_selected_row` is the
+single seam a reading-view selection would arrive at — every other
+method asks *it* which row. What it wants from a future #176 is one
+thing: a public `Int32?` naming the buffer row of the last-clicked task,
+**stable across frames**. A transient "which box did this click hit" is
+not enough.
+
+Because `due` is an index into `text`, setting one is a token rewrite:
+`#with_priority` / `#with_due` / `#with_project` / `#with_context` over
+one shared `Todotxt.rewrite_token`, matching on the `(?:\A|\s)`
+word-start anchor every tag pattern already opens with — so `match[0]`
+carries the *separator* and removal never leaves `Call Mom  @Phone`
+behind.
+
+**It found a writer bug in #175.** `"x 2026-08-10"` parses with an empty
+`after_creation_date` (`LEADING_DATE`'s `\z` arm), so giving it a body
+produced `"x 2026-08-10due:2026-09-01"`. The last gap is now forced to
+one space when there is text to separate — provably a no-op on every
+parsed line, and asserted over the corpus twice.
+
+**Two bugs the scripted harness is structurally blind to**, both found
+with xdotool:
+
+  * **Z-order.** raygui draws in call order, so the three dropdowns had
+    to be drawn in *reverse* row order; before that an open PRIORITY
+    list had `+family` and `@phone` painted across its middle entries.
+    `todo-context-dropdown-open` cannot see this — CONTEXT is the bottom
+    row and overhangs nothing — so there is now a scenario at each end
+    of the section.
+  * **The tag cap could drop the line's own tag.** At 800x360 the limit
+    computes to zero and PROJECT read `(none)` on a line that said
+    `+family`. The current tag is now always in the list, which can
+    exceed the cap by one: a transient overhanging popup beats a wrong
+    readout that persists in the file.
+
+Measured at 800x450: top 222, bottom 332, 98px spare, with the open
+`@context` list the binding constraint — so `#todo_tag_limit` computes
+how many tags fit rather than trusting a constant. **What gives: below
+about 352px of window height the section is not drawn at all.** Watched
+live, drawn at 800x360 and gone at 800x330.
+
+Deliberately out of scope, documented rather than ticketed: the calendar
+has no keyboard binding, because the body editor owns every arrow,
+Delete and Backspace while the section is on screen and a second
+claimant would be an invisible mode. Every movement verb exists as a
+named action, so it is scriptable.
+
+## The backlog four that rode along
+
+  * **#152** — `file_browser.cr`, `context_memo.cr`, `body_memo.cr` and
+    `body_selection.cr` move into `raylib-widgets`. Move-only: zero
+    goldens. It found three things its own 2026-08-21 inventory missed,
+    all of which fail the build rather than going quiet — a spec helper
+    whose only caller was the moving spec, `body_frame_bench.cr` as an
+    uncounted fourth `BodyMemo` call site, and `FileBrowser`'s
+    `EXTENSION = ".burl"`, a genuinely burl-shaped constant left alone
+    with the reasoning beside it.
+  * **#172** — a dangling link follows the theme. `#desaturated` blends
+    toward the colour's own relative luminance **in linear light**, and
+    because base16's luminance weights sum to 1.0 the operation
+    *provably cannot change legibility against anything*. That matters
+    because #166 lets a person edit all sixteen slots: a hand-tuned dim
+    would be right for three schemes and unknown for the rest. Two
+    goldens.
+  * **#174** — both panels declare the region they cross into at a
+    narrow tree pane. Clamping was rejected on a measurement: the swatch
+    grid is 278 and raygui's picker 266 against the 284 the panel has,
+    so there is no 200px theme editor. The old constants' numbers
+    survived; their argument did not — "340 is left of the divider's
+    380" was every clause true and the conclusion false, because 380 is
+    a default and 200 is the bound. Added a `region` rule to the
+    harness, because the ink invariant reads only the region *union* and
+    is satisfied equally by an honest declaration and a generous one.
+  * **#150, #151** — Find answers to Ctrl/Cmd+F and has a File menu row.
+    Ctrl-K is retired rather than aliased, on the ticket's own stated
+    condition. No render scenario can catch a key binding, so the
+    xdotool pass is the verification: eight cases, and the load-bearing
+    one is a click 22px below the new row landing on `Settings`.
+
+## What this release says about the harness
+
+Three tickets found bugs that were green in every scenario, and the
+pattern is now consistent enough to state: **`BURL_UI_SCRIPT` dispatches
+straight into `build_actions` and never touches raylib's real input
+pipeline**, so it is structurally blind to z-order, to held-button
+behaviour, to keyboard bindings and to anything that depends on where a
+pixel actually is. Four releases running, the xdotool pass against the
+built binary has found something no scenario could.
+
+Two process notes from this wave, both cheap to re-learn the hard way:
+`xdotool click --delay N` does **not** hold the button (the delay is
+between repeats), and an agent's `xdotool search --name burl` will
+happily match *the user's own running burl* — pin the window by
+`_NET_WM_PID` against the process you started.
+
+And a merge-side lesson worth keeping: after resolving anything that
+touches drawing, `update-render-golden` re-records all of them and
+`git status` naming exactly the expected files **is** the check that
+nothing else drifted. It refuses to record a golden for a frame that
+fails its own rules, which caught a `.rules` file still asserting a date
+the merge had changed.
+
 # Handoff — 2026-08-23 (v1.12.0: colour gets names, and the schema decides)
 
 **`master` is v1.12.0 and pushed.** Seven tickets on top of v1.11.0,
@@ -23,8 +427,9 @@ colours became a scheme named for what they are and stayed selected.
 > **After v1.12.0**, #173 moved eighteen of them — twelve drawing a
 > task list and six drawing the theme editor — and added one, for 151.
 > That is the *todotxt* palette changing, not burl's ten colours; see
-> "the seventeenth slot" below for why each one moved and for the check
-> that the rest did not.
+> "the seventeenth slot" in the **v1.13.0** entry above, which is where
+> that work shipped, for why each frame moved and for the check that the
+> rest did not.
 
 ## The two that change how future work is written
 
@@ -307,104 +712,18 @@ The THEME row moved from 4 to **2**: `"custom"` is a fourth
 280px minimum-window budget. That is what moved the eight settings
 goldens.
 
-### #173 — the seventeenth slot, and why it is burl's not base24's
-
-**The format is `base16 + burl00`.** base16's sixteen are unchanged, in
-base16's order, still argued from `styling.md`; one slot is appended
-after them, and a scheme that does not carry it gets it derived. Every
-`.yaml` in `tinted-theming` is still a scheme burl reads whole.
-
-**base24 lost on its own specification.** Read `styling.md` in
-`tinted-theming/base24` before re-opening this: it is a table of ANSI
-terminal indices and it *retracts* the sentences burl's mapping is
-argued from — `base08` stops being "Markup Link Text" and becomes "1 —
-Red", `base03` stops being "Comments, Invisibles" and becomes "8 —
-Bright Black (Gray)". The eight it adds are two background shades plus
-six *bright* ANSI variants, and base24's own semantic column gives all
-six the description **"NA"**. burl adopted base16 because its slots
-carry documented roles; base24 hands back hues, which is #163's
-starting position with a version number on it. The bright six are also
-the wrong direction for a light-only v1. And the ticket's premise did
-not hold: `schemes/base24/` carries neither `solarized-light.yaml` nor
-`one-light.yaml`, so two of the three shipped schemes had no rendition
-to adopt and no licence chain to reuse, and `BURL` would have needed
-eight invented values regardless.
-
-**No licence work was needed and none was done.** No scheme was added,
-removed or edited; `THIRD-PARTY-LICENSES.md` is untouched and still
-correct. base24 would have required the whole chain again.
-
-The six todotxt colours are six roles: `[ ]`→`marker`, `(A)`→`strong`,
-words→`text`, a done line→`muted`, `+project`→`link`,
-`@context`→**`qualifier`**, which reads `burl00`. The split between the
-last two is the one #164 could not make: a `+project` names a thing you
-could follow (a note could *be* `+kitchen-remodel`), a `@context` is a
-condition on doing. base16 has a slot for the first and no word for the
-second.
-
-**`code_comment` is `muted`.** base03 is "Comments, **Invisibles**" and
-a done task is that role, but a finished errand cannot honestly be
-called a code comment — so the *role* was renamed rather than the new
-reader borrowing a name that did not fit. No pixel of a fenced comment
-moved.
-
-**The default did not move, and that is checkable.** `Theme::BURL`
-*carries* `burl00` (`DARKBLUE`, what a `@context` has always been)
-rather than deriving it — derived it would be `MAROON`. No new pigment
-entered burl's ten; `DARKBLUE` was already `base0E` and `base0F`, so
-this is a third coincidence in exactly #163's shape, three slots and
-one value, each free to move alone.
-
-**Two colours moved under the default, on purpose**: `[ ]`/`[x]`
-`DARKGRAY`→`DARKBLUE` and `+project` `DARKGREEN`→`BLUE`. Twelve
-goldens moved for that — `todotxt-view`,
-`format-switched-to-todotxt`, and the ten other frames that happen to
-have "Second root note" selected (the five `attachment-*`,
-`click-selects-second-root`, both `context-menu-*`, both
-`rename-double-click*`). Verified pixel-by-pixel that the diff is the
-box and the project token and nothing else. **No frame drawing prose,
-markdown or a fenced block moved.**
-
-**Six more goldens moved for geometry**, all `theme-editor-*`. The
-editor had to show the new slot, and a third swatch row was impossible:
-another row costs 22px and `THEME_PANEL_Y + THEME_PANEL_H` is already
-274 against 280. So the panel did not grow and the swatches did — 33px
-to 29px, nine per row where eight fit (9·29 + 8·2 = 277, inside 284).
-The grid is two *uneven* rows now, and that is the format's shape: the
-ramp's eight, then base16's eight accents with `burl00` as a ninth cell
-carrying on past where base16 stops. `App.theme_swatch_other_row`
-replaced `+8 % 16` for Up/Down, and one scenario was added
-(`theme-editor-qualifier`, 151 now).
-
-**`settings.json` stores seventeen hexes and still accepts sixteen.**
-Not leniency: sixteen is what burl itself wrote until this ticket, so
-rejecting it would discard every custom scheme on disk over a slot its
-owner never saw. `Theme.derive` fills the missing one. Fifteen is still
-nothing.
-
-**Legibility is not a second mechanism**, which the ticket asked for
-explicitly: `burl00` is in `SLOT_ROLES`, so it is in `#slot_contrast`
-and `#illegible_slots`, and a `@context` nobody can read fails the same
-assertion base16-gruvbox-light failed. `theme_spec.cr` asserts it.
-
-The derivation is `base09`, not a dim of `base08`. base09's own words
-include "**XML Attributes**", which is what a qualifier is, and base16
-already pairs it with the tag slot `link` takes. A dim of `base08` was
-tempting and wrong twice over: `link_dangling` (#172) is already
-exactly that, and a derived value is the right shape only for a role
-*defined as* a relationship to another one.
-
-### #167, #169 — shipped in v1.11.0, see that entry
-
 ## Filed by this work, and open
 
 - **#171** — dark themes. The blocker is not `base00`: it is sixteen
   files of chrome plus raygui's global style, and `BACKGROUND` being
   what `rules.cr` checks "no ink outside a declared region" against.
 - **#172** — `LINK_DANGLING` does not follow `link` under a theme,
-  despite its own comment saying it must.
-- **#173** — **done, and it is a format change.** See "the seventeenth
-  slot" below.
+  despite its own comment saying it must. **Closed in v1.13.0.**
+- **#173** — **closed in v1.13.0, and it is a format change.** See "the
+  seventeenth slot" in that entry, above.
+
+*(This list records what was open at v1.12.0. #172, #173 and #174 all
+closed in v1.13.0; #171 and #149 are still open.)*
 
 ## Still open, unchanged
 
