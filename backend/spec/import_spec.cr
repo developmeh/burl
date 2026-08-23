@@ -402,12 +402,37 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a backup, which is a copy of the bytes but not a published copy" do
+    # #195. This spec used to assert the opposite -- that a
+    # `#save_copy_to` file is "a copy of the bytes but not a published
+    # copy", and so refused. That was true, and it was the bug: the File
+    # menu's *Save a copy...* is the only copy an ordinary person makes,
+    # and it wrote the one kind of `.burl` reintegration would never
+    # take. Both verbs stamp a fork point now, so both drain.
+    it "drains a copy made by save_copy_to, which is what the File menu writes" do
       with_fork do |home, _, _|
-        with_scratch_path do |backup_path|
-          home.save_copy_to(backup_path)
+        with_scratch_path do |copy_path|
+          home.save_copy_to(copy_path)
+          with_copy(copy_path) do |copy, _, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "reworked on the copy")
+          end
+          result = home.import_from!(copy_path)
+          result.nothing_to_do.should be_false
+          note_titled(home, "Alpha").body.lines.first.should eq("reworked on the copy")
+        end
+      end
+    end
+
+    # The refusal the spec above used to carry, moved onto the source
+    # that genuinely has no fork point: bytes copied outside burl. A
+    # shared-root lookup is what would answer this one instead of
+    # refusing it; until that exists, refusing is right, because nothing
+    # here has retained the tree that would have been the base.
+    it "refuses bytes copied outside burl, which carry no fork point" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          File.copy(home.path, raw_path)
           expect_raises(Burl::Import::Refused, /not a published copy/) do
-            home.import_from!(backup_path)
+            home.import_from!(raw_path)
           end
         end
       end

@@ -1871,7 +1871,8 @@ module Burl
                        "without doing any of it. NOTHING IS WRITTEN and there is no tool here " \
                        "that performs the drain — a person does that with \"Import from a " \
                        "copy...\" in burl. The path must name a copy this database itself " \
-                       "published (File > Save a copy...); any other .burl is refused, because " \
+                       "wrote (File > Save as...); a .burl copied outside burl, or one from " \
+                       "another database, is refused, because " \
                        "without a shared fork point there is no honest common ancestor to merge " \
                        "from. Reports changed notes (kind: created, deleted, moved, renamed, " \
                        "retitled) and changed blocks (kind: added, removed, merged, conflict), " \

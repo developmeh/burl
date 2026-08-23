@@ -79,9 +79,9 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
     With a FILE, burl works against it directly, creating and seeding it
     with a small demo tree if it does not exist yet. With no FILE, burl
     opens an in-memory database that is never written anywhere on its
-    own: ☰ > Save a copy... writes a snapshot, but the session stays in
-    memory afterwards, so edits made after that snapshot are not in it.
-    Pass a path to work against a real file.
+    own: ☰ > Save as... gives it a file and carries on editing there, so
+    an in-memory session can become a real one at any point.
+    Pass a path to work against a real file from the start.
 
       -v, --version   print the version and exit
       -h, --help      print this and exit

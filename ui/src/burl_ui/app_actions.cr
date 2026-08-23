@@ -577,24 +577,20 @@ module Burl
             nil
           },
           # "Save as...": give this session a file and keep working in
-          # it. Distinct from `"save-copy"` directly below, which
-          # snapshots and leaves the session where it was --
-          # `BrowsePurpose::SaveAs` says why both exist.
+          # it. `"save-copy"` used to sit directly below, snapshotting
+          # and leaving the session where it was; #196 folded it in here,
+          # because the only thing separating them was which file you
+          # edited next, and the menu was a row over budget (#191).
           "save-as" => ->{
             @file_menu.close
             open_file_browser!(BrowsePurpose::SaveAs)
             nil
           },
-          "save-copy" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::SaveCopy)
-            nil
-          },
-          # The other end of "Save a copy..." (#149): that one publishes
-          # a copy to work on elsewhere, this one drains such a copy back
-          # in. They sit next to each other in the menu for that reason
-          # and not merely because both say "copy" -- a published copy is
-          # stamped with a lineage and a fork point (`publish_copy_to`),
+          # The other end of "Save as..." (#149): that one writes a copy
+          # to work on elsewhere, this one drains such a copy back in.
+          # They sit next to each other in the menu for that reason and
+          # not merely because both mention a file -- a copy burl wrote
+          # is stamped with a lineage and a fork point (`stamp_fork!`),
           # and this is the only thing that reads that stamp.
           "import-copy" => ->{
             @file_menu.close

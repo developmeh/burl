@@ -307,15 +307,34 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a backup, and a source newer than this binary's schema" do
-      with_fork do |home, copy_path, _|
-        with_scratch_path do |backup_path|
-          home.save_copy_to(backup_path)
-          expect_raises(Burl::Import::Refused, /not a published copy/) do
-            home.import_report(backup_path)
+    # The preview refuses exactly what the drain refuses, which is the
+    # property this whole file is about -- so when #195 made a
+    # `#save_copy_to` file drainable, the report had to start previewing
+    # it rather than refusing it. Both halves are asserted here for that
+    # reason: the source that now works, and the one that still cannot.
+    it "previews a copy made by save_copy_to, and refuses bytes copied outside burl" do
+      with_fork do |home, _, _|
+        with_scratch_path do |copy_path|
+          home.save_copy_to(copy_path)
+          with_copy(copy_path) do |copy, _, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "reworked on the copy")
           end
+          report = home.import_report(copy_path)
+          report.nothing_to_do.should be_false
+          report.empty?.should be_false
         end
 
+        with_scratch_path do |raw_path|
+          File.copy(home.path, raw_path)
+          expect_raises(Burl::Import::Refused, /not a published copy/) do
+            home.import_report(raw_path)
+          end
+        end
+      end
+    end
+
+    it "refuses a source newer than this binary's schema" do
+      with_fork do |home, copy_path, _|
         with_copy(copy_path) do |copy, _, _|
           copy.db.exec "PRAGMA user_version = 99"
         end

@@ -338,6 +338,54 @@ describe Burl::Database do
         end
       end
     end
+
+    # #195. The copy is a drain source, and these three rows are the
+    # whole of what makes it one: home records the fork point, home pins
+    # the tree that fork point names, and the copy carries the id back.
+    it "stamps a fork point, and pins the tree it names" do
+      with_test_db do |db|
+        with_scratch_path do |copy_path|
+          fork_root = db.merkle.root_hash
+          copy_id = db.save_copy_to(copy_path)
+
+          db.published_copies.map(&.copy_id).should contain(copy_id)
+          db.published_copies.find { |c| c.copy_id == copy_id }
+            .not_nil!.fork_root.should eq(fork_root)
+          db.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+
+          copy = Burl::Database.open(copy_path)
+          begin
+            copy.db.query_one?(
+              "SELECT copy_id FROM published_copies WHERE is_copy = 1", as: String)
+              .should eq(copy_id)
+          ensure
+            copy.close
+          end
+        end
+      end
+    end
+
+    # The pin is what stops the base being collected, so it has to
+    # survive the collector. Without this the fork point is a promise
+    # `#compact!` is free to break -- which is the state every real
+    # `.burl` measured for #195 was already in: one root, the live one.
+    it "keeps the fork point across a compaction" do
+      with_test_db do |db|
+        with_scratch_path do |copy_path|
+          copy_id = db.save_copy_to(copy_path)
+          fork_root = db.merkle.root_hash_named("fork:#{copy_id}").not_nil!
+
+          notes = Burl::Notes.new(db.db)
+          3.times { |i| notes.create(nil, "churn #{i}", body: "text #{i}") }
+          db.save
+          db.compact!(history_keep: 0, history_max_age_days: 0)
+
+          db.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+          db.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", fork_root, as: Int64)
+            .should_not be_nil
+        end
+      end
+    end
   end
 
   describe "#export_markdown" do

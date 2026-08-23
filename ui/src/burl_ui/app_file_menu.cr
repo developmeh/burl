@@ -55,7 +55,6 @@ module Burl
       enum BrowsePurpose
         OpenDatabase
         NewDatabase
-        SaveCopy
         ExportSql
         ExportMarkdown
 
@@ -74,12 +73,19 @@ module Burl
         # previous five purposes needed.
         AttachFile
 
-        # "Save as...": write the session here *and keep working in it*,
-        # which is the whole difference from `SaveCopy` beside it. An
-        # in-memory session (launched with no path) had no way to become
-        # a file-backed one before this existed, so Ctrl+S silently did
-        # nothing and "Save a copy..." snapshotted a session that then
-        # went on diverging from the snapshot.
+        # "Save as...": write the session here *and keep working in it*.
+        # An in-memory session (launched with no path) had no way to
+        # become a file-backed one before this existed, so Ctrl+S
+        # silently did nothing.
+        #
+        # **`SaveCopy` used to sit beside this** and the two differed
+        # only in which file you were editing afterwards -- a distinction
+        # worth a menu row in a menu that had not outgrown its window
+        # (#191), and worth deleting in one that has (#196). The verb is
+        # the desktop one now: after *Save as...*, you are editing the
+        # file you just named, and the path you came from is left as it
+        # was. `Database#save_copy_to` is still the library call a backup
+        # wants; it just no longer has a row of its own.
         SaveAs
 
         # #149: pick a published copy of *this* database and drain its
@@ -106,7 +112,7 @@ module Burl
           case self
           in OpenDatabase, ImportCopy then RaylibWidgets::FileBrowser::Listing::Databases
           in AttachFile               then RaylibWidgets::FileBrowser::Listing::AnyFile
-          in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown, ExportHtml
+          in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml
             RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
@@ -161,14 +167,21 @@ module Burl
       FILE_BROWSER_HINT_H     = 22
       FILE_BROWSER_BUTTON_H   = 28
       FILE_BROWSER_BUTTON_GAP =  8
-      # Title bar + the button row + the hint line, i.e. everything in the
-      # panel that is not the scrolling list. *Summed* rather than stated
-      # as a single number, which is what it used to be: the list's
-      # height is `h - CHROME_H`, so a constant that drifted from the
-      # parts above it would silently overlap the buttons or leave a band
-      # of nothing above them.
-      FILE_BROWSER_CHROME_H = FILE_BROWSER_TITLE_H + FILE_BROWSER_HINT_H +
-                              FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+      # How many lines a hint may take before it starts truncating again.
+      # Two, because the refusals worth reading are two lines and a hint
+      # that can grow without limit is a message that eats the list it is
+      # telling you to pick from (#197).
+      HINT_MAX_LINES = 2
+
+      # Title bar + the button row + the hint, i.e. everything in the
+      # panel that is not the scrolling list, used to be the constant
+      # `FILE_BROWSER_CHROME_H` here. It is `#file_browser_chrome_h` now,
+      # for the reason the old comment gave for summing the parts rather
+      # than stating a number: the list's height is `h - chrome`, so a
+      # chrome that drifted from what is drawn would silently overlap the
+      # buttons or leave a band of nothing above them. The hint's height
+      # became a per-frame question when a refusal was allowed to wrap,
+      # and a constant cannot answer one.
 
       # The panel's border and its ordinary hint text. `DARKGRAY` for
       # both, the same pair the settings panel outlines itself with --
@@ -268,11 +281,16 @@ module Burl
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
           RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
-          RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
           # Reintegration (#149), directly under the row that produces
-          # the thing it consumes. "Save a copy..." publishes a `.burl`
-          # stamped with this database's lineage and fork point; this
-          # drains one of those back in.
+          # the thing it consumes. "Save as..." writes a `.burl` stamped
+          # with this database's lineage and fork point; this drains one
+          # of those back in.
+          #
+          # It is *directly* under it now that there is one copy-out
+          # rather than two (#196), which matters more than tidiness:
+          # before #195 the row above wrote a file this row would always
+          # refuse, and the two sitting together made that read as a
+          # broken feature rather than a missing stamp.
           #
           # **`...` and not the `Import >` the ticket names.** `>` in
           # this menu means one specific thing -- the row replaces the
@@ -564,7 +582,6 @@ module Burl
         in BrowsePurpose::ImportCopy     then "Import from a copy"
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
         in BrowsePurpose::NewDatabase    then "New database"
-        in BrowsePurpose::SaveCopy       then "Save a copy"
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
@@ -581,7 +598,6 @@ module Burl
         in BrowsePurpose::ImportCopy     then "Import"
         in BrowsePurpose::OpenDatabase   then "Open"
         in BrowsePurpose::NewDatabase    then "Create"
-        in BrowsePurpose::SaveCopy       then "Save copy"
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
@@ -604,9 +620,9 @@ module Burl
         in BrowsePurpose::OpenDatabase   then nil
         in BrowsePurpose::AttachFile     then nil
         in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
-        in BrowsePurpose::SaveCopy       then {"#{base}-copy", RaylibWidgets::FileBrowser::EXTENSION}
-        # No `-copy` suffix, unlike `SaveCopy` directly above: this is
-        # the session getting its real name, and for the case that
+        # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
+        # (#196). This is the session getting its real name, and for the
+        # case that
         # motivates it (a never-saved session, whose `@db.path` is
         # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
         # exactly the right proposal, "untitled".
@@ -708,7 +724,7 @@ module Burl
             # `#reset_to!`, attaching leaves the app exactly where it was
             # -- so this is the one that has to put the mode back itself.
             @mode = Mode::Tree
-          in BrowsePurpose::NewDatabase, BrowsePurpose::SaveCopy,
+          in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
              BrowsePurpose::ExportHtml
@@ -747,7 +763,6 @@ module Burl
           in BrowsePurpose::ImportCopy     then return
           in BrowsePurpose::OpenDatabase   then return
           in BrowsePurpose::NewDatabase    then new_database!(path)
-          in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)
           in BrowsePurpose::SaveAs         then save_as!(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
@@ -793,7 +808,57 @@ module Burl
       private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, y, w, h = file_browser_bounds
         {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H,
-         w - 2 * FILE_BROWSER_PAD, {h - FILE_BROWSER_CHROME_H, 0}.max}
+         w - 2 * FILE_BROWSER_PAD, {h - file_browser_chrome_h, 0}.max}
+      end
+
+      # Everything in the panel that is not the scrolling list, for this
+      # frame. A method rather than `FILE_BROWSER_CHROME_H` because the
+      # hint is no longer one line tall (#197): a refusal wraps to as
+      # many as it needs, and the list gives up exactly that much room.
+      #
+      # The list shrinking is the point, not a side effect. The other two
+      # ways to fit a long refusal are to clip it -- which is the bug --
+      # or to grow the panel, which moves the buttons out from under the
+      # cursor that is on its way to them.
+      private def file_browser_chrome_h : Int32
+        FILE_BROWSER_TITLE_H + browse_hint_lines.size * FILE_BROWSER_HINT_H +
+          FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+      end
+
+      # The hint, wrapped to the panel's width.
+      #
+      # Ordinary hints are short and come back as one line, so nothing
+      # about the common case changes. A refusal is the case this exists
+      # for: `#activate_browser_selection` deliberately leaves the
+      # browser *open* on a refusal because the message says what to do
+      # instead, and a message clipped at "not a published copy.." says
+      # the opposite of what it knows.
+      #
+      # Capped at `HINT_MAX_LINES`, and the last line still truncates.
+      # An unbounded hint would be a message that can eat the list it is
+      # describing -- and the refusals worth reading are two lines.
+      private def browse_hint_lines : Array(String)
+        _, _, w, _ = file_browser_bounds
+        avail = w - 2 * FILE_BROWSER_PAD
+        wrapped = [] of String
+        current = ""
+        browse_hint.split(' ').each do |word|
+          candidate = current.empty? ? word : "#{current} #{word}"
+          if current.empty? || measure_text(candidate, MENU_FONT_SIZE) <= avail
+            current = candidate
+          else
+            wrapped << current
+            current = word
+          end
+        end
+        wrapped << current
+        return wrapped if wrapped.size <= HINT_MAX_LINES
+
+        kept = wrapped[0, HINT_MAX_LINES - 1]
+        kept << Footer.truncate(wrapped[(HINT_MAX_LINES - 1)..].join(' '), avail) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
+        kept
       end
 
       # How many rows fit. Recomputed per frame rather than fixed: the
@@ -1087,13 +1152,20 @@ module Burl
       # about to do in the chrome grey.
       private def draw_file_browser_hint : Nil
         x, y, w, h = file_browser_bounds
-        hint_y = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - FILE_BROWSER_HINT_H
-        text = Footer.truncate(browse_hint, w - 2 * FILE_BROWSER_PAD) do |s|
-          measure_text(s, MENU_FONT_SIZE)
+        lines = browse_hint_lines
+        colour = @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
+        # Anchored to the button row and stacked *upward*, so the last
+        # line sits where the only line used to and a two-line refusal
+        # grows into the room `#file_browser_chrome_h` just took off the
+        # list. Anchoring at the top instead would leave a one-line hint
+        # floating a line above the buttons.
+        top = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H -
+              lines.size * FILE_BROWSER_HINT_H
+        lines.each_with_index do |line, i|
+          draw_text(line, x + FILE_BROWSER_PAD,
+            top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,
+            MENU_FONT_SIZE, colour)
         end
-        draw_text(text, x + FILE_BROWSER_PAD,
-          hint_y + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-          @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL)
       end
     end
   end

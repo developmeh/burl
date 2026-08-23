@@ -8,19 +8,37 @@ and `backend/src/burl/import.cr`; what follows is the part you touch.
 
 ## Before you start: what makes a file importable
 
-Not any `.burl`. Reintegration works on a **published copy of this
-database** — a file burl itself produced with *File > Save a copy...*,
-which stamps both files with a shared lineage id and a fork point.
+Not any `.burl`. Reintegration works on **a copy burl itself wrote** —
+*File > Save as...*, or `Database#save_copy_to` and `#publish_copy_to`
+underneath it. All three stamp the same two things: a shared id in both
+files, and a **fork point** naming the tree they diverged from.
 
-That stamp is the whole precondition. Without it there is no agreed
-common ancestor, and a three-way merge with a guessed base is worse than
-no merge at all: it reads every change either side made since the guess
-as a change to be applied, in both directions. burl refuses rather than
-guessing, and says which reason:
+That stamp is a stamp rather than a guess because a three-way merge with
+a guessed base is worse than no merge at all: it reads every change
+either side made since the guess as a change to be applied, in both
+directions.
+
+The fork point is not bookkeeping. It is a *named* root, and a named
+root is the only kind `#compact!` will not collect — so the tree your
+copy forked from is still there when you come back next month. Nothing
+else retains it: on the two real databases measured for #195,
+`merkle_roots` held exactly one row, the live one.
+
+**A copy made outside burl — `cp`, a file manager, a sync folder — is
+refused**, because nothing stamped it and nothing named the tree it
+forked from. Recovering the base by intersecting the two stores is
+possible and is not built (#195); until it is, make the copy with *Save
+as...* and `cp` that.
+
+Until v1.14 *Save a copy...* wrote a file this page told you to import
+and burl always refused, because only `#publish_copy_to` stamped and
+nothing outside the specs called it. If you have such a file, it cannot
+be drained: nothing recorded where it forked.
 
 | refusal | what it means |
 |---|---|
-| not a copy of this lineage | the file carries no fork pin, or one from a different database |
+| not a published copy | nothing burl wrote produced this file, so there is no recorded fork point |
+| no common root | the file was stamped, but not by this database |
 | already consumed at this state | you drained this copy and nothing has changed on it since |
 | the source is a newer schema | the copy came from a later burl than this binary |
 
@@ -48,7 +66,7 @@ that #153's revert has something to undo.
 
 `play.cr -- fork` is the half that matters here. It publishes
 `playground-travel.burl` through the same `publish_copy_to` the menu's
-*Save a copy...* calls, so the fork pin is a real one and not a fixture
+*Save as...* calls, so the fork pin is a real one and not a fixture
 pretending — and then edits **both** files, arranging one case of every
 tier a drain has to handle:
 
@@ -99,8 +117,8 @@ deleted and this side kept writing in.
 
 ![The system menu, with Import from a copy](img/merge-02-file-menu.png)
 
-**Import from a copy...** sits directly under **Save a copy...**,
-because it is the other end of it. One publishes the file, the other
+**Import from a copy...** sits directly under **Save as...**, because
+it is the other end of it. One writes the file, the other
 drains it back.
 
 Note the spelling: `...` and not `>`. Every `...` in this menu opens the
