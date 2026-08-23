@@ -178,6 +178,32 @@ module Burl
       # made by accident is a copy nobody knows is a copy.
       def open_theme_editor! : Nil
         @mode = Mode::ThemeEditor
+        # **The press that opened this panel must not also drive what is
+        # now underneath it**, and this is not hypothetical -- it shipped
+        # for about an hour and was found by driving the real binary
+        # with xdotool.
+        #
+        # The door in is the settings panel's "Edit theme..." row, which
+        # sits at y=252. The colour picker occupies y=186..262 of the
+        # panel that replaces it. raygui's controls respond to a button
+        # that is *held*, not only to one that was newly pressed, so
+        # every frame between the mousedown that chose the menu row and
+        # the mouseup ~50ms later was another frame of `GuiColorPicker`
+        # reading a pointer inside its own square -- and the editor
+        # opened with `base00` already dragged to a near-black. Opening
+        # it changed the theme, which is the one thing
+        # `#open_theme_editor!` is documented not to do, two paragraphs
+        # up.
+        #
+        # `BURL_UI_SCRIPT` is structurally blind to it: scripted steps
+        # run before the first frame and raygui never sees a mouse at
+        # all, so `theme-editor-open` photographs a perfect panel.
+        #
+        # The fix is to remember that a button was already down when the
+        # panel opened and keep raygui locked until it comes back up
+        # (`#draw_theme_editor`). Not a frame counter: how long a real
+        # person holds a mouse button is not something to guess at.
+        @theme_press_swallowed = Raylib::MouseButton::Left.down?
         # Both dropdowns cleared on the way *out* of the settings panel,
         # exactly as `"escape"` does -- the flag is the control's whole
         # memory, and leaving one set would reopen the panel with a list
@@ -353,6 +379,31 @@ module Burl
         @actions["theme-slot-up"].call if Raylib::KeyboardKey::Up.pressed?
         @actions["theme-slot-down"].call if Raylib::KeyboardKey::Down.pressed?
 
+        # **The hex field's typing, and the second thing driving the
+        # real binary found that no scenario could.** raylib queues typed
+        # characters separately from key-press events and every mode
+        # that accepts text drains that queue itself -- `#update_find`,
+        # `#update_edit_body` and the rename field each have this exact
+        # loop. This one did not, so `App#type_char`'s `ThemeEditor` arm
+        # was reachable from `BURL_UI_SCRIPT` (which calls it directly)
+        # and from nothing else: every scripted `type:` step worked and
+        # the field was stone dead under a real keyboard.
+        #
+        # That is precisely the shape HANDOFF warns about -- a harness
+        # that dispatches into the model verifies a path no user takes
+        # -- and it is why the field is drawn by hand in the first place
+        # (`Raygui.text_box` reads the keyboard itself and would have
+        # had the opposite failure: alive under fingers, invisible to
+        # every golden).
+        #
+        # Ctrl-guarded like the other three: a chord is not text, and
+        # without it a Ctrl+V would type a `v` into the field.
+        unless @accel_down.call
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
+        end
+
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         if slot = theme_swatch_at(mx, my)
@@ -475,6 +526,21 @@ module Burl
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
 
+        # Everything raygui owns stays inert until the button that
+        # opened this panel is released -- see `#open_theme_editor!` for
+        # the bug that is, and for why it is a held-button check rather
+        # than a frame count. `Raygui.lock` is raygui's own answer here,
+        # the same one `#draw_settings_panel` uses for an open dropdown,
+        # and it is checked by every control's update block.
+        #
+        # Held in a local rather than re-read at the unlock, exactly as
+        # the settings panel does: the flag is cleared on the frame the
+        # button comes up, so re-reading it there would skip the unlock
+        # and leave raygui locked for the rest of the session.
+        swallow = @theme_press_swallowed
+        @theme_press_swallowed = false unless Raylib::MouseButton::Left.down?
+        Raygui.lock if swallow
+
         theme = Palette.current
         inner_x = px + THEME_PAD
         inner_w = pw - 2 * THEME_PAD
@@ -509,6 +575,8 @@ module Burl
         draw_theme_hex_field
         draw_theme_buttons
         draw_theme_picker(theme)
+
+        Raygui.unlock if swallow
       end
 
       # Sixteen swatches, each filled with its slot and outlined; the

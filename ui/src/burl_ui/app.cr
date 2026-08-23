@@ -603,6 +603,11 @@ module Burl
         # screen.
         @theme_slot = 0
         @theme_hex = ""
+        # Whether the mouse button that opened the editor is still
+        # down. One frame's worth of "this press was not for you" --
+        # `#open_theme_editor!` says what happens without it, and it is
+        # not a hypothetical.
+        @theme_press_swallowed = false
         # The File dropdown, the same widget the settings panel uses --
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this

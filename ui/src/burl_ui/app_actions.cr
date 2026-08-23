@@ -351,6 +351,14 @@ module Burl
           # swatch reachable only by mouse.
           "theme-slot-next" => ->{ select_theme_slot!((@theme_slot + 1) % 16) },
           "theme-slot-prev" => ->{ select_theme_slot!((@theme_slot + 15) % 16) },
+          # Up and down are the same arithmetic, and that is the grid
+          # rather than a copy-paste: it has exactly two rows, so "the
+          # other row" is the only place either key can go. Two names
+          # anyway, because the *keys* are two and a scenario naming
+          # `theme-slot-down` should not have to know that this
+          # particular grid makes them agree -- the day a scheme format
+          # with a third row exists, one of these changes and the other
+          # does not.
           "theme-slot-up"   => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
           "theme-slot-down" => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
           "theme-slot-reset" => ->{ reset_theme_slot! },
