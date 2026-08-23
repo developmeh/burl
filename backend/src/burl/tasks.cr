@@ -1,0 +1,245 @@
+require "db"
+require "./todotxt"
+require "./blocks"
+
+module Burl
+  # Every todo.txt task in the database, each one knowing where it came
+  # from (ticket #179).
+  #
+  # `Burl::Todotxt` can read the note in front of you. This reads the
+  # *file*: it scans the notes whose `format` is `'todotxt'`, parses each
+  # body, and returns one `Task` per task line — so "everything tagged
+  # `+Family`" and "what is due this week" have somewhere to be asked.
+  #
+  # Beside `Notes` rather than inside it, and a class rather than a
+  # module of functions, for the reason `Notes` itself is one: it holds a
+  # `DB::Database` and every method here is a query over it. It is not
+  # part of `Notes` because it owns nothing in the schema — there is no
+  # `tasks` table, and there deliberately never will be. A task is a
+  # *line of a note*, and the whole design here is about keeping that
+  # true rather than making a copy of it that can drift.
+  #
+  # ## A task is addressed by `{note_id, line}`, and `line` is a line of
+  # the body
+  #
+  # This is the part the callers waiting on this reader have to get
+  # right, and the part that is easy to get wrong.
+  #
+  # `Todotxt.parse` **drops blank lines**. That is right for a renderer —
+  # an empty row per blank line is noise — and it means an index into the
+  # array it returns is *not* an index into the body. A body of
+  #
+  #     Call Mom
+  #     <blank>
+  #     Pay rent
+  #
+  # gives `Todotxt.parse` two elements, and "Pay rent" is element 1 and
+  # line 2. Anything that writes through the first number edits the blank
+  # line, silently, and the task the user asked to complete stays open
+  # while an unrelated line grows an `x `.
+  #
+  # So `Task#line` is an index into `Blocks.split(body)` — `body` split on
+  # `\n`, every line, blanks included and counted. Two consequences worth
+  # stating outright, because both are load-bearing for #180 and #181:
+  #
+  #   * `body.split('\n')[task.line]` is the exact string this task was
+  #     parsed from, and `task.todo.to_line` is byte-identical to it
+  #     until something changes a field. Writing a task back means
+  #     replacing that one element and rejoining — see `Blocks.join` —
+  #     never rebuilding the body from parsed tasks, which would drop
+  #     every blank line in it.
+  #   * `notes.body == blocks.map(&.text).join("\n")` exactly (ADR-0016
+  #     part 3), so `Task#line` is *also* the ordinal position of the
+  #     block holding this task. A caller that would rather write one
+  #     block than a whole body has that address for free, without this
+  #     class knowing anything about the `blocks` table.
+  #
+  # ## What it costs
+  #
+  # A full scan: one query, then one `Todotxt.parse_line` per non-blank
+  # line of every todotxt note. Measured rather than assumed —
+  # `backend/db/tasks_scan_bench.cr` is the measurement, and at burl's
+  # stated target of a few hundred notes of a few dozen lines the whole
+  # scan is **about 3 ms** (500 notes x 40 lines = 20 000 tasks, ~12 ms;
+  # 100 notes x 20 lines, ~0.6 ms). Filtering costs nothing extra: it is
+  # the same scan with a predicate, because the tags are inside the text
+  # and only the parser knows where.
+  #
+  # There is a cheaper source and this deliberately does not use it.
+  # `notes.body` is a `group_concat` over `blocks` (ADR-0016), so reading
+  # `blocks` directly would skip the join and the concatenation and hand
+  # back a line at a time already split. The trade is that this reader
+  # would then be coupled to the block representation — it would break
+  # when blocks stop being lines, which is exactly the change ADR-0016's
+  # "paragraph" wording leaves open — in exchange for saving three
+  # milliseconds on a workload that happens when a person opens a view.
+  # It is not worth it *yet*, and the number above is what that sentence
+  # means. If it ever is, `Task#line` is already a block ordinal, so the
+  # swap is invisible to every caller.
+  class Tasks
+    # The one `notes.format` this reads. A member of `Note::FORMATS`,
+    # which `schema.sql`'s CHECK is the authority on — `tasks_spec.cr`
+    # asserts the membership rather than trusting this string, so a
+    # format renamed out from under it fails a spec instead of returning
+    # an empty list forever.
+    FORMAT = "todotxt"
+
+    # One task, and where it lives.
+    #
+    # `todo` is the parsed line, unchanged and unwrapped: everything
+    # about the task itself — `done`, `priority`, `projects`, `text`,
+    # `to_line` — is `Todotxt::TodoLine`'s to say, and re-exporting a
+    # subset of it here would be a second vocabulary for the same thing.
+    # What this record adds is only the address.
+    #
+    # `note_title` is carried rather than looked up because the caller
+    # this exists for is an aggregate list, which needs the title of
+    # every row it draws; `note_id` -> title would be one query per task.
+    # Nothing else about the note is here — `Notes#find` has the rest,
+    # including `stable_id`, and a `Task` that duplicated the row would
+    # be a copy that can go stale.
+    record Task,
+      note_id : Int64,
+      note_title : String,
+      line : Int32,
+      todo : Todotxt::TodoLine do
+      # This task's `due:` value as a `Time`, or nil when the file's
+      # value is not a day.
+      #
+      # Straight through to `Todotxt.parse_date`, which is the single
+      # place in the codebase with an opinion about whether a date token
+      # is a date — `due:tomorrow` and `due:2026-13-45` are both things
+      # real files contain, and both answer nil here. Anything sorting or
+      # bucketing tasks by date goes through this rather than reaching
+      # for `todo.due` and parsing it again.
+      def due_date : Time?
+        Todotxt.parse_date(todo.due)
+      end
+    end
+
+    def initialize(@db : DB::Database)
+    end
+
+    # Every task in the database, in `notes.id` order and then in line
+    # order within a note.
+    #
+    # That order is deliberate and it is *not* tree order: it is stable,
+    # costs nothing, and is the same on two runs. Tree order is a
+    # recursive walk this reader has no reason to pay for — a view that
+    # wants its rows grouped the way the tree shows them has `Notes` for
+    # the tree and can regroup by `note_id`.
+    #
+    # ## The filters
+    #
+    # `project` and `context` are the tag **without its sigil** — the
+    # same strings `TodoLine#projects` and `#contexts` hold, so
+    # `task.todo.projects.first` round-trips back through here. A leading
+    # `+` or `@` is not stripped, on purpose: `++weird` is a legal token
+    # naming the project `+weird`, so stripping would make two distinct
+    # tags unaddressable through the same argument.
+    #
+    # Matching is exact, including case. todo.txt has no case rule and
+    # tools disagree, and folding it here would be this reader deciding
+    # that `+home` and `+Home` are one project on behalf of every caller
+    # — a decision a filter UI can make for itself, and cannot unmake if
+    # it is baked in down here.
+    #
+    # `done` selects completed (`true`) or open (`false`) tasks; nil,
+    # the default, is both. `due_before` keeps tasks whose `due:` parses
+    # to a day strictly before that instant, and therefore drops every
+    # task with no due date and every task whose due date is not one —
+    # "due this week" is a question about tasks that have a due date.
+    def all(project : String? = nil, context : String? = nil,
+            done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      found = [] of Task
+      # Streamed rather than buffered into an array of bodies first,
+      # unlike `Notes#each_referrer` next door: that one buffers because
+      # its block writes through the same pool while the cursor is open,
+      # and nothing here writes anything.
+      @db.query(<<-SQL, FORMAT) do |rs|
+        SELECT id, title, body FROM notes WHERE format = :format ORDER BY id
+        SQL
+        rs.each do
+          id = rs.read(Int64)
+          title = rs.read(String)
+          body = rs.read(String)
+          found.concat(Tasks.of_body(id, title, body,
+            project: project, context: context, done: done, due_before: due_before))
+        end
+      end
+      found
+    end
+
+    # One note's tasks, on the same terms.
+    #
+    # Empty for a note that does not exist *and* for a note of any other
+    # format — a markdown body is not a task list, and parsing one as
+    # todo.txt would answer with a task per prose line. The format check
+    # is in the query so both cases cost one round trip.
+    #
+    # This is the method the "complete the task in front of me" paths
+    # want (#176 from the UI, #181 from an assistant) even though they
+    # already hold the body: it is the one place the line index is
+    # computed, and a caller that indexes into `Todotxt.parse`'s array
+    # instead has the off-by-a-blank-line bug this class exists to
+    # prevent.
+    def of(note_id : Int64, project : String? = nil, context : String? = nil,
+           done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      row = @db.query_one?(<<-SQL, note_id, FORMAT, as: {String, String})
+        SELECT title, body FROM notes WHERE id = :id AND format = :format
+        SQL
+      return [] of Task unless row
+      Tasks.of_body(note_id, row[0], row[1],
+        project: project, context: context, done: done, due_before: due_before)
+    end
+
+    # The parse itself, with no database in it — one body in, addressed
+    # tasks out.
+    #
+    # Public and a class method because the UI holds the body it is
+    # drawing already, and a view that re-read it through `#of` to get
+    # line numbers would be asking SQLite for a string it is looking at.
+    # It is also where the whole of this class's logic lives, which makes
+    # the interesting half testable without a `.burl` at all.
+    #
+    # Blank lines are skipped and **still counted**, which is the entire
+    # difference between this and `Todotxt.parse`. `Blocks.split`, not
+    # `String#lines`, for two reasons: it is the same split the block
+    # rows are made with, so an index here is a block ordinal; and
+    # `String#lines` chomps a `\r\n`, which would hand `parse_line` a
+    # line the file does not contain and cost `to_line` its
+    # byte-identical round trip on a CRLF file.
+    def self.of_body(note_id : Int64, note_title : String, body : String,
+                     project : String? = nil, context : String? = nil,
+                     done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      found = [] of Task
+      Blocks.split(body).each_with_index do |line, index|
+        next if line.blank?
+        todo = Todotxt.parse_line(line)
+        next unless matches?(todo, project, context, done, due_before)
+        found << Task.new(note_id: note_id, note_title: note_title, line: index, todo: todo)
+      end
+      found
+    end
+
+    # Filtering is here, after the parse, rather than in the SQL, and
+    # that is not laziness. A `+project` is a whitespace-anchored token
+    # *inside* the text (`a@b.com` is not a context, `C++` is not a
+    # project), so a `LIKE '%+Family%'` would match `+FamilyDinner` and
+    # an email address, and the only thing that knows better is the
+    # parser that already ran.
+    private def self.matches?(todo : Todotxt::TodoLine, project : String?,
+                              context : String?, done : Bool?, due_before : Time?) : Bool
+      return false if project && !todo.projects.includes?(project)
+      return false if context && !todo.contexts.includes?(context)
+      # `unless done.nil?`, not `if done` -- `done: false` is a filter
+      # for open tasks and not an absent argument.
+      return false if !done.nil? && todo.done != done
+      if before = due_before
+        due = Todotxt.parse_date(todo.due)
+        return false unless due && due < before
+      end
+      true
+    end
+  end
+end

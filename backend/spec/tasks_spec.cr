@@ -1,0 +1,246 @@
+require "./spec_helper"
+
+# A body with the shape that breaks a naive line index: a blank line
+# between two tasks, a run of them, and a trailing newline. Every task in
+# it names the line it is on, so a spec asserting the address does not
+# have to count.
+BLANK_LINE_BODY = <<-BODY
+  Task on line 0
+
+
+  Task on line 3
+
+  x 2026-08-20 Task on line 5
+
+  BODY
+
+describe Burl::Tasks do
+  it "names a format the schema knows by that name" do
+    # `FORMAT` is a string in Crystal and a CHECK constraint in SQL, and
+    # the failure mode when the two disagree is an empty list rather
+    # than an error -- so assert the membership instead of trusting it.
+    Burl::Note::FORMATS.should contain(Burl::Tasks::FORMAT)
+  end
+
+  describe "addressing" do
+    it "indexes into the body's own lines, not into Todotxt.parse's array" do
+      # The whole point of this class in one assertion. `Todotxt.parse`
+      # drops blanks, so the third task is element 2 there and line 5
+      # here -- a writer using the first number edits a blank line and
+      # leaves the task open.
+      lines = BLANK_LINE_BODY.split('\n')
+      tasks = Burl::Tasks.of_body(7_i64, "Chores", BLANK_LINE_BODY)
+
+      Burl::Todotxt.parse(BLANK_LINE_BODY).size.should eq(3)
+      tasks.map(&.line).should eq([0, 3, 5])
+      tasks.map(&.note_id).should eq([7_i64, 7_i64, 7_i64])
+      tasks.map(&.note_title).should eq(["Chores", "Chores", "Chores"])
+
+      tasks.each do |task|
+        lines[task.line].should eq(task.todo.to_line)
+      end
+    end
+
+    it "addresses a line a writer can replace without touching the rest" do
+      # The write #180 and #181 will perform, done here to prove the
+      # address is sufficient for it: replace one element, rejoin,
+      # nothing else moves.
+      task = Burl::Tasks.of_body(1_i64, "Chores", BLANK_LINE_BODY).first
+      lines = Burl::Blocks.split(BLANK_LINE_BODY)
+      lines[task.line] = "x 2026-08-23 #{task.todo.to_line}"
+      rewritten = Burl::Blocks.join(lines)
+
+      rewritten.should eq(BLANK_LINE_BODY.sub("Task on line 0", "x 2026-08-23 Task on line 0"))
+      # And the tasks that were not touched keep the lines they had.
+      after = Burl::Tasks.of_body(1_i64, "Chores", rewritten)
+      after.map(&.line).should eq([0, 3, 5])
+      after.first.todo.done.should be_true
+    end
+
+    it "is a block ordinal too, because a body is its blocks joined" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Chores", BLANK_LINE_BODY, format: "todotxt")
+        blocks = notes.blocks.of(note.id)
+
+        Burl::Tasks.new(db.db).of(note.id).each do |task|
+          blocks[task.line].text.should eq(task.todo.to_line)
+        end
+      end
+    end
+
+    it "keeps a CRLF line byte-identical, which String#lines would not" do
+      # `Blocks.split` splits on '\n' and leaves the '\r' where it was;
+      # `parse_line` captures it as trailing whitespace and `to_line`
+      # puts it back. `String#lines` chomps it, and the round trip that
+      # `Todotxt` promises would quietly stop holding on a file written
+      # on Windows.
+      body = "Call Mom\r\nPay rent\r\n"
+      tasks = Burl::Tasks.of_body(1_i64, "n", body)
+      tasks.map(&.line).should eq([0, 1])
+      tasks.map(&.todo.to_line).should eq(["Call Mom\r", "Pay rent\r"])
+      Burl::Blocks.join(tasks.map(&.todo.to_line) << "").should eq(body)
+    end
+  end
+
+  describe "#all" do
+    it "reads every todotxt note and no note of any other format" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        chores = notes.create(nil, "Chores", "Call Mom +Family\nPay rent +Home", format: "todotxt")
+        notes.create(nil, "Prose", "Call Mom +Family", format: "markdown")
+        work = notes.create(nil, "Work", "Ship it +burl", format: "todotxt")
+
+        tasks = Burl::Tasks.new(db.db).all
+        tasks.map(&.note_id).should eq([chores.id, chores.id, work.id])
+        tasks.map(&.line).should eq([0, 1, 0])
+        tasks.map(&.todo.text).should eq(["Call Mom +Family", "Pay rent +Home", "Ship it +burl"])
+      end
+    end
+
+    it "returns nothing at all for a file with no todotxt note in it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Prose", "Call Mom +Family")
+        Burl::Tasks.new(db.db).all.should be_empty
+      end
+    end
+
+    it "filters by +project and @context, on the bare tag" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", <<-BODY, format: "todotxt")
+          Call Mom +Family @phone
+          Pay rent +Home @errands
+          Book flights +Family @computer
+          BODY
+        tasks = Burl::Tasks.new(db.db)
+
+        tasks.all(project: "Family").map(&.line).should eq([0, 2])
+        tasks.all(context: "phone").map(&.line).should eq([0])
+        tasks.all(project: "Family", context: "computer").map(&.line).should eq([2])
+        # The sigil is part of the argument's *value*, not its syntax:
+        # `+Family` names a project called "+Family", which nothing here
+        # has.
+        tasks.all(project: "+Family").should be_empty
+        # A tag round-trips back through the filter it came out of.
+        found = tasks.all.first
+        tasks.all(project: found.todo.projects.first).map(&.line).should eq([0, 2])
+      end
+    end
+
+    it "does not match a tag the parser never saw" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", <<-BODY, format: "todotxt")
+          Email SoAndSo at soandso@example.com
+          Learn how to add 2+2
+          Ask about +Family dinner
+          BODY
+        tasks = Burl::Tasks.new(db.db)
+
+        # A `LIKE '%@example%'` scan would find line 0 and a
+        # `LIKE '%+2%'` line 1. The parser's word-start anchoring is what
+        # keeps both out, which is why filtering happens after it.
+        tasks.all(context: "example.com").should be_empty
+        tasks.all(project: "2").should be_empty
+        tasks.all(project: "Family").map(&.line).should eq([2])
+      end
+    end
+
+    it "filters open from completed, and nil means both" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", <<-BODY, format: "todotxt")
+          x 2026-08-20 2026-08-01 Pay rent
+          Call Mom
+          BODY
+        tasks = Burl::Tasks.new(db.db)
+
+        tasks.all(done: true).map(&.line).should eq([0])
+        tasks.all(done: false).map(&.line).should eq([1])
+        tasks.all.map(&.line).should eq([0, 1])
+      end
+    end
+
+    it "asks Todotxt.parse_date what a due date is, and drops what is not one" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", <<-BODY, format: "todotxt")
+          Pay rent due:2026-08-24
+          Book flights due:tomorrow
+          Renew passport due:2026-13-45
+          Call Mom
+          Ship it due:2026-09-30
+          BODY
+        tasks = Burl::Tasks.new(db.db)
+
+        week = Time.utc(2026, 8, 30)
+        tasks.all(due_before: week).map(&.line).should eq([0])
+        # Not a partition: a task with no due date, a `due:tomorrow` and
+        # a month-13 date are all absent from both halves, because none
+        # of them has a day to compare.
+        tasks.all(due_before: Time.utc(2100, 1, 1)).map(&.line).should eq([0, 4])
+
+        all = tasks.all
+        all.map(&.due_date).should eq([
+          Time.utc(2026, 8, 24), nil, nil, nil, Time.utc(2026, 9, 30),
+        ])
+      end
+    end
+
+    it "orders by note id and then by line" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        first = notes.create(nil, "A", "a1\na2", format: "todotxt")
+        second = notes.create(nil, "B", "b1\nb2", format: "todotxt")
+        # Moved after B in the tree; the reader's order is by id, which
+        # does not follow the tree and is not meant to.
+        notes.move(first.id, nil, notes.next_sort_key(nil))
+
+        Burl::Tasks.new(db.db).all.map { |t| {t.note_id, t.line} }.should eq([
+          {first.id, 0}, {first.id, 1}, {second.id, 0}, {second.id, 1},
+        ])
+      end
+    end
+
+    it "sees a body written a line at a time, because the body is materialised" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Chores", "Call Mom", format: "todotxt")
+        notes.set_body_lines(note.id, Array({String?, String}){
+          {nil, "x 2026-08-23 Call Mom"}, {nil, "Pay rent"},
+        })
+
+        tasks = Burl::Tasks.new(db.db).all
+        tasks.map(&.line).should eq([0, 1])
+        tasks.first.todo.done.should be_true
+      end
+    end
+  end
+
+  describe "#of" do
+    it "reads one note's tasks with the same addresses #all gives them" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Other", "Ship it", format: "todotxt")
+        note = notes.create(nil, "Chores", BLANK_LINE_BODY, format: "todotxt")
+        tasks = Burl::Tasks.new(db.db)
+
+        tasks.of(note.id).should eq(tasks.all.select { |t| t.note_id == note.id })
+        tasks.of(note.id, done: true).map(&.line).should eq([5])
+      end
+    end
+
+    it "is empty for a note of another format, and for one that is gone" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        prose = notes.create(nil, "Prose", "Call Mom +Family")
+        tasks = Burl::Tasks.new(db.db)
+
+        tasks.of(prose.id).should be_empty
+        tasks.of(9999_i64).should be_empty
+      end
+    end
+  end
+end
