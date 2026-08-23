@@ -66,6 +66,11 @@ It was `ui/…/todotxt.cr` and is now `backend/…/todotxt.cr`, because the
 readers that need it — a cross-note task reader and `burl-mcp`'s task
 tools — live in `backend/` and cannot require their way up into `ui/`,
 while `ui/` was already depending on `burl-backend` and so paid nothing.
+The first of those two arrived with #179 and is `backend/…/tasks.cr`,
+which is **not** a row in the table above and never will be: it holds a
+`DB::Database` and its whole job is a query. The pure half of it —
+`Tasks.of_body`, one body in, addressed tasks out — is a class method
+precisely so the impure half is the only part that needs one.
 That is not the rich-text answer two sections down and should not be
 confused with it: `RichText`/`RichSpans` want a *shared* zero-dep shard
 because they are a duplication to delete, and there is only ever one
