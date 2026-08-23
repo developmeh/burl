@@ -105,10 +105,18 @@ module Burl
       # Python file's every comment a heading.
       def self.for_lines(lines : Array(String),
                          code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil) : Array(Array(Token))
-        if code_language
-          return lines.map do |line|
-            with_link_tokens(line, code_tokens(line, code_language))
-          end
+        # Built into an explicitly typed array rather than with `map`,
+        # and not for style: this is an early return out of a method the
+        # compiler is still inferring, and `map`'s block there comes back
+        # as "can't infer block return type" -- an error that names
+        # neither the method nor the type actually involved. Stating
+        # `Array(Array(Token))` once removes the question. The markdown
+        # walk below keeps its `map`, where there is no early return to
+        # confuse it.
+        if language = code_language
+          coded = Array(Array(Token)).new(lines.size)
+          lines.each { |line| coded << with_link_tokens(line, code_tokens(line, language)) }
+          return coded
         end
         in_code_block = false
         # #157's other half: `---` under a paragraph is a setext h2
