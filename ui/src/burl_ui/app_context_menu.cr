@@ -70,20 +70,28 @@ module Burl
         {label: "Delete", action: "delete"},
       ]
 
-      # `notes.format`'s four values (ticket #2), in the order they are
-      # offered. schema.sql's `CHECK (format IN (...))` is the authority
-      # on the *set* -- `Notes#set_format` deliberately does no
-      # validation of its own for exactly that reason -- and this list is
-      # only an order to show them in, which is a UI decision.
+      # `notes.format`'s five values (ticket #2, and `code` with #160),
+      # in the order they are offered. schema.sql's
+      # `CHECK (format IN (...))` is the authority on the *set* --
+      # `Notes#set_format` deliberately does no validation of its own for
+      # exactly that reason -- and this list is only an order to show
+      # them in, which is a UI decision.
       #
-      # Four flat entries rather than a nested submenu: a submenu would
-      # hide the one thing this feature exists to show (which format a
-      # note is in) behind a hover, and `PopupMenu` has no notion of one
-      # anyway. A cycling "Format: markdown >" entry was the other
-      # candidate and loses the same way -- it shows the current value
-      # but never the choices, so switching to `todotxt` from `plain`
-      # means clicking a menu entry twice and reading it in between.
-      CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext"]
+      # Flat entries rather than a nested submenu: a submenu would hide
+      # the one thing this feature exists to show (which format a note is
+      # in) behind a hover, and `PopupMenu` has no notion of one anyway.
+      # A cycling "Format: markdown >" entry was the other candidate and
+      # loses the same way -- it shows the current value but never the
+      # choices, so switching to `todotxt` from `plain` means clicking a
+      # menu entry twice and reading it in between.
+      #
+      # `code` last, and not merely because it is newest: the four before
+      # it are ways of reading prose and it is the one that says this
+      # note is not prose at all. It is also the only entry with a second
+      # control behind it -- picking it makes an EXTENSION section appear
+      # in the CONTEXT column (`app_code.cr`) -- and putting it at the
+      # end keeps the four that are complete in themselves together.
+      CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext", "code"]
 
       # The header those four sit under. A `PopupMenu::Entry.heading`,
       # which is a row the menu draws and lays out but never hit-tests

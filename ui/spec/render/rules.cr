@@ -157,6 +157,11 @@ class Manifest
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
   getter format : String
+  # The selected note's `notes.extension` (ticket #160). Empty for a
+  # manifest that predates the field, for every note that has never been
+  # given one, and for any frame with no note selected -- which is what
+  # all three of those frames meant.
+  getter extension : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -227,6 +232,7 @@ class Manifest
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
+    @extension = j["extension"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -794,6 +800,23 @@ class Rules
         want_format = parts[1] == "none" ? "" : parts[1]
         check "expected format #{want_format.inspect}, got #{@manifest.format.inspect}" do
           @manifest.format == want_format
+        end
+      when "extension"
+        # The selected note's `notes.extension` (ticket #160). One
+        # token, and `extension none` spells "this note has none" -- the
+        # same convention `format none`, `body_text` and `row N marker`
+        # use for their empty value.
+        #
+        # This is the assertion a golden cannot make on its own, and for
+        # a sharper reason than `format`'s: an extension changes which
+        # keyword table coloured the buffer and nothing else, so two
+        # frames that differ only in `.py` versus `.cr` are the same
+        # glyphs in the same places with a handful of them a different
+        # colour. A rule that names the value says which language was
+        # asked for; the pixels only say that something was.
+        want_extension = parts[1] == "none" ? "" : parts[1]
+        check "expected extension #{want_extension.inspect}, got #{@manifest.extension.inspect}" do
+          @manifest.extension == want_extension
         end
       when "rich_spans"
         # The rich-text spans the app is holding, as JSON, exactly as

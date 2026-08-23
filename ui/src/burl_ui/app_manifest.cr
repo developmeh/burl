@@ -329,8 +329,8 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
-            # Which of `notes.format`'s four values the body pane is
-            # drawing under (ticket #2). `@body_format`, which is what
+            # Which of `notes.format`'s five values the body pane is
+            # drawing under (ticket #2, and `code` with #160). `@body_format`, which is what
             # `#draw_body_pane` actually branches on -- not the selected
             # row's column, which is the same thing for all but the
             # length of a flush and is therefore the wrong one to
@@ -345,6 +345,19 @@ module Burl
             # Empty string when no note is selected, rather than omitted,
             # so a rule naming it in the empty state fails on the value.
             j.field "format", @body_format || ""
+            # The selected note's `notes.extension` (ticket #160), for
+            # the reason `format` above has a field: a code note's
+            # extension changes which keyword table coloured the buffer
+            # and not one character of it, so the *only* thing a golden
+            # can see is that the same source is now blue in different
+            # places -- and a rule that can say "and the model agrees it
+            # is Crystal now" is what separates that from a renderer
+            # that changed its mind.
+            #
+            # Empty string for a note with no extension, rather than
+            # omitted, so a rule naming it fails on the value the way
+            # `format none` does rather than on a missing key.
+            j.field "extension", @body_extension || ""
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

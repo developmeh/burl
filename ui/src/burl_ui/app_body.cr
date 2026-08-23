@@ -345,7 +345,14 @@ module Burl
       # keyless -- `SyntaxHighlighter` and `Burl::WikiLinks` are pure
       # functions of the line text, with no font, colour or pane width
       # anywhere in them.
-      @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), Nil).new
+      # Keyed on the format and the extension since ticket #160, where
+      # it was keyed on nothing: a code note's tokens depend on which
+      # profile `#code_language` resolved, so switching a note from
+      # `.py` to `.cr` -- or out of `code` entirely -- changes every
+      # line's colouring without changing one character of the buffer.
+      # With a `Nil` key the memo would hand back the old note's
+      # colouring forever, on text it still considered unchanged.
+      @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), {String?, String?}).new
 
       # The misspelled spans of every logical line (ADR-0022, #114), one
       # entry per line so `misspellings[wl.logical_row]` sits beside
@@ -1096,7 +1103,7 @@ module Burl
           # `#handle_click` -> `#handle_context_click` ->
           # `#handle_reflow_click` -> `@actions[name]`, the identical
           # path a scripted step takes.
-          if in_reflow_controls?(mx, my)
+          if in_reflow_controls?(mx, my) || in_extension_controls?(mx, my)
             handle_click(mx, my)
             return
           end
@@ -2071,7 +2078,9 @@ module Burl
       # carrying a bound link. There is exactly one caller, so the memo
       # is never asked about two different buffers in turn.
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
-        @body_tokens_memo.get(editor, nil) { |lines| BodyTokens.for_lines(lines) }
+        @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
+          BodyTokens.for_lines(lines, code_language)
+        end
       end
 
       # The misspelled spans of each logical line of `editor`, or an

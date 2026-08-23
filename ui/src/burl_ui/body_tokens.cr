@@ -80,7 +80,36 @@ module Burl
       # parse tree. Both hand what they found to the same `#language`,
       # so there is one table and one normalisation — the shape #156's
       # two URL scanners established, for the same reason.
-      def self.for_lines(lines : Array(String)) : Array(Array(Token))
+      # **`code_language` is ticket #160's other half: a note that *is*
+      # a source file.**
+      #
+      # A code note is a note whose entire body is one fenced block --
+      # that framing is the whole design, because it means there is no
+      # new rendering path here. The lines are tokenised by exactly the
+      # `#code_tokens` the inside of a fence already goes through; what
+      # changes is only where the language came from, since a code note
+      # has no fence line to read a tag off. `App#code_language`
+      # resolves `notes.extension` through the same
+      # `SyntaxHighlighter.language` a fence tag goes through, so `.cr`
+      # and ```` ```crystal ```` reach one profile by construction.
+      #
+      # `nil` -- every format that is not `"code"` -- is the markdown
+      # walk below, unchanged.
+      #
+      # Note what a code note deliberately does *not* get: the fence
+      # scan. Its body is code from the first byte, so a line reading
+      # ```` ``` ```` in the middle of it is three backticks of source
+      # and not a delimiter, and `#` at the start of a line is a comment
+      # in three of the five profiles rather than a heading. Running the
+      # markdown lexer first and the code lexer inside it would make a
+      # Python file's every comment a heading.
+      def self.for_lines(lines : Array(String),
+                         code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil) : Array(Array(Token))
+        if code_language
+          return lines.map do |line|
+            with_link_tokens(line, code_tokens(line, code_language))
+          end
+        end
         in_code_block = false
         # #157's other half: `---` under a paragraph is a setext h2
         # underline and everywhere else it is a thematic break, so the

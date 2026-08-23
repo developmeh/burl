@@ -587,6 +587,14 @@ module Burl
         # come and go with the mode without moving a single row above it;
         # its own file for the reason the two above are in theirs.
         draw_reflow_section(x) if reflow_section_visible?
+        # #160's EXTENSION control (`app_code.cr`), in the same slot and
+        # never at the same time -- one wants a markdown note, the other
+        # a code note. Unlike REFLOW it is *not* gated on the mode:
+        # setting a file's extension is not an editing act, so this
+        # section behaves like the three above it and appears whenever
+        # the selected note is code. Its own file, for the reason the
+        # others are in theirs.
+        draw_extension_section(x) if extension_section_visible?
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:
