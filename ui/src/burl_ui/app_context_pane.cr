@@ -1,6 +1,6 @@
 require "raylib-cr"
+require "raylib-widgets/context_memo"
 require "./app"
-require "./context_memo"
 require "./footer"
 
 module Burl
@@ -183,10 +183,10 @@ module Burl
       struct ContextLinksKey
         getter note_id : Int64?
         getter data_version : Int64
-        getter tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note))
+        getter tree_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))
 
         def initialize(@note_id : Int64?, @data_version : Int64,
-                       @tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note)))
+                       @tree_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note)))
         end
 
         def ==(other : ContextLinksKey) : Bool
@@ -211,10 +211,11 @@ module Burl
       # one place that is not true (`App#reset_to!` clears `@links_out`
       # in place).
       struct LinksOutRowsKey
-        getter links_out : Fingerprint(Note)
-        getter dangling : Fingerprint(DanglingLink)
+        getter links_out : RaylibWidgets::Fingerprint(Note)
+        getter dangling : RaylibWidgets::Fingerprint(DanglingLink)
 
-        def initialize(@links_out : Fingerprint(Note), @dangling : Fingerprint(DanglingLink))
+        def initialize(@links_out : RaylibWidgets::Fingerprint(Note),
+                       @dangling : RaylibWidgets::Fingerprint(DanglingLink))
         end
 
         def ==(other : LinksOutRowsKey) : Bool
@@ -235,9 +236,9 @@ module Burl
       # `@db_data_version`, so every key taken against the new database
       # differs from every key taken against the old one. A memo holding
       # the previous file's answer cannot serve it.
-      @backlinks_memo = ContextMemo(Array(Note), ContextLinksKey).new
-      @links_out_memo = ContextMemo(Array(Note), ContextLinksKey).new
-      @links_out_rows_memo = ContextMemo(Array(String), LinksOutRowsKey).new
+      @backlinks_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_rows_memo = RaylibWidgets::ContextMemo(Array(String), LinksOutRowsKey).new
 
       CONTEXT_PANE_W = 170
 
@@ -354,7 +355,7 @@ module Burl
       # cost a per-frame allocation and make every key trivially unequal.
       private def context_links_key : ContextLinksKey
         ContextLinksKey.new(@body_note_id, @db_data_version,
-          Fingerprint.of(@tree.visible_rows))
+          RaylibWidgets::Fingerprint.of(@tree.visible_rows))
       end
 
       # The backlinks of whatever note is selected, as of this frame.
@@ -638,7 +639,8 @@ module Burl
       # discipline and because the filter is O(dangling x resolved) --
       # the half that grows fastest as a note gains links.
       def links_out_rows : Array(String)
-        key = LinksOutRowsKey.new(Fingerprint.of(@links_out), Fingerprint.of(@dangling_links))
+        key = LinksOutRowsKey.new(RaylibWidgets::Fingerprint.of(@links_out),
+          RaylibWidgets::Fingerprint.of(@dangling_links))
         @links_out_rows_memo.get(key) do
           dangling = @dangling_links.reject do |(id, target)|
             id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
