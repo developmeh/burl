@@ -87,6 +87,31 @@ describe Burl::Merkle::Diff do
     end
   end
 
+  it "reports two peers' disagreement about a note's language as one Modified" do
+    # `extension` joined the hash with `burl-note-v3` (ticket #169), and
+    # this is the half of that which is not in the serialisation. A field
+    # inside the hash and outside `#differing_fields` produces the one
+    # shape a diff must never take: the trees disagree, the walk descends
+    # correctly, and `#record` then drops the change because its field
+    # list came back empty. The note would be reported as *unchanged*
+    # while the two peers held different languages for it -- silently,
+    # and only on the side that already knew.
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      base.set_format(4_i64, "code")
+      other.set_format(4_i64, "code")
+      base.set_extension(4_i64, "cr")
+      other.set_extension(4_i64, "sql")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.size.should eq(1)
+      changes.first.kind.should eq(Burl::Merkle::Diff::Kind::Modified)
+      changes.first.stable_id.should eq("4" * 32)
+      changes.first.fields.should eq(["extension"])
+    end
+  end
+
   it "reports a new note and its descendants as Added" do
     with_two_dbs do |base, other|
       seed(base)
