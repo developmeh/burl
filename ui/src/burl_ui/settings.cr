@@ -74,6 +74,28 @@ module Burl
       # length and the same order; a spec asserts exactly that.
       WRAP_AT_LABELS = "window;60 columns;80 columns;100 columns"
 
+      # Which base16 scheme the text palette draws in (ticket #164) --
+      # a `Theme#id` from `Theme::ALL`, and `"burl"` is burl's own ten
+      # colours, which is what it has always looked like and stays the
+      # default.
+      #
+      # **Deliberately the same four-part shape as `wrap_at` above**: a
+      # `String` property, an options array, a `;`-separated label
+      # string for `Raygui.dropdown_box`, and a `#theme_index`. It is
+      # the second dropdown in the settings panel and copying the first
+      # one whole is worth more than any improvement on it.
+      #
+      # The three names are written out here rather than derived from
+      # `Theme::ALL`, and that is not laziness: `theme.cr` requires
+      # `raylib-cr`, this file requires only `json`, and a preferences
+      # class that cannot be constructed without a graphics library is
+      # a worse trade than a list in two places. `theme_spec.cr` asserts
+      # the two agree in length, order and text -- the same guard the
+      # wrap pair already has, for the same reason.
+      DEFAULT_THEME = "burl"
+      THEME_OPTIONS = ["burl", "solarized-light", "one-light"]
+      THEME_LABELS  = "burl;Solarized Light;One Light"
+
       # Where `Reflow.fill` hard-wraps the *source* (ticket #158), and
       # emphatically **not** `wrap_at`.
       #
@@ -218,6 +240,7 @@ module Burl
       property autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
+      property theme : String = DEFAULT_THEME
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property spellcheck : Bool = DEFAULT_SPELLCHECK
@@ -235,6 +258,7 @@ module Burl
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,
                      @wrap_at : String = DEFAULT_WRAP_AT,
+                     @theme : String = DEFAULT_THEME,
                      @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
@@ -326,6 +350,19 @@ module Burl
       # "window", matching what `#wrap_columns` does with it.
       def wrap_at_index : Int32
         WRAP_AT_OPTIONS.index(@wrap_at) || 0
+      end
+
+      # Which entry of `THEME_OPTIONS` the current value is. An unknown
+      # id shows as `"burl"` -- the same tolerance `#wrap_at_index` and
+      # `#wrap_columns` extend to an unusable `wrap_at`, and for the
+      # same reason: this value comes off a JSON file a person can edit,
+      # and a scheme somebody removed (or that a newer burl added)
+      # should cost the setting, not the app. `Theme.find?` answers nil
+      # for that same id, so `App` falls back to `Theme.default` and the
+      # dropdown agrees with what is on screen rather than pointing at a
+      # scheme that is not being drawn.
+      def theme_index : Int32
+        THEME_OPTIONS.index(@theme) || 0
       end
 
       # Remembers `path` as the most recently opened database (ticket
@@ -495,6 +532,12 @@ module Burl
       # way back round would need two verbs to do one thing.
       def set_wrap_at_index!(index : Int32) : Nil
         @wrap_at = WRAP_AT_OPTIONS[index % WRAP_AT_OPTIONS.size]
+      end
+
+      # Cycles for the same reason `#set_wrap_at_index!` does, and it is
+      # what `"theme-next"` steps through.
+      def set_theme_index!(index : Int32) : Nil
+        @theme = THEME_OPTIONS[index % THEME_OPTIONS.size]
       end
 
       # Clamps rather than cycles, which is the opposite of the call

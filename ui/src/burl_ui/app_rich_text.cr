@@ -356,11 +356,11 @@ module Burl
       # --- rendering --------------------------------------------------
 
       # **This view has no palette of its own**, and that is the whole
-      # statement. Bold and italic here are `Palette::STRONG` and
-      # `Palette::EMPHASIS` -- markdown's `**strong**` and `*emphasis*`
+      # statement. Bold and italic here are `Palette.strong` and
+      # `Palette.emphasis` -- markdown's `**strong**` and `*emphasis*`
       # colours, one name shared and not two names that happen to
       # agree -- so a user who has seen one of burl's rendered formats
-      # has already learnt this one. Plain runs are `Palette::TEXT` for
+      # has already learnt this one. Plain runs are `Palette.text` for
       # the same reason.
       #
       # Until #163 these were `RT_TEXT`/`RT_BOLD`/`RT_ITALIC`, three
@@ -382,7 +382,7 @@ module Burl
       #
       # Italic has no face to follow at all -- there is no oblique atlas
       # and raylib does no synthetic slanting -- which is its own filed
-      # ticket, and the reason `Palette::EMPHASIS` is a colour in every
+      # ticket, and the reason `Palette.emphasis` is a colour in every
       # view rather than a slant in any of them.
 
       # What one run is drawn in. An explicit colour always wins -- the
@@ -401,15 +401,15 @@ module Burl
       # which is the one combination two channels can express and one
       # cannot.)
       def rich_color(span : RichText::Span?) : Raylib::Color
-        return Palette::TEXT unless span
+        return Palette.text unless span
         if c = span.color
           Raylib::Color.new(r: c[0], g: c[1], b: c[2], a: 255_u8)
         elsif span.italic
-          Palette::EMPHASIS
+          Palette.emphasis
         elsif span.bold
-          Palette::STRONG
+          Palette.strong
         else
-          Palette::TEXT
+          Palette.text
         end
       end
 
@@ -552,7 +552,7 @@ module Burl
       #
       # This is the decision the ticket was actually blocked on. A
       # richtext body's colours are the user's: drawing a link in
-      # `Palette::LINK` would silently overrule a swatch somebody applied to
+      # `Palette.link` would silently overrule a swatch somebody applied to
       # those very characters, and burl has no rule for which of the two
       # colour systems wins -- inventing one here would be deciding a
       # much larger question in order to draw an underline's worth of

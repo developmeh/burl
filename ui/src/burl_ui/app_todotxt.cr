@@ -21,7 +21,7 @@ module Burl
       # an exception to it.
       #
       # Every one of them collides with a text-palette value:
-      # `TODO_TEXT` and `TODO_BOX` are `Palette::TEXT`'s `DARKGRAY`,
+      # `TODO_TEXT` and `TODO_BOX` are `Palette.text`'s `DARKGRAY`,
       # `TODO_PRIORITY` is `STRONG`'s `MAROON`, `TODO_PROJECT` is
       # `CODE`'s `DARKGREEN`, `TODO_CONTEXT` is `MARKER`'s `DARKBLUE`,
       # and `TODO_DONE` is `CODE_COMMENT`'s `GRAY`. **None of those

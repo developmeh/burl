@@ -900,10 +900,10 @@ module Burl
 
         # Filled first: this floats over the tree and the body text, and
         # a transparent panel would be unreadable against them.
-        # `BACKGROUND`, not a panel grey -- the whole point of the port
+        # `Palette.background`, not a panel grey -- the whole point of the port
         # is that this is the app's own paper with the app's own font on
         # it, rather than a second toolkit's idea of a window.
-        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
         Raylib.draw_rectangle_lines(x, y, w, h, FILE_BROWSER_BORDER)
 
         # The title bar: the purpose's own name, and a rule under it.

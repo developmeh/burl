@@ -191,7 +191,7 @@ module Burl
         rows = @tree.visible_rows
         selected = @tree.selected
         # A modal panel drawn on top of the tree (currently only the file
-        # browser -- the settings panel paints itself in `BACKGROUND` and
+        # browser -- the settings panel paints itself in `Palette.background` and
         # so hides nothing the render rules can see). Rows underneath it
         # are still *drawn*, they are simply invisible afterwards, and the
         # manifest has to say so or the rules will fail them for having no
@@ -290,7 +290,7 @@ module Burl
       # Whichever modal panel is currently covering the tree, or `nil`.
       #
       # All four are listed, not just the file browser, even though the
-      # two `PopupMenu` panels fill themselves with `BACKGROUND` and the
+      # two `PopupMenu` panels fill themselves with `Palette.background` and the
       # settings panel is narrow enough that row text still peeks out
       # from under it today. "A panel is drawn over this row, so the
       # row's own ink rules don't apply to it" is either true of a
@@ -354,9 +354,9 @@ module Burl
         Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
       end
 
-      # Both `PopupMenu` consumers draw identically -- a `BACKGROUND` box,
+      # Both `PopupMenu` consumers draw identically -- a `Palette.background` box,
       # a border, one label per entry -- so this is that drawing, once.
-      # The `BACKGROUND` fill is load-bearing beyond looks: it means a
+      # The `Palette.background` fill is load-bearing beyond looks: it means a
       # panel over the tree adds no ink of its own where a row's text
       # used to be, which is why the settings panel (and now the File
       # dropdown) need no occlusion handling the way the file browser
@@ -407,7 +407,7 @@ module Burl
 
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
-        Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)
+        Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Palette.background)
         Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
         draw_popup_entries(menu)
       end
