@@ -131,8 +131,14 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # running `nix run .#verify-render` it would open a browser tab per
   # scenario. See ui/src/ui.cr for why the *launcher* is stubbed and the
   # gesture is not.
+  # And a pinned calendar day, for the same reason one line down and one
+  # axis over: ticking a task stamps today's date into the note's *text*
+  # (#176), so an `expect/*.rules` file asserting the write would expire
+  # at midnight. The frame itself is unaffected either way -- the
+  # todo.txt view draws no dates. See App::TODAY_OVERRIDE.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
-       BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_NO_LAUNCH=1 \
+       BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
+       BURL_UI_NO_LAUNCH=1 \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
