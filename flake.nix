@@ -101,6 +101,25 @@
           ];
         };
         devShells.default = pkgs.mkShell {
+          # `just` (ticket #199): this project's runbook lives in
+          # ./justfile now, rather than in prose that cannot fail. It
+          # goes in the default shell rather than in one of the five
+          # component shells because none of them owns it — and it is
+          # here at all because a runbook nobody can run is worse than
+          # none. Before this, `just` was on no path this project
+          # provides, so `nix shell nixpkgs#just -c just check` was the
+          # only way in.
+          #
+          # That form still works and is still the right call for a
+          # one-off. It is worth knowing which one you are in, though:
+          # *this* shell exports LD_LIBRARY_PATH a few lines down, and
+          # that is one of the variables that makes
+          # `nix run .#update-render-golden` fail with a GLX error about
+          # something else entirely. The justfile strips it in every
+          # recipe that starts an Xvfb, so both entry points behave the
+          # same — but that is a fix in the justfile, not a property of
+          # this shell.
+          packages = [ pkgs.just ];
           inputsFrom = [
             config.devShells.db
             config.devShells.backend

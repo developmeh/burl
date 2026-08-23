@@ -1,0 +1,600 @@
+# burl's runbook, as recipes instead of as prose.
+#
+# Nothing in this file is new. Every gate below is already written down
+# somewhere -- CLAUDE.md, HANDOFF.md, a comment sitting directly above
+# the code it protects -- and every one of them has still cost somebody
+# an afternoon, because prose cannot fail a build. A paragraph that says
+# "remember to `git add` first" is read once and obeyed for about a
+# week; a recipe that refuses to start is obeyed forever. So the bar for
+# a recipe here is not "wraps the command" -- `nix flake check` is
+# already one word -- it is "makes the trap impossible, or makes it
+# loud".
+#
+# Where the two conflict, loud wins. Several of these recipes could
+# quietly do the right thing on your behalf (stage your files, re-record
+# your goldens, reuse a fixture) and deliberately do not, because the
+# difference between "it worked" and "it worked because something fixed
+# it behind me" is the difference you need to see the next time it does
+# not.
+#
+#
+# GETTING `just`
+#
+# It is not assumed present, because it is not: this repo's dev shells
+# did not carry it until the commit that added this file.
+#
+#     nix develop -c just --list           # the default dev shell now has it
+#     nix shell nixpkgs#just -c just check # no shell, no flake, one command
+#
+# The second is the honest recommendation for a one-off. The two are not
+# quite the same shell, either: `nix develop` exports `LD_LIBRARY_PATH`
+# and `nix shell` does not, and `LD_LIBRARY_PATH` is one of the variables
+# this project's notes blame for `nix run .#update-render-golden` failing
+# with a GLX error about something else. So the shell that hands you
+# `just` would be the shell that breaks the renderer -- which is why
+# every recipe below that starts an Xvfb strips the environment itself
+# rather than trusting the caller's shell hygiene, and why both entry
+# points behave identically. See `strip` for what that claim survived
+# when it was actually tested.
+
+# Bare recipes get bash rather than sh, with `nounset` and `pipefail`,
+# so a typo'd variable is an error rather than an empty string. Longer
+# recipes carry their own `#!/usr/bin/env bash` shebang instead, which
+# is what lets them use local variables and multi-line control flow at
+# all -- just runs a non-shebang recipe one line per shell.
+set shell := ["bash", "-uo", "pipefail", "-c"]
+
+# The environment the render entry points are given, rather than the one
+# they happen to inherit.
+#
+# The documented trap: `nix run .#update-render-golden` with `DISPLAY`
+# inherited "dies claiming Xvfb has no GLX, which is not the real
+# problem" (HANDOFF.md), and the same session found `LD_LIBRARY_PATH`
+# does it too, with the identical message.
+#
+#     Xvfb came up without the GLX extension; server log: ...
+#
+# **That does not reproduce on this tree, and the check was worth
+# making.** Both apps were run here from inside `nix develop` with
+# `DISPLAY=:0`, `XAUTHORITY` and the dev shell's `LD_LIBRARY_PATH` all
+# inherited, and both started their own Xvfb and rendered normally.
+# e79b224 is why: `softwareGlPreamble` used to start Xvfb only inside
+# `if [ -z "$DISPLAY" ]`, so an inherited `DISPLAY` sent it down the
+# host-GL path entirely, and it used a hardcoded `:99` that a desktop
+# session can already have locked. That commit made the Xvfb
+# unconditional and switched to `-displayfd`, which is exactly the shape
+# of fix that retires a workaround without anybody noticing the
+# workaround is retired.
+#
+# It is kept anyway, and the reasoning is worth being explicit about
+# because "keep the incantation, nobody remembers why" is how a file
+# like this rots. Four words of `env -u` buy: independence from which
+# shell you typed `just` in (this matters -- see the header); immunity
+# if that `DISPLAY` gate ever comes back; and one live caveat HANDOFF
+# still records, that `-displayfd` "can silently pick `:0` if the
+# environment already points at it", which an unset `DISPLAY` makes
+# impossible rather than unlikely. What it is *not* is a fix for a bug
+# that is currently there.
+#
+# Stripping rather than overriding, because the preamble sets every one
+# of these correctly itself when they are absent; the only thing it
+# cannot do is un-set something it did not set.
+strip := "env -u DISPLAY -u LD_LIBRARY_PATH -u LIBGL_DRIVERS_PATH -u XAUTHORITY"
+
+# What each recipe is for.
+default:
+    @"{{ just_executable() }}" --list --unsorted
+
+# ---------------------------------------------------------------------
+
+# The full gate: refuse on untracked files, then `nix flake check`, then
+# print the counts.
+#
+# Three separate traps, none of which is obvious and all of which have
+# been hit:
+#
+# 1. Nix's git source filter sees *tracked files only*. Modifications to
+#    a tracked file are picked up from the working tree, which is why
+#    this feels like it works -- but a brand new `foo_spec.cr` or a new
+#    golden PNG is invisible to the sandbox, `crystal spec` never
+#    compiles it, and the check passes on the strength of a file that
+#    was never read. The suite reports the same green it reported
+#    yesterday and means something weaker.
+#
+#    So the untracked list is a hard refusal rather than an implicit
+#    `git add -A`. Staging on somebody's behalf writes to their index --
+#    the thing they are about to build a commit out of -- and it hides
+#    the very fact the gate exists to show. It also cannot tell a new
+#    spec from a scratch file, and quietly committing the second is a
+#    worse outcome than refusing to run. `git add -A` is one line in the
+#    message below; the decision stays with the person who knows what
+#    the files are.
+#
+#    Not covered, and worth knowing: a file matching a `.gitignore`
+#    pattern is invisible to nix *and* to this gate. If a new spec ever
+#    fails to run for no reason anybody can see, check
+#    `git check-ignore -v` on it before checking anything else.
+#
+# 2. `nix flake check | tail` reports `tail`'s exit status. Every
+#    invocation here redirects to a file and reads `$?` off the command
+#    itself, then prints from the file -- so what you see and what the
+#    recipe decided are the same fact.
+#
+# 3. Counts must be read out, never remembered. A commit in this repo
+#    carries example and scenario counts that its own run never printed:
+#    the derivations were cached, nix said nothing, and the numbers came
+#    from a previous run's memory. They happened to be right. The fix is
+#    `nix log`, which serves the log the cached derivation was *built*
+#    with, so a cached check reports the same counts a fresh one does,
+#    at no cost.
+#
+#    `--rebuild` is the tempting alternative, and is the wrong tool for
+#    two reasons that do not depend on each other. It pays a full
+#    rebuild of every check to re-derive numbers `nix log` already
+#    holds. And it asks a different question -- *are these outputs bit
+#    for bit reproducible* -- which is a real question and not this one.
+#    Most of these checks `touch $out` and answer it vacuously;
+#    `burl-ui-render` does not, its `$out` being a directory of
+#    generated PNGs and per-scenario logs, so it can answer `no` on a
+#    run where all 170 scenarios passed. A flag that can turn a green
+#    check red is not a way to read a number off it.
+
+# Everything, gated: refuse on untracked files, nix flake check, print the counts.
+check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    untracked="$(git ls-files --others --exclude-standard)"
+    if [ -n "$untracked" ]; then
+      echo "refusing to run: nix cannot see these files, so nothing here would check them." >&2
+      echo >&2
+      printf '    %s\n' $untracked >&2
+      echo >&2
+      echo "Nix builds this flake from git's tracked set.  Edits to a file that is" >&2
+      echo "already tracked do get picked up, which is what makes this feel like it" >&2
+      echo "works -- but an untracked spec compiles nowhere, an untracked golden is" >&2
+      echo "never compared, and the check passes anyway.  Track them, or remove them:" >&2
+      echo >&2
+      echo "    git add -A && just check" >&2
+      echo "    git clean -n     # what would go, if they are scratch" >&2
+      exit 1
+    fi
+
+    log="$(mktemp -t burl-flake-check-XXXXXXXX.log)"
+    echo "nix flake check  ->  $log"
+    echo "(minutes, and CPU-hungry; another worktree running the same thing"
+    echo " shares the store and doubles the wall clock, not the work)"
+    echo
+
+    # No pipe. The status below is nix's; with `| tee` it would be
+    # tee's, which is 0 essentially always.
+    nix flake check --print-build-logs >"$log" 2>&1
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+      echo "--- last 40 lines of $log ---"
+      tail -n 40 "$log"
+      echo
+      echo "nix flake check FAILED (exit $status).  Full log: $log"
+      # Deliberately no counts here.  A count from a red run is a
+      # number nobody should be quoting anywhere.
+      exit "$status"
+    fi
+
+    echo "nix flake check: exit 0"
+    # Before the header, not after: these two print nix's "Git tree is
+    # dirty" warning on stderr, and a warning landing in the middle of a
+    # table of numbers looks like it is about one of them.
+    system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+    names="$(nix eval --raw --apply \
+      'cs: builtins.concatStringsSep "\n" (builtins.attrNames cs)' \
+      ".#checks.$system")"
+
+    echo
+    echo "counts, read out of each check's own build log (nix log), not remembered:"
+
+    total_examples=0
+    total_failures=0
+    for name in $names; do
+      # The *status* of `nix log`, not the emptiness of its output. A
+      # check whose output was substituted from a binary cache, or whose
+      # log was collected, genuinely has no log and must say so rather
+      # than read as "no examples". A check that built here and printed
+      # nothing (`burl-docs`, `burl-macos-bundle`) has an empty log,
+      # which is a different fact and falls through to the last branch
+      # below.
+      if ! body="$(nix log ".#checks.$system.$name" 2>/dev/null)"; then
+        printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
+        continue
+      fi
+      examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
+      scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
+      if [ -n "$examples" ]; then
+        printf '  %-22s  %s\n' "$name" "$examples"
+        n="${examples%% *}"
+        f="$(printf '%s\n' "$examples" | grep -oE '[0-9]+ failures?' | grep -oE '[0-9]+')"
+        total_examples=$(( total_examples + n ))
+        total_failures=$(( total_failures + ${f:-0} ))
+      elif [ -n "$scenarios" ]; then
+        printf '  %-22s  %s\n' "$name" "$scenarios"
+      else
+        printf '  %-22s  built here; its log reports no counts\n' "$name"
+      fi
+    done
+
+    echo
+    echo "  total: $total_examples examples, $total_failures failures"
+    echo
+    echo "Those are the numbers to put in a commit message.  Nothing else is."
+
+# ---------------------------------------------------------------------
+
+# The local Crystal loop: `just spec [raylib-widgets|backend|ui] [args]`.
+#
+# Not a substitute for `just check` -- it runs against this checkout's
+# `lib/`, which is a hand-vendored symlink farm rather than the pinned
+# tree the nix checks build, so it can disagree with them. It is the
+# loop you use between edits, which is worth having because
+# `nix flake check` is minutes and this is seconds-to-two-minutes.
+#
+# `raylib-widgets` has no dependencies at all and runs its 517 examples
+# in twenty milliseconds (five seconds of that is the compile), so it
+# runs on whatever `crystal` is on PATH and falls back to the dev shell
+# only if there is none. `backend` and `ui` cannot: both reach
+# `require "cmark"`, whose shard `postinstall` git-clones and
+# cmake-builds cmark-gfm, `cmake` is not on this host, and a bare
+# checkout therefore fails to *compile* rather than to pass. Those two
+# go through `nix develop`, and through the guard below that refuses
+# early with the vendoring instructions rather than letting Crystal
+# report a missing archive.
+
+# The local Crystal loop -- one shard or all three, seconds instead of minutes.
+spec *ARGS:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    set -- {{ ARGS }}
+
+    shards=(raylib-widgets backend ui)
+    case "${1:-}" in
+      raylib-widgets|backend|ui) shards=("$1"); shift ;;
+      "") ;;
+      -*) ;;
+      *) echo "unknown shard ${1:?}; expected raylib-widgets, backend or ui" >&2; exit 2 ;;
+    esac
+
+    rc=0
+    for shard in "${shards[@]}"; do
+      echo "=== $shard"
+      if [ "$shard" = raylib-widgets ] && command -v crystal >/dev/null; then
+        ( cd "$shard" && crystal spec --no-color "$@" ) || rc=1
+        continue
+      fi
+      "{{ just_executable() }}" _vendored "$shard" || { rc=1; continue; }
+      ( cd "$shard" && nix develop "../#$shard" -c crystal spec --no-color "$@" ) || rc=1
+    done
+    exit "$rc"
+
+# Two separate things have to be true before a shard can compile in a
+# checkout, and neither of them announces itself well.
+# The shard needs a `lib/`, which here is a symlink into the one checkout
+# `shards install` has ever populated (see the long note in
+# `.gitignore` -- an *absolute* one of these reached master once, which
+# is why this only ever writes a relative link). And `lib/cmark/ext/`
+# needs the two static archives that the shard's postinstall would have
+# built if this machine had cmake, which is the hand-vendoring step
+# CLAUDE.md describes and which nothing automates.
+#
+# The link is repaired silently because it is derived, gitignored, and
+# has exactly one correct value. The archives are not, because copying
+# binaries out of nixpkgs into a source tree on somebody's behalf is a
+# different kind of act.
+
+# Assert that SHARD can compile in this checkout; say how to fix it if not.
+_vendored shard:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    # `-d` follows the link, so this is false for a dangling one and for
+    # a missing one, and true for a real directory a `shards install`
+    # left here -- which must not be replaced with a link.
+    if [ ! -d "{{ shard }}/lib" ]; then
+      [ -L "{{ shard }}/lib" ] && rm -f "{{ shard }}/lib"
+      ln -s ../lib "{{ shard }}/lib"
+      echo "  (linked {{ shard }}/lib -> ../lib)"
+    fi
+
+    if [ ! -f lib/cmark/ext/libcmark-gfm.a ] || [ ! -f lib/cmark/ext/libcmark-gfm-extensions.a ]; then
+      echo "{{ shard }}: lib/cmark/ext/ has no cmark-gfm archives, so this will fail at" >&2
+      echo "  require \"cmark\" rather than at a spec.  The shard's postinstall builds" >&2
+      echo "  them with cmake, which is not on this host, so they are vendored by hand:" >&2
+      echo >&2
+      echo "    ( cd ui && shards install --skip-postinstall )" >&2
+      echo "    cp \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a ui/lib/cmark/ext/" >&2
+      echo "    ln -s ui/lib lib" >&2
+      echo >&2
+      echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
+      exit 1
+    fi
+
+# ---------------------------------------------------------------------
+
+# `--out-link result-ui`, not the default `result`, because
+# docs/how-to/regenerate-screenshots.sh looks for exactly that path and
+# `.gitignore` already covers `/result-*`. Printing the version matters
+# more than it looks: `result-ui` is a symlink that survives a checkout
+# of a different revision perfectly happily, and a stale one is
+# indistinguishable from a fresh one at a glance.
+
+# Build the UI binary into ./result-ui.
+ui:
+    @nix build .#burl-ui --out-link result-ui
+    @echo "result-ui -> $(readlink -f result-ui)"
+
+# ---------------------------------------------------------------------
+
+# Verify the 170 render scenarios on this machine, without touching the
+# goldens.
+#
+# `checks.burl-ui-render` runs the identical harness inside `just check`,
+# so this is not extra coverage -- it is the same assertion with a much
+# shorter feedback loop, and it leaves the actual/diff PNGs somewhere you
+# can open them. On darwin it is the only way to run the harness at all,
+# since that check needs Xvfb.
+#
+# Non-destructive, and named apart from `goldens` for that reason: see
+# the note there.
+
+# Verify the render goldens on this machine. Reads them; never writes them.
+render out="":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    "{{ just_executable() }}" _scenario-census || exit 1
+    {{ strip }} nix run .#verify-render -- {{ out }}
+
+# Re-record all 170 goldens, then say what actually moved.
+#
+# Split from `render` above rather than folded into it with a flag,
+# because the two have opposite risk profiles -- one reads 170 files and
+# one overwrites them -- and a single name that could mean either is a
+# name you will eventually type in the wrong mood. `just render` is
+# always safe to run. `just goldens` never is.
+#
+# What this adds over `nix run .#update-render-golden`:
+#
+#   - The environment strip (see `strip`).
+#   - The census below, which catches a scenario nobody wrote rules for
+#     *before* three minutes of rendering rather than never.
+#   - A SKIP report. The harness refuses to record a golden for a frame
+#     whose `.rules` already fail -- correctly: blessing a frame the
+#     rules reject bakes the bug in as the reference. HANDOFF.md says it
+#     does that "while still exiting 0", and it does not: it counts the
+#     refusal as a failure and exits 1, and has since the harness was
+#     written (checked with `git log -L` on that block, and again by
+#     breaking a `.rules` file and running this).
+#
+#     Which makes the nonzero exit the *other* trap wearing this one's
+#     clothes. `nix run .#update-render-golden | tail` reports `tail`'s
+#     status, so a recording read through a pager or a `tail` really does
+#     exit 0 with a scenario silently unrecorded -- and reads exactly
+#     like the harness having swallowed it. Two documented traps, one
+#     observed symptom, and fixing the wrong one of them changes nothing.
+#
+#     So: no pipe, and the SKIPs restated underneath after everything
+#     else, because one refusal in the middle of 169 successes scrolls
+#     off the top of the terminal before you have finished reading it.
+#     Update the `.rules` first, then re-record. In that order, always.
+#
+#   - `git status` on the golden directory, because "170 files rewritten"
+#     and "3 files changed" are the same run and completely different
+#     news, and a recording that changes nothing means you re-recorded
+#     the wrong thing.
+#
+# Review the images before committing. A golden nobody looked at asserts
+# only that the renderer agrees with itself.
+
+# Re-record every golden (DESTRUCTIVE), then say what actually moved.
+goldens:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    "{{ just_executable() }}" _scenario-census || exit 1
+
+    log="$(mktemp -t burl-goldens-XXXXXXXX.log)"
+    echo "recording -> $log"
+    # Same no-pipe rule as `check`: status off the command, output from
+    # the file.
+    {{ strip }} nix run .#update-render-golden >"$log" 2>&1
+    status=$?
+
+    # A refused scenario reports *twice*: once as `FAIL <name>: region
+    # rules` when the rules are judged, and again as `SKIP <name>` when
+    # the recorder declines it. Counting both says "1 skipped, 1 failed"
+    # about one scenario, which reads as two problems and sends you
+    # looking for a second one. So the FAIL list below is only the names
+    # a SKIP does not already account for -- a scenario that never got
+    # as far as the rules, because the binary exited nonzero or the
+    # frame came out blank. That is a different thing to go and look at,
+    # and no `.rules` edit fixes it.
+    skipped_names="$(sed -n 's/^SKIP \([^:]*\):.*/\1/p' "$log" | sort -u)"
+    other_fails=""
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      name="${line#FAIL }"; name="${name%%:*}"
+      if [ -n "$skipped_names" ] && printf '%s\n' "$skipped_names" | grep -qxF "$name"; then
+        continue
+      fi
+      other_fails+="$line"$'\n'
+    done < <(grep '^FAIL' "$log")
+
+    grep -E '^(WROTE|SKIP|FAIL)' "$log" | tail -n 20
+    echo
+    echo "  wrote:   $(grep -c '^WROTE' "$log")"
+    echo "  skipped: $(printf '%s' "$skipped_names" | grep -c . || true)"
+    echo "  failed:  $(printf '%s' "$other_fails"   | grep -c . || true)"
+
+    if [ -n "$skipped_names" ]; then
+      echo
+      echo "NOT RECORDED -- their .rules reject the frame, and a golden that"
+      echo "contradicts its own rules is not a reference.  Fix the rules in"
+      echo "ui/spec/render/expect/ first, then run this again:"
+      echo
+      grep '^SKIP' "$log" | sed 's/^/    /'
+    fi
+
+    if [ -n "$other_fails" ]; then
+      echo
+      echo "FAILED before the rules were judged -- no usable frame at all, so"
+      echo "there is nothing here that editing a .rules file would fix:"
+      printf '%s' "$other_fails" | sed 's/^/    /'
+    fi
+
+    echo
+    echo "what moved in the golden directory:"
+    git status --short ui/spec/render/golden | sed 's/^/  /'
+    if [ -z "$(git status --porcelain ui/spec/render/golden)" ]; then
+      echo "  (nothing -- every golden re-recorded byte-identical)"
+    fi
+    echo
+    echo "Review the images before committing.  Full log: $log"
+    exit "$status"
+
+# The one gap in the render suite that no run of the render suite can
+# surface.
+#
+# The harness is loud about a scenario with no golden and about rules
+# that fail. It is completely silent about the third case: `render-rules`
+# only reads an expectations file `if File.exists?`, so a scenario with
+# no `.rules` at all is checked against the built-in invariants and
+# nothing else, forever, and reports `ok` the entire time. That is the
+# one gap in the render suite that no run of it can surface, so it gets
+# surfaced here, before either entry point spends three minutes.
+#
+# It is a warning and not a refusal, because 17 of the current 170 are in
+# exactly that state and were put there deliberately (the theme and
+# settings scenarios, whose whole assertion is the golden). A count that
+# grows is the signal; the list is printed so you can see whether the new
+# one is yours.
+#
+# Orphans in the other direction *are* a refusal: a `.rules` or a golden
+# with no scenario line is dead weight that nothing will ever read again,
+# and unlike the above it is never intentional.
+
+# Cross-check scenarios.tsv against expect/ and golden/, in milliseconds.
+_scenario-census:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}/ui/spec/render"
+
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    awk -F'\t' '!/^#/ && $1 != "" { print $1 }' scenarios.tsv | sort > "$tmp/scenarios"
+    ls expect | sed 's/\.rules$//' | sort > "$tmp/rules"
+    ls golden | sed 's/\.png$//'   | sort > "$tmp/goldens"
+
+    echo "$(wc -l < "$tmp/scenarios") scenarios, $(wc -l < "$tmp/rules") .rules, $(wc -l < "$tmp/goldens") goldens"
+
+    norules="$(comm -23 "$tmp/scenarios" "$tmp/rules")"
+    if [ -n "$norules" ]; then
+      echo "  $(printf '%s\n' "$norules" | wc -l) scenario(s) have no expect/*.rules and are checked by invariants alone:"
+      printf '    %s\n' $norules
+    fi
+
+    rc=0
+    orphan_rules="$(comm -13 "$tmp/scenarios" "$tmp/rules")"
+    if [ -n "$orphan_rules" ]; then
+      echo "  expect/*.rules with no scenario -- nothing will ever read these:" >&2
+      printf '    %s\n' $orphan_rules >&2
+      rc=1
+    fi
+    orphan_goldens="$(comm -13 "$tmp/scenarios" "$tmp/goldens")"
+    if [ -n "$orphan_goldens" ]; then
+      echo "  golden/*.png with no scenario -- nothing will ever compare these:" >&2
+      printf '    %s\n' $orphan_goldens >&2
+      rc=1
+    fi
+    exit "$rc"
+
+# ---------------------------------------------------------------------
+
+# Seed the playground pair: playground.burl and playground-travel.burl,
+# published and diverged but NOT yet drained.
+#
+# The two scripts are tracked and the two databases are not (see
+# `.gitignore`), which is the right way round: they are output, and
+# regenerating them takes seventeen seconds.
+#
+# Always both, always from scratch. `seed_playground.cr` deletes and
+# rebuilds `playground.burl` on its own, but `play.cr -- fork` is the
+# half that matters here, because the state the how-to and the
+# screenshots need is a *specific* one -- diverged, unmerged -- and the
+# obvious thing to do with the pair afterwards is drain it. A drained
+# pair still opens, still renders, and is silently the wrong picture. The
+# only way to know which one you have is to have just made it.
+
+# Seed the playground pair, published and diverged but not yet drained.
+play:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    "{{ just_executable() }}" _vendored backend || exit 1
+    nix develop .#backend -c crystal run seed_playground.cr || exit 1
+    nix develop .#backend -c crystal run play.cr -- fork
+
+# The mechanics live in docs/how-to/regenerate-screenshots.sh, which is
+# the right place for them; what it does not have is any of the context
+# that makes it run. This adds three things:
+#
+#   - The same environment strip as `goldens`. The script starts an Xvfb
+#     of its own and inherits every one of those variables from whatever
+#     shell you are in.
+#   - A freshly-seeded playground pair, via `just play`. The script
+#     checks the two files *exist* and cannot check that they are still
+#     in the pre-drain state its scripts assume; see the note on `play`.
+#   - An exit code. The script reports a failed shot as `FAIL <name>`
+#     and keeps going, and its last statement is an `echo`, so it exits
+#     0 whether seven shots worked or none did. Grepping its own output
+#     back for FAIL is not elegant, but it is the difference between a
+#     recipe that reports failure and one that cannot.
+
+# Regenerate the seven merge screenshots in docs/how-to/img/.
+shots:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    # Before `just play` rather than as a `shots: play` dependency, which
+    # is what this was first: just runs dependencies before the recipe
+    # body, unconditionally, so the cheap check that decides whether any
+    # of this can work would have run seventeen seconds after the
+    # expensive one that assumes it already did.
+    if [ ! -x result-ui/bin/burl-ui ]; then
+      echo "no result-ui/bin/burl-ui -- run: just ui" >&2
+      exit 1
+    fi
+
+    "{{ just_executable() }}" play || exit 1
+
+    log="$(mktemp -t burl-shots-XXXXXXXX.log)"
+    echo "shooting -> $log"
+    {{ strip }} nix shell nixpkgs#xvfb-run -c ./docs/how-to/regenerate-screenshots.sh >"$log" 2>&1
+    status=$?
+    cat "$log"
+
+    if grep -q '^FAIL' "$log"; then
+      echo
+      echo "at least one shot failed, and the script exits 0 regardless -- see above." >&2
+      status=1
+    fi
+
+    echo
+    echo "what moved in docs/how-to/img:"
+    git status --short docs/how-to/img | sed 's/^/  /'
+    if [ -z "$(git status --porcelain docs/how-to/img)" ]; then
+      echo "  (nothing -- every shot re-rendered byte-identical)"
+    fi
+    exit "$status"

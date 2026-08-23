@@ -66,9 +66,8 @@ Conventions:
 
 ## Verifying changes
 
-Full command reference, the six checks `nix flake check` runs, and two
-traps (reading the exit code through a pipe; `DISPLAY` breaking
-`update-render-golden`) live in the README's
+Full command reference, the checks `nix flake check` runs, and the traps
+around exit codes and the render harness live in the README's
 [Verifying a change](README.md#verifying-a-change) — read that before
 debugging either. Two things worth restating here, since both are easy
 to trip on from inside a session and costly once tripped:
@@ -80,12 +79,81 @@ to trip on from inside a session and costly once tripped:
   fails. Run those two under nix instead, or hand-vendor once with
   `shards install --skip-postinstall` plus copying `libcmark-gfm.a` and
   `libcmark-gfm-extensions.a` out of `nixpkgs#cmark-gfm` into
-  `lib/cmark/ext/`.
+  `lib/cmark/ext/`. `just spec` does the `nix develop` half for you and
+  refuses with those instructions when the archives are missing, which
+  is the failure you would otherwise meet as a linker error.
 - `BURL_UI_SCRIPT` dispatches straight into `App#build_actions`, never
   touching raylib's real keyboard/mouse pipeline — scripted scenarios
   are structurally blind to bugs that only exist there. Drive the real
   binary on a real display with `nix shell nixpkgs#xdotool` for
   anything input-facing; that pass is what has found the showstoppers.
+
+## The runbook is a justfile (#199)
+
+Everything above is *why*, and a recipe cannot carry why. What it should
+no longer be is something you have to have read to get a green run.
+`./justfile` encodes the same paragraphs as gates that fail:
+
+    nix develop -c just --list           # the default dev shell carries `just`
+    nix shell nixpkgs#just -c just check # or don't take the shell at all
+
+    just check      # refuse on untracked files, then flake check, then print the counts
+    just spec       # the local Crystal loop -- one shard or all three
+    just ui         # nix build .#burl-ui --out-link result-ui
+    just render     # verify the render goldens here; never writes them
+    just goldens    # re-record them (destructive), then say what moved
+    just play       # seed the playground pair, diverged and not yet drained
+    just shots      # regenerate docs/how-to/img/
+
+The traps each one closes, every one of them written down somewhere
+first and hit anyway:
+
+- **`git add` before `nix flake check`.** Nix builds this flake from
+  git's tracked set, so a new spec or golden is invisible to the sandbox
+  and the check passes without ever reading it. Edits to a *tracked*
+  file are picked up from the working tree, which is what makes this
+  feel like it works. `just check` refuses and prints the list rather
+  than staging for you: it cannot tell a new spec from a scratch file,
+  and the index is yours.
+- **A stripped environment for anything that starts an Xvfb.** Measured
+  three ways on one machine, changing only the environment:
+
+  | `DISPLAY` | `LD_LIBRARY_PATH` | result |
+  |---|---|---|
+  | `:0` | host mesa + `/run/opengl-driver/lib` | **fails**, "Xvfb came up without the GLX extension" |
+  | unset | kept | 172 passed |
+  | `:0` | unset | 172 passed |
+
+  **Neither variable breaks it alone; the combination does** — a real
+  display *and* a host GL stack on the library path. That is why this
+  has produced three different answers from three different sessions,
+  each right about its own shell and wrong as a rule. `just goldens`,
+  `just render` and `just shots` strip unconditionally, which is the one
+  thing that does not depend on which shell you came from.
+- **`.rules` before goldens.** The harness refuses to record a golden for
+  a frame its rules already reject, which is right. It does **not** do so
+  silently: it counts the refusal and exits 1, and has since it was
+  written. What exits 0 is `nix run .#update-render-golden | tail`,
+  reporting `tail`'s status — the identical symptom from a different
+  cause, and the two have been sharing one sighting. `just goldens` pipes
+  nothing and reprints the refusals underneath everything else.
+- **Nix's exit code off a file, never off a pipe.** Every recipe here
+  redirects and reads `$?`.
+- **Counts printed, never remembered.** A commit in this repo carries
+  example counts its own run never printed, because the derivations were
+  cached and nix said nothing. `just check` reads them back out of each
+  check's build log with `nix log`, which works on a cached derivation
+  and costs nothing.
+- **The playground pair, always re-seeded.** Seventeen seconds, rather
+  than reusing what is there, because the state the screenshots need is
+  *diverged and not yet drained* — and a drained pair still opens, still
+  renders, and is silently the wrong picture.
+
+One gap the recipes surface that nothing else does: `render-rules` reads
+an expectations file only `if File.exists?`, so a scenario with no
+`.rules` is checked against the built-in invariants and reports `ok`
+forever (#205). `just render` and `just goldens` name those first, and
+hard-fail on a `.rules` or a golden with no scenario behind it.
 
 ## The MCP server
 

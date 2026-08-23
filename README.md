@@ -215,7 +215,24 @@ XDG rather than `~/Library`).
 
 ## Verifying a change
 
-    nix flake check             # all five suites, the golden renders, the macOS bundle
+The runbook is a `justfile` (#199), because the traps at the bottom of
+this section are the kind a paragraph cannot enforce. `just` is in the
+default dev shell, and every recipe works without taking that shell:
+
+    nix develop -c just --list           # what there is
+    nix shell nixpkgs#just -c just check # or skip the shell entirely
+
+    just check      # refuse on untracked files, flake check, print the counts
+    just spec       # the local Crystal loop -- one shard or all three
+    just ui         # nix build .#burl-ui --out-link result-ui
+    just render     # verify the render goldens here; never writes them
+    just goldens    # re-record them (destructive), then say what moved
+    just play       # seed the playground pair, diverged and not yet drained
+    just shots      # regenerate docs/how-to/img/
+
+Underneath, for when you want one of them on its own:
+
+    nix flake check             # every suite, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
 `crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
@@ -231,17 +248,44 @@ header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so
 checking them from Linux is the whole point.
 
-Two traps worth knowing before you spend an afternoon on either:
+Three traps worth knowing before you spend an afternoon on one. All three
+are what the recipes above exist to enforce; the reasoning behind each is
+in `justfile` next to the code that acts on it.
 
+- **`git add` before `nix flake check`.** Nix builds this flake from
+  git's tracked set. Edits to a tracked file are picked up from the
+  working tree, which is what makes this feel safe — but a brand new
+  spec compiles nowhere and a brand new golden is never compared, and
+  the check passes anyway. `just check` refuses and prints the list.
 - **Read the exit code directly, not through a pipe.** `nix flake check |
   tail; echo $?` reports the exit status of `tail`, so a failing suite
   reads green. Redirect to a file and check `$?`, or read the output
-  unpiped.
-- **`nix run .#update-render-golden` needs `DISPLAY` unset** on a box with
-  live X servers, or the harness reports a misleading "Xvfb came up
-  without the GLX extension". Use `env -u DISPLAY`. Update the `.rules`
-  files first — the harness refuses to record a golden for a frame whose
-  rules already fail.
+  unpiped. This is also why `nix run .#update-render-golden` has a
+  reputation for skipping a scenario "silently while still exiting 0":
+  the harness does say so and does exit 1, and the pipe is what eats
+  both.
+- **Update the `.rules` files before re-recording a golden.** The
+  harness refuses to record a golden for a frame whose rules already
+  fail, which is correct and is not what you want to discover after
+  three minutes of rendering.
+
+A fourth is real but narrower than it has ever been written down, and it
+was measured three ways on one machine, changing only the environment:
+
+| `DISPLAY` | `LD_LIBRARY_PATH` | result |
+|---|---|---|
+| `:0` | host mesa + `/run/opengl-driver/lib` | **fails**, "Xvfb came up without the GLX extension" |
+| unset | kept | 172 passed |
+| `:0` | unset | 172 passed |
+
+**Neither variable breaks it alone; the two together do** — a live
+display *and* a host GL stack on the library path. `e79b224` made the
+harness always start its own Xvfb on `-displayfd`, which is why a session
+inside a plain `nix develop` finds the old `env -u DISPLAY` workaround
+unnecessary and concludes it is retired. It is not; it is conditional,
+and the condition is somebody else's shell. The recipes strip
+unconditionally, which is the only thing that does not depend on where
+you came from.
 
 Anything input-facing needs more than specs. `BURL_UI_SCRIPT` dispatches
 straight into `App#build_actions` and never touches raylib's real
