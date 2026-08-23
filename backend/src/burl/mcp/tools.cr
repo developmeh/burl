@@ -4,6 +4,8 @@ require "../attachments"
 require "../tasks"
 require "../blocks"
 require "../database"
+require "../import"
+require "../conflicts"
 
 module Burl
   module MCP
@@ -226,6 +228,8 @@ module Burl
           when "burl_attachment_delete" then attachment_delete(arguments)
           when "burl_task_list"         then task_list(arguments)
           when "burl_task_complete"     then task_complete(arguments)
+          when "burl_merge_report"      then merge_report(arguments)
+          when "burl_conflict_list"     then conflict_list(arguments)
           when "burl_database_create"   then database_create(arguments)
           else                               raise UnknownTool.new("Unknown tool: #{name}")
           end
@@ -898,6 +902,281 @@ module Burl
             end
           end
         end
+      end
+
+      # --- reintegration, read-only ---
+      #
+      # Two tools over #149's merge engine, and the first thing to say
+      # about them is what is *not* here: nothing in this section drains
+      # a copy, resolves a conflict, or writes a byte. `Import.apply!`
+      # and `Conflicts.resolve!` are both one method call away and both
+      # deliberately unreachable from the tool table.
+      #
+      # ## Why reading a merge is useful and performing one is not
+      #
+      # A drain is irreversible-in-feel even though it is technically
+      # revertible: it rewrites bodies across the whole tree, and the
+      # person who has to live with the result is the one sitting in
+      # front of burl, not the model. `Conflicts::Resolution` has
+      # exactly two members because *both answers lose something
+      # somebody wrote* — the resolver in the UI refuses to bind either
+      # of them to Enter for that reason (`docs/how-to/reintegrate-a-copy.md`)
+      # — and a model picking one silently is that same affordance with
+      # nobody watching it get pressed.
+      #
+      # What a model can do well is the part a person is bad at: reading
+      # a three-way diff and saying, in words, what is in it. So this is
+      # the read half, whole, and the write half not at all. The
+      # precedent is `burl_task_complete`, which is a write and is in the
+      # table because ticking a box is *the same edit* the app makes and
+      # loses nothing; there is no equivalent sentence for resolving
+      # somebody's merge.
+      #
+      # Ticket #149 states the read-only rule for this piece directly.
+      # It is restated here rather than only in the ticket because a
+      # ticket is closed and this file is not, and the next person with
+      # a `Database` in hand and an obvious method on it will read this.
+      #
+      # ## `burl_merge_report` names a file, and ADR-0015 has an opinion
+      #
+      # `path` is the second argument in this table to name a `.burl`
+      # other than the served one (`burl_database_create` was the
+      # first), and 0015's amended boundary — **reach, not authorship**
+      # — is the test it has to pass. It does, for a reason that is
+      # structural rather than a promise:
+      #
+      # - Nothing is rebound. `@notes` and `@db` are fixed in
+      #   `initialize`; this reads a report *about* a file and every
+      #   other tool goes on acting on the served database, exactly as
+      #   after a create.
+      # - The engine's own lineage gate does the containment. A report
+      #   is only produced for a **published copy of this database** —
+      #   `Import` refuses anything with no `published_copies` row for
+      #   its `copy_id` and no matching `fork:<copy_id>` pin. An
+      #   arbitrary `.burl` on the host, or somebody else's notes, is a
+      #   refusal and not a listing. That is the difference between this
+      #   and a tool that reads any database given a path, and it is
+      #   why this one is not the latter wearing a different name.
+      # - The result is a report, not a handle: no id, no session, and
+      #   nothing a later call could name to reach that file again.
+      #
+      # The refusals do widen *disclosure* slightly, the same way
+      # `burl_database_create`'s do — "does not exist" versus "was not
+      # published from this database" answers a question about the host.
+      # It is the class of answer `burl_attachment_add` already gives,
+      # and it is bounded by the lineage gate above: everything past
+      # existence requires a file this database itself published.
+      #
+      # ## Neither is in `MUTATING`
+      #
+      # For the plain reason that list exists: it means "the served
+      # database changed, rewrite its lean tail". Neither of these
+      # changes it. A `#save` after a read would be a save nobody asked
+      # for on a file burl may be holding.
+      #
+      # There is one caveat worth naming rather than discovering, and it
+      # belongs to the engine rather than to this file: producing a
+      # report has to make theirs' objects resolvable, and adopting
+      # content-addressed objects into the home store is how `Import`
+      # already does that. Objects are immutable and keyed by hash, so
+      # this adds nothing a later drain would not have added and changes
+      # no note, block or root — but it is not literally zero writes,
+      # and a reader of the word "read-only" above deserves the
+      # asterisk. Nothing an assistant can *observe* through this table
+      # changes.
+
+      # How many changed notes or blocks one report lists, and how many
+      # conflicts one listing carries.
+      #
+      # A cap rather than the whole array, because the transport is one
+      # JSON object per line and a drain of a long-neglected copy is not
+      # bounded by anything. The failure that would cause is not a
+      # framing bug — the line stays a line — it is a megabyte of block
+      # previews arriving in a context window because a model asked what
+      # a merge would do.
+      #
+      # Truncation is never silent: `note_count`/`block_count` (and
+      # `count`) are the *full* sizes, and `truncated` says so outright,
+      # so a capped listing still answers "how big is this" honestly.
+      # That is the property that makes a cap safe here — a model that
+      # sees `truncated: true` knows to ask a person rather than to
+      # believe it has seen everything.
+      DEFAULT_CHANGE_LIMIT =  200
+      MAX_CHANGE_LIMIT     = 2000
+
+      # What draining `path` would do, without doing it.
+      #
+      # `Database#import_report` is the whole of the work; this is
+      # argument shape, a refusal channel and JSON, which is what every
+      # tool in this table is over the method it wraps.
+      private def merge_report(args : JSON::Any) : String
+        path = arg_s(args, "path")
+
+        # Absolute only, and the argument is `burl_database_create`'s
+        # verbatim: MCP's stdio transport means the client launched this
+        # process and cannot see its working directory, so a relative
+        # path resolves somewhere neither party can predict. The failure
+        # mode is the bad kind — here it would be a "not a copy of this
+        # database" refusal about a file that was never looked at, which
+        # reads exactly like a real lineage mismatch.
+        unless Path[path].absolute?
+          raise ToolFailure.new("path must be absolute, got #{path.inspect} — it is resolved on " \
+                                "the machine running burl-mcp, whose working directory the client " \
+                                "cannot see. ~ is not expanded; write the full path")
+        end
+
+        limit = change_limit(args)
+
+        report =
+          begin
+            @db.import_report(path)
+          rescue error : Import::Error
+            # Every gate the engine has speaks through this one channel,
+            # and its own wording is kept rather than re-phrased: the
+            # messages name which precondition failed ("was not published
+            # from this database", "is not at rest", "fork pins
+            # disagree"), and a model can act on that where it could not
+            # act on "import failed". `Refused` is a subclass, so this
+            # catches both it and anything else the engine calls an
+            # error.
+            raise ToolFailure.new(error.message || "the copy could not be read")
+          end
+
+        notes = report.notes
+        blocks = report.blocks
+
+        JSON.build do |json|
+          json.object do
+            json.field "path", path
+            json.field "copy_id", report.copy_id
+            json.field "base_root", report.base_root
+            json.field "theirs_root", report.theirs_root
+            # The friendly non-event, forwarded rather than flattened
+            # into an empty listing: "this copy has not moved since you
+            # last drained it" and "this copy changed nothing" are
+            # different answers, and `detail` names the import that
+            # consumed it.
+            json.field "nothing_to_do", report.nothing_to_do
+            json.field "detail", report.detail
+            # The two questions worth asking before a drain, answered as
+            # booleans so they cannot be got wrong by counting: would
+            # anything conflict, and would anything change at all.
+            json.field "clean", report.clean?
+            json.field "empty", report.empty?
+            json.field "conflict_count", report.conflict_count
+            json.field "note_count", notes.size
+            json.field "block_count", blocks.size
+            json.field "truncated", notes.size > limit || blocks.size > limit
+            json.field "notes" do
+              json.array do
+                notes.first(limit).each do |change|
+                  json.object do
+                    json.field "stable_id", change.stable_id
+                    json.field "title", change.title
+                    json.field "kind", change.kind
+                  end
+                end
+              end
+            end
+            json.field "blocks" do
+              json.array do
+                blocks.first(limit).each do |change|
+                  json.object do
+                    json.field "note_stable_id", change.note_stable_id
+                    json.field "note_title", change.note_title
+                    json.field "block_stable_id", change.block_stable_id
+                    json.field "kind", change.kind
+                    json.field "preview", change.preview
+                  end
+                end
+              end
+            end
+            # Said in the result and not only in the schema, for
+            # `burl_database_create`'s `serving` reason: a model that has
+            # just been handed a merge plan has every reason to try
+            # applying it next, and it needs to learn here that there is
+            # nothing here to apply it with.
+            json.field "applied", false
+            json.field "note", "Nothing was written. This is a preview: burl-mcp has no tool " \
+                               "that drains a copy. Import from a copy... in burl's F10 menu is " \
+                               "where a person does it."
+          end
+        end
+      end
+
+      # The conflict queue a drain already left behind.
+      #
+      # The report above is the future tense of a merge; this is the
+      # past tense of one, and without it a model can be told
+      # `conflict_count: 3` by a report and then has no way to learn
+      # what those three are. `Database#pending_conflicts` resolves all
+      # three sides out of the object store — which is the reason it
+      # exists and the reason the queue holds hashes rather than copies
+      # of the text — so what comes back here is base, mine and theirs
+      # as text, not as identifiers a model would have to chase.
+      #
+      # `scalar` is forwarded and is not decoration. A scalar row is a
+      # note field both sides changed (title, parent, format, icon,
+      # sort key), and `Import` parks the *note's* stable id in
+      # `block_stable_id` for it; its three texts are rendered
+      # `field: value` lines rather than block text. A reader that
+      # assumed every row was a line of a body would describe a retitle
+      # as a body conflict.
+      private def conflict_list(args : JSON::Any) : String
+        limit = change_limit(args)
+        rows = @db.pending_conflicts
+
+        JSON.build do |json|
+          json.object do
+            # From the list rather than from `#pending_conflict_count`,
+            # which is a second query against a database burl may be
+            # writing to between the two. One read, one number, and no
+            # window in which the count contradicts the rows beside it.
+            json.field "count", rows.size
+            json.field "truncated", rows.size > limit
+            json.field "conflicts" do
+              json.array do
+                rows.first(limit).each do |row|
+                  json.object do
+                    json.field "id", row.id
+                    json.field "import_id", row.import_id
+                    json.field "note_stable_id", row.note_stable_id
+                    json.field "note_title", row.note_title
+                    json.field "block_stable_id", row.block_stable_id
+                    json.field "scalar", row.scalar?
+                    # `base` and `mine` are nullable for two different
+                    # reasons and the distinction survives the wire:
+                    # a null `base` means the block is new on both sides
+                    # and has no common ancestor to show; a null `mine`
+                    # means mine deleted it and theirs edited it, which
+                    # the engine settled as deletion-loses-to-edit and
+                    # queued so the override is visible.
+                    json.field "base", row.base_text
+                    json.field "mine", row.mine_text
+                    json.field "theirs", row.theirs_text
+                    json.field "created_at", row.created_at
+                  end
+                end
+              end
+            end
+            json.field "resolvable_here", false
+            json.field "note", "Read-only. burl-mcp has no tool that resolves a conflict — " \
+                               "both answers discard something somebody wrote, so the resolver " \
+                               "in burl is where a person answers these."
+          end
+        end
+      end
+
+      # The shared cap. Validated rather than clamped: a caller that
+      # asked for 100000 rows has a wrong model of what it is about to
+      # receive, and quietly handing back 2000 of them would leave that
+      # belief intact.
+      private def change_limit(args : JSON::Any) : Int32
+        limit = arg_i32?(args, "limit") || DEFAULT_CHANGE_LIMIT
+        if limit < 1 || limit > MAX_CHANGE_LIMIT
+          raise ToolFailure.new("limit must be between 1 and #{MAX_CHANGE_LIMIT}, got #{limit}")
+        end
+        limit
       end
 
       # --- databases ---
@@ -1580,9 +1859,58 @@ module Burl
              "required":["note_id","line"]}
             JSON
         ),
-        # Last in the table, and the only entry that names a file other
-        # than the served one — see `#database_create` for why that is a
-        # deliberate departure from ADR-0015 rather than a hole in it.
+        # The reintegration pair (#149), and both are reads. There is
+        # deliberately no third entry here that drains a copy or
+        # resolves a conflict — `#merge_report`'s header is where that
+        # argument lives, and a tool added to this table would have to
+        # answer it.
+        Definition.new(
+          name: "burl_merge_report",
+          title: "Preview a merge from a copy",
+          description: "Report what draining a published copy back into this database WOULD do, " \
+                       "without doing any of it. NOTHING IS WRITTEN and there is no tool here " \
+                       "that performs the drain — a person does that with \"Import from a " \
+                       "copy...\" in burl. The path must name a copy this database itself " \
+                       "published (File > Save a copy...); any other .burl is refused, because " \
+                       "without a shared fork point there is no honest common ancestor to merge " \
+                       "from. Reports changed notes (kind: created, deleted, moved, renamed, " \
+                       "retitled) and changed blocks (kind: added, removed, merged, conflict), " \
+                       "plus clean — true when nothing would conflict — and empty, true when " \
+                       "nothing would change at all. A copy that has not moved since it was last " \
+                       "drained comes back with nothing_to_do true and detail naming the import " \
+                       "that consumed it.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "path":{"type":"string","description":"Absolute path to the published copy, on the machine holding this server. ~ is not expanded and relative paths are refused, because the client cannot see this process's working directory"},
+               "limit":{"type":"integer","description":"Maximum changed notes and changed blocks to list, 1-2000, default 200. The note_count and block_count fields are always the full totals, and truncated says whether the listings were cut"}},
+             "required":["path"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_conflict_list",
+          title: "List unresolved merge conflicts",
+          description: "The queue of conflicts a past drain left behind, each with all three " \
+                       "sides as text: base (at the moment the copy was published), mine (what " \
+                       "is in this database now, and what is still in the note) and theirs (what " \
+                       "the copy has). A drain never stops for a conflict — mine is kept in " \
+                       "place and theirs is parked here — so this is a to-do list, not an error " \
+                       "log. READ-ONLY: there is no tool here that resolves one, because both " \
+                       "answers discard something somebody wrote; a person answers these in " \
+                       "burl's resolver. When scalar is true the row is a note field both sides " \
+                       "changed (title, parent, format, icon, sort key) rather than a line of a " \
+                       "body, its three texts are rendered field: value lines, and " \
+                       "block_stable_id holds the note's stable id.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "limit":{"type":"integer","description":"Maximum rows to list, 1-2000, default 200. count is always the full total and truncated says whether the listing was cut"}},
+             "required":[]}
+            JSON
+        ),
+        # Last in the table, and the only entry that names a file it can
+        # *write* — see `#database_create` for why that is a deliberate
+        # departure from ADR-0015 rather than a hole in it.
         Definition.new(
           name: "burl_database_create",
           title: "Create a new burl database",
