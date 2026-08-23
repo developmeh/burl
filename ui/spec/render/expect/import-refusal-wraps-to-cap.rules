@@ -1,0 +1,40 @@
+# File > Import from a copy..., pointed at a database with no tree in
+# common with this one -- the refusal that survives #195's discovery, and
+# the only frame in this suite where the browser hint is more than one
+# line (#197).
+#
+# Read the golden, not these rules, for the thing the scenario is named
+# after: `rules.cr` has no expectation that reads the hint line at all,
+# so every rule in this file passes just as well against a hint clipped
+# back to one. That is the gap the frame exists to close, and it is why
+# what these rules do is pin the panel *around* the hint so a golden
+# difference reads as "the hint changed" rather than "something moved".
+mode FileBrowser
+rows 1
+selected 0
+row 0 title New note
+row 0 depth 0
+
+# One row where the rest of this suite renders six, and a footer naming
+# `untitled.burl`: the session is the unrelated database `new-database`
+# just created and switched into, which is the entire reason the picked
+# file shares no named root with it. Against the seeded demo database
+# this same pick is `import-nothing-to-drain` and draws one line.
+footer_file untitled.burl - 204.8 KB - 1 note
+footer_chip nav
+
+# A refusal must not be a write (`Import` reads both files' root hashes
+# before it adopts a single object, deliberately), so the queue is
+# untouched and no conflict is pending.
+conflicts_queued 0
+conflict_index -1
+
+# **The two-line hint came out of the list, not out of the window.** Of
+# the three ways to fit a refusal that does not fit -- clip it, grow the
+# panel, shrink the list -- growing the panel is the one that moves the
+# buttons out from under a cursor already travelling toward them, and
+# this rule is what rules it out. Byte-identical numbers to
+# `import-nothing-to-drain`'s one-line panel beside it, while the hint
+# inside is a line taller: that difference is `#file_browser_chrome_h`
+# being a per-frame question instead of the constant it used to be.
+region file_browser 159 64 482 302
