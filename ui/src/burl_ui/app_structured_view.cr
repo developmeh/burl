@@ -35,10 +35,10 @@ module Burl
     # this file was split, so its own trigger had been met for a while.
     #
     # What deliberately stays elsewhere:
-    #   - `markdown.cr`/`todotxt.cr`/`rich_text.cr` are the raylib-free
-    #     parsers. This file is a part that knows what a pixel is
-    #     (`#measure_text` for wrap decisions, `Raylib::Color` on a
-    #     span), and so are the three producers.
+    #   - `markdown.cr`/`rich_text.cr` and `backend/`'s `todotxt.cr` are
+    #     the raylib-free parsers. This file is a part that knows what a
+    #     pixel is (`#measure_text` for wrap decisions, `Raylib::Color`
+    #     on a span), and so are the three producers.
     #   - `app_body.cr` keeps `TOKEN_COLORS` and `#token_runs`: those
     #     colour the *editing* view's raw source through
     #     `SyntaxHighlighter`, a different mechanism from the producers'

@@ -1,7 +1,7 @@
 require "./app"
 require "./app_structured_view"
+require "burl-backend/burl"
 require "./body_display"
-require "./todotxt"
 
 module Burl
   module UI
@@ -13,8 +13,14 @@ module Burl
     # ticket #92 anyway -- the alternative was leaving it in with
     # markdown, where its only relationship to the four hundred lines
     # around it was having been written on the same afternoon.
-    # `todotxt.cr` beside it is the raylib-free parser, the pairing
-    # `app_rich_text.cr`/`rich_text.cr` set.
+    # The raylib-free parser it consumes used to sit beside this file,
+    # the pairing `app_rich_text.cr`/`rich_text.cr` still set. Ticket
+    # #175 moved it one shard down to
+    # `backend/src/burl/todotxt.cr` -- a cross-note task reader (#179)
+    # and `burl-mcp`'s task tools (#181) need it too, and `ui/` already
+    # depends on `burl-backend`. `Burl::UI` sits inside `Burl`, so the
+    # unqualified `Todotxt.parse` below still resolves, now to
+    # `Burl::Todotxt`.
     class App
       # **This view's six colours are deliberately not in `Palette`**,
       # and the reason is the same judgement #163 was about rather than
@@ -137,10 +143,11 @@ module Burl
           end
           rest = done ? TODO_DONE : TODO_TEXT
           # `TodoLine#text` keeps its +project/@context tokens in place
-          # (see todotxt.cr) and the parsed arrays are an index into it,
-          # so membership -- not a bare leading `+`/`@` -- is what makes
-          # a token a tag here. That is what keeps "C++" and an email
-          # address out of the highlighted set for free.
+          # (see backend/src/burl/todotxt.cr) and the parsed arrays are
+          # an index into it, so membership -- not a bare leading
+          # `+`/`@` -- is what makes a token a tag here. That is what
+          # keeps "C++" and an email address out of the highlighted set
+          # for free.
           todo.text.split(' ').each_with_index do |token, i|
             spans << StyledSpan.new(" ", rest, size) unless i.zero?
             color = if done

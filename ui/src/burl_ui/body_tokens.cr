@@ -17,7 +17,7 @@ module Burl
     # directly and `ui/bench/body_frame_bench.cr` time *this code*
     # rather than a copy of it that could drift from it.
     #
-    # `markdown.cr`/`todotxt.cr` next door are the standing precedent
+    # `markdown.cr` next door and `Burl::Todotxt` are the standing precedent
     # for the shape: the parse half is raylib-free and separately
     # testable, and the part that knows what a pixel is stays in the
     # renderer.

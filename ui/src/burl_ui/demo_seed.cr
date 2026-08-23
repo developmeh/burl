@@ -33,7 +33,8 @@ MARKDOWN_DEMO_BODY = <<-MD
 
 # `Second root note` (id 6) -- the todo.txt fixture. One task of each
 # shape `Todotxt::TodoLine` can carry: a prioritised one, a completed one
-# (with the completion date the parser strips), and plain ones with
+# (with a completion date, which since #175 the parser keeps rather than
+# strips -- the *view* still does not draw it), and plain ones with
 # +project and @context tags in mid-sentence position rather than tidily
 # at the end, which is where they actually turn up.
 TODOTXT_DEMO_BODY = <<-TXT

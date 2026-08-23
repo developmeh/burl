@@ -10,9 +10,9 @@ module Burl
     # a ~60-page specification with genuinely hostile corner cases (nested
     # emphasis delimiter runs, lazy continuation lines, link reference
     # definitions), and GFM adds tables, task lists, strikethrough and
-    # autolinks on top. `ui/src/burl_ui/todotxt.cr` next door *is* hand
-    # rolled, and the contrast is the point: todo.txt is one flat regex-
-    # shaped line grammar, markdown is not.
+    # autolinks on top. `backend/src/burl/todotxt.cr` *is* hand rolled,
+    # and the contrast is the point: todo.txt is one flat regex-shaped
+    # line grammar, markdown is not.
     #
     # This module's only dependency is `cmark` — no raylib, no raylib-cr, no
     # GPU, no display — so `ui/spec/markdown_spec.cr` runs under a bare
