@@ -675,11 +675,159 @@ describe RaylibWidgets::SyntaxHighlighter do
       ])
     end
 
+    it "colours a Go raw string, which is the language's here-doc" do
+      code_block_spans(["q := `SELECT", "  1`"], "go").should eq([
+        [{5, 12, :string}],
+        [{0, 4, :string}],
+      ])
+    end
+
+    it "colours a JavaScript template literal across its lines" do
+      code_block_spans(["const t = `<p>", "hi</p>`;"], "ts").should eq([
+        [{0, 5, :keyword}, {10, 14, :string}],
+        [{0, 7, :string}],
+      ])
+    end
+
+    it "colours a Java text block, and the Javadoc above it" do
+      code_block_spans([
+        "/** Returns",
+        " * the query. */",
+        "String q = \"\"\"",
+        "  select 1\"\"\";",
+      ], "java").should eq([
+        [{0, 11, :comment}],
+        [{0, 16, :comment}],
+        [{11, 14, :string}],
+        [{0, 13, :string}],
+      ])
+    end
+
+    it "colours an HTML comment, which is the only comment HTML has" do
+      code_block_spans(["<!-- a note", "over two lines -->"], "html").should eq([
+        [{0, 11, :comment}],
+        [{0, 18, :comment}],
+      ])
+    end
+
+    it "colours a CSS comment, which is the only comment CSS has" do
+      code_block_spans(["/* the header", "   rules */", "a { color: red }"], "css").should eq([
+        [{0, 13, :comment}],
+        [{0, 11, :comment}],
+        [] of Tuple(Int32, Int32, Symbol),
+      ])
+    end
+
     it "carries no block state when the caller does not thread it" do
       # The pre-#165 call, and the one a caller colouring a single line
       # in isolation has to make: the second line knows nothing about
       # the first, exactly as before.
       code_spans("commented", "sql").should be_empty
+    end
+  end
+
+  # Ticket #165's other half. Every example in here is a line that
+  # `SHARED` gets *wrong* rather than merely leaves plain -- which is
+  # the bar a new profile had to clear, since an uncoloured construct
+  # costs nothing and a miscoloured one contradicts the reading view.
+  describe "the profiles added for their failures" do
+    it "stops reading a C preprocessor directive as a comment" do
+      # The first line of most C files, grey from column zero under the
+      # shared rules because `#` opens a comment there.
+      code_spans("#include <stdio.h>", nil).should eq([{0, 18, :comment}])
+      code_spans("#include <stdio.h>", "c").should eq([{1, 8, :keyword}])
+    end
+
+    it "leaves C's new and old alone, since C shares C++'s profile" do
+      code_spans("int new = 1;", "c").should eq([{0, 3, :keyword}])
+    end
+
+    it "stops reading a CSS hex colour as a comment" do
+      code_spans("color: #fff;", nil).should eq([{7, 12, :comment}])
+      code_spans("color: #fff;", "css").should be_empty
+    end
+
+    it "does not read a stray // as a comment in CSS, which has none" do
+      code_spans("a { top: 0 } // sass", nil).should eq([{13, 20, :comment}])
+      code_spans("a { top: 0 } // sass", "css").should be_empty
+    end
+
+    it "colours the five CSS words that are never anything else" do
+      code_spans("  color: red !important;", "css").should eq([{14, 23, :keyword}])
+    end
+
+    it "stops colouring end as a keyword in Go, where it is a variable" do
+      code_spans("start, end := 0, 1", nil).should eq([{7, 10, :keyword}])
+      code_spans("start, end := 0, 1", "go").should be_empty
+      # And the words Go actually reserves, which the shared set lacks.
+      code_spans("go func() {}", "go").should eq([{0, 2, :keyword}, {3, 7, :keyword}])
+      code_spans("select {}", "go").should eq([{0, 6, :keyword}])
+    end
+
+    it "stops reading a Rust lifetime as a string" do
+      # Nix's apostrophe rule in a second language: two lifetimes on one
+      # signature pair up under the shared rules and colour nine
+      # characters of type in string pink.
+      line = "fn f<'a>(x: &'a str) {}"
+      code_spans(line, nil).should eq([{0, 2, :keyword}, {5, 14, :string}])
+      code_spans(line, "rs").should eq([{0, 2, :keyword}])
+    end
+
+    it "stops reading a Rust attribute as a comment" do
+      code_spans("#[derive(Debug)]", nil).should eq([{0, 16, :comment}])
+      code_spans("#[derive(Debug)]", "rust").should be_empty
+    end
+
+    it "stops reading a JavaScript private field as a comment" do
+      code_spans("this.#count += 1;", nil).should eq([{0, 4, :keyword}, {5, 17, :comment}])
+      code_spans("this.#count += 1;", "js").should eq([{0, 4, :keyword}])
+    end
+
+    it "leaves JavaScript's contextual keywords plain" do
+      # `type` is reserved in a TypeScript alias and an ordinary
+      # identifier three lines later, so it is not in the set.
+      code_spans("const type = req.query.type", "ts").should eq([{0, 5, :keyword}])
+    end
+
+    it "stops reading a URL in HTML prose as a comment" do
+      code_spans("see http://x.test now", nil).should eq([{9, 21, :comment}])
+      code_spans("see http://x.test now", "html").should be_empty
+    end
+
+    it "colours HTML's attribute values and nothing else" do
+      # `for` and `class` are attribute names here, not keywords; the
+      # shared rules colour them because they are keywords in Java.
+      line = %(<label for="x" class="y">)
+      code_spans(line, nil).should eq([
+        {7, 10, :keyword}, {11, 14, :string},
+        {15, 20, :keyword}, {21, 24, :string},
+      ])
+      code_spans(line, "html").should eq([{11, 14, :string}, {21, 24, :string}])
+    end
+
+    it "maps every spelling of the new languages onto one profile each" do
+      {
+        RaylibWidgets::SyntaxHighlighter::C          => {"c", "h", "cpp", "cc", "hpp", ".c"},
+        RaylibWidgets::SyntaxHighlighter::JAVASCRIPT => {"js", "ts", "tsx", "javascript", ".ts"},
+        RaylibWidgets::SyntaxHighlighter::RUST       => {"rs", "rust", ".rs"},
+        RaylibWidgets::SyntaxHighlighter::HTML       => {"html", "htm", "xml", "svg"},
+      }.each do |profile, tags|
+        tags.each { |tag| RaylibWidgets::SyntaxHighlighter.language(tag).should eq(profile) }
+      end
+    end
+
+    it "keeps every profile's markers non-empty, which a typo would not" do
+      # A `""` in `line_comments` matches at every column and turns the
+      # whole block into a comment; a `""` closer closes immediately.
+      # Cheap to assert once for the whole table rather than to
+      # rediscover from a screenshot.
+      RaylibWidgets::SyntaxHighlighter::LANGUAGES.each_value do |language|
+        language.line_comments.each(&.should_not(be_empty))
+        language.blocks.each do |delimiter|
+          delimiter.open.should_not be_empty
+          delimiter.close.should_not be_empty
+        end
+      end
     end
   end
 end

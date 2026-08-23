@@ -561,31 +561,277 @@ module RaylibWidgets
       "readonly", "return", "shift", "then", "until", "while",
     }, ["#"], ['"', '\''])
 
+    # C and C++, one profile. `//` comments, `/* */` blocks, `"` strings
+    # and `'` character literals.
+    #
+    # **`#` is not a comment in C**, and that is the failure this entry
+    # is here for: under `SHARED` every `#include`, `#define` and
+    # `#ifdef` — the most visually prominent lines in a C file, and the
+    # first ones in it — is grey from the hash to the end of the line.
+    # The preprocessor words are keywords here for the same reason: a
+    # run stops at the `#`, so what the scanner sees is `include`, and
+    # the directive is the thing worth colouring on those lines.
+    #
+    # The type names (`int`, `char`, `void`, `size_t`'s friends are not
+    # here but the built-ins are) are keywords in C in a way they are
+    # not in the languages `KEYWORDS` was drawn from, where `string` and
+    # `int` are ordinary identifiers. A named profile is allowed to be
+    # precise about its own language; that is what naming it buys.
+    #
+    # **`new` and `delete` are deliberately absent** even though they
+    # are C++ operators, and they are the entry in here that reads like
+    # an oversight. C shares this profile, `new` is a perfectly ordinary
+    # C variable name for the second half of a pair with `old`, and the
+    # cost of the two directions is not symmetric: leaving them out
+    # means two uncoloured operators in C++, putting them in means a
+    # variable lighting up as a keyword in every C file that has one.
+    C = Language.new("c", Set{
+      "alignas", "alignof", "auto", "bool", "break", "case", "catch",
+      "char", "class", "const", "constexpr", "continue", "default",
+      "define", "do", "double", "elif", "else", "endif", "enum",
+      "explicit", "extern", "false", "float", "for", "friend", "goto",
+      "if", "ifdef", "ifndef", "include", "inline", "int", "long",
+      "mutable", "namespace", "noexcept", "nullptr", "operator",
+      "override", "pragma", "private", "protected", "public",
+      "register", "restrict", "return", "short", "signed", "sizeof",
+      "static", "struct", "switch", "template", "this", "throw", "true",
+      "try", "typedef", "typename", "undef", "union", "unsigned",
+      "using", "virtual", "void", "volatile", "while",
+    }, ["//"], ['"', '\''], blocks: [BLOCK_COMMENT])
+
+    # CSS. `/* */` and **nothing else**, which is the entry that earns
+    # this profile more than any other in the table.
+    #
+    # `SHARED` gets CSS backwards twice on the same line. `#` opens a
+    # comment there and in CSS it opens an id selector and every hex
+    # colour, so `color: #fff;` loses everything from the hash onward to
+    # comment grey — in a language where a hex colour is on a large
+    # fraction of the lines. And `//` is a comment in `SHARED` and is
+    # simply not a comment in CSS, so a `//` somebody pasted from Sass
+    # greys a line the browser is going to execute. Both are the shape
+    # of error this module cares most about: not a missing colour, but a
+    # colour asserting something false.
+    #
+    # **Five keywords, and no property or value names.** `important`,
+    # `inherit`, `initial`, `unset` and `revert` are the words that are
+    # never anything else in a stylesheet. A list of properties would be
+    # a list of English words — `font`, `color`, `content`, `order`,
+    # `filter` — that appear as values, as parts of custom property
+    # names and inside `calc()`, and colouring them would light up most
+    # of the file. `@media` and friends are absent for a mechanical
+    # reason on top of that: a word run stops at the `@`, so the entry
+    # would have to be `media`, which is also a value.
+    CSS = Language.new("css", Set{
+      "important", "inherit", "initial", "revert", "unset",
+    }, [] of String, ['"', '\''], blocks: [BLOCK_COMMENT])
+
+    # Go. `//` comments, `/* */` blocks, `"` strings, `'` runes, and the
+    # backtick raw string — which is a `blocks` entry because a raw
+    # string is Go's here-doc and routinely spans lines.
+    #
+    # The failure without it is `SHARED`'s keyword set rather than its
+    # comments: `end` is in there, and `start, end := 0, len(s)` is
+    # about as ordinary as Go gets, so a Go block today has a variable
+    # shouting in keyword blue while `chan`, `defer`, `range`, `select`
+    # and `go` itself stay plain. `class`, `def`, `elsif`, `require` and
+    # `then` are the same story with less traffic.
+    #
+    # `make`, `len`, `cap`, `append` and `error` are predeclared
+    # identifiers rather than keywords, and are left out on the rule
+    # `SHELL` states for `echo` and `cd`: they can be shadowed, they read
+    # as ordinary calls, and colouring them would make the profile a
+    # standard-library index instead of a grammar.
+    GO = Language.new("go", Set{
+      "break", "case", "chan", "const", "continue", "default", "defer",
+      "else", "fallthrough", "false", "for", "func", "go", "goto", "if",
+      "import", "interface", "iota", "map", "nil", "package", "range",
+      "return", "select", "struct", "switch", "true", "type", "var",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("`", "`", :string),
+    ])
+
+    # Rust. `//` comments, `/* */` blocks, `"` strings — and **no `'`**,
+    # which is Nix's lesson arriving in a second language.
+    #
+    # A Rust `'` is far more often a lifetime than a character literal:
+    # `fn f<'a>(s: &'a str) -> &'a str` has three of them and no string
+    # at all, and `SHARED` pairs the first with the second and colours
+    # `'a>(s: &'` pink. `'static` alone on a line is the same bug with
+    # one apostrophe. Char literals lose their colouring in exchange,
+    # which is the under-colouring this module always prefers.
+    #
+    # **`#` is not a comment either**, and in Rust the hash is the
+    # attribute sigil: `#[derive(Debug)]` and `#![allow(dead_code)]` sit
+    # directly above the items they describe, so under `SHARED` the most
+    # common non-code line in a Rust file reads as a comment.
+    #
+    # `/* */` nests in real Rust and does not here — the first `*/`
+    # closes it. That is stated at `Delimiter` and repeated here because
+    # Rust is the language where somebody will notice.
+    RUST = Language.new("rust", Set{
+      "as", "async", "await", "break", "const", "continue", "crate",
+      "dyn", "else", "enum", "extern", "false", "fn", "for", "if",
+      "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+      "ref", "return", "static", "struct", "super", "trait", "true",
+      "type", "unsafe", "use", "where", "while",
+    }, ["//"], ['"'], blocks: [BLOCK_COMMENT])
+
+    # JavaScript and TypeScript, one profile. `//` comments, `/* */`
+    # blocks, `"` and `'` strings, and the backtick template literal as
+    # a block — a tagged template or a multi-line HTML fragment is the
+    # normal way to write one.
+    #
+    # `#` is not a comment: a private class field is `this.#count`, so
+    # `SHARED` greys the rest of every line that touches one. And JSDoc
+    # is a `/** ... */` block, which means the documentation above every
+    # exported function was the uncoloured half of the file.
+    #
+    # **The contextual keywords are left out**, and that is where this
+    # entry does its thinking. `type`, `any`, `get`, `set`, `from`,
+    # `of`, `as`, `declare` and `namespace` are all reserved in some
+    # position and all ordinary identifiers in others — `const type =
+    # req.query.type` is unremarkable code, and `get`/`set` are method
+    # names before they are anything else. `of` and `as` are the two
+    # kept, because `for (const x of xs)` and `x as T` are common enough
+    # to be worth one rare false positive; the rest are not.
+    JAVASCRIPT = Language.new("javascript", Set{
+      "as", "async", "await", "break", "case", "catch", "class",
+      "const", "continue", "debugger", "default", "delete", "do",
+      "else", "enum", "export", "extends", "false", "finally", "for",
+      "function", "if", "implements", "import", "in", "instanceof",
+      "interface", "let", "new", "null", "of", "private", "protected",
+      "public", "readonly", "return", "static", "super", "switch",
+      "this", "throw", "true", "try", "typeof", "undefined", "var",
+      "void", "while", "with", "yield",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("`", "`", :string),
+    ])
+
+    # Java. `//` comments, `/* */` blocks, `"` strings, `'` chars, and
+    # the `"""` text block.
+    #
+    # Both blocks are the reason this entry exists rather than the
+    # keywords, which `SHARED` mostly already had. Javadoc is a
+    # `/** ... */` above every public member, so in a language whose
+    # convention is that every API is documented, the documentation was
+    # the part with no colour. Text blocks are Java's answer to the
+    # heredoc and hold the SQL and JSON people actually paste.
+    #
+    # `var`, `record`, `sealed` and `yield` are contextual keywords and
+    # are left out: all four are legal identifiers, `var` and `record`
+    # are common ones, and the rule this table follows is that a word
+    # earns keyword colour by being a keyword wherever it appears.
+    JAVA = Language.new("java", Set{
+      "abstract", "assert", "boolean", "break", "byte", "case", "catch",
+      "char", "class", "const", "continue", "default", "do", "double",
+      "else", "enum", "extends", "false", "final", "finally", "float",
+      "for", "goto", "if", "implements", "import", "instanceof", "int",
+      "interface", "long", "native", "new", "null", "package",
+      "private", "protected", "public", "return", "short", "static",
+      "strictfp", "super", "switch", "synchronized", "this", "throw",
+      "throws", "transient", "true", "try", "void", "volatile", "while",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("\"\"\"", "\"\"\"", :string),
+    ])
+
+    # HTML, and XML and SVG with it. `<!-- -->` blocks, `"` and `'`
+    # attribute quotes, **no line comments and no keywords at all**.
+    #
+    # The empty keyword set is the honest answer rather than a gap. A
+    # markup language has no identifiers that are reserved words; what
+    # it has is tags and attributes, and `SHARED` colouring `class` in
+    # `<label for="x" class="y">` is not it recognising HTML, it is a
+    # Java keyword happening to be spelled the same. Strings and
+    # comments are what there is to say here, so they are what this
+    # profile says.
+    #
+    # `//` had to go for a reason that shows up in prose rather than in
+    # markup: an unquoted `http://example.com` in the page's text greys
+    # everything after it. `#` had to go for the same reason a CSS
+    # colour did.
+    #
+    # XML and SVG map here rather than to a profile of their own because
+    # this profile is exactly the three rules all of them share, and a
+    # second copy of it would be three constants to keep in step for no
+    # difference on screen.
+    HTML = Language.new("html", Set(String).new, [] of String, ['"', '\''],
+      blocks: [Delimiter.new("<!--", "-->", :comment)])
+
     # Tag or extension to profile. Both spellings of each language, since
     # the same table answers a fence's info string (```` ```crystal ````)
     # and a code note's extension (`.cr`) — they are one question asked by
     # two callers, and a note whose extension is `.cr` and a block tagged
     # `crystal` had better look the same.
     #
-    # **Five languages, and the shortness is the design.** The first four
-    # are what this repository is written in, which is the only set whose
-    # keywords anybody here can check against real files rather than
-    # against memory; Python is the fifth because it is the language a
-    # person is most likely to paste. Everything else falls to `SHARED`
-    # and looks exactly as it did before, so the table can grow one
-    # verified language at a time instead of arriving as a wall of
-    # half-remembered grammars.
+    # **Twelve languages, and it used to be five.** The note here argued
+    # the shortness was the design: the first four are what this
+    # repository is written in, which is the only set whose keywords
+    # anybody here can check against real files rather than against
+    # memory, and Python was the fifth because it is the language a
+    # person is most likely to paste. Everything else fell to `SHARED`,
+    # so the table could grow one verified language at a time instead of
+    # arriving as a wall of half-remembered grammars.
+    #
+    # That is still the rule the seven additions were held to, and each
+    # of them names the thing that is *wrong* today rather than a
+    # grammar it would like to have (ticket #165): `#include` read as a
+    # comment in C, `#fff` read as a comment in CSS, `end` read as a
+    # keyword in Go, `'a` read as a string in Rust, `this.#count` read
+    # as a comment in JavaScript, an undocumented-looking Javadoc in
+    # Java, `http://` read as a comment in an HTML page's prose. Every
+    # one of those is `SHARED` asserting something false, which is a
+    # worse failure than the missing colour a new profile also happens
+    # to fix.
+    #
+    # **What is deliberately still absent is as much of the argument as
+    # what is here.** JSON, YAML and TOML are the obvious next names and
+    # none of them earns an entry: `#` really is YAML's and TOML's
+    # comment, `"` and `'` really are their strings, `true`/`false`/
+    # `null` are already in `KEYWORDS`, and JSON has no comment at all
+    # to get wrong. A profile that changes nothing on screen is a
+    # constant to keep current in exchange for no colour. Ruby is absent
+    # for a narrower reason: what it would add over `SHARED` is
+    # `=begin`/`=end`, and those are only comments at column zero, which
+    # is an anchoring rule `Delimiter` cannot express and should not
+    # learn for one language.
     LANGUAGES = {
-      "cr"      => CRYSTAL,
-      "crystal" => CRYSTAL,
-      "py"      => PYTHON,
-      "python"  => PYTHON,
-      "sql"     => SQL,
-      "nix"     => NIX,
-      "sh"      => SHELL,
-      "bash"    => SHELL,
-      "zsh"     => SHELL,
-      "shell"   => SHELL,
+      "cr"         => CRYSTAL,
+      "crystal"    => CRYSTAL,
+      "py"         => PYTHON,
+      "python"     => PYTHON,
+      "sql"        => SQL,
+      "nix"        => NIX,
+      "sh"         => SHELL,
+      "bash"       => SHELL,
+      "zsh"        => SHELL,
+      "shell"      => SHELL,
+      "c"          => C,
+      "h"          => C,
+      "cc"         => C,
+      "cpp"        => C,
+      "cxx"        => C,
+      "hpp"        => C,
+      "c++"        => C,
+      "css"        => CSS,
+      "go"         => GO,
+      "rs"         => RUST,
+      "rust"       => RUST,
+      "js"         => JAVASCRIPT,
+      "jsx"        => JAVASCRIPT,
+      "mjs"        => JAVASCRIPT,
+      "cjs"        => JAVASCRIPT,
+      "javascript" => JAVASCRIPT,
+      "ts"         => JAVASCRIPT,
+      "tsx"        => JAVASCRIPT,
+      "typescript" => JAVASCRIPT,
+      "java"       => JAVA,
+      "html"       => HTML,
+      "htm"        => HTML,
+      "xml"        => HTML,
+      "svg"        => HTML,
     }
 
     # The profile for a fence tag or a file extension, `SHARED` for
