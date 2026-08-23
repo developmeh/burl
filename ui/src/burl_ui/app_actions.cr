@@ -333,6 +333,54 @@ module Burl
             nil
           },
 
+          # --- #178's TODO section (`app_todo_context.cr`) ----------------
+          #
+          # The CONTEXT column's first *per-line* controls: they act on
+          # the task the caret is on, which is why every one of them is a
+          # no-op outside `Mode::EditBody` on a todo.txt note -- the
+          # gate is `#todo_section_visible?`, asked inside each verb
+          # rather than restated here, so a scripted step and a click
+          # cannot disagree about when the section is live.
+          #
+          # Stepping verbs beside each dropdown, zero-argument like every
+          # other entry in this table and for the identical reason
+          # `wrap-at-next` gives: a `"todo-priority"` that took a value
+          # would need a second dispatch mechanism for one caller. They
+          # are also the *only* way a render scenario reaches these
+          # values at all -- `GuiDropdownBox` reads the real mouse inside
+          # the draw, and scripted steps run before the first frame.
+          "todo-priority-next" => ->{ set_todo_priority_index!(todo_priority_index + 1) },
+          "todo-project-next"  => ->{ set_todo_project_index!(todo_project_index + 1) },
+          "todo-context-next"  => ->{ set_todo_context_index!(todo_context_index + 1) },
+          # Not a value -- the open/closed state, which is the one thing
+          # about these three rows a click can change without changing
+          # the task. Here for exactly the reason
+          # `"wrap-dropdown-toggle"` above is: a render scenario has no
+          # other way to photograph an *open* dropdown.
+          "todo-priority-dropdown-toggle" => ->{ toggle_todo_priority_dropdown! },
+          "todo-project-dropdown-toggle"  => ->{ toggle_todo_project_dropdown! },
+          "todo-context-dropdown-toggle"  => ->{ toggle_todo_context_dropdown! },
+          # The DUE row and #177's picker. `DatePicker` binds no keys
+          # itself, on purpose -- "which physical key reaches which of
+          # them is the owner's table" -- and this is that table. The
+          # movement verbs are the widget's own suggested binding by
+          # name; **no keyboard shortcut is attached to them**, because
+          # the body editor owns every arrow, Delete and Backspace while
+          # this section is on screen, and a second claimant on those
+          # keys would be a mode the user cannot see they are in. So
+          # interactively the calendar is a mouse control, and these
+          # exist so that it is also a scriptable one.
+          "todo-due-toggle"     => ->{ toggle_todo_due_picker! },
+          "todo-due-clear"      => ->{ clear_todo_due! },
+          "todo-due-today"      => ->{ select_todo_due_today! },
+          "todo-due-select"     => ->{ select_todo_due_focused! },
+          "todo-due-day-next"   => ->{ move_todo_due_focus(1) },
+          "todo-due-day-prev"   => ->{ move_todo_due_focus(-1) },
+          "todo-due-week-next"  => ->{ move_todo_due_focus(7) },
+          "todo-due-week-prev"  => ->{ move_todo_due_focus(-7) },
+          "todo-due-month-next" => ->{ move_todo_due_month(1) },
+          "todo-due-month-prev" => ->{ move_todo_due_month(-1) },
+
           # --- #166's theme editor ---------------------------------------
           #
           # The door, from the settings panel's "Edit theme..." row and

@@ -1964,3 +1964,71 @@ tasks-open	tasks,tasks-down,tasks-down,tasks-open
 # exemption `Mode::Find`'s empty result set already has -- with a
 # pixel-side ink check taking their place rather than nothing.
 tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
+
+# --- ticket #178: the TODO section, and the first per-line controls ---
+#
+# `app_todo_context.cr` puts priority/due/project/context in the CONTEXT
+# column, in the same slot REFLOW and EXTENSION share -- and unlike
+# either of those it is about one *line*, the one the caret is on. Every
+# scenario below is therefore `edit-body` on the todo.txt fixture
+# (`Second root note`, row 5 after expand-all), because outside
+# `EditBody` this section does not exist and that absence is asserted for
+# free by every other frame in this file.
+#
+# The four writing scenarios assert in their `.rules` rather than in
+# their pixels: what matters is that a control rewrote the *token in the
+# sentence*, which `body_text` says exactly and a screenshot only
+# implies.
+todo-controls	expand-all,down,down,down,down,down,edit-body
+
+# The three dropdowns' `*-next` verbs, which are the only way a scenario
+# reaches these values at all: `GuiDropdownBox` reads the real mouse
+# inside the draw, and scripted steps run before the first frame exists.
+# `(A) Call Mom @phone +family` becomes `(C) Call Mom @errands +burl` --
+# three tokens moved, one line, nothing else in the note touched.
+todo-priority-stepped	expand-all,down,down,down,down,down,edit-body,todo-priority-next,todo-priority-next
+todo-tags-stepped	expand-all,down,down,down,down,down,edit-body,todo-project-next,todo-context-next
+
+# An open list, photographed the only way it can be (`#164`'s trick, one
+# column over). Four entries -- `(none)` plus the note's three contexts
+# -- because `#todo_tag_limit` computes how many fit above the footer
+# from this section's live top, and at this note's geometry that is
+# three. A cap that ever grew past its budget would show up here as a
+# list running into the footer.
+todo-context-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-context-dropdown-toggle
+# The *top* row's list, which is the one that overhangs the three rows
+# below it -- and the frame that would have caught the z-order bug this
+# section shipped with for an afternoon. raygui draws in call order, so
+# the three dropdowns are drawn in reverse row order; before that,
+# `+family` and `@phone` were painted straight across the middle of this
+# list. `todo-context-dropdown-open` above cannot see it: CONTEXT is the
+# bottom row and overhangs nothing, which is exactly why one scenario per
+# end of the section is worth having.
+todo-priority-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-priority-dropdown-toggle
+
+# #177's picker, opened on a line with no due date -- so it opens on
+# `BURL_UI_TODAY` (2026-08-23, pinned by the harness for the same reason
+# `BURL_UI_CLOCK` is) with nothing selected and the cursor on today.
+# Spill at both ends of the grid, dimmed, and today's marker is a bar
+# under the number rather than a ring, because a ring is
+# `draw_rectangle_lines` and that primitive rasterises differently
+# between hardware GL and llvmpipe.
+todo-due-picker-open	expand-all,down,down,down,down,down,edit-body,todo-due-toggle
+# Choosing the focused day, which is the whole point: `due` is an index
+# into the sentence, so the write is a token append and `body_text` shows
+# it landing at the end of the line the format says key/value pairs go
+# on -- and only on that line.
+todo-due-selected	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,todo-due-select
+# ...and taking it off again. `DatePicker` deliberately does not clear on
+# re-selecting the chosen day ("a click that undoes itself is a trap"),
+# so this is the explicit gesture the widget asks its owner to bind, and
+# the assertion is that the token *and its separator* both go -- a line
+# left with a double space would be burl reformatting somebody's file.
+todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,todo-due-select,todo-due-clear
+
+# The other "no line": a todo.txt note whose caret is on a blank line.
+# The section is drawn, all four controls disabled and reading `(none)`.
+# Present-but-inert rather than absent, because pressing Return at the
+# end of a task is how every user arrives here and a section that
+# vanished under the pointer while they typed would be the worst of both.
+todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste

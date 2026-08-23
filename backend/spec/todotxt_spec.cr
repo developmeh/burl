@@ -339,9 +339,154 @@ describe Burl::Todotxt do
       line.copy_with(done: false).to_line.should eq("2026-08-01 Call Mom")
     end
 
+    it "separates a prefix token from text an edit gave it" do
+      # Found by running the corpus through #178's edit path, not by
+      # reading `#to_line`: `"x 2026-08-10"` parses with an *empty*
+      # `after_creation_date` (LEADING_DATE's `\z` arm), so giving it a
+      # body glued the two together and `"x 2026-08-10due:2026-09-01"`
+      # read back as a task about a word.
+      Burl::Todotxt.parse_line("x 2026-08-10").with_due("2026-09-01").to_line
+        .should eq("x 2026-08-10 due:2026-09-01")
+      Burl::Todotxt.parse_line("2026-08-01").with_project("burl").to_line
+        .should eq("2026-08-01 +burl")
+      # And still no trailing space when the edit leaves no text at all.
+      Burl::Todotxt.parse_line("x 2026-08-10 due:2026-09-01").with_due(nil).to_line
+        .should eq("x 2026-08-10")
+    end
+
     it "preserves the whitespace a file happened to have" do
       Burl::Todotxt.parse_line("  (A)\t2026-08-01   Wide  gaps  ").to_line
         .should eq("  (A)\t2026-08-01   Wide  gaps  ")
+    end
+  end
+
+  # Ticket #178's half of the writer: the four setters the CONTEXT
+  # column's TODO section drives, and the one property that makes them
+  # safe to point at somebody's file.
+  describe "the edit path" do
+    describe "#with_priority" do
+      it "sets, replaces and clears" do
+        line = Burl::Todotxt.parse_line("Call Mom @phone")
+        line.with_priority('A').to_line.should eq("(A) Call Mom @phone")
+        line.with_priority('A').with_priority('B').to_line.should eq("(B) Call Mom @phone")
+        line.with_priority('A').with_priority(nil).to_line.should eq("Call Mom @phone")
+      end
+
+      it "upcases, because the format says '(a)' is not a priority" do
+        # Writing it through unchanged would produce a line that reads
+        # back with no priority and "(a)" glued to the front of its text.
+        line = Burl::Todotxt.parse_line("Call Mom").with_priority('a')
+        line.to_line.should eq("(A) Call Mom")
+        Burl::Todotxt.parse_line(line.to_line).priority.should eq('A')
+      end
+
+      it "keeps a completed line's priority where the file had it" do
+        Burl::Todotxt.parse_line("x 2026-08-22 (A) Email the list")
+          .with_priority('C').to_line.should eq("x 2026-08-22 (C) Email the list")
+      end
+    end
+
+    describe "#with_due" do
+      it "appends at the end of the sentence when there is none" do
+        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+          .with_due("2026-09-01").to_line
+          .should eq("(A) Call Mom @phone +family due:2026-09-01")
+      end
+
+      it "replaces in place, leaving the tokens around it where they were" do
+        # The whole reason `due` is an index into `text` rather than a
+        # lifted-out field: a writer that re-emitted it would have to
+        # decide where, and here the file already decided -- between
+        # `rec:` and `t:`.
+        Burl::Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
+          .with_due("2026-09-09").to_line
+          .should eq("Water rec:1w due:2026-09-09 t:2026-08-20")
+      end
+
+      it "removes the token and its separator, never leaving a double space" do
+        Burl::Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
+          .with_due(nil).to_line
+          .should eq("Water rec:1w t:2026-08-20")
+      end
+
+      it "removes a token that opened the line without orphaning its space" do
+        Burl::Todotxt.parse_line("due:tomorrow Call Mom")
+          .with_due(nil).to_line.should eq("Call Mom")
+      end
+
+      it "writes the value verbatim rather than requiring a date" do
+        # `due:tomorrow` is in files people keep, and the reader already
+        # reads it; a setter that took only a Time could not say it.
+        line = Burl::Todotxt.parse_line("Book flights").with_due("tomorrow")
+        line.due.should eq("tomorrow")
+        line.to_line.should eq("Book flights due:tomorrow")
+      end
+
+      it "lands before the whitespace the line ended with" do
+        Burl::Todotxt.parse_line("  x 2026-08-01\t2026-07-01 Buy milk  ")
+          .with_due("2026-12-25").to_line
+          .should eq("  x 2026-08-01\t2026-07-01 Buy milk due:2026-12-25  ")
+      end
+    end
+
+    describe "#with_project / #with_context" do
+      it "replaces the first tag in place" do
+        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        line.with_project("burl").to_line.should eq("(A) Call Mom @phone +burl")
+        line.with_context("desk").to_line.should eq("(A) Call Mom @desk +family")
+      end
+
+      it "appends when the line has none" do
+        Burl::Todotxt.parse_line("Call Mom").with_project("family").to_line
+          .should eq("Call Mom +family")
+        Burl::Todotxt.parse_line("").with_project("family").to_line
+          .should eq("+family")
+      end
+
+      it "removes with nil" do
+        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        line.with_project(nil).to_line.should eq("(A) Call Mom @phone")
+        line.with_context(nil).to_line.should eq("(A) Call Mom +family")
+      end
+
+      it "leaves a second tag of the same kind alone" do
+        # The control behind this names one tag; a setter that dropped
+        # the others would be losing text the user can see.
+        Burl::Todotxt.parse_line("Ship it +burl +docs")
+          .with_project("ui").to_line.should eq("Ship it +ui +docs")
+        Burl::Todotxt.parse_line("Ship it +burl +docs")
+          .with_project(nil).to_line.should eq("Ship it +docs")
+      end
+    end
+
+    it "keeps text and its three indices in step" do
+      # The property the whole edit path rests on: a record whose `text`
+      # said one thing and whose `projects` said another would make every
+      # reader downstream wrong, and there is no parse step between an
+      # edit and the next draw.
+      line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        .with_due("2026-09-01").with_project("burl").with_context("desk")
+      reparsed = Burl::Todotxt.parse_line(line.to_line)
+      line.due.should eq(reparsed.due)
+      line.projects.should eq(reparsed.projects)
+      line.contexts.should eq(reparsed.contexts)
+      line.projects.should eq(["burl"])
+      line.contexts.should eq(["desk"])
+      line.due.should eq("2026-09-01")
+    end
+
+    it "leaves every line of the corpus round-tripping after a no-op edit" do
+      # A setter handed the value the line already has must not reformat
+      # it -- that is `#to_line`'s contract reaching one level up, and it
+      # is what makes the CONTEXT column safe to leave open on somebody
+      # else's file.
+      TODOTXT_CORPUS.each do |source|
+        line = Burl::Todotxt.parse_line(source)
+        line.with_priority(line.priority).to_line.should eq(source)
+        line.with_due(line.due).to_line.should eq(source)
+        line.with_project(line.projects.first?).to_line.should eq(source)
+        line.with_context(line.contexts.first?).to_line.should eq(source)
+      end
     end
   end
 end

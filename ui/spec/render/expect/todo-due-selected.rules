@@ -1,0 +1,24 @@
+# Choosing the focused day -- today, 2026-08-20 -- and writing it.
+#
+# **`due:2026-08-20` lands at the end of the sentence, and that is the
+# assertion.** `due` is an index into `text` and not a lifted-out field,
+# so setting one is a token rewrite: appended here because this line had
+# none, and the end of the line is where the format says key/value pairs
+# go. A line that already carried a `due:` would have it replaced *where
+# it sat*, which `backend/spec/todotxt_spec.cr` asserts against a file
+# whose token sits between `rec:` and `t:`.
+#
+# The rest of the line is untouched -- `@phone` and `+family` in the
+# order the fixture had them -- and so are the other three tasks. A
+# writer that reformatted a file it had only been asked to add one token
+# to is worse than one that cannot edit the file at all, which is the
+# contract `TodoLine#to_line` is written under.
+#
+# The picker stays open with the day now filled, because it does: a
+# calendar that closed on the first pick would make correcting a
+# misclick a two-gesture job.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family due:2026-08-20\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

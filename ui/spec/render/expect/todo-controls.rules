@@ -1,0 +1,23 @@
+# Ticket #178: the TODO section in the CONTEXT column, drawn because
+# this is a todo.txt note in EditBody.
+#
+# **The mode line is the assertion this file exists for**, and it is the
+# opposite call from `code-extension-controls.rules` one slot up in the
+# same column. EXTENSION is drawn in `Mode::Tree` because an extension is
+# a property of the *note*, which the tree selection names in every mode.
+# This section is about one *line* -- the one the caret is on -- so it is
+# honest exactly while the caret is visible, which is `EditBody` and
+# nowhere else. A control naming a task the user cannot see it is
+# pointing at would be one click from rewriting that task's text.
+#
+# Five rows under LINKS OUT: the label, then PRIORITY, DUE, PROJECT and
+# CONTEXT, each a label in this column's own font beside a control.
+#
+# `body_text` is the seeded body untouched, and that is what this file
+# exists to say beyond the mode: opening the section is not using it.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

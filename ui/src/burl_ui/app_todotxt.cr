@@ -152,6 +152,12 @@ module Burl
       # malformed date and reaches nothing else -- `Todotxt` keeps date
       # fields as strings precisely because a file can already contain
       # `2026-13-45`.
+      #
+      # #178 needs it for a second reason that is not decoration either:
+      # the due-date picker draws a marker on today and opens on today's
+      # month when the line has no due date, so a real wall clock would
+      # make every committed calendar golden expire at midnight and
+      # change shape monthly.
       TODAY_OVERRIDE = ENV["BURL_UI_TODAY"]?
 
       # The named action a click on the `index`-th task's box resolves

@@ -596,6 +596,13 @@ module Burl
         # the selected note is code. Its own file, for the reason the
         # others are in theirs.
         draw_extension_section(x) if extension_section_visible?
+        # #178's TODO section (`app_todo_context.cr`), in that same slot
+        # and never at the same time as either: the three are decided by
+        # `@body_format`, which has one value. It is the first *per-line*
+        # section in this column -- the other two are about the note --
+        # and its own file says at length why that makes it mode-gated
+        # like REFLOW rather than selection-gated like EXTENSION.
+        draw_todo_section(x) if todo_section_visible?
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:
