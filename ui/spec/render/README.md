@@ -113,7 +113,12 @@ row 2 depth 1               # nesting depth
 row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
 row 2 rendered_as occluded  # how the row was drawn (see below)
 region tree 0 0 200 430     # one declared region, by name and rectangle
+hint Double-click, Enter or Open to choose, Esc to cancel
 ```
+
+`hint` is the file browser's hint line as the panel holds it, *before*
+wrapping — which message is up, not whether it fits. Whether it fits is
+an invariant (below) and needs no rule.
 
 `rendered_as` is the odd one out: it asserts nothing about the note, only
 about how the frame treated the row — `text`, `text_box` (being renamed),
@@ -156,6 +161,17 @@ Never restate these in an expectations file:
 - the pane divider is actually drawn
 - in `EditBody` mode: a body region is declared, it contains real ink,
   and the editor reports at least one wrapped line
+- on any frame with the file browser open: the hint lines it drew,
+  rejoined, are the untruncated hint — and there is ink where it drew
+  them (#200). A hint is the one string in this app whose whole job is
+  to be read, and `#browse_hint_lines` wraps it and then truncates, so a
+  refusal that outgrew the panel draws a frame that is valid in every
+  other respect and says the opposite of what it knows. Deliberately an
+  invariant and not a rule to opt into: the regression that motivated it
+  went through the frames nobody had written an expectation for, and a
+  rule that has to be remembered fails the same way on the next panel
+  somebody adds. There is nothing to waive either — unlike a filename in
+  a narrow list, which is *meant* to clip, a hint that does not fit lies
 - **nothing is drawn outside the declared regions**, reported with
   coordinates
 

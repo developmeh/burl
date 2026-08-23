@@ -27,3 +27,9 @@ conflict_index -1
 # file is the same size it was and still holds its six notes.
 footer_file scenario.burl - 242.1 KB - 6 notes
 footer_chip nav
+
+# The hint, before it is wrapped (#200) -- the ordinary one-line case,
+# with this purpose's own confirm verb in it. Its `..`-free twin is the
+# point: `import-refusal-wrapped` is the same panel after the same
+# picker returned a message that has to fit.
+hint Double-click, Enter or Import to choose, Esc to cancel

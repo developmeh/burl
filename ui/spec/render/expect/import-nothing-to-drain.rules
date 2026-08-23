@@ -33,3 +33,12 @@ conflict_index -1
 # where the same numbers matter, because there the hint is two lines and
 # these still have to hold.
 region file_browser 159 64 482 302
+
+# The message itself, before it is wrapped (#200), which is what the
+# comment at the top of this file describes and nothing here could
+# previously assert. Two things it pins that the picture only implies:
+# there is no `could not use scenario-2.burl: ` prefix, because
+# `nothing_to_do` is a returned result rather than a raised `Refused`
+# and `#import_copy!` assigns `result.detail` straight to
+# `@browse_error`; and it is short enough to be the one-line case.
+hint that file holds no tree this database is missing

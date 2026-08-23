@@ -1157,21 +1157,38 @@ module Burl
         end
       end
 
+      # The band the hint's lines occupy, however many there are.
+      #
+      # Anchored to the button row and stacked *upward*, so the last
+      # line sits where the only line used to and a two-line refusal
+      # grows into the room `#file_browser_chrome_h` just took off the
+      # list. Anchoring at the top instead would leave a one-line hint
+      # floating a line above the buttons.
+      #
+      # A method for the reason `#file_browser_bounds` is one: two
+      # places need these numbers and they must not each derive them.
+      # `#draw_file_browser_hint` below paints into it, and
+      # `app_manifest.cr` reports it for the render rule that asks
+      # whether anything reached those pixels (#200) -- a rule doing its
+      # own arithmetic would agree with the drawing right up until one
+      # of these constants moved, and then assert ink in a band nothing
+      # draws into.
+      def file_browser_hint_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, h = file_browser_bounds
+        count = browse_hint_lines.size
+        {x + FILE_BROWSER_PAD,
+         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - count * FILE_BROWSER_HINT_H,
+         w - 2 * FILE_BROWSER_PAD,
+         count * FILE_BROWSER_HINT_H}
+      end
+
       # The line under the list: an error in red, or what this panel is
       # about to do in the chrome grey.
       private def draw_file_browser_hint : Nil
-        x, y, w, h = file_browser_bounds
-        lines = browse_hint_lines
+        hx, top, _, _ = file_browser_hint_bounds
         colour = @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
-        # Anchored to the button row and stacked *upward*, so the last
-        # line sits where the only line used to and a two-line refusal
-        # grows into the room `#file_browser_chrome_h` just took off the
-        # list. Anchoring at the top instead would leave a one-line hint
-        # floating a line above the buttons.
-        top = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H -
-              lines.size * FILE_BROWSER_HINT_H
-        lines.each_with_index do |line, i|
-          draw_text(line, x + FILE_BROWSER_PAD,
+        browse_hint_lines.each_with_index do |line, i|
+          draw_text(line, hx,
             top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, colour)
         end

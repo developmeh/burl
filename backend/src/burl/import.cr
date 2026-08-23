@@ -1090,13 +1090,20 @@ module Burl
       # line wraps to `HINT_MAX_LINES` and then truncates; and a refusal
       # cut mid-sentence loses exactly the half that says what to do
       # instead, which is the bug #197 exists for. The frame
-      # `import-refusal-wraps-to-cap` caught the first drafts of these
-      # doing it again -- 218 characters, ending "agreed on t..".
+      # `import-refusal-wrapped` caught the first drafts of these doing
+      # it again -- ending "agreed on t..".
       #
       # Two lines hold about 140 characters at the panel's inner width,
       # and `.apply!` prefixes "could not use <basename>: " before
       # anyone reads it. So keep these near 100 and let a long filename
       # spend the rest.
+      #
+      # This budget is no longer only a comment: since #200 the render
+      # harness compares the hint's *drawn* lines against the whole
+      # string on every frame that opens the browser, so a refusal
+      # rewritten past it fails `nix flake check` and names itself. The
+      # budget is still the thing to respect -- the rule tells you the
+      # message no longer fits, not what it should have said.
       unless shared.empty?
         raise Refused.new(
           "no common root: the only tree in common is the empty one, " \

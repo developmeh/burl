@@ -12,3 +12,11 @@ mode FileBrowser
 row 0 title Welcome
 body_text Start here.
 footer_chip nav
+
+# The hint, before it is wrapped (#200). A destination purpose has no
+# file to pick, so the line is not the choose/cancel one every other
+# browser frame draws -- it names the file the confirm button will
+# write, computed from `#destination_path` against the directory on
+# screen, which is the only thing on this panel that says where the new
+# database is about to land.
+hint writes untitled.burl here; double-click or Enter opens a folder

@@ -406,6 +406,39 @@ module Burl
             j.field "menu" do
               j.array { @file_menu.entries.each { |e| j.string e.label } }
             end
+            # The file browser's hint line (ticket #200): the message in
+            # full, the lines it was actually drawn as, and the band
+            # they went into.
+            #
+            # Both halves of the message, because the failure this
+            # exists to catch is the *difference* between them.
+            # `#browse_hint_lines` wraps the hint to the panel and then
+            # truncates at `HINT_MAX_LINES`, so a refusal that outgrew
+            # its budget is still a perfectly well-formed array of
+            # lines -- the last one just ends in `Footer.truncate`'s
+            # `..` with the half that says what to do instead gone.
+            # Nothing structural can see that without the untruncated
+            # string beside it, and a golden sees it only where somebody
+            # happened to photograph that panel: #195 lengthened two
+            # refusals in another file for another ticket and put the
+            # bug straight back, three commits after #197 was called
+            # fixed.
+            #
+            # Emitted only while the browser is up. `#browse_hint`
+            # answers for a shut panel too -- it reads `@browse_purpose`,
+            # which is never nil -- and a hint reported for a frame that
+            # drew none would be a rule asserting something invisible.
+            if @mode == Mode::FileBrowser
+              j.field "browse_hint" do
+                j.object do
+                  j.field "full", browse_hint
+                  j.field "lines" { j.array { browse_hint_lines.each { |l| j.string l } } }
+                  j.field "bbox" do
+                    j.array { file_browser_hint_bounds.each { |v| j.number v } }
+                  end
+                end
+              end
+            end
             # The `[[links]]` the *body pane* drew this frame, with the
             # rectangles their glyphs went into (ticket #17). Both
             # renderers report through it -- the structural view's laid

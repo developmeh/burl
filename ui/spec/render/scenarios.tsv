@@ -2111,8 +2111,13 @@ import-nothing-to-drain	save-as,browse-confirm,import-copy,browse-down,browse-do
 # Both ends moved in answer. `.discover_base`'s two refusals are near 100
 # characters now and carry a comment saying why they have to stay there,
 # and `HINT_MAX_LINES` went to 3 for the headroom a long *filename*
-# needs. What this frame owes from here is that neither can quietly stop
-# being true.
+# needs. What this frame owed from here was that neither could quietly
+# stop being true -- and #200 is what took that off one frame's
+# shoulders: every frame with the browser open now has its hint's drawn
+# lines compared against the untruncated string, so the next over-long
+# message fails in whichever frame is nearest rather than waiting to be
+# photographed. This one is still the frame that proves the wrap draws
+# two lines at all.
 #
 # What it does verify outright: two lines are drawn where every other
 # browser frame draws one, `#file_browser_chrome_h` gave the second line
