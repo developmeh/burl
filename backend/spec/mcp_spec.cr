@@ -60,6 +60,28 @@ private def payload(response : String) : JSON::Any
   JSON.parse(JSON.parse(response)["result"]["content"][0]["text"].as_s)
 end
 
+# The body every task example addresses into, and it is shaped around the
+# one bug the task tools can have: a blank line, a *run* of blank lines,
+# and a task after each.
+#
+# `Todotxt.parse` sees three tasks and calls them 0, 1 and 2. The note has
+# them on lines 0, 3 and 5, and every number in those examples is the
+# second kind -- which is the entire distinction `Burl::Tasks` exists to
+# keep and the whole reason a spec here needs a body with holes in it.
+TASKS_BODY = "Call Mom @Phone +Family\n\n\n(A) Pay rent +Home due:2026-09-01\n\nx 2026-08-20 Old thing +Home"
+
+private def with_tasks(&)
+  with_tools do |tools, notes, db|
+    note = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
+    yield tools, notes, note.id, db
+  end
+end
+
+# `burl_task_list`'s rows, as an array.
+private def listed(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::Any)
+  JSON.parse(tools.call("burl_task_list", args(arguments)))["tasks"].as_a
+end
+
 describe Burl::MCP::Protocol do
   describe "framing and the JSON-RPC envelope" do
     it "answers unparseable input with a parse error and a null id" do
@@ -919,6 +941,241 @@ describe Burl::MCP::Tools do
           ensure
             reopened.close
           end
+        end
+      end
+    end
+  end
+
+  describe "tasks" do
+    it "reports the line of the note, not the position in the list" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_list", args("{}")))
+        result["count"].as_i.should eq(3)
+
+        # The pair of tools' whole contract in one assertion. Element 1
+        # of `Todotxt.parse` is line 3 of the body, and a listing that
+        # published the first number would send `burl_task_complete` at
+        # a blank line -- silently, since a blank line is a legal thing
+        # to write `x ` onto and nothing would report a failure.
+        Burl::Todotxt.parse(TASKS_BODY).size.should eq(3)
+        result["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3, 5])
+
+        lines = Burl::Blocks.split(TASKS_BODY)
+        result["tasks"].as_a.each do |task|
+          task["note_id"].as_i64.should eq(id)
+          task["note_title"].as_s.should eq("Chores")
+          # `raw` is the line, byte for byte -- what lets a caller check
+          # it is about to write over what it thinks it is.
+          task["raw"].as_s.should eq(lines[task["line"].as_i])
+        end
+      end
+    end
+
+    it "filters by project, context and done without folding case" do
+      with_tasks do |tools|
+        listed(tools, %({"project":"Home"})).map(&.["line"].as_i).should eq([3, 5])
+        listed(tools, %({"context":"Phone"})).map(&.["line"].as_i).should eq([0])
+        # `done: false` is a filter for open tasks and not an absent
+        # argument -- the distinction `#arg_b?` is written the long way
+        # round to preserve, since `as_bool? || raise` would reject it as
+        # missing and `as_bool? || true` would answer the opposite
+        # question.
+        listed(tools, %({"done":false})).map(&.["line"].as_i).should eq([0, 3])
+        listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([5])
+        listed(tools, %({"project":"Home","done":false})).map(&.["line"].as_i).should eq([3])
+        # Exact, including case: `Tasks` deliberately does not decide on
+        # every caller's behalf that `+home` and `+Home` are one project.
+        listed(tools, %({"project":"home"})).should be_empty
+        # And a tag is named without its sigil, which is what makes a
+        # value read out of a listing usable as a filter unchanged.
+        listed(tools, %({"project":"+Home"})).should be_empty
+      end
+    end
+
+    it "leaves the opinion about what a date is in one place" do
+      with_tasks do |tools|
+        listed(tools, %({"due_before":"2026-09-02"})).map(&.["line"].as_i).should eq([3])
+        # A task with no `due:` is not "due before" anything, which is
+        # why this drops two of the three rather than keeping them.
+        listed(tools, %({"due_before":"2026-08-01"})).should be_empty
+
+        # A date token that is not a date is refused rather than quietly
+        # ignored: a filter that stopped filtering would answer a
+        # different question than the one asked, and look like an answer.
+        # `2026-13-45` is the interesting one -- it passes the shape and
+        # fails the calendar, and `Todotxt.parse_date` is the only thing
+        # in the codebase that knows the difference.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /due_before must be a YYYY-MM-DD date/) do
+          tools.call("burl_task_list", args(%({"due_before":"tomorrow"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /due_before must be a YYYY-MM-DD date/) do
+          tools.call("burl_task_list", args(%({"due_before":"2026-13-45"})))
+        end
+      end
+    end
+
+    it "says a note is not a task list rather than saying it has no tasks" do
+      with_tools do |tools, notes|
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
+        # `Tasks#of` answers an empty array both for a todotxt note with
+        # no tasks and for a note that is not a task list at all. That is
+        # right for a renderer and dangerous for a model, which reads
+        # "you are done" about a note whose every line is work -- so both
+        # tools raise, naming the format the note actually has.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_list", args(%({"note_id":#{prose.id}})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{prose.id},"line":0})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
+          tools.call("burl_task_list", args(%({"note_id":404})))
+        end
+      end
+    end
+
+    it "completes one line and leaves every other byte of the note alone" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3}))))
+        result["changed"].as_bool.should be_true
+        result["before"].as_s.should eq("(A) Pay rent +Home due:2026-09-01")
+        result["task"]["completion_date"].as_s.should eq(Time.local.to_s("%Y-%m-%d"))
+
+        expected = Burl::Blocks.split(TASKS_BODY)
+        expected[3] = "x (A) #{Time.local.to_s("%Y-%m-%d")} Pay rent +Home due:2026-09-01"
+        # Byte for byte, which is what catches a body rebuilt out of
+        # parsed tasks: that version is *also* three correct task lines,
+        # and it has silently lost all three blank lines between them.
+        notes.find(id).not_nil!.body.should eq(Burl::Blocks.join(expected))
+        Burl::Blocks.split(notes.find(id).not_nil!.body).size.should eq(6)
+      end
+    end
+
+    it "is the write burl_note_set_body is, not a second one" do
+      with_tasks do |tools, notes, id, db|
+        # The same edit, reached the other way, on a twin note in the
+        # same database. The claim is that the two are
+        # *indistinguishable* afterwards and not merely equal in their
+        # text: `set_body` is where D7's link resync, the block rows and
+        # the content hash all hang off, so a second write path that only
+        # understood tasks would be a second set of those obligations to
+        # keep in step -- and the first one to fall behind would fail
+        # silently.
+        typed_out = Burl::Blocks.split(TASKS_BODY)
+        typed_out[3] = "x (A) #{Time.local.to_s("%Y-%m-%d")} Pay rent +Home due:2026-09-01"
+        typed_out = Burl::Blocks.join(typed_out)
+
+        twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3})))
+        tools.call("burl_note_set_body", args(%({"id":#{twin.id},"body":#{typed_out.to_json}})))
+
+        blocks = Burl::Blocks.new(db.db)
+        notes.find(id).not_nil!.body.should eq(notes.find(twin.id).not_nil!.body)
+        # Line for line, which is the half of "the same write" that
+        # comparing bodies cannot see: `notes.body` is a `group_concat`
+        # over these rows, so a path that wrote the body without them
+        # would still read back correctly and hash to something else.
+        blocks.of(id).map(&.text).should eq(blocks.of(twin.id).map(&.text))
+        # And the tree still describes the rows. The content hashes
+        # themselves cannot be compared -- a block's `stable_id` is
+        # inside its note's hash, so two notes independently carrying the
+        # same words are *supposed* to hash differently -- but a write
+        # that skipped the rehash leaves this false.
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "refuses an address that is a blank line or past the end" do
+      with_tasks do |tools, notes, id|
+        # Line 4 is blank. This is the exact call a caller that indexed
+        # into `Todotxt.parse` would make for the third task, and the
+        # whole reason the address is a body line: it fails loudly here
+        # instead of writing `x ` onto nothing and leaving the task open.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 4 of note #{id}/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":4})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 99/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":99})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: line/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id}})))
+        end
+        # And none of the three wrote anything.
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "does not restamp a task that is already done" do
+      with_tasks do |tools, notes, id|
+        # Line 5 was completed on the 20th. A model retries -- that is
+        # what models do -- and the date says when the task was
+        # completed, so a retry must not rewrite history to say now.
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":5}))))
+        result["changed"].as_bool.should be_false
+        result["task"]["completion_date"].as_s.should eq("2026-08-20")
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "clears the completion date when it clears the marker" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":5,"done":false}))))
+        result["changed"].as_bool.should be_true
+        result["task"]["done"].as_bool.should be_false
+        result["task"]["completion_date"].raw.should be_nil
+
+        # Both, together. `to_line` refuses to write a completion date
+        # onto an open line for a reason: the format's first date there
+        # *is* the creation date, so a date left behind would read back
+        # as one and the task would claim to have been created on the day
+        # it was reopened.
+        reopened = Burl::Blocks.split(notes.find(id).not_nil!.body)[5]
+        reopened.should eq("Old thing +Home")
+        Burl::Todotxt.parse_line(reopened).creation_date.should be_nil
+      end
+    end
+
+    it "completes every task its own listing addressed" do
+      with_tasks do |tools, notes, id|
+        # The contract between the two tools exercised rather than
+        # described: whatever the list reports is what complete takes,
+        # for every row, with nothing in between to adjust it.
+        listed(tools, %({"done":false})).each do |task|
+          tools.call("burl_task_complete",
+            args(%({"note_id":#{task["note_id"]},"line":#{task["line"]}})))
+        end
+        listed(tools, %({"done":false})).should be_empty
+        listed(tools, %({"done":true})).size.should eq(3)
+        # Still three tasks in a six-line note: nothing was added,
+        # removed, joined or reflowed on the way through.
+        Burl::Blocks.split(notes.find(id).not_nil!.body).size.should eq(6)
+      end
+    end
+
+    it "saves, because completing a task changes the served database" do
+      # In `MUTATING` for the reason every body write is: with WAL
+      # auto-checkpointing off, a write that only reached SQLite leaves
+      # committed rows in the `-wal` sidecar rather than in the one
+      # portable file, and leaves ADR-0011's derived tail stale.
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_complete").should be_true
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
+    end
+
+    it "reaches no database but the one the client's config chose" do
+      # ADR-0015's boundary is reach, not authorship, and these two are
+      # the newest chance to have broken it. The shape that would take is
+      # an argument naming a file, so this looks at the published schemas
+      # rather than trusting the implementation -- a property added later
+      # has to answer for itself here.
+      definitions = Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_"))
+      definitions.map(&.name).sort.should eq(["burl_task_complete", "burl_task_list"])
+      definitions.each do |definition|
+        JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
+          # Every argument either addresses a note *in this database* by
+          # its rowid, or is a filter value. None of them is a path.
+          name.should_not match(/path|file|database|url/i)
+          ["integer", "string", "boolean"].should contain(schema["type"].as_s)
         end
       end
     end
