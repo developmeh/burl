@@ -877,9 +877,9 @@ module Burl
               # rather than instants, and a task completed at eleven at
               # night is completed today — which UTC would call tomorrow
               # for a good part of the world.
-              todo.copy_with(done: true, completion_date: Time.local.to_s("%Y-%m-%d"))
+              todo.completed(Time.local.to_s("%Y-%m-%d"))
             else
-              todo.copy_with(done: false, completion_date: nil)
+              todo.reopened
             end
           lines[line] = todo.to_line
           @notes.set_body(note_id, Blocks.join(lines))

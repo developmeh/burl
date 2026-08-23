@@ -1042,7 +1042,13 @@ describe Burl::MCP::Tools do
         result["task"]["completion_date"].as_s.should eq(Time.local.to_s("%Y-%m-%d"))
 
         expected = Burl::Blocks.split(TASKS_BODY)
-        expected[3] = "x (A) #{Time.local.to_s("%Y-%m-%d")} Pay rent +Home due:2026-09-01"
+        # The completion date sits directly after the `x`, which is the
+        # format's rule and not a preference: a reader that finds `(A)`
+        # there instead takes the rest of the line as task text and loses
+        # the date. `TodoLine#completed` moves the priority behind the
+        # dates for exactly this reason -- see its own comment, and the
+        # transition examples in `todotxt_spec.cr`.
+        expected[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
         # Byte for byte, which is what catches a body rebuilt out of
         # parsed tasks: that version is *also* three correct task lines,
         # and it has silently lost all three blank lines between them.
@@ -1062,7 +1068,7 @@ describe Burl::MCP::Tools do
         # keep in step -- and the first one to fall behind would fail
         # silently.
         typed_out = Burl::Blocks.split(TASKS_BODY)
-        typed_out[3] = "x (A) #{Time.local.to_s("%Y-%m-%d")} Pay rent +Home due:2026-09-01"
+        typed_out[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
         typed_out = Burl::Blocks.join(typed_out)
 
         twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)

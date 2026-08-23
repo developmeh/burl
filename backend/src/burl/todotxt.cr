@@ -153,6 +153,69 @@ module Burl
       # format's first date is; reading it back moves the value to
       # `completion_date`. Nothing that parsing produced can be in that
       # state — it is reachable only by constructing one by hand.
+      # This task, marked done on `on` (a `YYYY-MM-DD` string).
+      #
+      # **Not `copy_with(done: true, completion_date: on)`**, and the
+      # difference is an interop bug rather than a tidiness one.
+      #
+      # The format's rule for a completed task is that the completion
+      # date appears *directly* after the `x`. But `layout
+      # .priority_after_dates` records where the priority sat on the
+      # line as it was read, and on an open `(A) Call Mom` it sat first
+      # -- correctly, because there were no dates for it to follow. Flip
+      # `done` alone and `#to_line` faithfully writes
+      # `x (A) 2026-08-23 Call Mom`, which is a form neither the spec nor
+      # any common tool produces: a reader looking for a date directly
+      # after the `x` does not find one, swallows `(A) 2026-08-23` into
+      # the task text, and loses the completion date without saying so.
+      #
+      # It is invisible from inside burl, which is what makes it worth a
+      # method. `.parse_line` deliberately accepts a done line's priority
+      # in *either* position, so burl reads its own malformed output back
+      # perfectly and the byte-identical round trip still holds.
+      #
+      # Hence the split this pair exists to draw: **round-tripping must
+      # preserve even non-conforming input verbatim, but a transition
+      # must emit conforming output.** Reordering inside `#to_line`
+      # would fix the transition and break the round trip on a file that
+      # genuinely contains `x (A) 2026-08-23 foo`, which is exactly the
+      # damage #175 was written to prevent.
+      #
+      # A task that is already done is returned unchanged, so completing
+      # twice does not restamp a date set a week ago.
+      def completed(on : String) : TodoLine
+        return self if done
+        copy_with(
+          done: true,
+          completion_date: on,
+          # The priority can no longer precede the completion date, so
+          # it goes after the dates -- `x 2026-08-23 (A) Call Mom`, the
+          # placement `todo.sh` and topydo both read.
+          layout: priority ? layout.copy_with(priority_after_dates: true) : layout,
+        )
+      end
+
+      # This task, reopened.
+      #
+      # Clears the marker and the completion date **together**: `#to_line`
+      # refuses to write a completion date onto a line whose `done` is
+      # false, because the format is positional and it would read back as
+      # the line's *creation* date -- a silent corruption rather than a
+      # formatting difference.
+      #
+      # `priority_after_dates` goes back to false when there is no
+      # creation date left for the priority to follow, so a complete /
+      # reopen pair returns the line it started from rather than a
+      # differently-spelled equivalent.
+      def reopened : TodoLine
+        return self unless done
+        copy_with(
+          done: false,
+          completion_date: nil,
+          layout: creation_date ? layout : layout.copy_with(priority_after_dates: false),
+        )
+      end
+
       def to_line : String
         parts = [] of {String, String}
         parts << {"x", layout.after_marker} if done

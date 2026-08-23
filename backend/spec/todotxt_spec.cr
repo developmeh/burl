@@ -341,3 +341,83 @@ describe Burl::Todotxt do
     end
   end
 end
+
+# The open -> done transition, which is not the same operation as the
+# round trip and had a real bug (found driving `burl_task_complete`
+# against a live database while verifying #181).
+#
+# `#to_line` writes the priority before the dates when
+# `layout.priority_after_dates` is false, and that is the *correct*
+# recorded layout for an open `(A) Call Mom` -- the priority really did
+# come first. Flip `done` with `copy_with` alone and the writer
+# faithfully emits `x (A) 2026-08-23 Call Mom`, which the format does
+# not allow: the completion date has to sit directly after the `x`.
+#
+# It is invisible from inside burl, which is the whole reason these
+# examples are here. `.parse_line` accepts a done line's priority in
+# either position, so burl reads its own malformed output back
+# perfectly and every round-trip example still passes.
+describe "Burl::Todotxt::TodoLine#completed / #reopened" do
+  it "puts the completion date directly after the marker, not after the priority" do
+    line = Burl::Todotxt.parse_line("(A) Call Mom @Phone +Family")
+    done = line.completed("2026-08-23")
+
+    done.to_line.should eq("x 2026-08-23 (A) Call Mom @Phone +Family")
+    # The bug this pins. Left alone, `copy_with` produces this instead.
+    done.to_line.should_not eq("x (A) 2026-08-23 Call Mom @Phone +Family")
+  end
+
+  it "is what another tool reads back as a completed task" do
+    # The failure was never that burl could not read it -- it can. It is
+    # that a reader looking for a date directly after the `x` finds
+    # `(A)`, takes the rest as task text, and loses the date in silence.
+    # So this asserts the shape a *stricter* reader sees.
+    done = Burl::Todotxt.parse_line("(A) Call Mom").completed("2026-08-23")
+    done.to_line.should start_with("x 2026-08-23 ")
+  end
+
+  it "leaves a line with no priority alone beyond the marker and date" do
+    done = Burl::Todotxt.parse_line("Buy milk @Shop").completed("2026-08-23")
+    done.to_line.should eq("x 2026-08-23 Buy milk @Shop")
+  end
+
+  it "keeps a creation date in its slot behind the completion date" do
+    done = Burl::Todotxt.parse_line("(B) 2026-08-01 Ship burl").completed("2026-08-23")
+    done.to_line.should eq("x 2026-08-23 2026-08-01 (B) Ship burl")
+  end
+
+  it "does not restamp a task that is already done" do
+    done = Burl::Todotxt.parse_line("x 2026-08-01 Buy milk")
+    done.completed("2026-08-23").should eq(done)
+  end
+
+  it "returns the original line when a completion is reopened" do
+    original = "(A) Call Mom @Phone +Family"
+    Burl::Todotxt.parse_line(original).completed("2026-08-23").reopened
+      .to_line.should eq(original)
+  end
+
+  it "clears the marker and the completion date together" do
+    # Separately would be a silent corruption rather than a formatting
+    # difference: the format is positional, so a completion date left on
+    # a line with no `x ` reads back as the line's *creation* date.
+    reopened = Burl::Todotxt.parse_line("x 2026-08-23 (A) Call Mom").reopened
+    reopened.done.should be_false
+    reopened.completion_date.should be_nil
+    Burl::Todotxt.parse_line(reopened.to_line).creation_date.should be_nil
+  end
+
+  it "does not touch a line that is already open" do
+    open = Burl::Todotxt.parse_line("(A) Call Mom")
+    open.reopened.should eq(open)
+  end
+
+  it "still round-trips a non-conforming done line somebody else wrote" do
+    # The other half of the split, and the reason this could not be
+    # fixed by reordering inside `#to_line`. A file that genuinely
+    # contains the malformed shape must come back byte-identical --
+    # preserving input is not the same obligation as emitting output.
+    original = "x (A) 2026-08-23 Call Mom"
+    Burl::Todotxt.parse_line(original).to_line.should eq(original)
+  end
+end
