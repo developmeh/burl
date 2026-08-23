@@ -29,6 +29,13 @@ Xvfb. That is not decoration: it means a screenshot in a how-to can be
 *regenerated* rather than re-staged by hand, and it cannot quietly drift
 from a version of the UI nobody is running.
 
+The databases in them regenerate too: `seed_playground.cr` and
+`play.cr -- fork` at the repo root build the pair
+[Reintegrate a copy](reintegrate-a-copy.md) walks through, and
+`regenerate-screenshots.sh` turns that pair back into the images. So a
+reader is not looking at a picture of a database they cannot have — they
+can open the same file and land on the same frame.
+
 It also means they carry the same caveat every scripted frame does.
 `BURL_UI_SCRIPT` dispatches into the action table and never touches
 raylib's input pipeline, so these images prove what burl *draws* and say

@@ -28,6 +28,55 @@ A refusal leaves the picker open with the reason on its hint line, so
 the next move is picking a different file out of the list you are
 already looking at.
 
+## Follow along: the pair every screenshot below is taken from
+
+The two databases in these images are not staged. They are this
+repository's playground fixtures, and building them takes a couple of
+seconds:
+
+    nix develop .#backend -c crystal run seed_playground.cr
+    nix develop .#backend -c crystal run play.cr -- fork
+
+Under nix because `backend/` cannot be built out of a bare checkout —
+the `cmark` shard's postinstall wants `cmake`, which the repo's
+`CLAUDE.md` explains at length. Inside a shell that already has the
+shards, the `crystal run` halves are the whole command.
+
+`seed_playground.cr` writes a small world — `Home`, `Projects`, a
+`Journal`, a `todo.txt` — checkpoints it by name, and then wrecks it, so
+that #153's revert has something to undo.
+
+`play.cr -- fork` is the half that matters here. It publishes
+`playground-travel.burl` through the same `publish_copy_to` the menu's
+*Save a copy...* calls, so the fork pin is a real one and not a fixture
+pretending — and then edits **both** files, arranging one case of every
+tier a drain has to handle:
+
+| what the fork does | which side | how the drain answers it |
+|---|---|---|
+| appends to **Burl history**'s body | home | applied, silently |
+| moves **Burl history** under **Home** | travel | applied, silently — a body edit and a move are different fields of the same note |
+| creates **Written at home** / **Written on the road** | one each | both survive; nothing has to be chosen |
+| deletes **2026-08-22** / appends to it | home / travel | the note comes back. A deletion never eats a change made somewhere else |
+| rewrites **Old idea**'s one block | both | queued — the conflict §4 answers |
+
+That last row is why there is exactly one conflict in the resolver
+below, and the four above it are why the other seven notes never ask you
+anything.
+
+Neither `.burl` is tracked. They are output, they regenerate in seconds
+from two scripts that *are* tracked, and `.gitignore` names them so that
+following this page leaves you nothing to commit.
+
+To rebuild the images rather than the databases:
+
+    nix build .#burl-ui --out-link result-ui
+    nix shell nixpkgs#xvfb-run -c ./docs/how-to/regenerate-screenshots.sh
+
+It needs the pair above to exist and refuses with the command to make it
+if not. Every image on this page comes out byte-identical, which is the
+only reason a screenshotted how-to can be trusted a release later.
+
 ## 1. Where you are starting
 
 Home, before anything is drained. Two notes here matter: **Old idea**,
@@ -35,6 +84,14 @@ which both sides have edited, and **Written at home**, which only this
 side has.
 
 ![The tree before importing](img/merge-01-home.png)
+
+And the copy, at the same moment, because a drain needs somewhere to
+come from. Same tree, three differences worth finding: the footer names
+the other file, **Written on the road** stands where home has **Written
+at home**, and `Journal` still has a child — `2026-08-22`, which home
+deleted and this side kept writing in.
+
+![The travel copy, before it is drained](img/merge-01-travel.png)
 
 ## 2. Open the system menu
 

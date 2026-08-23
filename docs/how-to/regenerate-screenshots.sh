@@ -13,8 +13,8 @@
 # Needs the playground fixture pair, published and diverged but NOT yet
 # drained:
 #
-#   crystal run seed_playground.cr
-#   crystal run play.cr -- fork
+#   nix develop .#backend -c crystal run seed_playground.cr
+#   nix develop .#backend -c crystal run play.cr -- fork
 #
 # Each shot gets its own copy of that pair, because the scripts are
 # cumulative prefixes of one flow and a shared file would let an earlier
@@ -28,12 +28,12 @@ BIN="$REPO/result-ui/bin/burl-ui"
 
 [ -x "$BIN" ] || { echo "no $BIN -- run: nix build .#burl-ui --out-link result-ui"; exit 1; }
 for f in playground.burl playground-travel.burl; do
-  [ -f "$REPO/$f" ] || { echo "no $f -- run: crystal run play.cr -- fork"; exit 1; }
+  [ -f "$REPO/$f" ] || { echo "no $f -- run: nix develop .#backend -c crystal run play.cr -- fork"; exit 1; }
 done
 trap 'rm -rf "$WORK"' EXIT
 
-shot() { # name  script
-  local name="$1" script="$2" dir="$WORK/$name"
+shot() { # name  script  [database]
+  local name="$1" script="$2" db="${3:-playground.burl}" dir="$WORK/$name"
   # The database directory holds ONLY the two fixtures. The file browser
   # lists directories as well as databases, so anything else beside them
   # -- an output folder, a scratch dir -- becomes a row in the listing
@@ -46,11 +46,12 @@ shot() { # name  script
   BURL_UI_SETTINGS="$WORK/$name-settings.json" \
   BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" BURL_UI_NO_LAUNCH=1 \
   BURL_UI_SCREENSHOT_FRAMES=6 \
-    xvfb-run -a "$BIN" "$dir/playground.burl" >"$WORK/$name.log" 2>&1 \
+    xvfb-run -a "$BIN" "$dir/$db" >"$WORK/$name.log" 2>&1 \
     && echo "ok   merge-$name.png" || { echo "FAIL $name"; tail -5 "$WORK/$name.log"; }
 }
 
 shot 01-home            ""
+shot 01-travel          ""                          playground-travel.burl
 shot 02-file-menu       "file-menu"
 shot 03-import-browser  "file-menu,import-copy"
 shot 04-copy-selected   "file-menu,import-copy,browse-down"
