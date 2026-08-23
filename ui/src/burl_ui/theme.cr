@@ -1,7 +1,8 @@
 module Burl
   module UI
-    # A base16 colour scheme: sixteen colours, a name, and the licence
-    # that lets burl ship them (ticket #164).
+    # A colour scheme: base16's sixteen colours plus burl's own
+    # `burl00` (#173), a name, and the licence that lets burl ship them
+    # (ticket #164).
     #
     # #163 turned ten anonymous `Raylib::` constants into ten named
     # roles. This gives those roles a **format**, so a palette can be
@@ -14,7 +15,7 @@ module Burl
     #
     # ## Why base16 and not a TextMate/Pygments grammar
     #
-    # Burl draws eleven kinds of ink and `body_tokens.cr` emits four
+    # Burl draws thirteen kinds of ink and `body_tokens.cr` emits four
     # code token kinds. Editor themes in the TextMate lineage (VSCode,
     # Sublime, Pygments) define scopes burl cannot render at all --
     # `entity.name.function` against `entity.name.type`, `variable`
@@ -22,7 +23,7 @@ module Burl
     # answer for every scope burl has no opinion about, which is a guess
     # dressed as a mapping. base16 asks for sixteen colours with stated
     # jobs; hundreds of schemes share that one structure; and the
-    # mapping burl has to write is eleven decisions, each of which can
+    # mapping burl has to write is a dozen decisions, eleven of which can
     # cite a sentence from the spec.
     #
     # ## The sixteen slots, quoted from the styling guidelines
@@ -37,10 +38,81 @@ module Burl
     # **ramp** (`base00`-`base07`, running from the page to maximum
     # contrast) plus **eight accents** (`base08`-`base0F`). That split
     # is what makes the mapping in `palette.cr` land the way it does:
-    # burl has exactly eight roles that are neither the page, the body
-    # text, nor the comment grey -- so the accents and burl's ink are the
-    # same count, and the mapping over them is a bijection with no slot
-    # spare and none doubled up.
+    # burl had exactly eight roles that are neither the page, the body
+    # text, nor the receding grey -- so the accents and burl's ink were
+    # the same count, and the mapping over them is a bijection with no
+    # slot spare and none doubled up.
+    #
+    # **No slot spare is the whole reason `burl00` exists.** That
+    # bijection was never a comfortable margin; it is a full box, and
+    # the twelfth role burl found -- `qualifier`, #173 -- had nowhere in
+    # base16 to go.
+    #
+    # ## The seventeenth slot, and why it is burl's rather than base24's
+    #
+    # todo.txt arrived wanting two inks base16 had no room for: a
+    # `+project` and a `@context`. #163 recorded that
+    # `app_todotxt.cr`'s six colours all collided with a `Palette`
+    # value and that none of the collisions was meant; #164 read them as
+    # roles and hit the wall above. #173 is the format decision that
+    # gets past it, and the two candidates were **base24** and an
+    # extension of burl's own. base24 lost, on evidence read out of its
+    # own specification rather than out of its reputation.
+    #
+    # **base24 adds eight slots and not one semantic role.** Its
+    # `styling.md` (<https://github.com/tinted-theming/base24>, read
+    # 2026-08-23) is a table of ANSI terminal indices, and it *retracts*
+    # the sentences burl's mapping is argued from: `base08` stops being
+    # "Variables, XML Tags, Markup Link Text" and becomes "1 -- Red";
+    # `base03` stops being "Comments, Invisibles" and becomes "8 --
+    # Bright Black (Gray)"; `base0F` stops being "Opening/Closing
+    # Embedded Language Tags" and becomes "17 -- (Dark Red or Brown)".
+    # What it adds is two more background shades (`base10` "Darker
+    # Black", `base11` "Darkest Black") and six *bright* ANSI variants
+    # of accents burl already has -- and base24's own semantic column
+    # gives every one of those six the description **"NA"**.
+    #
+    # That is fatal here for the reason this file opens with. burl chose
+    # base16 over a TextMate grammar because base16's slots carry
+    # documented semantic roles, "so mapping burl onto them is a mapping
+    # rather than a guess", and `palette.cr`'s decisions are that many
+    # arguments, each quoting a base16 sentence. base24 takes the
+    # sentences away and hands back "Bright Red" -- choosing a
+    # `@context`'s colour by hue, which is the state #163 existed to get
+    # out of, arriving from upstream with a version number on it. The
+    # six bright slots are also the wrong *direction* for a light-only
+    # v1: a bright variant is tuned to carry on a dark terminal, and on
+    # a `#fafafa` page it is the half of a pair a reader sees less of.
+    #
+    # And the premise that the schemes already exist did not survive
+    # checking. `tinted-theming/schemes`' `base24/` directory carries
+    # neither `solarized-light.yaml` nor `one-light.yaml`, so two of the
+    # three schemes burl ships have no base24 rendition to adopt: the
+    # licence chain in `THIRD-PARTY-LICENSES.md` is for the *base16*
+    # renditions and would have had to be established again for
+    # renditions that are not there. `BURL` would have needed eight
+    # invented values in any case, having no upstream at all.
+    #
+    # **So: base16, unchanged, plus one slot burl names itself.** The
+    # sixteen below are still exactly base16's sixteen, still written
+    # against `styling.md`, and every `.yaml` in `tinted-theming` is
+    # still a scheme burl can read whole. `burl00` is appended after
+    # them, and the format's compatibility rule is one sentence: *a
+    # scheme that does not carry a burl slot gets it derived from the
+    # sixteen it does*. Nothing that was a valid scheme before #173
+    # stopped being one -- `SOLARIZED_LIGHT` and `ONE_LIGHT` below are
+    # transcribed exactly as they were and say nothing about `burl00`,
+    # and neither does a `settings.json` written before this ticket.
+    # `#initialize` and `.derive` are the two doors that rule comes
+    # through.
+    #
+    # The cost is stated rather than hidden: `burl00` is a slot only
+    # burl speaks, and a base16 scheme's author never decided anything
+    # about it. That is why its derivation has to be an argument (see
+    # the getter) rather than an arithmetic convenience, and why there
+    # is exactly **one** extra slot instead of a comfortable four --
+    # each one is a sentence burl has to keep saying on some scheme
+    # author's behalf.
     #
     # ## Light only, in v1, and it is a test invariant rather than taste
     #
@@ -69,10 +141,10 @@ module Burl
     #
     # ## No raylib in this file, deliberately
     #
-    # A `Theme` is three bytes sixteen times over plus some strings. It
+    # A `Theme` is three bytes seventeen times over plus some strings. It
     # holds `Theme::RGB`, not `Raylib::Color`, and `palette.cr` is where
     # the two meet -- once per theme change rather than once per glyph,
-    # since `Palette.current=` converts all eleven roles up front.
+    # since `Palette.current=` converts every role up front.
     #
     # Two things fall out of that, and both are the reason rather than a
     # bonus. `ui/spec/theme_spec.cr` runs inside `checks.burl-ui-spec`,
@@ -166,7 +238,7 @@ module Burl
         # a colour is against anything**; it can only change how
         # colourful it is. That is what makes it safe to apply to a
         # slot out of a scheme nobody here has seen (#166 lets a person
-        # edit all sixteen), and it is the property `theme_spec.cr`
+        # edit all seventeen), and it is the property `theme_spec.cr`
         # asserts rather than a table of expected bytes.
         #
         # Blended in **linear light** for that reason and no other.
@@ -259,19 +331,97 @@ module Burl
       getter base0E : RGB # Keywords, Storage, Selector, Markup Italic, Diff Changed
       getter base0F : RGB # Deprecated, Opening/Closing Embedded Language Tags
 
+      # **burl's own slot, and the whole of what "base16 plus" means
+      # here** (#173). Read by `Palette.qualifier`: a `@context` on a
+      # todo.txt line, and anything later that is a *condition* on a
+      # thing rather than a name for one.
+      #
+      # base16 has no word for it, which is not an oversight in base16 --
+      # it is a syntax-highlighting format and a qualifier is not a
+      # syntax. See this file's header for why the answer was one slot
+      # of burl's rather than base24's eight.
+      #
+      # ## The derivation, for the schemes that carry no `burl00`
+      #
+      # A plain base16 scheme -- `SOLARIZED_LIGHT` and `ONE_LIGHT`
+      # below, every `.yaml` in `tinted-theming/schemes`, and every
+      # `settings.json` written before #173 -- says nothing about this
+      # slot, and burl has to answer for it. The answer is **`base09`**,
+      # and it is an argument rather than a spare-slot grab:
+      #
+      #   * base09's own words are "Integers, Boolean, Constants, **XML
+      #     Attributes**, Markup Link Url". An attribute is precisely a
+      #     qualifier -- a token that narrows the thing it hangs off
+      #     without naming a thing itself -- and it sits in the same
+      #     sentence as the tag slot (`base08`) that `+project` takes as
+      #     `link`. base16 already draws this pair; it just draws it in
+      #     an XML document instead of a task list.
+      #   * It collides with `code_string`, which also has `base09`, and
+      #     that collision is the shape `marker`/`code_keyword` already
+      #     has and `palette.cr` already argues: a `@context` is only
+      #     ever outside a fence and a string literal only ever inside
+      #     one, so no view draws both. A scheme that wants them apart
+      #     sets `burl00` and they are apart -- which is exactly what
+      #     `BURL` does below.
+      #
+      # **Not derived from `base08`**, which was the tempting answer
+      # since a `+project` and a `@context` are a pair. `link_dangling`
+      # (#172) is already `base08` dimmed, so a dimmed-`base08`
+      # qualifier would be a third ink inside one hue and two of them
+      # would be the same colour. And a derived value is the right shape
+      # only for a role *defined as* a relationship to another role --
+      # `palette.cr`'s header draws that line for `link_dangling`, and a
+      # `@context` is not defined in terms of a link. It is its own ink
+      # that base16 has no slot for, which is the whole reason this slot
+      # exists.
+      #
+      # Legibility is not a second mechanism: `burl00` is in
+      # `SLOT_ROLES` and therefore in `#slot_contrast` and
+      # `#illegible_slots`, so a qualifier a reader cannot see fails the
+      # same assertion base16-gruvbox-light's comments failed.
+      getter burl00 : RGB # burl: a qualifier -- @context (#173)
+
+      # `burl00` defaults rather than being required, and that default
+      # **is** the format's compatibility rule -- see the getter above
+      # for the argument, and this file's header for why the rule has to
+      # exist at all. Every `new(...)` written before #173 still
+      # compiles and still describes a whole scheme.
       def initialize(@id, @name, @author, @licence, @licence_source,
                      @base00, @base01, @base02, @base03,
                      @base04, @base05, @base06, @base07,
                      @base08, @base09, @base0A, @base0B,
-                     @base0C, @base0D, @base0E, @base0F)
+                     @base0C, @base0D, @base0E, @base0F,
+                     burl00 : RGB? = nil)
+        @burl00 = burl00 || @base09
       end
 
-      # The sixteen slot names, in slot order -- what a base16 `.yaml`
-      # calls them and what #166's editor labels its swatches with.
-      # Written out rather than built from an index, so a swatch's
-      # caption and a scheme file's key are literally the same string.
+      # How many slots base16 itself defines. Named because the two
+      # counts below have to be told apart in a dozen places, and
+      # because "sixteen" now means something narrower than "a scheme":
+      # it is the prefix of `#slots` that a base16 `.yaml` describes and
+      # that `#accents` is a slice of.
+      BASE16_SLOTS = 16
+
+      # How many slots a burl scheme has: base16's sixteen, plus burl's
+      # own. `SLOT_NAMES.size` says the same thing; this is the constant
+      # the loops read, and `theme_spec.cr` asserts they agree.
+      SLOT_COUNT = 17
+
+      # The slot names, in slot order -- what a base16 `.yaml` calls
+      # them and what #166's editor labels its swatches with. Written
+      # out rather than built from an index, so a swatch's caption and a
+      # scheme file's key are literally the same string.
+      #
+      # `burl00` is the seventeenth and is named in burl's own
+      # namespace on purpose: a reader who meets it in a scheme file has
+      # to be able to tell at a glance that no base16 author decided
+      # anything about it. `base10` -- the next number up -- was the
+      # obvious spelling and is the one thing this must not be called,
+      # because base24 already means something else by it ("Darker
+      # Black").
       SLOT_NAMES = %w[base00 base01 base02 base03 base04 base05 base06 base07
-        base08 base09 base0A base0B base0C base0D base0E base0F]
+        base08 base09 base0A base0B base0C base0D base0E base0F
+        burl00]
 
       # Which `Palette` role reads each slot, in slot order, or `nil`
       # where burl reads the slot for nothing at all.
@@ -283,7 +433,7 @@ module Burl
       # `theme_spec.cr`'s header says so), so a table over there would
       # be a second copy of the mapping that nothing could check. Here,
       # `theme_spec.cr`'s `MAPPING` -- which already exists as the
-      # declared second opinion on `palette.cr`'s eleven decisions --
+      # declared second opinion on `palette.cr`'s slot decisions --
       # asserts this table entry by entry. Move a role to another slot
       # in `palette.cr` and not here and the spec fails; change both and
       # you moved it on purpose, and the goldens will say so next.
@@ -297,23 +447,32 @@ module Burl
       # worth knowing about, because burl *does* have a selection band
       # and it is `App::HIGHLIGHT`, a fixed colour no scheme reaches.
       # That, like the rest of the chrome, is #171's.
+      #
+      # All five `nil`s are base16's. `burl00` has a role by
+      # construction -- burl would not have added a slot it draws
+      # nothing with -- so the seventeenth entry is never `nil`, which
+      # is worth saying because it is the one line here that could
+      # become untrue quietly if a later burl slot were speculative.
+      # #173's rule against that is the one above it: one slot, because
+      # each is a sentence burl says on a scheme author's behalf.
       SLOT_ROLES = [
-        "background",   # base00
-        nil,            # base01
-        nil,            # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
-        "code_comment", # base03
-        nil,            # base04
-        "text",         # base05
-        nil,            # base06
-        nil,            # base07
-        "link",         # base08
-        "code_string",  # base09
-        "strong",       # base0A
-        "code",         # base0B
-        "emphasis",     # base0C
-        "heading",      # base0D
+        "background",  # base00
+        nil,           # base01
+        nil,           # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
+        "muted",       # base03
+        nil,           # base04
+        "text",        # base05
+        nil,           # base06
+        nil,           # base07
+        "link",        # base08
+        "code_string", # base09
+        "strong",      # base0A
+        "code",        # base0B
+        "emphasis",    # base0C
+        "heading",     # base0D
         "code_keyword", # base0E
         "marker",       # base0F
+        "qualifier",    # burl00 -- not base16's; see the getter (#173)
       ] of String?
 
       # The two lines #166's editor draws through a contrast ratio, and
@@ -356,29 +515,45 @@ module Burl
       # silently mean "some other scheme".
       CUSTOM_ID = "custom"
 
-      # A scheme's sixteen in slot order. The one enumeration API on
-      # this type, and it exists for #166 (an editor has to walk the
-      # slots) and for the spec that asserts every shipped scheme is
-      # light. Deliberately *not* a name-to-colour map: a slot's meaning
-      # is the mapping in `palette.cr`, and a `Hash(String, Color)` here
-      # would invite a second, silent copy of it.
+      # A scheme's seventeen in slot order: base16's sixteen, then
+      # `burl00`. The one enumeration API on this type, and it exists
+      # for #166 (an editor has to walk the slots) and for the spec that
+      # asserts every shipped scheme is light. Deliberately *not* a
+      # name-to-colour map: a slot's meaning is the mapping in
+      # `palette.cr`, and a `Hash(String, Color)` here would invite a
+      # second, silent copy of it.
+      #
+      # **The order is the compatibility rule made positional.** base16's
+      # sixteen come first and in base16's order, so `#slots[0, 16]` is
+      # exactly what a base16 `.yaml` describes and a sixteen-long array
+      # from anywhere -- an old `settings.json`, a scheme file -- is a
+      # prefix of this rather than a different thing (see `.derive`).
       def slots : Array(RGB)
         [@base00, @base01, @base02, @base03, @base04, @base05, @base06, @base07,
-         @base08, @base09, @base0A, @base0B, @base0C, @base0D, @base0E, @base0F]
+         @base08, @base09, @base0A, @base0B, @base0C, @base0D, @base0E, @base0F,
+         @burl00]
       end
 
       # The eight accents, `base08`-`base0F`. Named because that is the
       # half `palette.cr` maps burl's eight inks onto as a bijection,
       # and `theme_spec.cr` asserts the bijection over exactly this
       # slice.
+      #
+      # **`burl00` is not one of them and must not be**, even though it
+      # is a ninth non-ramp ink and sits next to `base0F` in `#slots`.
+      # The bijection is a claim about *base16* -- that burl spends
+      # base16's accents exactly, with none spare -- and it is the claim
+      # that made a seventeenth slot necessary in the first place. An
+      # `accents` that quietly grew to nine would erase its own reason
+      # for existing.
       def accents : Array(RGB)
         slots[8, 8]
       end
 
       # One slot by index -- the read half of what an editor needs.
-      # Bounds are the caller's: every call site clamps into `0...16`
-      # itself, and a silent `base00` for an out-of-range slot would be
-      # a wrong colour rather than a crash.
+      # Bounds are the caller's: every call site clamps into
+      # `0...SLOT_COUNT` itself, and a silent `base00` for an
+      # out-of-range slot would be a wrong colour rather than a crash.
       def slot(index : Int32) : RGB
         slots[index]
       end
@@ -403,7 +578,8 @@ module Burl
           base00: values[0], base01: values[1], base02: values[2], base03: values[3],
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
-          base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15])
+          base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
+          burl00: values[16])
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -435,6 +611,16 @@ module Burl
       # Deriving from an already-custom scheme leaves all of it alone
       # rather than growing "Custom (after Custom (after Solarized
       # Light))": the parent already carries the chain.
+      #
+      # **`values` may be sixteen long rather than seventeen**, and that
+      # is the second door the format's compatibility rule comes through
+      # (`#initialize` is the first). A `settings.json` written before
+      # #173 stores base16's sixteen and nothing else; `v[16]?` is `nil`
+      # there, `#initialize` derives `burl00` from `base09`, and a
+      # scheme somebody spent an afternoon editing survives the upgrade
+      # instead of being thrown away for being the wrong length. One
+      # rule, stated once in the `burl00` getter, reached from both
+      # sides.
       def self.derive(parent : Theme, values : Array(RGB)? = nil) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
@@ -445,7 +631,8 @@ module Burl
           base00: v[0], base01: v[1], base02: v[2], base03: v[3],
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
-          base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15])
+          base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
+          burl00: v[16]?)
       end
 
       # How legible slot `index` is against this scheme's own page, or
@@ -453,7 +640,7 @@ module Burl
       # itself, whose contrast against the page is the page's contrast
       # with itself.
       #
-      # **One background answers for all ten ink roles**, which is not
+      # **One background answers for all eleven ink roles**, which is not
       # an approximation: nothing in burl fills a rectangle behind a
       # fenced block (checked in `app_markdown.cr` rather than assumed --
       # it draws no `draw_rectangle` at all), so the four code roles sit
@@ -461,6 +648,11 @@ module Burl
       # code roles are chosen to be legible "against each other"; that
       # is about how they read as a group, and it is still `base00`
       # underneath them.
+      #
+      # `burl00` answers here like any other slot, which is the point of
+      # it being a slot: a `@context` a reader cannot see fails
+      # `#illegible_slots` rather than needing a second check that
+      # somebody has to remember to write.
       def slot_contrast(index : Int32) : Float64?
         return nil unless SLOT_ROLES[index]
         return nil if index == 0
@@ -472,7 +664,7 @@ module Burl
       # schemes -- which is the check base16-gruvbox-light would have
       # failed, and the reason it is not one of them.
       def illegible_slots : Array(Int32)
-        (0...16).select { |i| (c = slot_contrast(i)) && c < LOW_CONTRAST }
+        (0...SLOT_COUNT).select { |i| (c = slot_contrast(i)) && c < LOW_CONTRAST }
       end
 
       # Shorthand at the two call sites that read a lot of hex at once.
@@ -509,15 +701,27 @@ module Burl
       #     SKYBLUE 102,191,255     BLUE 0,121,241     DARKBLUE 0,82,172
       #     DARKPURPLE 112,31,126   BLACK 0,0,0        RAYWHITE 245,245,245
       #
-      # ## The two coincidences, now visible in the data
+      # ## The three coincidences, now visible in the data
       #
-      # `base09` and `base0A` are both `MAROON`; `base0E` and `base0F`
-      # are both `DARKBLUE`. Those are #163's two deliberate
+      # `base09` and `base0A` are both `MAROON`; `base0E`, `base0F` and
+      # `burl00` are all `DARKBLUE`. The first two are #163's deliberate
       # coincidences -- `CODE_STRING`/`STRONG` and
       # `CODE_KEYWORD`/`MARKER` -- and this is precisely the shape they
       # were named apart for: one value in two slots, so a *scheme* can
       # move either without the other. Solarized Light below does, in
       # both pairs.
+      #
+      # **The third is #173's, and it arrived the same way.** `burl00`
+      # is `DARKBLUE` because that is the colour burl has drawn a
+      # `@context` in since `app_todotxt.cr` existed, chosen there for
+      # how it read against `+project` on a task line and with no
+      # reference whatever to a keyword or a list bullet. It is
+      # `Theme::BURL` that carries this slot rather than deriving it
+      # (`base09` is `MAROON`, which would have moved the default), and
+      # carrying it is what keeps the value a coincidence instead of a
+      # claim -- three slots, one pigment, each free to move alone.
+      # Nothing new enters burl's ten colours here: `DARKBLUE` was
+      # already two of them.
       #
       # ## The ramp burl never had
       #
@@ -531,7 +735,7 @@ module Burl
       # `base07`'s black. Nothing reads any of them today. They are here
       # because a base16 scheme has sixteen slots, and eleven slots plus
       # five holes is not a scheme -- and because #166 is going to let
-      # somebody edit all sixteen.
+      # somebody edit all seventeen.
       #
       # `base06`/`base07` run *darker* than `base05` rather than
       # lighter, which looks backwards against the slot names ("Light
@@ -561,8 +765,9 @@ module Burl
         base0B: RGB.new(0, 117, 44),    # DARKGREEN  -- `code`
         base0C: RGB.new(112, 31, 126),  # DARKPURPLE -- `*emphasis*`
         base0D: RGB.new(0, 0, 0),       # BLACK      -- a heading
-        base0E: RGB.new(0, 82, 172),    # DARKBLUE   -- a keyword; equal to base0F by coincidence
+        base0E: RGB.new(0, 82, 172),    # DARKBLUE   -- a keyword; equal to base0F and burl00 by coincidence
         base0F: RGB.new(0, 82, 172),    # DARKBLUE   -- a list bullet; equal to base0E by coincidence
+        burl00: RGB.new(0, 82, 172),    # DARKBLUE   -- a `@context`; equal to base0E/base0F by coincidence (#173)
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.
@@ -590,6 +795,15 @@ module Burl
       # page. That is Solarized behaving as designed, not the mapping
       # misfiring -- and it is exactly the sort of thing #166 exists to
       # let somebody adjust.
+      #
+      # **Sixteen values and no `burl00`, deliberately.** This is
+      # `base16/solarized-light.yaml` transcribed, and adding a
+      # seventeenth here would be burl putting a colour in Ethan
+      # Schoonover's mouth. The slot derives to `base09` (`#cb4b16`,
+      # Solarized's orange), which reads clearly apart from the
+      # `#dc322f` red a `+project` takes as `link` -- checked, because
+      # "a scheme that wants them apart sets `burl00`" is only a fair
+      # rule if the derivation is not usually broken.
       SOLARIZED_LIGHT = new(
         id: "solarized-light",
         name: "Solarized Light",
@@ -628,6 +842,10 @@ module Burl
       # scheme whose comments are very nearly invisible. One Light's
       # `base03` is `#a0a1a7` on `#fafafa`, 2.5:1, and every one of its
       # accents is dark enough to read as prose.
+      #
+      # Sixteen values and no `burl00`, for the reason `SOLARIZED_LIGHT`
+      # gives. It derives to `base09` (`#d75f00`), against `#ca1243` for
+      # `link` -- orange and crimson, told apart at 14px.
       ONE_LIGHT = new(
         id: "one-light",
         name: "One Light",

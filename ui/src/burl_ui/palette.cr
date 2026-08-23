@@ -5,7 +5,7 @@ module Burl
   module UI
     # Every colour burl draws *text* in, named for the role it plays
     # rather than for the pigment it happens to be (ticket #163), and
-    # taken from the sixteen slots of a base16 `Theme` (ticket #164).
+    # taken from the slots of a `Theme` (ticket #164, extended in #173).
     #
     # Before #163 the eleven roles below were eleven stock `Raylib::`
     # names picked one at a time -- `MD_MARKER = Raylib::DARKBLUE` in
@@ -59,22 +59,29 @@ module Burl
     # only reaches into for `TEXT_SIZE` today -- is #171, and a dark
     # scheme waits behind it rather than beside it.
     #
-    # Two cases sit close enough to the line to say so where they live,
-    # because the omission would otherwise read as an oversight:
-    # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`; and
-    # `app_todotxt.cr`'s six, which #164 decided about rather than
-    # deferring again -- see that file, and #173 for what implementing
-    # the decision needs.
+    # **Three cases used to sit close enough to the line to say so
+    # where they lived**, because the omission would have read as an
+    # oversight. One still does: `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in
+    # `app_markdown.cr`, which rules a table rather than writing in it.
     #
-    # There were three. `LINK_DANGLING` was the third, and #172 moved
-    # it in here as `#link_dangling` -- the file's twelfth role and the
-    # only derived one. #163 kept it out on the grounds that a module of
-    # roles is the wrong place for a *value* defined as a relationship
-    # to another value; that was right, and it is a function now. See
-    # the method. `MISSPELLED` stayed behind in `app_body.cr` and is
-    # not an oversight either: it draws a squiggle *under* glyphs
-    # rather than the glyphs, so it is not on the ink side of the line
-    # this section draws at all.
+    # The other two have crossed. `LINK_DANGLING` came in with #172 as
+    # `#link_dangling` -- the only derived role here. #163 kept it out
+    # on the grounds that a module of roles is the wrong place for a
+    # *value* defined as a relationship to another value; that was
+    # right, and it is a function now. See the method.
+    #
+    # `app_todotxt.cr`'s six came in with #173, and took the longest
+    # road of anything in this file. #163 recorded them as six more
+    # reaches into raylib's box of names and refused to rename them;
+    # #164 read them as roles and found base16 had no room for two;
+    # #173 made the room. That view now draws in `text`, `strong`,
+    # `marker`, `muted`, `link` and `#qualifier`, and names no colour
+    # of its own.
+    #
+    # `MISSPELLED` stayed behind in `app_body.cr` and is not an
+    # oversight either: it draws a squiggle *under* glyphs rather than
+    # the glyphs, so it is not on the ink side of the line this section
+    # draws at all.
     #
     # ## Roles, not constants, and why the change was forced
     #
@@ -98,18 +105,31 @@ module Burl
     # ## The mapping
     #
     # base16's sixteen slots are a ramp (`base00`-`base07`) plus eight
-    # accents (`base08`-`base0F`), and burl's eleven roles are the page,
-    # the body text, the comment grey, and **eight** others. So the
-    # ramp takes three roles by name and the accents take the other
+    # accents (`base08`-`base0F`), and burl's first eleven roles are the
+    # page, the body text, the receding grey, and **eight** others. So
+    # the ramp takes three roles by name and the accents take the other
     # eight as a bijection -- no accent unused, none doing two jobs.
     # That the counts match exactly is luck, and it is what makes this a
     # mapping rather than a set of compromises.
     #
+    # **It is also a full box, which #173 is the bill for.** The luck
+    # ran out the moment a twelfth ink turned up that base16 has no word
+    # for: a todo.txt `@context`, which is a *qualifier* -- a condition
+    # on a thing rather than a name for one. There was no ninth accent
+    # to give it and no honest base16 slot to share, so the format grew
+    # one slot rather than the mapping bending. `#qualifier` is the only
+    # role here that reads a slot base16 does not define, and
+    # `theme.cr`'s header is where that decision is argued (base24 was
+    # the alternative and lost).
+    #
     # Each role below says which slot it took and why, quoting base16's
-    # own words for that slot (`theme.cr` carries all sixteen verbatim).
-    # Two slots are genuinely contested and the tie-break is recorded
-    # where it was made -- `marker`/`link` over `base08`, and
-    # `code`/`code_string` over `base0B`.
+    # own words for that slot (`theme.cr` carries all sixteen verbatim);
+    # `#qualifier` quotes burl instead, and says so. Two slots are
+    # genuinely contested and the tie-break is recorded where it was
+    # made -- `marker`/`link` over `base08`, and `code`/`code_string`
+    # over `base0B`. One role has since been renamed rather than moved:
+    # `code_comment` became `#muted` when a done task turned out to be
+    # the same role, which is that method's own note.
     module Palette
       @@current : Theme = Theme.default
 
@@ -168,7 +188,7 @@ module Burl
       # carrying an alpha channel would be offering a value no renderer
       # here knows what to do with (see `Theme::RGB`).
       #
-      # Converted per call rather than precomputed into eleven class
+      # Converted per call rather than precomputed into a dozen class
       # variables. A `Raylib::Color` is four bytes with no allocation, a
       # frame asks for a few thousand of them, and `draw_text` is four
       # orders of magnitude more expensive than any of it -- so a second
@@ -207,21 +227,47 @@ module Burl
         color(@@current.base05)
       end
 
-      # A comment inside a fence. `base03`, "Comments, Invisibles, Line
-      # Highlighting" -- named, and the third and last role the ramp
-      # takes.
+      # **Ink that is meant to recede while staying present.** A comment
+      # inside a fence, and a completed todo.txt task. `base03`,
+      # "Comments, **Invisibles**, Line Highlighting" -- named, and the
+      # third and last role the ramp takes.
       #
-      # The one code role that is meant to recede, which is also
-      # `base03`'s job in every scheme. Worth knowing that light-variant
-      # schemes vary wildly in how far they take that: One Light's
-      # `base03` is 2.5:1 against its page, and base16-gruvbox-light's
-      # is 1.9:1, which is a large part of why gruvbox is not one of the
-      # three (`theme.cr`). Mapping to `base04` ("Dark Foreground")
-      # instead would read better in the worst schemes and would be
-      # wrong -- `base03` is the comment slot, and a scheme whose
-      # comments are too faint is a scheme to fix in #166, not a mapping
-      # to bend.
-      def self.code_comment : Raylib::Color
+      # ## Why it is not called `code_comment` any more (#173)
+      #
+      # It was, from #163 until #173, and the rename is the whole of what
+      # a `[x]` line cost. `app_todotxt.cr`'s `TODO_DONE` was already
+      # `GRAY` -- the same *value* base03 holds under `Theme::BURL` --
+      # and #164 found that it was the same *thing* as well: base03's
+      # second word is "Invisibles", and a done task is the one line in
+      # a task list meant to stop competing for attention. Two views,
+      # one role, so by this file's own rule they get one name.
+      #
+      # But `code_comment` was not a name a done task could honestly
+      # take. It says "this is a comment, in code", and a completed
+      # errand is neither; borrowing it would have been the fabricated
+      # relationship #163 spent a ticket removing, re-introduced by a
+      # view that happened to want the same grey. So the *role* was
+      # renamed to what both readers actually are, rather than the new
+      # reader being renamed to what the old one is. `muted` is the
+      # sentence base03 has always been drawing: still legible, no
+      # longer asking to be read first.
+      #
+      # The slot did not move and neither did any pixel of a fenced
+      # comment. Only the name changed, and the name is the part that
+      # was wrong.
+      #
+      # ## The slot
+      #
+      # `base03` is where recession lives in every scheme. Worth knowing
+      # that light-variant schemes vary wildly in how far they take it:
+      # One Light's `base03` is 2.5:1 against its page, and
+      # base16-gruvbox-light's is 1.9:1, which is a large part of why
+      # gruvbox is not one of the three (`theme.cr`). Mapping to
+      # `base04` ("Dark Foreground") instead would read better in the
+      # worst schemes and would be wrong -- `base03` is the receding
+      # slot, and a scheme whose comments are too faint is a scheme to
+      # fix in #166, not a mapping to bend.
+      def self.muted : Raylib::Color
         color(@@current.base03)
       end
 
@@ -334,7 +380,8 @@ module Burl
         color(@@current.base0F)
       end
 
-      # Links, both real markdown links and `[[wiki links]]`.
+      # Links, both real markdown links and `[[wiki links]]` -- **and,
+      # since #173, a todo.txt `+project`.**
       # `#link_dangling` below is this colour dimmed, for a link that
       # points at nothing yet.
       #
@@ -344,6 +391,15 @@ module Burl
       # detail: a `[[wiki link]]` has no separate URL to colour at all,
       # so "Markup Link Url" (`base09`) would be naming a thing burl
       # never draws.
+      #
+      # A `+project` belongs here for the reason #164 gave and then
+      # could not act on: it *names a thing*. `+kitchen-remodel` is an
+      # outcome you could open a note about and hang ten tasks off, and
+      # a tag you would click to see every task carrying it is what a
+      # `[[wiki link]]` is. It stops being a link-shaped guess and
+      # becomes the same role. The visible cost under `Theme::BURL` is
+      # `DARKGREEN` becoming `BLUE`, which is `format-todotxt` moving on
+      # purpose -- see `app_todotxt.cr`.
       #
       # Under `Theme::BURL` this is still `BLUE`, because a century of
       # ink and thirty years of browsers say so. Under a base16 scheme
@@ -355,6 +411,55 @@ module Burl
       # picking colours by eye again with extra steps.
       def self.link : Raylib::Color
         color(@@current.base08)
+      end
+
+      # A todo.txt `@context`: `@phone`, `@errands`, `@desk`. The ink
+      # for a token that says *when, where or with what* -- a condition
+      # on doing a thing rather than a name for one.
+      #
+      # **`burl00`**, and it is the only role in this file that reads a
+      # slot base16 does not define. `theme.cr`'s header carries the
+      # format argument (base24 lost; the slot derives from `base09` for
+      # a scheme that carries none) and the getter carries the
+      # derivation's; here is why the *role* is not one burl already had.
+      #
+      # ## Why this is not `link`, when `+project` is
+      #
+      # #164 read both tags as cross-references and stopped there,
+      # because both would then be `base08` and `+home` and `@home`
+      # would stop being distinguishable by hue. That is a real
+      # distinction and the wall was real -- but the pair is not
+      # symmetric, and todo.txt inherited the asymmetry from GTD, where
+      # the two notations come from. A **project** is an outcome that
+      # needs more than one action: a thing, with its own list, that a
+      # burl note could *be*. A **context** is the tool, place or person
+      # an action requires. Nobody writes a note called `@phone`;
+      # `@phone` is a fact about when `+kitchen-remodel` can be
+      # advanced.
+      #
+      # So one of the pair is a name you can follow and the other is a
+      # condition you can filter by, and base16 has a slot for the first
+      # and no word at all for the second. That is what makes this an
+      # extension rather than a preference: the missing thing is a
+      # *role*, not a colour.
+      #
+      # **Not derived from `link`**, which was the tempting shape given
+      # `#link_dangling` below is exactly that. Two reasons, and the
+      # second is the one that decides it. `base08` dimmed is already
+      # taken -- a dangling link -- so a third ink inside one hue would
+      # put two of them on the same value. And a derived role is right
+      # only for a role *defined as* a relationship to another one,
+      # which is the line this file's `#link_dangling` note draws; a
+      # `@context` is not defined in terms of a link, it is its own ink
+      # that base16 had no slot for.
+      #
+      # Under `Theme::BURL` this is `DARKBLUE` -- unchanged, because
+      # burl's own scheme carries `burl00` rather than deriving it, and
+      # `DARKBLUE` is what a `@context` has been since this view
+      # existed. Under a base16 scheme it is `base09`, which is that
+      # scheme's literals-and-attributes accent.
+      def self.qualifier : Raylib::Color
+        color(@@current.burl00)
       end
 
       # A `[[wiki link]]` that points at nothing yet (ticket #42):
@@ -532,7 +637,7 @@ module Burl
       # `theme.base0D` and friends, on purpose. The role-to-slot
       # decisions above are the deliverable of #164 and there must be
       # exactly one copy of them; a second table spelling out the same
-      # eleven slot names is precisely the drift `palette.cr` exists to
+      # dozen slot names is precisely the drift `palette.cr` exists to
       # prevent, one level up.
       private def self.build_token_colors : Hash(Symbol, Raylib::Color)
         {
@@ -545,7 +650,7 @@ module Burl
           :plain    => text,
           :keyword  => code_keyword,
           :string   => code_string,
-          :comment  => code_comment,
+          :comment  => muted,
         }
       end
 
