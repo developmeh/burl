@@ -20,12 +20,12 @@ module Burl
       # and the reason is the same judgement #163 was about rather than
       # an exception to it.
       #
-      # Every one of them collides with a text-palette value:
-      # `TODO_TEXT` and `TODO_BOX` are `Palette.text`'s `DARKGRAY`,
-      # `TODO_PRIORITY` is `STRONG`'s `MAROON`, `TODO_PROJECT` is
-      # `CODE`'s `DARKGREEN`, `TODO_CONTEXT` is `MARKER`'s `DARKBLUE`,
-      # and `TODO_DONE` is `CODE_COMMENT`'s `GRAY`. **None of those
-      # collisions is meant.** They are six more
+      # Every one of them collides with a text-palette value under
+      # `Theme::BURL`: `TODO_TEXT` and `TODO_BOX` are `Palette.text`'s
+      # `DARKGRAY`, `TODO_PRIORITY` is `strong`'s `MAROON`,
+      # `TODO_PROJECT` is `code`'s `DARKGREEN`, `TODO_CONTEXT` is
+      # `marker`'s `DARKBLUE`, and `TODO_DONE` is `code_comment`'s
+      # `GRAY`. **None of those collisions is meant.** They are six more
       # reaches into raylib's small box of names, made here for how they
       # read against each other on a task line, with no reference to what
       # markdown or a code fence does. Recording that is the point;
@@ -33,10 +33,66 @@ module Burl
       # relationship nobody has decided on, which is precisely the state
       # #163 existed to get out of.
       #
-      # What a `@context` tag *is*, in a scheme with named roles, is a
-      # real question -- and it is #164's, answered with all sixteen
-      # slots and this view in front of it, not one guessable from the
-      # fact that `DARKBLUE` appears twice in the source.
+      # ## What a `@context` tag is, under named roles (#164's question,
+      # answered)
+      #
+      # #163 left this open and handed it to #164 on the grounds that it
+      # wanted all sixteen base16 slots in view. It has them now, and
+      # the answer has two halves: what each of the six *is*, and why
+      # that does not make them palette roles yet.
+      #
+      # Read as roles, with `palette.cr`'s mapping beside them:
+      #
+      #   * `TODO_TEXT` is `text` (base05). Not "the same colour as" --
+      #     the same thing. It is body prose in a note that happens to
+      #     be a task list.
+      #   * `TODO_PRIORITY` is `strong` (base0A, "Markup Bold"). `(A)`
+      #     is todo.txt's bold, and it is already `MAROON` for the same
+      #     reason `**strong**` is.
+      #   * `TODO_BOX` is `marker` (base0F). The `[ ]`/`[x]` is this
+      #     format's structural punctuation exactly as a bullet is
+      #     markdown's -- ink that says "this is the notation" rather
+      #     than "this is what you wrote".
+      #   * `TODO_DONE` is base03, "Comments, **Invisibles**" -- a
+      #     completed line is the one thing here meant to recede, which
+      #     is that slot's whole job. `Palette` spells base03
+      #     `code_comment`, so taking it would need the role renamed to
+      #     something both a fenced comment and a done task can honestly
+      #     be, not this view borrowing that name.
+      #   * `TODO_PROJECT` and `TODO_CONTEXT` are the interesting pair,
+      #     and they are **cross-references**. A `+project` and a
+      #     `@context` are burl's other linking device: a tag you would
+      #     want to click to see every task carrying it, which is what a
+      #     `[[wiki link]]` is. base08's own words cover both readings
+      #     ("XML Tags", "Markup Link Text") and `palette.cr` maps
+      #     `link` there.
+      #
+      # **And that last line is where it stops.** Both would be `link`,
+      # one colour where this view currently draws two, so `+home` and
+      # `@home` would stop being distinguishable by hue -- a real
+      # distinction traded away to make the mapping close. The
+      # alternative is a slot each, and there is not one to give:
+      # `palette.cr`'s mapping spends all eight of base16's accents on
+      # markdown's eight inks, exactly, with none spare. A todo.txt tag
+      # vocabulary is a ninth and tenth ink, and base16 does not have a
+      # ninth accent.
+      #
+      # So the decision is: **the six stay here, named as they are, and
+      # a themed todo.txt view waits for a format with room for it** --
+      # base24 (which is base16 plus eight, and which
+      # `tinted-theming/schemes` already carries) or a burl-specific
+      # extension past sixteen. That is a *format* choice, and #166 is
+      # where it should be made rather than here: an editor is the thing
+      # that would have to show the extra slots, so it is the thing that
+      # discovers whether they earn their place.
+      #
+      # Four of the six could not move today in any case. `TODO_BOX`,
+      # `TODO_PROJECT` and `TODO_CONTEXT` would each change colour under
+      # burl's own scheme -- `DARKGRAY` to `DARKBLUE`, `DARKGREEN` and
+      # `DARKBLUE` to `BLUE` -- and `TODO_DONE` needs a role renamed.
+      # #164's hard constraint is that the default does not move, so
+      # this could not have shipped with it even if the format had room.
+      # Filed rather than left here as a paragraph.
       TODO_TEXT     = Raylib::DARKGRAY
       # A completed task stays legible but recedes -- the todo.txt
       # equivalent of a strikethrough, which no font face can draw --
