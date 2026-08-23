@@ -1,7 +1,7 @@
 require "raylib-cr"
+require "raylib-widgets/body_memo"
 require "./app"
 require "./body_display"
-require "./body_memo"
 require "./body_selection"
 require "./body_tokens"
 
@@ -399,7 +399,7 @@ module Burl
 
       # The joined body buffer. `K` is `Nil`: it depends on nothing but
       # the characters.
-      @body_text_memo = BodyMemo(String, Nil).new
+      @body_text_memo = RaylibWidgets::BodyMemo(String, Nil).new
 
       # `#body_line_tokens`' whole-buffer tokenise (ticket #34). Also
       # keyless -- `SyntaxHighlighter` and `Burl::WikiLinks` are pure
@@ -412,7 +412,7 @@ module Burl
       # line's colouring without changing one character of the buffer.
       # With a `Nil` key the memo would hand back the old note's
       # colouring forever, on text it still considered unchanged.
-      @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), {String?, String?}).new
+      @body_tokens_memo = RaylibWidgets::BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), {String?, String?}).new
 
       # The misspelled spans of every logical line (ADR-0022, #114), one
       # entry per line so `misspellings[wl.logical_row]` sits beside
@@ -441,7 +441,7 @@ module Burl
       # cached before it was switched off is still the right answer when
       # it is switched back on, because the buffer and the dictionary are
       # what it was computed from.
-      @misspellings_memo = BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
+      @misspellings_memo = RaylibWidgets::BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
 
       # `#structured_body_lines`' laid-out read-only view (ticket #33).
       #
@@ -494,7 +494,7 @@ module Burl
       #     struct of sixteen colours and this key is compared with `==`
       #     every frame.
       alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64}
-      @body_structured_memo = BodyMemo(Array(StyledLine)?, StructuredKey).new
+      @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
       # `[[Text::id]]` (ticket #42) -- one entry per logical line, in the
@@ -518,7 +518,7 @@ module Burl
       # `App#rich_display_spans` next door), so the exemption is gone and
       # with it the one place in burl where a 32-character identifier was
       # still on screen in prose.
-      @body_hidden_memo = BodyMemo(Array(Array(BodyDisplay::Run)), Nil).new
+      @body_hidden_memo = RaylibWidgets::BodyMemo(Array(Array(BodyDisplay::Run)), Nil).new
 
       # The buffer as it is *drawn*: the same lines with every id gone,
       # held in a second `TextEditor` -- or nil, which is the answer for
@@ -556,7 +556,7 @@ module Burl
       # Nil rather than a copy when nothing is hidden, so a note with no
       # bound links runs exactly the code it ran before this existed --
       # same object, same wrap, same everything, and no golden can move.
-      @body_display_memo = BodyMemo(RaylibWidgets::TextEditor?, Nil).new
+      @body_display_memo = RaylibWidgets::BodyMemo(RaylibWidgets::TextEditor?, Nil).new
 
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no

@@ -1,8 +1,8 @@
 require "raylib-widgets/button"
+require "raylib-widgets/body_memo"
 require "./app"
 require "./app_structured_view"
 require "./body_display"
-require "./body_memo"
 require "./rich_text"
 
 module Burl
@@ -55,7 +55,7 @@ module Burl
       # because, unlike that one, it can be: an ivar with a class-body
       # initializer needs no line in `initialize`, which is the only
       # thing that forced the other two next door.
-      @rich_display_memo = BodyMemo(Array(RichText::Span), Array(RichText::Span)).new
+      @rich_display_memo = RaylibWidgets::BodyMemo(Array(RichText::Span), Array(RichText::Span)).new
 
       # Which toolbar actions draw as a colour swatch instead of a
       # label, and in what colour -- ticket #159's one genuinely awkward
