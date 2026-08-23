@@ -86,7 +86,11 @@ module Burl
       # uses for the same reason.
       UNBOUNDED_DEPTH = 1_000_000
 
-      FORMATS = {"plain", "markdown", "todotxt", "richtext"}
+      # schema.sql's `CHECK (format IN (...))` is the authority on the
+      # set; this is the copy the tool surface validates against so a
+      # model gets a `ToolFailure` it can act on rather than a raw
+      # SQLite constraint error. `'code'` joined it with ticket #160.
+      FORMATS = {"plain", "markdown", "todotxt", "richtext", "code"}
 
       # The three spellings `Attachment::Kind.from_sql` reads and
       # `#write_attachment` emits — lowercase, matching the SQL text
@@ -293,7 +297,8 @@ module Burl
         check_format(format)
 
         note = @notes.create(parent_id, arg_s(args, "title"),
-          body: arg_s?(args, "body") || "", format: format)
+          body: arg_s?(args, "body") || "", format: format,
+          extension: arg_s?(args, "extension"))
         JSON.build { |json| write_note(json, note, body: true) }
       end
 
@@ -369,7 +374,36 @@ module Burl
         format = arg_s(args, "format")
         check_format(format)
         @notes.set_format(id, format)
+
+        # `extension` rides on this tool rather than getting one of its
+        # own (ticket #160), and that is a decision rather than a
+        # shortcut. The two answer one question -- what this note *is* --
+        # and the only moment a model has to set an extension is the
+        # moment it makes a note a `'code'` note. A separate
+        # `burl_note_set_extension` would be a sixth note-mutating tool
+        # for one nullable column, and would make the obvious sequence
+        # ("make it code, call it Crystal") two round trips with a note
+        # that has no highlighting in between.
+        #
+        # **Presence, not truthiness.** `#arg_s?` folds an absent key and
+        # an explicit `null` into the same `nil`, and here they have to
+        # mean different things: absent leaves whatever the note had,
+        # `null` clears it. Without the distinction there would be no way
+        # to take an extension back off a note, and no way to change a
+        # note's format without disturbing one.
+        if extension_given?(args)
+          @notes.set_extension(id, arg_s?(args, "extension"))
+        end
         JSON.build { |json| write_note(json, fetch(id), body: false) }
+      end
+
+      # Was `extension` written in the arguments at all, whatever its
+      # value? See `#note_set_format` for why that is a different
+      # question from the one `#arg_s?` answers.
+      private def extension_given?(args : JSON::Any) : Bool
+        hash = args.as_h?
+        return false unless hash
+        hash.has_key?("extension")
       end
 
       private def note_delete(args : JSON::Any) : String
@@ -878,6 +912,13 @@ module Burl
           json.field "stable_id", note.stable_id
           json.field "title", note.title
           json.field "format", note.format
+          # Emitted for every note, not only a `'code'` one, and emitted
+          # even when it is null. A field that vanished when unset would
+          # make "this note has no extension" and "this build does not
+          # report extensions" the same observation, and `#note_from`
+          # below has to read it back off exactly this shape for
+          # `burl_note_restore` to be lossless.
+          json.field "extension", note.extension
           json.field "sort_key", note.sort_key
           json.field "created_at", note.created_at
           json.field "updated_at", note.updated_at
@@ -892,7 +933,10 @@ module Burl
       # The inverse of `#write_note` with `body: true`, for
       # `burl_note_restore`. Every field `Notes#restore` reads has to
       # survive the round trip — `rich_spans` included, or a richtext note
-      # would come back with its text and none of its styling.
+      # would come back with its text and none of its styling. And
+      # `extension`, or a restored `'code'` note would come back still
+      # calling itself code and having lost the one thing that says
+      # which language it is in.
       private def note_from(row : JSON::Any) : Note
         Note.new(
           id: arg_i64(row, "id"),
@@ -912,6 +956,7 @@ module Burl
           created_at: arg_s?(row, "created_at") || "",
           updated_at: arg_s?(row, "updated_at") || "",
           format: arg_s?(row, "format") || "markdown",
+          extension: arg_s?(row, "extension"),
           rich_spans: arg_s?(row, "rich_spans"),
         )
       end
@@ -1024,14 +1069,17 @@ module Burl
           description: "Create a note as the last child of parent_id, or as a new root " \
                        "note when parent_id is omitted. Bodies are markdown unless told " \
                        "otherwise, and [[Wiki links]] written in the body become real " \
-                       "links immediately.",
+                       "links immediately. A code note is a whole source file rather " \
+                       "than prose quoting one: give it an extension and the body is " \
+                       "highlighted as that language, with no fences around it.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "title":{"type":"string","description":"Note title; also what [[Wiki links]] elsewhere match against"},
                "parent_id":{"type":"integer","description":"Parent note; omit to create a root note"},
                "body":{"type":"string","description":"Initial body text"},
-               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext"],"description":"How the body is read; defaults to markdown"}},
+               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext","code"],"description":"How the body is read; defaults to markdown"},
+               "extension":{"type":"string","description":"File extension for a code note, e.g. .cr or .py; selects the highlighting"}},
              "required":["title"]}
             JSON
         ),
@@ -1094,13 +1142,18 @@ module Burl
         Definition.new(
           name: "burl_note_set_format",
           title: "Change how a note is read",
-          description: "Change a note's format. Body text is never rewritten and rich-text " \
-                       "styling is kept, so switching away and back is lossless.",
+          description: "Change a note's format. Body text is never rewritten in any " \
+                       "direction -- no fences are added or stripped when a note becomes " \
+                       "code, and rich-text styling is kept -- so switching away and back " \
+                       "is lossless. Pass extension alongside a code format to say which " \
+                       "language; pass it as null to clear it, or omit it to leave it " \
+                       "alone.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext"],"description":"How the body should be read"}},
+               "format":{"type":"string","enum":["plain","markdown","todotxt","richtext","code"],"description":"How the body should be read"},
+               "extension":{"type":"string","description":"File extension for a code note, e.g. .cr or .py; null clears it, omitted leaves it unchanged"}},
              "required":["id","format"]}
             JSON
         ),
