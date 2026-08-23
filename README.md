@@ -17,7 +17,7 @@ Monorepo, one nix flake:
 
 `backend/` and `ui/` are working software, not stubs — a tree pane, a
 multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
-wikilinks and export, covered by 111 golden render scenarios. See
+wikilinks and export, covered by golden render tests. See
 [`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
 Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
@@ -215,7 +215,7 @@ XDG rather than `~/Library`).
 
 ## Verifying a change
 
-    nix flake check             # all five suites, the 111 golden renders, the macOS bundle
+    nix flake check             # all five suites, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
 `crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
