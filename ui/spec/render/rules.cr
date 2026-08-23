@@ -706,6 +706,7 @@ class Rules
   #   link_picker_query note
   #   link_picker_selected 0
   #   link_picker_rows A nested note - Welcome / Examples, Create note "note"
+  #   region tree 0 0 200 430
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -727,6 +728,35 @@ class Rules
         want = parts[1]
         check "expected mode #{want}, got #{@manifest.mode}" do
           @manifest.mode == want
+        end
+      when "region"
+        # `region <name> <x> <y> <w> <h>` -- one declared region, by
+        # name, with the rectangle it claimed.
+        #
+        # The global "nothing is drawn outside the declared regions"
+        # invariant only ever reads the *union* of these, so it is
+        # satisfied equally well by an honest declaration and by a
+        # generous box drawn around whatever was going wrong. This is
+        # what makes a declaration cost something: the numbers are in the
+        # expectation file, so widening a region to make a failure go
+        # away shows up as an edit here rather than as silence.
+        #
+        # Added with ticket #174, whose whole subject is a panel that was
+        # *assumed* to be inside a region rather than declared to be.
+        # Its three scenarios use it twice each -- once on `tree`, which
+        # is how a frame proves the divider really is at the splitter's
+        # minimum, and once on the panel, whose right edge past the tree
+        # region's is the crossing itself, written as a number.
+        want_name = parts[1]
+        want_bbox = parts[2..5].map(&.to_i)
+        got_region = @manifest.regions.find { |r| r.name == want_name }
+        got_desc = if region = got_region
+                     region.bbox.to_s
+                   else
+                     "no such region (have: #{@manifest.regions.map(&.name).join(", ")})"
+                   end
+        check "expected region #{want_name} at #{want_bbox}, got #{got_desc}" do
+          !got_region.nil? && got_region.not_nil!.bbox == want_bbox
         end
       when "pane_gap_clear"
         # **Nothing reaches the strip between the outline column and the

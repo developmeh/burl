@@ -16,9 +16,10 @@ module Burl
     # table. The exceptions are the steps that take arguments and so
     # cannot be zero-argument table entries -- `click:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
-    # `drag-hover:`, `type:`, `clipboard:`, `wait:`, `attach:`,
-    # `open-attachment:`, `remove-attachment:` -- each of which calls
-    # the same handler a real mouse or keyboard would reach.
+    # `drag-hover:`, `split-drag:`, `type:`, `clipboard:`, `wait:`,
+    # `attach:`, `open-attachment:`, `remove-attachment:` -- each of
+    # which calls the same handler a real mouse or keyboard would
+    # reach.
     #
     # **This is file organisation, not encapsulation.** Crystal's
     # reopened classes share private methods per *type*, not per file
@@ -168,6 +169,32 @@ module Burl
             @tree.select_item(item_id)
             @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
           end
+          return
+        end
+        # "split-drag:x" -- moves the tree/body divider to x, the way a
+        # real mouse moves it: press near the divider where it currently
+        # is, move to x while held, release. Three calls to
+        # `Splitter#update` because that widget is a press-drag-release
+        # state machine and a real drag is three frames of exactly these
+        # arguments (`App#update` makes the same call once per frame with
+        # the live pointer) -- notably *not* `@splitter.position =`,
+        # which does not exist and should not: a step that could put the
+        # divider outside `min`/`max` would photograph a layout no user
+        # can reach, and the clamp is the whole subject of ticket #174.
+        #
+        # Argument-taking, so it cannot be a zero-argument entry in
+        # `@actions` -- the same fact `"click:x:y"` and `"type:"` live
+        # with. `recompute_layout!` afterwards because every number a
+        # later step hit-tests against is a function of the divider, and
+        # `#run_script` only recomputes on the way *into* a step: without
+        # this, `"split-drag:200,click:100:200"` would resolve its click
+        # against the 380px layout the drag just replaced.
+        if step.starts_with?("split-drag:")
+          x = step[11..].to_i
+          @splitter.update(@splitter.position, true)
+          @splitter.update(x, true)
+          @splitter.update(x, false)
+          recompute_layout!
           return
         end
         # "right-click:x:y" -- opens the tree context menu on the row
@@ -323,7 +350,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
+          STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
           Raylib.close_window
           @db.close
           exit 2
