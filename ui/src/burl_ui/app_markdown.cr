@@ -81,7 +81,7 @@ module Burl
       # is the only markdown colour left behind: `Palette` is ink that
       # forms a glyph in the user's own words, and these two draw a rule
       # *around* words. `MD_TABLE_RULE` sharing `GRAY` with
-      # `Palette.code_comment` is one more coincidence, not a
+      # `Palette.muted` is one more coincidence, not a
       # relationship. A theme will very likely want both of these
       # eventually; when it does they arrive on the strength of being
       # chrome a theme should own, not on the strength of the value they

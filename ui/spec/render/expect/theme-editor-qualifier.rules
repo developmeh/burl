@@ -1,0 +1,38 @@
+# `burl00`, the one slot in burl's format that base16 does not define
+# (#173), being edited.
+#
+# **Why this frame exists at all.** The whole cost of extending a format
+# is that burl now asks a scheme author for a colour nobody else asks
+# them for. That is only honest if burl also lets them answer, and the
+# editor is where they answer -- so a seventeenth slot the editor could
+# not reach would be a colour taken and never given back. This is that
+# sentence photographed: the swatch is there, it is selectable by the
+# same `theme-slot:N` name a mouse press resolves, it captions as a
+# role rather than as `(unused)`, and typing into it changes ink.
+#
+# It is also the only theme-editor scenario on the todo.txt fixture,
+# and that is forced rather than chosen: `Palette.qualifier` has one
+# reader and a `@context` exists in no other format. The markdown note
+# the other five use would photograph a panel with nothing happening
+# beside it.
+#
+# Three claims below that a golden cannot make. The scheme forked to
+# `custom` the moment a slot moved. The slot that moved is the
+# seventeenth -- a golden proves *a* colour changed and cannot say
+# which slot, and "the seventeenth" is the entire ticket. And the hex
+# field agrees with the swatch, which is the drift
+# `#select_theme_slot!` exists to prevent, checked from the other side.
+mode ThemeEditor
+theme custom
+theme_slot 16 #c62828
+theme_hex #c62828
+
+# The note beside the panel is the todo.txt fixture, and its three
+# `@context` tokens are drawn in that red on this frame -- the live
+# preview, reaching ink that no base16 slot controls. `+family` and
+# `+burl` are untouched beside them, which is the distinction #164
+# refused to trade away and the reason a seventeenth slot exists:
+# `+project` is `link` and `@context` is not.
+rows 6
+selected 5
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

@@ -4,12 +4,15 @@
 # 302 wide starting at x=39 is 341, against a tree pane ending at 200 and
 # a body pane starting at 220: roughly the leftmost third of the note is
 # behind this panel. That is not an oversight being photographed, it is
-# the trade being photographed. The swatch grid measures 278 and raygui's
+# the trade being photographed. The swatch grid measures 277 and raygui's
 # colour picker 266 against the 284 the panel leaves between its padding
 # (`THEME_SWATCH_W`, `THEME_PICKER_W`), so there is no version of this
 # panel that fits a 200px column, and the shape that would fit -- one
 # swatch at a time, no grid -- is the one thing a palette editor cannot
-# be. The alternative on the table was raising the splitter's minimum to
+# be. (#173 made the grid seventeen swatches wide in two uneven rows
+# and it is still 277: the panel could not grow, so the swatches got
+# narrower. See `THEME_SWATCH_W` for that arithmetic.)
+# The alternative on the table was raising the splitter's minimum to
 # 340, which would have spent a permanent layout freedom on a panel that
 # is up for four seconds.
 #

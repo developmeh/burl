@@ -1767,17 +1767,21 @@ settings-theme-dropdown-open	settings,theme-dropdown-toggle
 
 # --- The theme editor (ticket #166) ------------------------------------
 #
-# **Five frames, and the same body fixture the #164 block above uses**,
-# for the reason that block gives: one markdown note with a heading,
-# `**strong**`, `*emphasis*`, a bullet, a `[[wiki link]]` and a fenced
-# block exercises ten of the eleven roles at once. Here it is doing a
+# **Six frames, five of which share the body fixture the #164 block
+# above uses**, for the reason that block gives: one markdown note with
+# a heading, `**strong**`, `*emphasis*`, a bullet, a `[[wiki link]]`
+# and a fenced block exercises ten roles at once. Here it is doing a
 # second job as well -- it is the *live preview*. The editor sits in the
 # tree pane and the note keeps drawing beside it, so a scenario that
 # changes a slot photographs the panel and the effect in one frame,
 # which is what this ticket is actually about.
 #
-# **`BURL_UI_SETTINGS` is what keeps these five from moving the other
-# 141**, and it was verified rather than assumed: `harness.sh` assigns
+# The sixth is `theme-editor-qualifier` (#173) and it uses the todo.txt
+# note instead, because the slot it is about draws nothing in markdown.
+# Its own comment says why that is the point rather than an exception.
+#
+# **`BURL_UI_SETTINGS` is what keeps these six from moving the other
+# 144**, and it was verified rather than assumed: `harness.sh` assigns
 # `settings="$(mktemp -d)/settings.json"` *inside* the per-scenario
 # loop, next to the fresh `.burl`, so every scenario starts from an
 # absent preferences file. These scripts leave the theme on `custom`
@@ -1822,6 +1826,21 @@ theme-editor-illegible	expand-all,down,down,edit-body,clipboard:# Heading\n\nA l
 # Only the manifest's `theme` can tell those two apart, which is why
 # the rule exists.
 theme-editor-reset	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828,theme-reset-all
+# **The seventeenth swatch, doing something** (#173) -- and the one
+# frame in this block that uses a different fixture, because it has to.
+# `burl00` is burl's own slot rather than base16's, `Palette.qualifier`
+# is its only reader, and a `@context` only exists in a todo.txt note,
+# so this steps five rows down to "Second root note" instead of pasting
+# the markdown the five above it share.
+#
+# What it is worth is the whole argument for the slot being a slot. The
+# editor draws it (a ninth cell on the accent row, past where base16
+# stops), captions it `burl00   qualifier`, contrast-checks it like any
+# other, and the seven characters of `#c62828` recolour `@phone`,
+# `@errands` and `@desk` in the note beside the panel. A ninth accent
+# that no editor could reach would have been a colour burl asks a
+# scheme author for and never lets them answer.
+theme-editor-qualifier	expand-all,down,down,down,down,down,settings,theme-editor,theme-slot:16,type:#c62828
 
 # --- The divider dragged under an open panel (ticket #174) -------------
 #

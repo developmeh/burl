@@ -24,7 +24,7 @@ private alias Theme = Burl::UI::Theme
 # spec can count.
 private MAPPING = {
   background:   "base00",
-  code_comment: "base03",
+  muted:        "base03",
   text:         "base05",
   link:         "base08",
   code_string:  "base09",
@@ -34,6 +34,11 @@ private MAPPING = {
   heading:      "base0D",
   code_keyword: "base0E",
   marker:       "base0F",
+  # The twelfth, and the only one whose slot base16 does not define
+  # (#173). `theme.cr`'s header argues the format; what matters to a
+  # spec is that it is a slot like any other and therefore counted,
+  # contrast-checked and editable like any other.
+  qualifier: "burl00",
 }
 
 private def slot(theme : Theme, name : String) : Theme::RGB
@@ -49,6 +54,7 @@ private def slot(theme : Theme, name : String) : Theme::RGB
   when "base0D" then theme.base0D
   when "base0E" then theme.base0E
   when "base0F" then theme.base0F
+  when "burl00" then theme.burl00
   else               raise "no such slot #{name}"
   end
 end
@@ -171,20 +177,32 @@ describe Burl::UI::Theme do
     slot(t, MAPPING[:code]).should eq(Theme::RGB.new(0, 117, 44))           # DARKGREEN
     slot(t, MAPPING[:code_keyword]).should eq(Theme::RGB.new(0, 82, 172))   # DARKBLUE
     slot(t, MAPPING[:code_string]).should eq(Theme::RGB.new(190, 33, 55))   # MAROON
-    slot(t, MAPPING[:code_comment]).should eq(Theme::RGB.new(130, 130, 130)) # GRAY
+    slot(t, MAPPING[:muted]).should eq(Theme::RGB.new(130, 130, 130))       # GRAY
+    # The eleventh slot to be filled and the twelfth role, added by
+    # #173. Still one of burl's ten pigments -- `DARKBLUE`, which the
+    # scheme already held twice -- so "the exact ten colours" is still
+    # the right sentence for this example's name.
+    slot(t, MAPPING[:qualifier]).should eq(Theme::RGB.new(0, 82, 172))      # DARKBLUE
   end
 
-  # #163's whole argument, now testable rather than promised. The two
-  # pairs share a *value* under burl's own scheme and must never share a
+  # #163's whole argument, now testable rather than promised. The pairs
+  # share a *value* under burl's own scheme and must never share a
   # *slot*, because a slot is what a scheme sets -- and a scheme that
   # wants red keywords and blue bullets has to be able to say so.
-  it "keeps #163's two coincidences in separate slots" do
+  #
+  # There were two pairs; #173 made the second a triple by giving
+  # `qualifier` the `DARKBLUE` a `@context` has always been drawn in.
+  # Same shape, same reason, one more slot.
+  it "keeps #163's coincidences in separate slots" do
     MAPPING[:marker].should_not eq(MAPPING[:code_keyword])
     MAPPING[:strong].should_not eq(MAPPING[:code_string])
+    MAPPING[:qualifier].should_not eq(MAPPING[:marker])
+    MAPPING[:qualifier].should_not eq(MAPPING[:code_keyword])
 
     burl = Theme::BURL
     slot(burl, MAPPING[:marker]).should eq(slot(burl, MAPPING[:code_keyword]))
     slot(burl, MAPPING[:strong]).should eq(slot(burl, MAPPING[:code_string]))
+    slot(burl, MAPPING[:qualifier]).should eq(slot(burl, MAPPING[:marker]))
 
     # And a scheme that separates them proves the slots are load-bearing
     # rather than decorative -- without this, two aliases of one slot
@@ -192,15 +210,23 @@ describe Burl::UI::Theme do
     solarized = Theme::SOLARIZED_LIGHT
     slot(solarized, MAPPING[:marker]).should_not eq(slot(solarized, MAPPING[:code_keyword]))
     slot(solarized, MAPPING[:strong]).should_not eq(slot(solarized, MAPPING[:code_string]))
+    slot(solarized, MAPPING[:qualifier]).should_not eq(slot(solarized, MAPPING[:marker]))
   end
 
   # The claim `palette.cr`'s header makes about its own shape: burl's
-  # eight inks and base16's eight accents are the same count, so the
-  # mapping over them is a bijection. A role quietly doubling up on a
-  # slot -- or a ninth ink arriving with nowhere to go -- breaks the
-  # argument that made this a mapping instead of a compromise.
+  # eight prose/code inks and base16's eight accents are the same count,
+  # so the mapping over them is a bijection.
+  #
+  # **This is the assertion #173 had to get past rather than around.**
+  # A twelfth ink turned up (`qualifier`) and there was no accent left
+  # to give it, so it took a slot base16 does not define -- which is why
+  # the filter below is `starts_with?("base")` and not "everything from
+  # the twelfth entry on". If `qualifier` ever quietly acquired an
+  # accent, the count here would go to nine and this would fail, which
+  # is the point: the bijection is a claim about base16 and it stays
+  # exactly as true as it was.
   it "spends base16's eight accents on burl's eight inks, bijectively" do
-    accents = MAPPING.values.to_a.select { |name| name >= "base08" }
+    accents = MAPPING.values.to_a.select { |name| name.starts_with?("base") && name >= "base08" }
     accents.size.should eq(8)
     accents.uniq.size.should eq(8)
     accents.sort.should eq(%w[base08 base09 base0A base0B base0C base0D base0E base0F])
@@ -209,14 +235,62 @@ describe Burl::UI::Theme do
     # slots base16 names for exactly those jobs.
     MAPPING[:background].should eq("base00")
     MAPPING[:text].should eq("base05")
-    MAPPING[:code_comment].should eq("base03")
+    MAPPING[:muted].should eq("base03")
+
+    # ...and exactly one role reads a slot base16 never heard of. One,
+    # because `theme.cr`'s header makes the count an argument rather
+    # than an accident: every burl slot is a sentence burl says on a
+    # scheme author's behalf, so a second one arriving without that
+    # argument being made again should fail something.
+    burl_slots = MAPPING.values.to_a.reject(&.starts_with?("base"))
+    burl_slots.should eq(["burl00"])
   end
 
-  it "has sixteen slots per scheme and three schemes" do
+  it "has seventeen slots per scheme and three schemes" do
     Theme::ALL.size.should eq(3)
-    Theme::ALL.each { |t| t.slots.size.should eq(16) }
+    Theme::ALL.each { |t| t.slots.size.should eq(Theme::SLOT_COUNT) }
+    Theme::SLOT_COUNT.should eq(17)
+    Theme::BASE16_SLOTS.should eq(16)
+    # base16's sixteen are still the first sixteen and still in base16's
+    # order, which is the whole of what makes a sixteen-long array from
+    # anywhere a *prefix* of a burl scheme rather than a different
+    # thing. `.derive` and `Settings#custom_theme_hexes` both lean on it.
+    Theme::ALL.each { |t| t.slots[0, Theme::BASE16_SLOTS].size.should eq(16) }
+    Theme::SLOT_NAMES[0, Theme::BASE16_SLOTS].each { |n| n.should start_with("base") }
+    # And the accents stayed eight. A ninth would mean `burl00` had
+    # quietly been folded in, which would erase the reason it exists.
     Theme::ALL.each { |t| t.accents.size.should eq(8) }
+    Theme::ALL.each { |t| t.accents.should eq(t.slots[8, 8]) }
     Theme::ALL.map(&.id).uniq.size.should eq(3)
+  end
+
+  # **The format's compatibility rule, which is the whole of what
+  # "base16 plus" buys over base24** (#173). A scheme that says nothing
+  # about `burl00` is still a scheme, and what it gets is `base09` --
+  # base16's "XML Attributes" slot, which is what a qualifier is.
+  #
+  # Asserted on the two shipped schemes that really are plain base16
+  # transcriptions, so this is a property of the schemes burl actually
+  # distributes rather than of a fixture written to pass.
+  it "derives burl00 from base09 for a scheme that carries none" do
+    Theme::SOLARIZED_LIGHT.burl00.should eq(Theme::SOLARIZED_LIGHT.base09)
+    Theme::ONE_LIGHT.burl00.should eq(Theme::ONE_LIGHT.base09)
+    Theme::SOLARIZED_LIGHT.burl00.to_hex.should eq("#cb4b16")
+    Theme::ONE_LIGHT.burl00.to_hex.should eq("#d75f00")
+
+    # And burl's own scheme *carries* it instead, which is what keeps
+    # the default from moving: derived it would be `MAROON`, and a
+    # `@context` has been `DARKBLUE` since the todo.txt view existed.
+    Theme::BURL.burl00.should_not eq(Theme::BURL.base09)
+    Theme::BURL.burl00.should eq(Theme::RGB.new(0, 82, 172))
+
+    # The derivation is not merely present, it is *useful*: a
+    # `+project` (`link`, base08) and a `@context` (`qualifier`) have to
+    # be tellable apart, which is the distinction #164 refused to trade
+    # away and the reason a seventeenth slot exists at all.
+    Theme::SOLARIZED_LIGHT.burl00.should_not eq(Theme::SOLARIZED_LIGHT.base08)
+    Theme::ONE_LIGHT.burl00.should_not eq(Theme::ONE_LIGHT.base08)
+    Theme::BURL.burl00.should_not eq(Theme::BURL.base08)
   end
 
   # **v1 ships light schemes only, and this is where that is enforced.**
@@ -254,19 +328,19 @@ describe Burl::UI::Theme do
   end
 
   # **The check that keeps #166's swatch captions honest.**
-  # `Theme::SLOT_ROLES` is the reverse of the eleven decisions in
-  # `palette.cr` and the editor labels its sixteen swatches with it, so
-  # it has to agree with `MAPPING` above -- which is itself the declared
-  # second opinion on those decisions. Three copies, one of which is a
-  # spec: move a role in `palette.cr` and not here and this fails.
+  # `Theme::SLOT_ROLES` is the reverse of `palette.cr`'s slot decisions
+  # and the editor labels its swatches with it, so it has to agree with
+  # `MAPPING` above -- which is itself the declared second opinion on
+  # those decisions. Three copies, one of which is a spec: move a role
+  # in `palette.cr` and not here and this fails.
   #
   # The `nil`s are asserted as hard as the names are, and they are the
   # half the editor most needs right: five slots draw nothing at all,
   # and a swatch that does not say so is ten minutes of somebody's
   # afternoon spent tuning a colour that cannot appear.
   it "names the role each slot draws, and says when nothing draws it" do
-    Theme::SLOT_NAMES.size.should eq(16)
-    Theme::SLOT_ROLES.size.should eq(16)
+    Theme::SLOT_NAMES.size.should eq(Theme::SLOT_COUNT)
+    Theme::SLOT_ROLES.size.should eq(Theme::SLOT_COUNT)
 
     MAPPING.each do |role, slot_name|
       index = Theme::SLOT_NAMES.index(slot_name)
@@ -274,31 +348,48 @@ describe Burl::UI::Theme do
       Theme::SLOT_ROLES[index.not_nil!].should eq(role.to_s)
     end
 
-    # Eleven roles, so eleven named slots and five that nothing reads.
+    # A dozen roles, so a dozen named slots and five that nothing reads.
     Theme::SLOT_ROLES.compact.size.should eq(MAPPING.size)
     Theme::SLOT_ROLES.compact.uniq.size.should eq(MAPPING.size)
-    unused = (0...16).reject { |i| Theme::SLOT_ROLES[i] }.map { |i| Theme::SLOT_NAMES[i] }
+    unused = (0...Theme::SLOT_COUNT).reject { |i| Theme::SLOT_ROLES[i] }.map { |i| Theme::SLOT_NAMES[i] }
+    # All five are base16's. A burl slot with no role would be a colour
+    # burl asked a scheme author for and then drew nothing with, which
+    # is the one thing an extension format must not do.
     unused.should eq(%w[base01 base02 base04 base06 base07])
+    Theme::SLOT_ROLES.last.should eq("qualifier")
   end
 
   # #166 edits a scheme by replacing one slot at a time, and `Theme` is
-  # a struct -- so this is a copy, and the other fifteen have to come
-  # through it untouched. The identity check is the interesting half: a
+  # a struct -- so this is a copy, and the others have to come through
+  # it untouched. The identity check is the interesting half: a
   # `#with_slot` that rebuilt from `#slots` in the wrong order would
   # pass a spot check on one slot and scramble the rest.
-  it "replaces one slot and leaves the other fifteen alone" do
+  it "replaces one slot and leaves the rest alone" do
     red = Theme::RGB.new(255, 0, 0)
     edited = Theme::BURL.with_slot(13, red)
 
     edited.slot(13).should eq(red)
     edited.base0D.should eq(red)
-    16.times do |i|
+    Theme::SLOT_COUNT.times do |i|
       next if i == 13
       edited.slot(i).should eq(Theme::BURL.slot(i))
     end
     # ...and the original is untouched, which is what makes a struct
     # the right shape for a live palette.
     Theme::BURL.base0D.should eq(Theme::RGB.new(0, 0, 0))
+
+    # The seventeenth is editable like any other, which is the whole
+    # reason it is a slot and not a constant somewhere. **And editing it
+    # must not fall back to the derivation**: `#with_slot` rebuilds
+    # through `#initialize`, whose `burl00` argument is nilable, so a
+    # rebuild that dropped the value would silently reset the slot to
+    # `base09` and look like the editor ignoring a drag.
+    green = Theme::RGB.new(0, 255, 0)
+    moved = Theme::BURL.with_slot(16, green)
+    moved.burl00.should eq(green)
+    moved.slot(16).should eq(green)
+    moved.base09.should eq(Theme::BURL.base09)
+    Theme::BURL.burl00.should eq(Theme::RGB.new(0, 82, 172))
   end
 
   # **A derived scheme must not lose its attribution**, which is the
@@ -320,6 +411,31 @@ describe Burl::UI::Theme do
     again.slot(0).should eq(Theme::RGB.new(1, 2, 3))
   end
 
+  # **A `settings.json` written before #173 stores sixteen, and it is
+  # still a scheme.** The other half of the format's compatibility rule
+  # -- `#initialize` covers a scheme file, this covers stored values --
+  # and the reason it is worth a spec is that the failure would be
+  # silent and total: sixteen values arriving at a seventeen-slot
+  # `.derive` either raise or, worse, quietly become the parent's
+  # colours, and either way somebody's edited scheme is gone.
+  it "accepts sixteen stored values and derives the seventeenth" do
+    base16 = Theme::ONE_LIGHT.slots[0, Theme::BASE16_SLOTS]
+    base16.size.should eq(16)
+
+    restored = Theme.derive(Theme::ONE_LIGHT, base16)
+    restored.slots.size.should eq(Theme::SLOT_COUNT)
+    restored.slots[0, Theme::BASE16_SLOTS].should eq(base16)
+    restored.burl00.should eq(restored.base09)
+
+    # A seventeen-long array is taken as written, including a `burl00`
+    # that is deliberately nothing like `base09` -- otherwise "stored"
+    # and "derived" would be the same code path and the round trip
+    # would prove nothing.
+    edited = Theme::ONE_LIGHT.slots.dup
+    edited[16] = Theme::RGB.new(1, 2, 3)
+    Theme.derive(Theme::ONE_LIGHT, edited).burl00.should eq(Theme::RGB.new(1, 2, 3))
+  end
+
   # The contrast reading #166's editor puts under the swatch grid.
   # `nil` for the five slots nothing draws and for `base00` itself,
   # because a contrast reading against the page for the page is a number
@@ -338,6 +454,13 @@ describe Burl::UI::Theme do
     # the reason the WCAG examples next door are.
     t.slot_contrast(13).not_nil!.should be_close(19.3, 0.1)
     t.slot_contrast(13).should eq(t.base0D.contrast(t.base00))
+
+    # And the seventeenth answers like the rest, which is #173's
+    # legibility argument in one line: a `@context` nobody can read is
+    # caught by the mechanism that already exists rather than by a
+    # second one somebody has to remember to write.
+    t.slot_contrast(16).should_not be_nil
+    t.slot_contrast(16).should eq(t.burl00.contrast(t.base00))
   end
 
   # **The guard that kept base16-gruvbox-light out**, now expressed as
@@ -363,6 +486,15 @@ describe Burl::UI::Theme do
     # page really is reported.
     broken = Theme::BURL.with_slot(5, Theme::RGB.new(244, 244, 244))
     broken.illegible_slots.should eq([5])
+
+    # ...including the seventeenth, which is the assertion #173 owes.
+    # The ticket's constraint was that a todo.txt ink illegible under
+    # some scheme is caught "the same way rather than by a second
+    # mechanism", and this is that sentence executable: a `burl00`
+    # nobody can read is reported by the check that kept
+    # base16-gruvbox-light out, with no todotxt-specific code involved.
+    faint = Theme::BURL.with_slot(16, Theme::RGB.new(244, 244, 244))
+    faint.illegible_slots.should eq([16])
   end
 
   # **The #172 assertion, and the one worth more than the formula.**
@@ -473,15 +605,27 @@ describe "Settings#theme" do
     settings.theme.should eq("burl")
   end
 
-  # #166's storage. Sixteen hex strings and a parent id, and the
+  # `settings.cr` spells its slot counts out rather than reading
+  # `theme.cr`, exactly as `THEME_OPTIONS` spells out `Theme::ALL`'s
+  # ids, and this is the guard that makes that allowed -- the same
+  # bargain the wrap pair already has. A `CUSTOM_THEME_SLOTS` that
+  # disagreed with the format would reject every scheme the editor
+  # wrote, silently, on the next launch.
+  it "keeps Settings' slot counts in step with the format" do
+    Burl::UI::Settings::CUSTOM_THEME_SLOTS.should eq(Theme::SLOT_COUNT)
+    Burl::UI::Settings::CUSTOM_THEME_SLOTS_BASE16.should eq(Theme::BASE16_SLOTS)
+  end
+
+  # #166's storage. A scheme's hex strings and a parent id, and the
   # all-or-nothing reading of them: a scheme with one bad slot is a file
   # somebody hand-edited and got wrong, and half-applying it would hand
   # them a palette that is *nearly* what they wrote.
-  it "stores a custom scheme as sixteen hex strings, or not at all" do
+  it "stores a custom scheme as hex strings, or not at all" do
     settings = Burl::UI::Settings.new
     settings.custom_theme_hexes.should be_nil # never edited
 
     hexes = Theme::SOLARIZED_LIGHT.slots.map(&.to_hex)
+    hexes.size.should eq(17)
     settings.set_custom_theme!(hexes, "solarized-light")
     settings.custom_theme_hexes.should eq(hexes)
     settings.custom_theme_parent.should eq("solarized-light")
@@ -493,6 +637,31 @@ describe "Settings#theme" do
     broken[3] = "blue"
     settings.set_custom_theme!(broken, "solarized-light")
     settings.custom_theme_hexes.should be_nil # and neither is this
+  end
+
+  # **Sixteen is a length, not a hand-edit** (#173). It is what this app
+  # itself wrote until `burl00` existed, so every custom scheme on disk
+  # today is sixteen long, and rejecting them would throw all of them
+  # away to enforce a rule about a slot their owners never saw.
+  #
+  # Worth its own example rather than a line in the one above, because
+  # the two lengths are accepted for opposite reasons -- seventeen
+  # because it is current, sixteen because it is history -- and a later
+  # tidy-up that collapsed them to `>= 16` would take fifteen with it.
+  it "still accepts the sixteen a settings.json written before #173 holds" do
+    settings = Burl::UI::Settings.new
+    base16 = Theme::ONE_LIGHT.slots[0, Theme::BASE16_SLOTS].map(&.to_hex)
+
+    settings.set_custom_theme!(base16, "one-light")
+    settings.custom_theme_hexes.should eq(base16)
+
+    # And what comes out the other side is a whole scheme, with the
+    # seventeenth derived -- the path `app_theme_editor.cr`'s
+    # `#settings_theme` takes on the first launch after this ticket.
+    stored = settings.custom_theme_hexes.not_nil!.map { |h| Theme::RGB.hex(h) }
+    restored = Theme.derive(Theme::ONE_LIGHT, stored)
+    restored.slots.size.should eq(Theme::SLOT_COUNT)
+    restored.burl00.should eq(Theme::ONE_LIGHT.base09)
   end
 
   it "round-trips a custom scheme through settings.json" do
