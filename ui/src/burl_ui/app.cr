@@ -8,6 +8,7 @@ require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
+require "raylib-widgets/file_browser"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
@@ -17,7 +18,6 @@ require "./footer"
 require "./find"
 require "./link_picker"
 require "./fonts"
-require "./file_browser"
 require "./rich_text"
 require "./platform"
 require "./external_links"
@@ -305,7 +305,7 @@ module Burl
       # The file browser (open a database, or pick where to write a new
       # one/a copy/an export), non-nil only while `Mode::FileBrowser` is
       # up -- see `app_file_menu.cr`.
-      getter file_browser : FileBrowser?
+      getter file_browser : RaylibWidgets::FileBrowser?
       # Set by the File menu's "Quit" entry; `ui.cr`'s frame loop reads it
       # (`until Raylib.close_window? || app.quit_requested?`). Deliberately
       # a flag rather than a `Raylib.close_window` call from inside the
@@ -617,7 +617,7 @@ module Burl
         # how tall it will be before it can say where its top edge goes
         # (see `FILE_MENU_X`).
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
-        @file_browser = nil.as(FileBrowser?)
+        @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
 
         # Mouse widgets (raylib-widgets): the divider drag, and the

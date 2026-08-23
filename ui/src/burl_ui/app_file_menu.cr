@@ -85,12 +85,12 @@ module Burl
         # Which files this purpose's browser lists. Exhaustive, so an
         # eighth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
-        def listing : FileBrowser::Listing
+        def listing : RaylibWidgets::FileBrowser::Listing
           case self
-          in OpenDatabase then FileBrowser::Listing::Databases
-          in AttachFile   then FileBrowser::Listing::AnyFile
+          in OpenDatabase then RaylibWidgets::FileBrowser::Listing::Databases
+          in AttachFile   then RaylibWidgets::FileBrowser::Listing::AnyFile
           in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown, ExportHtml
-            FileBrowser::Listing::Directories
+            RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
 
@@ -443,7 +443,7 @@ module Burl
         # `.burl`), and it is still the honest default: burl has no
         # last-used-directory memory yet, and inventing a hardcoded
         # ~/Documents would be guessing rather than knowing.
-        @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)),
+        @file_browser = RaylibWidgets::FileBrowser.new(File.dirname(File.expand_path(@db.path)),
           listing: purpose.listing)
         # A fresh scrollbar per opening, not a cleared one: the offset it
         # is holding is an index into the *previous* browser's listing,
@@ -498,20 +498,20 @@ module Burl
       # rather than asked for, because there is nowhere to ask -- see
       # `FileBrowser#directories_only?`.
       private def destination_name : Tuple(String, String)?
-        base = File.basename(@db.path, FileBrowser::EXTENSION)
+        base = File.basename(@db.path, RaylibWidgets::FileBrowser::EXTENSION)
         case @browse_purpose
         # The two purposes that pick a file that already exists write
         # nothing and so name nothing.
         in BrowsePurpose::OpenDatabase   then nil
         in BrowsePurpose::AttachFile     then nil
-        in BrowsePurpose::NewDatabase    then {"untitled", FileBrowser::EXTENSION}
-        in BrowsePurpose::SaveCopy       then {"#{base}-copy", FileBrowser::EXTENSION}
+        in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
+        in BrowsePurpose::SaveCopy       then {"#{base}-copy", RaylibWidgets::FileBrowser::EXTENSION}
         # No `-copy` suffix, unlike `SaveCopy` directly above: this is
         # the session getting its real name, and for the case that
         # motivates it (a never-saved session, whose `@db.path` is
         # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
         # exactly the right proposal, "untitled".
-        in BrowsePurpose::SaveAs         then {base, FileBrowser::EXTENSION}
+        in BrowsePurpose::SaveAs         then {base, RaylibWidgets::FileBrowser::EXTENSION}
         in BrowsePurpose::ExportSql      then {base, ".sql"}
         # A directory, not a file: "Export Markdown" writes one `.md`
         # per note (`Database#export_markdown`), so the thing being
@@ -859,8 +859,8 @@ module Burl
       # A trailing "/" marks a directory apart from a file at a glance,
       # the `ls -F` convention. ".." is left alone -- ".." already reads
       # as "up", and "../" reads as a typo.
-      private def entry_label(entry : FileBrowser::Entry) : String
-        entry.directory && entry.name != FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
+      private def entry_label(entry : RaylibWidgets::FileBrowser::Entry) : String
+        entry.directory && entry.name != RaylibWidgets::FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
       end
 
       # The panel itself, drawn last of everything in `#draw` so it sits
@@ -954,7 +954,7 @@ module Burl
       # it would make the browser's goldens unrecordable rather than
       # merely ugly (see `scenarios.tsv`), and entry names plus ".." are
       # enough to navigate by until the harness can pin a directory.
-      private def draw_file_browser_list(browser : FileBrowser) : Nil
+      private def draw_file_browser_list(browser : RaylibWidgets::FileBrowser) : Nil
         lx, ly, lw, lh = file_browser_list_bounds
         return if lh <= 0
         if browser.entries.empty?

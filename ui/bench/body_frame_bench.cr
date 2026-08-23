@@ -40,8 +40,8 @@
 
 require "raylib-widgets/text_editor"
 require "raylib-widgets/syntax_highlighter"
+require "raylib-widgets/body_memo"
 require "burl-backend/burl"
-require "../src/burl_ui/body_memo"
 require "../src/burl_ui/body_tokens"
 require "../src/burl_ui/markdown"
 
@@ -156,9 +156,9 @@ SIZES.each do |label, target|
 
   # --- what a frame pays now ------------------------------------------
 
-  text_memo = Burl::UI::BodyMemo(String, Nil).new
-  tokens_memo = Burl::UI::BodyMemo(Array(Array(Burl::UI::BodyTokens::Token)), Nil).new
-  struct_memo = Burl::UI::BodyMemo(Int32, Int32).new
+  text_memo = RaylibWidgets::BodyMemo(String, Nil).new
+  tokens_memo = RaylibWidgets::BodyMemo(Array(Array(Burl::UI::BodyTokens::Token)), Nil).new
+  struct_memo = RaylibWidgets::BodyMemo(Int32, Int32).new
 
   hit_ms = bench(2000) do
     text_memo.get(editor, nil) { |ls| ls.join('\n') }

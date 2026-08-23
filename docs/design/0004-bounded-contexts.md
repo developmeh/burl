@@ -7,12 +7,17 @@ Diagrams are C4-PlantUML under [`c4/`](c4/); render with
 `nix run nixpkgs#plantuml -- -tsvg docs/design/c4/*.puml` (verified, all
 four compile with stock plantuml's bundled C4 stdlib).
 
-**This document draws boundaries; it does not move code.** Nothing here
-proposes an extraction. The point is that when a second consumer for one
-of these contexts appears, the seam should already be known, verified, and
-cheap to cut — the way `raylib-widgets` was pulled out only after it was
-obvious it contained no burl-specific code at all. Until a second consumer
-exists, a boundary documented is worth more than a shard published.
+**This document draws boundaries; it does not move code** — with the one
+exception it named itself, `file_browser.cr`, which ticket #152 moved
+into `raylib-widgets` on 2026-08-23 along with three others measured the
+same way (see the inventory below). Nothing else here proposes an
+extraction. The point is that when a second consumer for one of these
+contexts appears, the seam should already be known, verified, and cheap
+to cut — the way `raylib-widgets` was pulled out only after it was
+obvious it contained no burl-specific code at all. Until a second
+consumer exists, a boundary documented is worth more than a shard
+published; a *correction* to an existing boundary is the different case,
+and is what #152 was.
 
 ## Diagrams
 
@@ -47,7 +52,6 @@ measured against it.
 | `backend/…/todotxt.cr` | 336 | *(none)* | todo.txt parser **and** byte-lossless writer |
 | `backend/…/mcp/protocol.cr` + `server.cr` | 342 | json | generic newline-framed JSON-RPC MCP server |
 | `ui/…/rich_text.cr` | 340 | json | span model; raylib-free by declared intent |
-| `ui/…/file_browser.cr` | 249 | *(none)* | headless directory-browser model |
 | `ui/…/autosaver.cr` | 117 | *(none)* | debounce logic; caller supplies the clock |
 | `ui/…/markdown.cr` | 349 | cmark | the finalizer-free plain-tree cmark wrapper |
 
@@ -56,9 +60,29 @@ The MCP trio is the one with genuine outside value: `protocol.cr` and
 adapter and would stay). There is no Crystal MCP server shard ecosystem to
 speak of; the framing discipline this repo paid for in blood (see
 HANDOFF's 51-lines-where-there-should-be-2 story) is exactly what such a
-shard would encode structurally. `file_browser.cr` is a different case:
-if it moves anywhere it moves *into `raylib-widgets`*, whose contract it
-already honours — that is a boundary correction, not a new library.
+shard would encode structurally.
+
+**`file_browser.cr` was the different case, and it has moved.** This
+document said it: "if it moves anywhere it moves *into
+`raylib-widgets`*, whose contract it already honours — that is a
+boundary correction, not a new library." Ticket #152 (2026-08-23) did
+exactly that, and re-measuring the rest of `ui/src/burl_ui/` at the same
+time found three more that clear the same bar — `context_memo.cr`, plus
+`body_memo.cr` and `body_selection.cr`, which this document's own survey
+passed over because it measured "requires nothing" rather than "requires
+nothing outside the destination". A module whose only dependency is a
+`raylib-widgets` type is *more* obviously at home there, not less. All
+four now live in `raylib-widgets/src/raylib-widgets/`, and the shard's
+bare-`crystal spec` suite went 387 → 425 examples while every one of the
+146 golden renders stayed byte-identical — which is what "boundary
+correction" is supposed to look like.
+
+The ticket also records what was deliberately *not* moved, so that
+question does not get re-opened: `autosaver.cr`, `todotxt.cr`,
+`markdown.cr` and `rich_text.cr` are pure but not widget-shaped (moving
+them invents a library); `spell.cr` reads raylib-free and is disqualified
+by the hand-written libhunspell binding it carries, which would end the
+zero-dependency property that is the whole of the shard's contract.
 
 `todotxt.cr` is the one row that has already moved (#175, 2026-08-23),
 and it moved for a reason none of the above names: **reach, not shape.**

@@ -1,12 +1,11 @@
 require "./spec_helper"
-require "raylib-widgets/text_editor"
-require "../src/burl_ui/body_selection"
+require "../src/raylib-widgets/body_selection"
 
-# The column arithmetic behind the body pane's selection band (ticket
-# #82). Every case here is a boundary the render scenarios can only
-# assert as "the picture has not changed": the one that crosses a soft
-# wrap, the one that lands exactly on a wrap, and the selected newline
-# that has no glyphs to measure.
+# The column arithmetic behind a selection band (burl's ticket #82,
+# where this was written). Every case here is a boundary burl's render
+# scenarios can only assert as "the picture has not changed": the one
+# that crosses a soft wrap, the one that lands exactly on a wrap, and
+# the selected newline that has no glyphs to measure.
 
 private def wl(row, start_col, text)
   RaylibWidgets::TextEditor::WrappedLine.new(row, start_col, text)
@@ -17,10 +16,10 @@ private def pos(row, col)
 end
 
 private def band(wl, from, to, last_segment = true)
-  Burl::UI::BodySelection.band(wl, from, to, last_segment)
+  RaylibWidgets::BodySelection.band(wl, from, to, last_segment)
 end
 
-describe Burl::UI::BodySelection do
+describe RaylibWidgets::BodySelection do
   it "covers the columns between the two ends on a single row" do
     band(wl(0, 0, "alpha beta"), pos(0, 2), pos(0, 6)).should eq({2, 6, false})
   end
@@ -62,8 +61,8 @@ describe Burl::UI::BodySelection do
     editor = RaylibWidgets::TextEditor.new("the quick brown fox jumps over it")
     wrapped = editor.wrapped_lines(16)
     wrapped.size.should eq 3
-    from = pos(0, 4)  # inside "quick", on the first segment
-    to = pos(0, 24)   # inside "jumps", on the second
+    from = pos(0, 4) # inside "quick", on the first segment
+    to = pos(0, 24)  # inside "jumps", on the second
 
     first = band(wrapped[0], from, to, last_segment: false)
     second = band(wrapped[1], from, to, last_segment: false)

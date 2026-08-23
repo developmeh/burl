@@ -1,15 +1,14 @@
 require "./spec_helper"
-require "raylib-widgets/text_editor"
-require "../src/burl_ui/body_memo"
+require "../src/raylib-widgets/body_memo"
 
 # `BodyMemo` is the invalidation half of tickets #33/#34, so what these
 # specs assert is not "the value is right" -- a memo that recomputed
 # every single time would pass that -- but *which* calls recomputed and
 # which did not. `hits`/`misses` exist for exactly that.
-describe Burl::UI::BodyMemo do
+describe RaylibWidgets::BodyMemo do
   it "computes once and then hits while the buffer is untouched" do
     editor = RaylibWidgets::TextEditor.new("alpha\nbeta")
-    memo = Burl::UI::BodyMemo(Int32, Nil).new
+    memo = RaylibWidgets::BodyMemo(Int32, Nil).new
     calls = 0
 
     3.times { memo.get(editor, nil) { calls += 1; 7 }.should eq 7 }
@@ -21,7 +20,7 @@ describe Burl::UI::BodyMemo do
 
   it "misses once an edit replaces a line, and hits again after" do
     editor = RaylibWidgets::TextEditor.new("alpha\nbeta")
-    memo = Burl::UI::BodyMemo(String, Nil).new
+    memo = RaylibWidgets::BodyMemo(String, Nil).new
 
     memo.get(editor, nil) { |lines| lines.join('/') }.should eq "alpha/beta"
     editor.insert_char('!')
@@ -38,7 +37,7 @@ describe Burl::UI::BodyMemo do
     # a memo comparing only the surviving objects would say nothing
     # moved.
     editor = RaylibWidgets::TextEditor.new("\n")
-    memo = Burl::UI::BodyMemo(Int32, Nil).new
+    memo = RaylibWidgets::BodyMemo(Int32, Nil).new
 
     memo.get(editor, nil) { |lines| lines.size }.should eq 2
     editor.insert_newline
@@ -50,7 +49,7 @@ describe Burl::UI::BodyMemo do
     # The structural view's real case: a splitter drag or a font-size
     # change relays every line without touching a character.
     editor = RaylibWidgets::TextEditor.new("alpha")
-    memo = Burl::UI::BodyMemo(Int32, Int32).new
+    memo = RaylibWidgets::BodyMemo(Int32, Int32).new
 
     memo.get(editor, 100) { |_| 1 }.should eq 1
     memo.get(editor, 100) { |_| 2 }.should eq 1
@@ -67,7 +66,7 @@ describe Burl::UI::BodyMemo do
     # that would otherwise ask cmark to parse `\"\"` sixty times a
     # second forever.
     editor = RaylibWidgets::TextEditor.new("")
-    memo = Burl::UI::BodyMemo(String?, Nil).new
+    memo = RaylibWidgets::BodyMemo(String?, Nil).new
     calls = 0
 
     3.times { memo.get(editor, nil) { calls += 1; nil }.should be_nil }
@@ -78,7 +77,7 @@ describe Burl::UI::BodyMemo do
 
   it "hands the block the very lines the key was taken from" do
     editor = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
-    memo = Burl::UI::BodyMemo(Array(String), Nil).new
+    memo = RaylibWidgets::BodyMemo(Array(String), Nil).new
 
     seen = memo.get(editor, nil) { |lines| lines }
     seen.should eq ["one", "two", "three"]
@@ -90,7 +89,7 @@ describe Burl::UI::BodyMemo do
 
   it "forgets on demand" do
     editor = RaylibWidgets::TextEditor.new("alpha")
-    memo = Burl::UI::BodyMemo(Int32, Nil).new
+    memo = RaylibWidgets::BodyMemo(Int32, Nil).new
     calls = 0
 
     memo.get(editor, nil) { calls += 1; 1 }
@@ -107,7 +106,7 @@ describe Burl::UI::BodyMemo do
     # identity comparison were ever loosened into something that could
     # say "unchanged" about changed text.
     editor = RaylibWidgets::TextEditor.new("alpha")
-    memo = Burl::UI::BodyMemo(String, Nil).new
+    memo = RaylibWidgets::BodyMemo(String, Nil).new
 
     memo.get(editor, nil) { |lines| lines.join }.should eq "alpha"
     editor.insert_char('x')
