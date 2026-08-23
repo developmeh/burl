@@ -65,7 +65,7 @@ module Burl
       #
       # `link` is the `[[target]]` this run is part of, or nil for
       # ordinary text (ticket #17). Carried on the span rather than
-      # inferred from `MD_LINK` at hit-test time because the colour is
+      # inferred from `Palette::LINK` at hit-test time because the colour is
       # ambiguous by design: a real markdown `[text](url)` is drawn in
       # exactly the same blue, and following *that* would navigate to a
       # note named after a URL. It also survives the wrap pass, which
@@ -218,7 +218,7 @@ module Burl
             draw_text(span.text, placed.x, placed.y, span.size, span.color, span.bold)
             # Strikethrough (#86), drawn after the glyphs and in their
             # own colour, so a struck link stays blue and a struck
-            # `**bold**` run stays `MD_STRONG`. Deliberately a
+            # `**bold**` run stays `Palette::STRONG`. Deliberately a
             # `draw_rectangle` and not a `draw_line`: HANDOFF records
             # `draw_line` rasterising differently between hardware GL
             # and llvmpipe, which the goldens are pinned to, and a 1px
@@ -411,8 +411,9 @@ module Burl
               # before a link belongs to the link, widening its click
               # target by one space; that is the same latitude the
               # colour has always had (this span has been drawn in
-              # `MD_LINK` since D7 -- a space has no ink to show it) and
-              # is worth strictly more than the alternative, which is
+              # `Palette::LINK` since D7 -- a space has no ink to show
+              # it) and is worth strictly more than the alternative,
+              # which is
               # two blue runs measured separately and drawn a pixel
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,

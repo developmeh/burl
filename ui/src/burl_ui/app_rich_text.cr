@@ -98,29 +98,6 @@ module Burl
       # were recorded on.
       RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
 
-      # Bold and italic are **colours here, not weights** -- deliberately
-      # the same two colours markdown's `**strong**` and `*emphasis*`
-      # use, so a user who has seen one of burl's rendered formats has
-      # already learnt this palette and a second one would be a second
-      # thing to learn for no gain.
-      #
-      # That used to be forced: `Fonts.load` rasterised one regular
-      # atlas and there was no bold face to draw with. **Ticket #64
-      # changed that and this did not follow**, so markdown's
-      # `**strong**` is now genuinely bold while this toolbar's B button
-      # still only recolours. The inconsistency is filed rather than
-      # left as a surprise; it is a one-line change here plus the same
-      # `bold:` argument threaded through `#rich_segment_runs` and
-      # `#richtext_lines`, and it moves every richtext golden, which is
-      # why it is not being smuggled into #64's commit.
-      #
-      # Italic has no face to follow at all -- there is no oblique atlas
-      # and raylib does no synthetic slanting -- which is its own filed
-      # ticket.
-      RT_TEXT   = MD_TEXT
-      RT_BOLD   = MD_STRONG
-      RT_ITALIC = MD_EMPHASIS
-
       # Whether the toolbar's row is *reserved* in the body pane's
       # layout -- true for any richtext note, in either mode.
       #
@@ -378,6 +355,36 @@ module Burl
 
       # --- rendering --------------------------------------------------
 
+      # **This view has no palette of its own**, and that is the whole
+      # statement. Bold and italic here are `Palette::STRONG` and
+      # `Palette::EMPHASIS` -- markdown's `**strong**` and `*emphasis*`
+      # colours, one name shared and not two names that happen to
+      # agree -- so a user who has seen one of burl's rendered formats
+      # has already learnt this one. Plain runs are `Palette::TEXT` for
+      # the same reason.
+      #
+      # Until #163 these were `RT_TEXT`/`RT_BOLD`/`RT_ITALIC`, three
+      # aliases whose only content was "the same as markdown's". Once
+      # the markdown constants stopped being markdown's and became
+      # roles, the aliases were a third name for a thing that already
+      # had one, so they went; this note is what they were carrying.
+      #
+      # **Bold and italic are colours here, not weights** -- and for
+      # bold that is now an inconsistency rather than a constraint.
+      # `Fonts.load` once rasterised one regular atlas and there was no
+      # bold face to draw with; **ticket #64 changed that and this did
+      # not follow**, so markdown's `**strong**` is genuinely bold while
+      # this toolbar's B button still only recolours. Filed rather than
+      # left as a surprise: it is a one-line change plus the same
+      # `bold:` argument threaded through `#rich_segment_runs` and
+      # `#richtext_lines`, and it moves every richtext golden, which is
+      # why it was not smuggled into #64's commit.
+      #
+      # Italic has no face to follow at all -- there is no oblique atlas
+      # and raylib does no synthetic slanting -- which is its own filed
+      # ticket, and the reason `Palette::EMPHASIS` is a colour in every
+      # view rather than a slant in any of them.
+
       # What one run is drawn in. An explicit colour always wins -- the
       # user asked for that exact colour and nothing else in the model
       # outranks that.
@@ -394,15 +401,15 @@ module Burl
       # which is the one combination two channels can express and one
       # cannot.)
       def rich_color(span : RichText::Span?) : Raylib::Color
-        return RT_TEXT unless span
+        return Palette::TEXT unless span
         if c = span.color
           Raylib::Color.new(r: c[0], g: c[1], b: c[2], a: 255_u8)
         elsif span.italic
-          RT_ITALIC
+          Palette::EMPHASIS
         elsif span.bold
-          RT_BOLD
+          Palette::STRONG
         else
-          RT_TEXT
+          Palette::TEXT
         end
       end
 
@@ -545,7 +552,7 @@ module Burl
       #
       # This is the decision the ticket was actually blocked on. A
       # richtext body's colours are the user's: drawing a link in
-      # `MD_LINK` would silently overrule a swatch somebody applied to
+      # `Palette::LINK` would silently overrule a swatch somebody applied to
       # those very characters, and burl has no rule for which of the two
       # colour systems wins -- inventing one here would be deciding a
       # much larger question in order to draw an underline's worth of

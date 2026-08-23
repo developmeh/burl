@@ -74,7 +74,8 @@ module RaylibWidgets
   # `[[wikilinks]]` under `:link` rather than getting a `:url`: a new
   # kind has to be given a colour by every caller, and the honest colour
   # here is the one `:marker` already has. burl's rendered view draws a
-  # bullet and a horizontal rule in the *same* constant (`MD_MARKER`),
+  # bullet and a horizontal rule in the *same* constant
+  # (`Palette::MARKER`, in burl's own `palette.cr`),
   # so a second kind would be two names for one colour, forking every
   # `case` that touches either into arms that must stay identical. A
   # caller that some day wants them apart re-reads the line; a caller

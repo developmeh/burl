@@ -44,8 +44,9 @@ module Burl
       # which is the one place this function does not simply forward
       # `SyntaxHighlighter.tokenize`'s answer. `#tokenize` emits one
       # whole-line `:code` token in there and stops, so the block was
-      # flat `MD_CODE` green while you typed in it and blue/maroon/grey
-      # the moment you pressed Escape -- the reading view has run
+      # flat `Palette::CODE` green while you typed in it and
+      # blue/maroon/grey the moment you pressed Escape -- the reading
+      # view has run
       # `tokenize_code` over every such line since ticket #85. The state
       # needed to tell the two apart was already here: `Result
       # #in_code_block`, threaded for the reason the paragraph above
@@ -159,11 +160,12 @@ module Burl
       # between them filled in as `:code` (ticket #157).
       #
       # The filling is not decoration. `App#token_runs` fills a gap with
-      # `:plain`, which is `MD_TEXT` grey, so a bare `[:keyword]` token
-      # would leave the rest of `def greet` in body-text grey instead of
-      # `MD_CODE` green -- and green is what the reading view leaves
-      # there (`app_markdown.cr#code_spans` uses `MD_CODE` as the base
-      # and `|| MD_CODE` as its fallback, for the same reason). Tiling
+      # `:plain`, which is `Palette::TEXT` grey, so a bare `[:keyword]`
+      # token would leave the rest of `def greet` in body-text grey
+      # instead of
+      # `Palette::CODE` green -- and green is what the reading view leaves
+      # there (`app_markdown.cr#code_spans` uses `Palette::CODE` as the base
+      # and `|| Palette::CODE` as its fallback, for the same reason). Tiling
       # the line here says it once, in the tokens, rather than teaching
       # the draw loop that a gap sometimes means something else.
       #

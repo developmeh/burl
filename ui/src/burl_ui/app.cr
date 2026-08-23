@@ -21,6 +21,7 @@ require "./file_browser"
 require "./rich_text"
 require "./platform"
 require "./external_links"
+require "./palette"
 
 module Burl
   module UI
@@ -212,7 +213,16 @@ module Burl
       # it would land.
       DEPTH_INDENT_PX = 16
 
-      BACKGROUND = Raylib::RAYWHITE
+      # The page colour. The *value* lives in `Palette` with the rest
+      # of the text palette (#163); the name stays here because half the
+      # app and the render harness already reach for `App::BACKGROUND`
+      # -- `ui.cr`'s `clear_background`, every popup panel that fills
+      # itself so the text underneath cannot show through, and
+      # `app_manifest.cr`, which publishes it so `rules.cr` can fail any
+      # frame with a pixel outside a declared region that is not exactly
+      # it. By reference and not by value, for the reason `Palette`
+      # gives at length: a copied colour is how two palettes drift.
+      BACKGROUND = Palette::BACKGROUND
       HIGHLIGHT  = Raylib::SKYBLUE
       # The rename field's own fill: pure white against the page's
       # off-white, the ordinary desktop convention for "this is a box you

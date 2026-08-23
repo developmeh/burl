@@ -9,18 +9,18 @@
 # is also what holds the seven constructs in place: a golden that lost
 # the fence or the list would otherwise still pass every rule here.
 #
-# What only the golden can say: the colours. `MD_HEADING`,
-# `MD_STRONG` + the bold atlas, `MD_EMPHASIS`, `MD_MARKER` and
-# `MD_CODE`, which since #155 is the one palette the editing frame uses
+# What only the golden can say: the colours. `Palette::HEADING`,
+# `Palette::STRONG` + the bold atlas, `Palette::EMPHASIS`, `Palette::MARKER` and
+# `Palette::CODE`, which since #155 is the one palette the editing frame uses
 # too.
 #
 # **Ticket #157 added the two constructs the #155 pair did not cover**,
 # and this frame is the one that says what they should look like --
 # because in both cases the rendered view was already right and the
 # editor was the half that disagreed. The `---` between the list and the
-# fence is drawn `- - - - -` in `MD_MARKER`; the fence's three inner
+# fence is drawn `- - - - -` in `Palette::MARKER`; the fence's three inner
 # lines are `tokenize_code`'s doing, with `# a comment` grey, `"hi"`
-# maroon and `def`/`end` blue against the block's `MD_CODE` green. Every
+# maroon and `def`/`end` blue against the block's `Palette::CODE` green. Every
 # one of those five colours is `TOKEN_COLORS`', read across from
 # app_body.cr, which is what makes the editing half of the pair able to
 # match it at all.

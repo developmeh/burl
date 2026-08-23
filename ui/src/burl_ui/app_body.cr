@@ -70,7 +70,8 @@ module Burl
       # is zero dependencies (raylib-cr included), so it deals in
       # `Symbol` kinds and column ranges and has never heard of
       # `Raylib::Color`. `:plain` keeps the body pane's original
-      # `DARKGRAY` exactly -- spelled `MD_TEXT` since #155, which *is*
+      # `DARKGRAY` exactly -- spelled `Palette::TEXT` since #155, which
+      # *is*
       # that `DARKGRAY` and is now the name it is said in -- so a note
       # with no markdown in it renders pixel-identically to before this
       # existed, which is what lets every pre-existing golden stand
@@ -86,8 +87,9 @@ module Burl
       # #85 and which `BodyTokens.for_lines` now calls too, for the
       # lines its own `in_code_block` state already says are inside a
       # fence. The structural view reads this constant rather than
-      # declaring a second table next to `MD_CODE`, and the alternative
-      # is two lists nobody would remember to change together.
+      # declaring a second table next to `Palette::CODE`, and the
+      # alternative is two lists nobody would remember to change
+      # together.
       # `app_markdown.cr`'s `#code_spans` says the same thing from the
       # other end.
       #
@@ -99,7 +101,7 @@ module Burl
       # the block still changed colour on Escape, because sharing a
       # palette does not make two views run the same *tokenizer*: the
       # reading view highlighted the inside of the fence and the editing
-      # view painted it one flat `MD_CODE`. #157 closed that from the
+      # view painted it one flat `Palette::CODE`. #157 closed that from the
       # tokenizer end, where it actually lived. The lesson the map keeps
       # is the general one: a shared table rules out two views spelling
       # the same *kind* in two colours, and rules out nothing at all
@@ -108,34 +110,48 @@ module Burl
       # **That claim was true of three kinds out of eight until ticket
       # #155**, which is a comment describing an intention rather than
       # the code under it. The top of the map named its own colours --
-      # `:heading` DARKBLUE against `MD_HEADING` BLACK, `:code` MAROON
-      # against `MD_CODE` DARKGREEN, and one `:emphasis` standing in for
-      # both `MD_STRONG` and `MD_EMPHASIS` -- so pressing Enter on a
-      # markdown note recoloured nearly every styled run on screen. Two
+      # `:heading` DARKBLUE against `Palette::HEADING` BLACK, `:code`
+      # MAROON against `Palette::CODE` DARKGREEN, and one `:emphasis`
+      # standing in for both `Palette::STRONG` and `Palette::EMPHASIS`
+      # -- so pressing Enter on a markdown note recoloured nearly every
+      # styled run on screen. Two
       # palettes for one document read as the document being replaced,
       # which is not what a caret appearing should look like. Every kind
       # is now the reading view's own constant, by reference and not by
       # value: a copied colour is how these two drifted apart the first
       # time.
       #
-      # `:string` and `:comment` are picked against `MD_CODE`
-      # (`DARKGREEN`), the colour the *rest* of a fenced line is drawn
-      # in, not against `MD_TEXT`'s `DARKGRAY` -- that is the background
-      # they actually have to be legible against. They keep their own
-      # literals because they have no counterpart to agree with: nothing
-      # in `app_markdown.cr` colours a keyword except by reading this
-      # very map.
+      # `:keyword`, `:string` and `:comment` are picked against
+      # `Palette::CODE` (`DARKGREEN`), the colour the *rest* of a fenced
+      # line is drawn in, not against `Palette::TEXT`'s `DARKGRAY` --
+      # that is the background they actually have to be legible against.
+      #
+      # **Those three used to be raw `Raylib::` literals here, and two
+      # of them collided with a prose colour** -- `:keyword` was
+      # `DARKBLUE` like `MD_MARKER`, `:string` was `MAROON` like
+      # `MD_STRONG` -- with nothing anywhere saying whether that was
+      # meant. Ticket #163 gave them names of their own
+      # (`Palette::CODE_KEYWORD`, `CODE_STRING`, `CODE_COMMENT`) and
+      # recorded the answer where the constants are: the collisions are
+      # coincidence, two roles that both reached for raylib's only dark
+      # blue and only maroon, and either is free to move without the
+      # other. The values did not change, which is why no golden did.
+      #
+      # So every entry below is a reference now, and every kind is a
+      # role rather than a pigment. That the whole map happens to be
+      # `Palette::` names is the point: a copied colour is how the two
+      # views drifted apart the first time.
       TOKEN_COLORS = {
-        :heading  => MD_HEADING,
-        :strong   => MD_STRONG,
-        :emphasis => MD_EMPHASIS,
-        :marker   => MD_MARKER,
-        :code     => MD_CODE,
-        :link     => MD_LINK,
-        :plain    => MD_TEXT,
-        :keyword  => Raylib::DARKBLUE,
-        :string   => Raylib::MAROON,
-        :comment  => Raylib::GRAY,
+        :heading  => Palette::HEADING,
+        :strong   => Palette::STRONG,
+        :emphasis => Palette::EMPHASIS,
+        :marker   => Palette::MARKER,
+        :code     => Palette::CODE,
+        :link     => Palette::LINK,
+        :plain    => Palette::TEXT,
+        :keyword  => Palette::CODE_KEYWORD,
+        :string   => Palette::CODE_STRING,
+        :comment  => Palette::CODE_COMMENT,
       }
 
       # The kinds drawn in `Fonts.load_bold`'s atlas rather than the
@@ -198,6 +214,16 @@ module Burl
       #     has two things to say at once -- *this is a link* (so,
       #     still blue) and *it goes nowhere yet* (so, not the blue of
       #     one that does).
+      #
+      # **A derived colour, not a palette role** -- which is why #163
+      # left it here rather than moving it into `Palette`. It is
+      # `Palette::LINK` with the saturation taken out; the thing it
+      # names is not "some colour a link that goes nowhere is drawn in"
+      # but "that link colour, dimmed", and the module of roles is the
+      # wrong place for a value whose whole definition is a relationship
+      # to another one. Whatever `Palette::LINK` becomes under a theme,
+      # this has to become the same thing dimmed, which is a rule and
+      # not a constant.
       #
       # Desaturated rather than merely lightened, so it stays legible
       # against `BACKGROUND` at 7px: paling `BLUE` towards the
@@ -1946,8 +1972,9 @@ module Burl
             # `:link`, so a richtext body asks for the bold atlas
             # exactly never, which is the truth about it -- the B
             # button still recolours rather than emboldening, and
-            # `RT_BOLD`'s own note is where that is filed. Read here
-            # and in `#bold_ranges` from the one map, so the glyphs
+            # `app_rich_text.cr`'s rendering note is where that is
+            # filed. Read here and in `#bold_ranges` from the one map, so
+            # the glyphs
             # drawn bold and the columns measured bold are the same
             # question asked twice rather than two answers.
             run_bold = !kind.nil? && TOKEN_BOLD.includes?(kind)
