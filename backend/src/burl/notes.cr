@@ -388,6 +388,24 @@ module Burl
       @merkle.touch!(id)
     end
 
+    # The note's icon, or `nil` to clear it -- and clearing is a real
+    # value here rather than a refusal to set one, which is why this
+    # parameter is nilable where `#set_format`'s is not. Same reasoning
+    # as `#set_extension` below, which had the question first.
+    #
+    # Added for `Burl::Conflicts` (#149): resolving a note-scalar
+    # conflict as theirs has to write *every* field the two sides
+    # disagreed about, and `icon` was the one with no setter -- it had
+    # only ever been written by `#create` and `#restore`. Going through
+    # here rather than a direct UPDATE in that module is what stops the
+    # `touch!` being something each caller remembers separately, which
+    # is a mistake nothing reports: the note's hash simply stays wrong
+    # until something else touches it.
+    def set_icon(id : Int64, icon : String?) : Nil
+      @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      @merkle.touch!(id)
+    end
+
     # The file extension a `'code'` note carries, and therefore which
     # highlighting profile it gets. `nil` clears it, which is a real
     # value and not an absence of one: a code note with no extension is

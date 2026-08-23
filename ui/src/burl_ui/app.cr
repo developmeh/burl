@@ -142,6 +142,21 @@ module Burl
         # because everything the panel holds is rebuilt on the way *in*
         # (`#open_tasks!`).
         Tasks
+        # The merge conflict resolver (#149): what a drain could not
+        # merge, one row at a time, with the two answers. A modal overlay
+        # over the tree, so it takes the `Settings`/`ThemeEditor` shape
+        # whole -- `#editing_body?` gets no arm for it (the keyboard was
+        # never in the body), it leaves by the one `"escape"` action
+        # every other mode leaves by, and its bounds go in
+        # `#modal_overlay_bounds`' switch.
+        #
+        # Reached from `#import_copy!` and not from a menu row, which is
+        # the wiring rather than an omission: the queue only ever exists
+        # because a drain just made it, so the surface that shows it is
+        # where that drain lands. A "Merge conflicts" row reading zero on
+        # every day but two is an entry that teaches people to skip over
+        # it. See `app_conflicts.cr`.
+        Conflicts
       end
 
       ROW_HEIGHT = 22
@@ -2087,6 +2102,8 @@ module Burl
           update_file_browser
         when Mode::Find
           update_find
+        when Mode::Conflicts
+          update_conflicts
         when Mode::Tasks
           update_tasks
         else

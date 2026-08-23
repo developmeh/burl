@@ -148,6 +148,10 @@ module Burl
         # which is the whole design: the note beside it is the live
         # preview (`app_theme_editor.cr`).
         draw_theme_editor if @mode == Mode::ThemeEditor
+        # #149's resolver, same gating and the same pane. Drawn after
+        # the theme editor purely to keep this list in the order the
+        # modes were added; the two can never be open at once.
+        draw_conflicts if @mode == Mode::Conflicts
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
 
@@ -339,6 +343,11 @@ module Burl
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
           settings_panel_bounds
+        when Mode::Conflicts
+          # A fixed box with nothing overhanging it, so like the theme
+          # editor and unlike the settings panel it needs no open-list
+          # arithmetic.
+          conflict_panel_bounds
         when Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above

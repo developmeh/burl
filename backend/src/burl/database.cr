@@ -654,6 +654,28 @@ module Burl
       Import.apply!(self, source_path)
     end
 
+    # The conflict queue a drain left behind, and the two verbs over it
+    # (#149). `Burl::Conflicts` owns the reasoning; these are here for
+    # the same reason `#import_from!` is, which is that the UI and the
+    # MCP server hold a `Database` and should not have to know which
+    # module implements a verb.
+    #
+    # `#pending_conflict_count` is a COUNT and `#pending_conflicts` is
+    # not: the footer asks how many every frame, and answering that by
+    # building the list would resolve three store objects per row, per
+    # frame, to render one number.
+    def pending_conflicts : Array(Conflicts::Pending)
+      Conflicts.pending(self)
+    end
+
+    def pending_conflict_count : Int32
+      Conflicts.pending_count(self)
+    end
+
+    def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution) : Nil
+      Conflicts.resolve!(self, id, resolution)
+    end
+
     # Writes the whole database out to a second path, leaving this one
     # open, connected and unchanged -- the "Save a copy..." menu entry.
     #

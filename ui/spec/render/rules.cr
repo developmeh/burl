@@ -194,6 +194,16 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The resolver's snapshot (#149). `conflict_index` is -1 whenever the
+  # panel is shut, so a rule naming a side is only ever meaningful in a
+  # scenario that actually opened it.
+  getter conflicts_queued : Int32
+  getter conflict_index : Int32
+  getter conflict_note : String
+  getter conflict_scalar : Bool
+  getter conflict_base : String
+  getter conflict_mine : String
+  getter conflict_theirs : String
   # The top-level task list's model side (ticket #180): which chip is
   # lit, how many tasks that chip selected, and the tag vocabulary the
   # chips were derived from. A manifest that predates it reads as "no
@@ -268,6 +278,16 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    # Absent in every manifest written before #149, which read as "no
+    # queue" -- which is what those frames meant.
+    conflicts = j["conflicts"]?
+    @conflicts_queued = conflicts.try(&.["queued"].as_i) || 0
+    @conflict_index = conflicts.try(&.["index"].as_i) || -1
+    @conflict_note = conflicts.try(&.["note"]?.try(&.as_s)) || ""
+    @conflict_scalar = conflicts.try(&.["scalar"]?.try(&.as_bool)) || false
+    @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
+    @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
+    @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
     tasks = j["tasks"]?
     @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
     @tasks_count = tasks.try(&.["count"].as_i) || 0
@@ -773,6 +793,39 @@ class Rules
         want = parts[1]
         check "expected mode #{want}, got #{@manifest.mode}" do
           @manifest.mode == want
+        end
+      when "conflicts_queued", "conflict_index"
+        conflict_n_want = parts[1].to_i
+        conflict_n_got = parts[0] == "conflicts_queued" ? @manifest.conflicts_queued : @manifest.conflict_index
+        check "#{parts[0]}: expected #{conflict_n_want}, got #{conflict_n_got}" do
+          conflict_n_got == conflict_n_want
+        end
+      when "conflict_scalar"
+        conflict_scalar_want = parts[1] == "true"
+        check "conflict_scalar: expected #{conflict_scalar_want}, got #{@manifest.conflict_scalar}" do
+          @manifest.conflict_scalar == conflict_scalar_want
+        end
+      when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs"
+        # Rest of line, unquoted, for `footer_file`'s reason: these are
+        # lines out of somebody's note and contain spaces by nature.
+        # Asserting them is the difference between "the resolver is open
+        # on some conflict" and "it is open on *this* block, showing what
+        # each side actually wrote" -- which the golden cannot say,
+        # because three sides of a merge look alike at 800x450.
+        #
+        # A multi-line side is written with a literal `\n` in the rules
+        # file and unescaped here, a rule being one line by construction.
+        # That is the note-scalar case, whose sides are one
+        # `field: value` per differing field.
+        conflict_text_want = (line.split(' ', 2)[1]? || "").gsub("\\n", "\n")
+        conflict_text_got = case parts[0]
+                            when "conflict_note" then @manifest.conflict_note
+                            when "conflict_base" then @manifest.conflict_base
+                            when "conflict_mine" then @manifest.conflict_mine
+                            else                      @manifest.conflict_theirs
+                            end
+        check "#{parts[0]}: expected #{conflict_text_want.inspect}, got #{conflict_text_got.inspect}" do
+          conflict_text_got == conflict_text_want
         end
       when "region"
         # `region <name> <x> <y> <w> <h>` -- one declared region, by

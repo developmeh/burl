@@ -187,9 +187,43 @@ module Burl
                   tx, ty, tw, th = theme_panel_bounds
                   emit_region.call("theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
                 end
+                if @mode == Mode::Conflicts
+                  cx, cy, cw, ch = conflict_panel_bounds
+                  emit_region.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
+                end
               end
             end
             j.field "mode", @mode.to_s
+            # The resolver's model-side ground truth (#149). A golden
+            # proves the panel's pixels; only these can say the scenario
+            # is looking at the *second* of two conflicts, on the block
+            # it thinks, with the text it thinks on each side.
+            #
+            # `queued` is the **resolver's snapshot**, not a count over
+            # `merge_conflicts` -- deliberately, because the panel works
+            # off a snapshot (see `app_conflicts.cr` for why re-reading
+            # per frame would renumber the list under the pointer). It is
+            # 0 before any drain and after the last resolution, and it
+            # keeps its value if the panel is escaped with rows still in
+            # it, which is the honest reading of "how many this session
+            # has left to show" rather than a claim about the table.
+            #
+            # Emitted in every scenario rather than only the ones that
+            # opened the panel, so "this drain queued nothing" is an
+            # assertion a clean-merge scenario can actually make.
+            j.field "conflicts" do
+              j.object do
+                j.field "queued", conflict_count
+                j.field "index", @mode == Mode::Conflicts ? conflict_position : -1
+                if @mode == Mode::Conflicts && (c = current_conflict)
+                  j.field "note", c.note_title || ""
+                  j.field "scalar", c.scalar?
+                  j.field "base", c.base_text || ""
+                  j.field "mine", c.mine_text || ""
+                  j.field "theirs", c.theirs_text
+                end
+              end
+            end
             # The footer's three text zones, as `#draw_footer` recorded
             # them at the moment it drew them (the truncated file string,
             # not the one it started from). Model-side ground truth for a
