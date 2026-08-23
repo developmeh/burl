@@ -5,8 +5,9 @@ module Burl
     # operation is in progress. Drawing them is `app_draw.cr`'s job
     # (`App#draw_footer`); deciding them is here.
     #
-    # Its own raylib-free module, like `rich_text.cr`/`todotxt.cr`/
-    # `settings.cr` before it, and for the same concrete reason:
+    # Its own raylib-free module, like `rich_text.cr`/`settings.cr` and
+    # the todo.txt parser (`backend/src/burl/todotxt.cr` since #175)
+    # before it, and for the same concrete reason:
     # `checks.burl-ui-spec` runs `crystal spec` with no raylib-cr
     # vendored, no GPU and no display, so everything below is covered by
     # ordinary specs rather than only by a photograph of a window. Two of

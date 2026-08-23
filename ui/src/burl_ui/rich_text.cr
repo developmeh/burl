@@ -22,8 +22,9 @@ module Burl
     #
     # ## Raylib-free on purpose
     #
-    # Same constraint `markdown.cr` and `todotxt.cr` next door hold to:
-    # nothing in here has heard of a font, a colour *type*, or a pixel, so
+    # Same constraint `markdown.cr` next door and `Burl::Todotxt` (in
+    # `backend/` since #175) hold to: nothing in here has heard of a
+    # font, a colour *type*, or a pixel, so
     # `ui/spec/rich_text_spec.cr` runs under a bare `crystal spec` with no
     # GPU and no display. A colour is three bytes, and it is
     # `app_draw.cr`'s job to turn that into a `Raylib::Color`. The

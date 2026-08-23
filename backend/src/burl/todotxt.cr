@@ -21,9 +21,18 @@ module Burl
   # tools (#181) both live down here, and `ui/shard.yml` already depends
   # on `burl-backend`, so moving it down reaches both with no new shard.
   # #152's carve-out — "pure, but not widget-shaped", so *not* part of
-  # the `raylib-widgets` move — stays exactly right; this is a different
-  # destination, the one `docs/design/0004-bounded-contexts.md` already
-  # assigns `rich_text.cr` for the same reason.
+  # the `raylib-widgets` move — stays exactly right, and this does not
+  # reopen it: `backend/` is a different destination and the reason for
+  # coming here is reach rather than shape.
+  #
+  # #175 justified that by saying the design doc "already assigns
+  # `rich_text.cr`" the same destination. It does not, quite, and the
+  # difference is worth keeping straight: the doc's answer for the
+  # rich-text rule is **a zero-dep shard both `ui/` and `backend/`
+  # depend on**, because `RichText` and `RichSpans` are a duplication to
+  # delete. Nothing here is duplicated anywhere — there is one todo.txt
+  # parser and `ui/` can simply depend on it — so a third shard would
+  # buy nothing that this move does not.
   #
   # ## The writer's contract: a line burl did not change comes back
   # byte-identical

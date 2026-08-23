@@ -44,9 +44,9 @@ measured against it.
 | `backend/…/sort_key.cr` | 243 | digest/sha256 | fractional index; order converges by it |
 | `backend/…/zip_writer.cr` | 94 | digest/crc32 | minimal ZIP writer for the polyglot tail |
 | `backend/…/device_id.cr` | 88 | uuid | UUIDv7 identity |
+| `backend/…/todotxt.cr` | 336 | *(none)* | todo.txt parser **and** byte-lossless writer |
 | `backend/…/mcp/protocol.cr` + `server.cr` | 342 | json | generic newline-framed JSON-RPC MCP server |
 | `ui/…/rich_text.cr` | 340 | json | span model; raylib-free by declared intent |
-| `ui/…/todotxt.cr` | 130 | *(none)* | todo.txt parser |
 | `ui/…/file_browser.cr` | 249 | *(none)* | headless directory-browser model |
 | `ui/…/autosaver.cr` | 117 | *(none)* | debounce logic; caller supplies the clock |
 | `ui/…/markdown.cr` | 349 | cmark | the finalizer-free plain-tree cmark wrapper |
@@ -59,6 +59,19 @@ HANDOFF's 51-lines-where-there-should-be-2 story) is exactly what such a
 shard would encode structurally. `file_browser.cr` is a different case:
 if it moves anywhere it moves *into `raylib-widgets`*, whose contract it
 already honours — that is a boundary correction, not a new library.
+
+`todotxt.cr` is the one row that has already moved (#175, 2026-08-23),
+and it moved for a reason none of the above names: **reach, not shape.**
+It was `ui/…/todotxt.cr` and is now `backend/…/todotxt.cr`, because the
+readers that need it — a cross-note task reader and `burl-mcp`'s task
+tools — live in `backend/` and cannot require their way up into `ui/`,
+while `ui/` was already depending on `burl-backend` and so paid nothing.
+That is not the rich-text answer two sections down and should not be
+confused with it: `RichText`/`RichSpans` want a *shared* zero-dep shard
+because they are a duplication to delete, and there is only ever one
+todo.txt parser. Nor does it reopen #152's carve-out — this module is
+still not widget-shaped, and `raylib-widgets` is still not where it
+belongs.
 
 **Contexts with a seam still to cut before any reuse is possible:**
 
