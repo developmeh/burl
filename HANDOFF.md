@@ -1,3 +1,399 @@
+# Handoff — 2026-08-23 (evening: `history-153` lands on master)
+
+**`master` carries #153 and #149.** `history-153` merged as `d7306b4` —
+thirteen commits, no version bump, because the release that names them
+is the next one. `nix flake check` **exit 0, seven checks**, read out of
+a file rather than a pipe.
+
+## One thing the branch tip carried that master should not
+
+`backend/lib` was a **symlink to `/home/paulscoder/repos/burl/backend/lib`**
+— an absolute path into one machine's checkout, and, since that is where
+the symlink itself lives, a link to itself. Any checkout that resolved
+it got `ELOOP`; `crystal run` from the repo root through the root `lib`
+symlink got it too, which is what made the playground scripts look
+broken until it was found.
+
+`git add -A` in `9a85d16` committed it and nothing noticed, for a reason
+worth keeping: `backend/.gitignore` says `/lib/`, and **the trailing
+slash matches a directory, not a symlink standing where the directory
+goes**. The three shard `.gitignore`s now say `/lib`.
+
+`nix flake check` could not have caught it in either direction —
+`backend/flake-module.nix` narrows its source to `./src`, `./shard.yml`,
+`./shard.lock` and `./db/schema.sql` (#168), so `backend/lib` was never
+in the sandbox to dangle. Green on the branch tip was a true answer to a
+question that did not include this.
+
+## The import how-to says where its two databases come from
+
+Every screenshot in `docs/how-to/reintegrate-a-copy.md` is the
+playground pair, and the page did not say so — the two scripts that
+build it were named only inside a comment in
+`regenerate-screenshots.sh`, so a reader could not open the file in the
+picture.
+
+They are on the page now, with the `nix develop .#backend` wrapper they
+need, and with a table of what `play.cr -- fork` diverges: one row per
+merge tier, which turns the single conflict in the resolver screenshot
+from an arbitrary example into the one case out of five that cannot
+compose. **Every row was read back out of a real drain** rather than off
+the script — including the note deleted at home and edited on the road,
+which comes back, and the note moved on one side while its body was
+edited on the other, which lands silently because those are different
+fields.
+
+The copy gets a frame of its own beside home's (`merge-01-travel.png`),
+and `shot()` grew an optional third argument to take it. The six
+existing images are byte-identical across a re-seed, a re-fork and three
+regenerations, checked by sha256 — which is the property that makes a
+screenshotted how-to worth having.
+
+`.gitignore` also learned `playground.burl` and its WAL sidecars, so
+following the page leaves nothing behind to commit by accident.
+
+## The #149 entry was six entries down
+
+It is directly below this one now, and the move was verified as a move —
+`sort` over the file before and after is identical, so nothing was
+edited on the way.
+
+The branch wrote its handoff section against its *old* base, and the
+rebase onto v1.13.0 does not move prose: the newest work in the file sat
+between v1.9.0 and v1.8.0, which is the one arrangement a newest-first
+file cannot survive being read. Its opening paragraph still says the UI
+surface is open and the ticket must not close — that was true when the
+engine landed and the two sections under it are what overtook it. Left
+as written, because the entry is a record of a moment and not a status
+board.
+
+# Handoff — 2026-08-23 (the #149 merge engine, rebased onto v1.13.0)
+
+**Branch `history-153`** (worktree `~/repos/burl-history`), rebased onto
+`master` **v1.13.0**, carries two commits: the #153 retention/revert
+work, and the **#149 reintegration engine** — publish stamp, diff3,
+tree/block merge, conflict queue, revert unwind. Backend 509/509
+outside nix. **Engine only**: the UI surface (`Import >` menu, visual
+resolver) is still open, which is why the commit says `References:` and
+the ticket must not close on this work.
+
+**What the rebase cost.** It crossed 121 commits and three releases.
+Four things moved, and only one of them was mechanical:
+
+- **The schema number went 8 → 10.** 8 was this branch's when nothing
+  else was past 6; master reached 9 first, for `notes.extension` (#160).
+  `#to_v8` is now `#to_v10`, and `CURRENT_VERSION` and `schema.sql` say
+  10.
+- **Its guard stopped being a number.** #162 removed `version` from
+  every step in `Migrate.run`, so `version < 8 && !column?(...)` became
+  `!column?(conn, "merkle_roots", "kind")`. That is the house rule now
+  rather than a concession this branch makes, and it is why the number
+  above is bookkeeping.
+- **The step moved above the tree rebuild, and that is load-bearing.**
+  #169 made the final `Merkle#rebuild!` the only thing in the file that
+  builds the tree, and put it last. `#rebuild!` used to insert the live
+  root *without* naming `kind`, relying on this step running afterwards
+  and backfilling it — an order that no longer exists. `#rebuild!` now
+  names `kind = 'live'` itself. Leaving it alone published every
+  migrated file's live tree as a `'pin'`, in silence;
+  `migrate_spec.cr`'s fresh-vs-migrated schema comparison is the only
+  thing that caught it.
+- **ADR-0025 became ADR-0026.** Master's 0025 is #162's, released and
+  cited from `migrate.cr`, so this branch was the cheap side to move —
+  `docs/adr/README.md` had already reserved 0026 for exactly this.
+
+The scoping session's decisions live in the repo's `burl.burl` under
+*Reintegration (#149)* → *HANDOFF — merge engine, scoped 2026-08-22*;
+everything there is now implemented. The short map:
+
+- **`Burl::Diff3`** (`backend/src/burl/diff3.cr`) — pure Crystal
+  character-region merge inside one block's text. Hunks over base
+  offsets; adjacent composes, overlapping (and two different
+  same-offset insertions) conflict; trims prefix/suffix then bails to
+  conflict past a size cap rather than going quadratic.
+- **`Database#publish_copy_to` now returns a `copy_id`** and stamps the
+  lineage: `published_copies` row in both files (`is_copy = 1` flipped
+  inside the temp before the rename), `fork:<copy_id>` pin on both
+  sides. A failed publish unwinds the home-side stamp.
+- **`Burl::Import.apply!` / `Database#import_from!`** — the drain.
+  Preconditions refuse loudly (not a copy, foreign lineage, pin
+  mismatch, newer schema, non-empty source WAL); an older source
+  migrates forward on a scratch copy; already-consumed-at-this-root is
+  a friendly `nothing_to_do`. The source is never opened writable by
+  the merge: it is copied to a scratch and the scratch ATTACHed —
+  **URI filenames are off in this SQLite build, so
+  `ATTACH 'file:…?mode=ro'` does not work; do not "simplify" back to
+  it.** Theirs' objects are adopted `INSERT OR IGNORE` so both diffs
+  run in one store; theirs' *rows* are buffered for ordinals.
+- **The pin advances to theirs' drained root, NOT the merged root** —
+  `import.cr`'s module comment carries the why (the merged root is not
+  an ancestor of theirs; diffing from it would read every home change
+  as a theirs-side deletion). A conflicted import pins
+  `import:<id>:base` / `import:<id>:theirs` so queued hashes stay
+  reachable; `Checkout.revert!` to the pre-import root unwinds queue,
+  pins, fork pin and consumed record (the `imports` row stays, as
+  provenance).
+- **Block identity is the tier boundary**: `Blocks#set_text` /
+  `reconcile` preserve stable ids, so those edits meet diff3;
+  `set_body` re-mints changed lines, so two `set_body`s of one line
+  arrive as two *new* blocks and keep-both compose. The specs edit via
+  `set_text` on purpose.
+- **Read-only sources**: consumed lands home-side only; the copy-side
+  record checks `File::Info.writable?` *before* opening, because a
+  best-effort open of a read-only WAL file strands `0444` `-shm`/`-wal`
+  sidecars that wedge the next writable open (found live, specced).
+
+`backend/spec/import_spec.cr` is the handoff's test matrix, one example
+per line of it; `diff3_spec.cr` pins hunk offsets, adjacency and the
+todo.txt acceptance case. `play.cr` gained `fork` / `merge` verbs
+(fold-in of the deleted `fork_playground.cr`/`merge_report.cr`), and the
+full loop ran live against `playground.burl`: one tier-3 conflict
+queued, deletion lost to edit, re-drain said nothing-to-do naming the
+import.
+
+**The goldens were taken from master and re-recorded, not merged.** All
+169 conflicted — this branch had re-recorded ~120 of them for its own
+footer-size change, master had since re-recorded every frame for #164's
+palette and #173's todo.txt colours, and both sides were wrong about the
+size the schema now produces. Resolving to master's copies and
+re-recording the whole set is the only resolution that means anything
+here, and `git status` naming exactly the expected files is the check
+that nothing else drifted.
+
+## ...and then the UI landed on top of it (#149 pieces 2 and 3)
+
+The engine was headless and the ticket's remaining pieces were the
+surface. Both are now built, on the same branch.
+
+**`Burl::Conflicts` had to exist first.** The engine only ever *wrote*
+`merge_conflicts`; nothing could read a row back or retire one — the
+playground script was reaching into the table with raw SQL. The new
+module resolves a row's three hashes to text through `Merkle`, applies a
+side, and retires the two `import:<id>:*` pins when an import's last row
+goes. That last part is not tidiness: each pin holds a whole tree
+against `gc!`, so a resolver that left them would have made every
+conflicted import a permanent leak of two roots. `Notes#set_icon` came
+with it — `icon` was the one scalar field with no setter, and a
+note-scalar resolution has to be able to write every field the two sides
+disagreed about.
+
+**The menu row is `Import from a copy...`, not the `Import >` the ticket
+names.** `>` in that menu means "this row replaces the menu with a list
+of its own"; `...` means "this row opens the file browser". This opens
+the file browser, and a `>` promising a submenu of one would have been
+punctuation deciding the design. If a second import source ever lands it
+becomes `Import >` and the two become its rows.
+
+**The resolver shows one conflict at a time**, with base/mine/theirs and
+two answers. No "keep both" (every shape of it is a guess at an ordering
+the person is better placed to make in the editor) and nothing bound to
+Enter (both answers lose something somebody wrote). `app_conflicts.cr`
+carries the argument against the two-pane list.
+
+### Three things found by building it
+
+- **The File menu has outgrown its own budget.** `Settings::MAX_RECENT_PATHS`
+  was sized against "twelve rows is the hard ceiling" at the 500x300
+  minimum window. The fixed menu was already twelve on its own and
+  thirteen with `Open recent >`; this row makes it fourteen.
+  `#open_menu_with` now clamps its top at 0, which turns "rows drawn off
+  the top of the window, silently" into "the bottom rows tuck under the
+  footer". **That is not the fix** — the fix is a scrolling menu, a real menu
+  bar, or grouping the three exports, and it is #191.
+- **An em dash renders as `?`.** The panel's subject line had one; the
+  bundled font has no glyph for it. The footer has always used a plain
+  hyphen and now so does this.
+- **`import_copy!` must flush the body autosaver first**, gated on
+  `Autosaver#dirty?` rather than on `@mode` — by the time it runs the
+  mode is `FileBrowser`, so a mode check could never fire. Unflushed,
+  the merge would read a block at its *old* text: mine loses an edit
+  silently and the queue describes a state that never existed.
+
+### What the xdotool pass cost, and what it proved
+
+Six failures before it drove the flow, none of them in burl:
+
+`xdotool key --window` delivers via XSendEvent and GLFW discards
+synthetic events, so every key went nowhere silently. The desktop's
+window manager tiles the window a moment after mapping — it starts at
+the requested 800x450 and is 1920x1170 by the time a coordinate is
+computed — and `windowactivate` never actually gave it focus. Chained
+`xdotool mousemove --sync ... mousedown ... mouseup` produced no button
+event; separate invocations do. With no window manager the window is not
+at 0,0, so window-relative coordinates sent as root coordinates land
+outside it entirely. And the file browser lists *directories*, so a
+screenshot folder beside the fixtures became a row and shifted what
+`browse-down` selected.
+
+The answer to all of it is the one the render harness already uses:
+**bring your own Xvfb.** `docs/how-to/regenerate-screenshots.sh` is that
+recipe, and it doubles as the thing that keeps the how-to's images from
+drifting.
+
+What it proved, verified against the database rather than the pixels:
+F10 opens the menu, a real click on the menu row opens the picker, the
+browser's keys select and confirm, and a real click on **Take theirs**
+lands on raygui's hit box and writes theirs' text. The scripted path
+reaches none of those — it calls the action directly.
+
+### Documentation
+
+`docs/how-to/` is new: task-shaped docs beside `adr/` (why) and
+`design/` (shape). Two of them, [reintegrate a
+copy](docs/how-to/reintegrate-a-copy.md) and [rebase a long-lived
+branch](docs/how-to/rebase-a-long-lived-branch.md). The screenshots are
+generated by the real binary through `BURL_UI_SCRIPT` and regenerate
+byte-identically, which is the only version of a screenshotted how-to
+that does not rot.
+
+**170 render scenarios** (`import-browser-open` is new; `file-menu-open`
+moved because the menu grew a row). Backend **552 examples**.
+`nix flake check` exit 0, read from a file.
+
+### The dry run: `Import.report` runs the drain rather than predicting it
+
+`Burl::Database#import_report` → `Import::Report` answers "what would
+this do" and writes to neither file. The design decision worth carrying
+forward is how it gets its answer: it **drains onto a `VACUUM INTO`
+mirror of home and describes what that drain did**. It is not a second
+differ over the tiers.
+
+That was the whole risk in the item. A report that re-derived "what
+merges, what queues" would agree with `apply!` the day it was written
+and drift on the first tier anybody edited — and a preview that
+disagrees with the drain it previews is worse than no preview, because a
+person acts on it. So `.check_source_file!`, `.prepare`, `.plan` and
+`Pass#apply!` are now shared verbatim between the two verbs, and the
+only report-specific code is a before/after row comparison, which cannot
+drift because it observes the result instead of predicting it.
+
+Three things that turned out to be forced rather than chosen:
+
+- **A mirror, not a transaction rolled back on home.** `read_source`
+  *writes* — it adopts theirs' `objects`/`object_edges` into the home
+  store, which is what lets `Merkle::Diff` run in one store at all. A
+  dry run against home itself could only be honest by wrapping that in
+  `BEGIN…ROLLBACK`, and ATTACH/DETACH cannot happen inside a
+  transaction. The mirror makes "does not write" structural rather than
+  argued.
+- **`VACUUM INTO`, never `File.copy`.** `wal_autocheckpoint=0` means
+  home's WAL routinely holds committed pages the main file does not, so
+  a byte copy would mirror a database missing exactly the recent work
+  somebody is previewing against. Not `save_copy_to` either — that is
+  the same statement plus a lean tail, and the tail is a markdown export
+  of every note in the file.
+- **`Pass#apply!` really runs on the mirror, and the `imports` row goes
+  in with it.** Two reasons, one discovered by a failing spec:
+  `merge_conflicts` holds a foreign key to `imports`, so a report that
+  skipped the row would have crashed on precisely the drains it exists
+  for; and `Pass#update` can queue a *cycle* conflict that planning
+  alone never sees, because whether a move closes a loop depends on the
+  parent chain as earlier updates in the same apply left it. Stopping
+  after `plan` would undercount conflicts in the one case worth warning
+  about.
+
+The vocabulary is `NoteChange` (`created`/`deleted`/`moved`/`renamed`/
+`retitled`) and `BlockChange` (`added`/`removed`/`merged`/`conflict`).
+`moved` covers a re-parent and a re-order both; `retitled` covers the
+rest of the title line — icon, format, extension, note-level rich spans.
+A note that both moved and was renamed gets two rows. A `conflict` row
+is not also a `merged` row: the engine leaves mine's text exactly where
+it was, so nothing in `blocks` changed and the row exists to say a
+question would be waiting.
+
+`import_report_spec.cr` (10 examples; backend **562**) asserts the
+report against the file rather than against `Import` — it recomputes the
+change set from the database's own before/after rows in SQL, because a
+report checked with its own machinery proves only that the machinery
+agrees with itself. The last example reports, drains, and demands the
+two sets are equal.
+
+**Found on the way, filed as #192, not fixed here:**
+`Merkle::Diff.differing_fields` reports `"extension"` (since
+`burl-note-v3`, #169) and `Import::SCALAR_FIELDS` does not list it, so a
+copy where only a note's extension changed raises
+`unknown scalar field "extension"` out of `take_theirs` and the whole
+drain rolls back. Reproduced against `b5af8d3`. The dry run inherits it
+exactly, which is the sharing working as intended rather than a second
+bug.
+
+## #149 is finished, and what "finished" means here
+
+All five pieces the ticket splits itself into are built, and so are the
+**three surfaces** its Decided section names — the CLI, `burl-ui` and
+MCP, sharing one engine. Three agents built the last of it in parallel
+worktrees off `b5af8d3`, against an API contract fixed up front so they
+could run at once: `Import.report`, `burl-backend`'s verbs, and
+`burl_merge_report`.
+
+**The dry run runs the drain.** `Import.report` does not re-derive the
+tiers and report its opinion of them — it runs the real `Pass#apply!` on
+a `VACUUM INTO` mirror of home and describes what happened. A second
+differ would have agreed on the day it was written and drifted from the
+first tier anybody edited, and a preview that disagrees with the drain
+it previews is worse than no preview, because a person acts on it. Three
+things were forced rather than chosen: the mirror (`read_source` writes
+— adopting theirs' objects is what lets `Merkle::Diff` run in one
+store), `VACUUM INTO` over `File.copy` (`wal_autocheckpoint=0` keeps
+committed pages in the WAL, so a byte copy mirrors a database missing
+the very work being previewed), and writing the `imports` row on the
+mirror (`merge_conflicts` has a foreign key to it, so skipping it
+crashed the dry run on exactly the drains it exists for).
+
+**Two defects found by finishing, both fixed here.**
+
+*A refusal was a write.* `read_source` adopted every object out of the
+source before `prepare` asked whether the source was ours. A `.burl`
+that is a published copy of **somebody else's** database clears the
+cheap `is_copy` gate, so its notes landed in this store and were only
+then refused for having no common root — measured, 4 objects to 7 with
+the stranger's text among them. Nothing rooted them, so `gc!` would free
+them, but collectable is not gone: until somebody compacted, another
+database's text sat in the file and travelled with the next published
+copy. The lineage check moved ahead of the adoption; 4 to 4 now. The
+existing spec asserted only the refusal and passed throughout, which is
+why it now counts objects and matches on the text — a delta says
+something was written, the text says whose.
+
+That one matters beyond hygiene: `burl_merge_report` hands this path a
+client-chosen file, and ADR-0015 omits `burl_attachment_read` precisely
+so burl's tools cannot compose into an arbitrary-file read. This refusal
+is what keeps that tool from being an arbitrary-`.burl` read.
+
+*#192, extension.* `Merkle::Diff.differing_fields` gained `"extension"`
+with `burl-note-v3` and `SCALAR_FIELDS` never followed, though the
+comment above it says they must track each other. One loud failure (a
+drain crashing over one note's syntax highlighting) and one silent
+(theirs' value dropped when both sides changed the note, with nothing
+recording that a decision was skipped). Both branches added; the silent
+one's regression test asserts a conflict is *queued*, because "no
+conflict" is what the bug looked like.
+
+**The fork-pin lifecycle, which ADR-0026 asked and left open.** Nothing
+ever retired a `fork:<copy_id>` pin — every drain *advances* it, which
+is what lets a copy be drained again — so ten copies over a year is ten
+pinned trees the store can never free, with `garbage_bytes` reporting
+none of it because reachable is the definition of not-garbage.
+`forget_copy!` / `published_copies`, surfaced as `burl-backend copies`
+and `forget`. A verb and not a retention policy: pruning pins by age
+would silently destroy the ability to drain a copy that still exists,
+and only the person knows whether the stick is still in the drawer. The
+amendment in ADR-0026 carries the argument.
+
+**Piece 4 was already done** and is now verified rather than assumed: a
+`0444` source drains, home takes the content and the authoritative
+consumed record, no `-wal`/`-shm` sidecars are stranded beside the copy,
+and it reopens writable afterwards.
+
+**610 backend examples**, `nix flake check` exit 0.
+
+Deliberately *not* in this: attachments, which are #60's and which the
+ticket's own correction narrows to exactly that; and a git merge driver,
+which was floated in a comment but is a fourth surface the Decided
+section never asked for. Both stay open as themselves rather than as
+unfinished business here.
+---
+
 # Handoff — 2026-08-23 (v1.13.0: todo.txt becomes a format burl can write)
 
 **`master` is v1.13.0 and pushed.** Thirteen tickets on top of v1.12.0,
@@ -1178,333 +1574,6 @@ private Xvfb, and kill what you start.
 `nix flake check`. An untracked golden fails as
 `no golden at /nix/store/...`, which reads like a recording failure
 rather than a staging one.
-
-# Handoff — 2026-08-23 (the #149 merge engine, rebased onto v1.13.0)
-
-**Branch `history-153`** (worktree `~/repos/burl-history`), rebased onto
-`master` **v1.13.0**, carries two commits: the #153 retention/revert
-work, and the **#149 reintegration engine** — publish stamp, diff3,
-tree/block merge, conflict queue, revert unwind. Backend 509/509
-outside nix. **Engine only**: the UI surface (`Import >` menu, visual
-resolver) is still open, which is why the commit says `References:` and
-the ticket must not close on this work.
-
-**What the rebase cost.** It crossed 121 commits and three releases.
-Four things moved, and only one of them was mechanical:
-
-- **The schema number went 8 → 10.** 8 was this branch's when nothing
-  else was past 6; master reached 9 first, for `notes.extension` (#160).
-  `#to_v8` is now `#to_v10`, and `CURRENT_VERSION` and `schema.sql` say
-  10.
-- **Its guard stopped being a number.** #162 removed `version` from
-  every step in `Migrate.run`, so `version < 8 && !column?(...)` became
-  `!column?(conn, "merkle_roots", "kind")`. That is the house rule now
-  rather than a concession this branch makes, and it is why the number
-  above is bookkeeping.
-- **The step moved above the tree rebuild, and that is load-bearing.**
-  #169 made the final `Merkle#rebuild!` the only thing in the file that
-  builds the tree, and put it last. `#rebuild!` used to insert the live
-  root *without* naming `kind`, relying on this step running afterwards
-  and backfilling it — an order that no longer exists. `#rebuild!` now
-  names `kind = 'live'` itself. Leaving it alone published every
-  migrated file's live tree as a `'pin'`, in silence;
-  `migrate_spec.cr`'s fresh-vs-migrated schema comparison is the only
-  thing that caught it.
-- **ADR-0025 became ADR-0026.** Master's 0025 is #162's, released and
-  cited from `migrate.cr`, so this branch was the cheap side to move —
-  `docs/adr/README.md` had already reserved 0026 for exactly this.
-
-The scoping session's decisions live in the repo's `burl.burl` under
-*Reintegration (#149)* → *HANDOFF — merge engine, scoped 2026-08-22*;
-everything there is now implemented. The short map:
-
-- **`Burl::Diff3`** (`backend/src/burl/diff3.cr`) — pure Crystal
-  character-region merge inside one block's text. Hunks over base
-  offsets; adjacent composes, overlapping (and two different
-  same-offset insertions) conflict; trims prefix/suffix then bails to
-  conflict past a size cap rather than going quadratic.
-- **`Database#publish_copy_to` now returns a `copy_id`** and stamps the
-  lineage: `published_copies` row in both files (`is_copy = 1` flipped
-  inside the temp before the rename), `fork:<copy_id>` pin on both
-  sides. A failed publish unwinds the home-side stamp.
-- **`Burl::Import.apply!` / `Database#import_from!`** — the drain.
-  Preconditions refuse loudly (not a copy, foreign lineage, pin
-  mismatch, newer schema, non-empty source WAL); an older source
-  migrates forward on a scratch copy; already-consumed-at-this-root is
-  a friendly `nothing_to_do`. The source is never opened writable by
-  the merge: it is copied to a scratch and the scratch ATTACHed —
-  **URI filenames are off in this SQLite build, so
-  `ATTACH 'file:…?mode=ro'` does not work; do not "simplify" back to
-  it.** Theirs' objects are adopted `INSERT OR IGNORE` so both diffs
-  run in one store; theirs' *rows* are buffered for ordinals.
-- **The pin advances to theirs' drained root, NOT the merged root** —
-  `import.cr`'s module comment carries the why (the merged root is not
-  an ancestor of theirs; diffing from it would read every home change
-  as a theirs-side deletion). A conflicted import pins
-  `import:<id>:base` / `import:<id>:theirs` so queued hashes stay
-  reachable; `Checkout.revert!` to the pre-import root unwinds queue,
-  pins, fork pin and consumed record (the `imports` row stays, as
-  provenance).
-- **Block identity is the tier boundary**: `Blocks#set_text` /
-  `reconcile` preserve stable ids, so those edits meet diff3;
-  `set_body` re-mints changed lines, so two `set_body`s of one line
-  arrive as two *new* blocks and keep-both compose. The specs edit via
-  `set_text` on purpose.
-- **Read-only sources**: consumed lands home-side only; the copy-side
-  record checks `File::Info.writable?` *before* opening, because a
-  best-effort open of a read-only WAL file strands `0444` `-shm`/`-wal`
-  sidecars that wedge the next writable open (found live, specced).
-
-`backend/spec/import_spec.cr` is the handoff's test matrix, one example
-per line of it; `diff3_spec.cr` pins hunk offsets, adjacency and the
-todo.txt acceptance case. `play.cr` gained `fork` / `merge` verbs
-(fold-in of the deleted `fork_playground.cr`/`merge_report.cr`), and the
-full loop ran live against `playground.burl`: one tier-3 conflict
-queued, deletion lost to edit, re-drain said nothing-to-do naming the
-import.
-
-**The goldens were taken from master and re-recorded, not merged.** All
-169 conflicted — this branch had re-recorded ~120 of them for its own
-footer-size change, master had since re-recorded every frame for #164's
-palette and #173's todo.txt colours, and both sides were wrong about the
-size the schema now produces. Resolving to master's copies and
-re-recording the whole set is the only resolution that means anything
-here, and `git status` naming exactly the expected files is the check
-that nothing else drifted.
-
-## ...and then the UI landed on top of it (#149 pieces 2 and 3)
-
-The engine was headless and the ticket's remaining pieces were the
-surface. Both are now built, on the same branch.
-
-**`Burl::Conflicts` had to exist first.** The engine only ever *wrote*
-`merge_conflicts`; nothing could read a row back or retire one — the
-playground script was reaching into the table with raw SQL. The new
-module resolves a row's three hashes to text through `Merkle`, applies a
-side, and retires the two `import:<id>:*` pins when an import's last row
-goes. That last part is not tidiness: each pin holds a whole tree
-against `gc!`, so a resolver that left them would have made every
-conflicted import a permanent leak of two roots. `Notes#set_icon` came
-with it — `icon` was the one scalar field with no setter, and a
-note-scalar resolution has to be able to write every field the two sides
-disagreed about.
-
-**The menu row is `Import from a copy...`, not the `Import >` the ticket
-names.** `>` in that menu means "this row replaces the menu with a list
-of its own"; `...` means "this row opens the file browser". This opens
-the file browser, and a `>` promising a submenu of one would have been
-punctuation deciding the design. If a second import source ever lands it
-becomes `Import >` and the two become its rows.
-
-**The resolver shows one conflict at a time**, with base/mine/theirs and
-two answers. No "keep both" (every shape of it is a guess at an ordering
-the person is better placed to make in the editor) and nothing bound to
-Enter (both answers lose something somebody wrote). `app_conflicts.cr`
-carries the argument against the two-pane list.
-
-### Three things found by building it
-
-- **The File menu has outgrown its own budget.** `Settings::MAX_RECENT_PATHS`
-  was sized against "twelve rows is the hard ceiling" at the 500x300
-  minimum window. The fixed menu was already twelve on its own and
-  thirteen with `Open recent >`; this row makes it fourteen.
-  `#open_menu_with` now clamps its top at 0, which turns "rows drawn off
-  the top of the window, silently" into "the bottom rows tuck under the
-  footer". **That is not the fix** — the fix is a scrolling menu, a real menu
-  bar, or grouping the three exports, and it is #191.
-- **An em dash renders as `?`.** The panel's subject line had one; the
-  bundled font has no glyph for it. The footer has always used a plain
-  hyphen and now so does this.
-- **`import_copy!` must flush the body autosaver first**, gated on
-  `Autosaver#dirty?` rather than on `@mode` — by the time it runs the
-  mode is `FileBrowser`, so a mode check could never fire. Unflushed,
-  the merge would read a block at its *old* text: mine loses an edit
-  silently and the queue describes a state that never existed.
-
-### What the xdotool pass cost, and what it proved
-
-Six failures before it drove the flow, none of them in burl:
-
-`xdotool key --window` delivers via XSendEvent and GLFW discards
-synthetic events, so every key went nowhere silently. The desktop's
-window manager tiles the window a moment after mapping — it starts at
-the requested 800x450 and is 1920x1170 by the time a coordinate is
-computed — and `windowactivate` never actually gave it focus. Chained
-`xdotool mousemove --sync ... mousedown ... mouseup` produced no button
-event; separate invocations do. With no window manager the window is not
-at 0,0, so window-relative coordinates sent as root coordinates land
-outside it entirely. And the file browser lists *directories*, so a
-screenshot folder beside the fixtures became a row and shifted what
-`browse-down` selected.
-
-The answer to all of it is the one the render harness already uses:
-**bring your own Xvfb.** `docs/how-to/regenerate-screenshots.sh` is that
-recipe, and it doubles as the thing that keeps the how-to's images from
-drifting.
-
-What it proved, verified against the database rather than the pixels:
-F10 opens the menu, a real click on the menu row opens the picker, the
-browser's keys select and confirm, and a real click on **Take theirs**
-lands on raygui's hit box and writes theirs' text. The scripted path
-reaches none of those — it calls the action directly.
-
-### Documentation
-
-`docs/how-to/` is new: task-shaped docs beside `adr/` (why) and
-`design/` (shape). Two of them, [reintegrate a
-copy](docs/how-to/reintegrate-a-copy.md) and [rebase a long-lived
-branch](docs/how-to/rebase-a-long-lived-branch.md). The screenshots are
-generated by the real binary through `BURL_UI_SCRIPT` and regenerate
-byte-identically, which is the only version of a screenshotted how-to
-that does not rot.
-
-**170 render scenarios** (`import-browser-open` is new; `file-menu-open`
-moved because the menu grew a row). Backend **552 examples**.
-`nix flake check` exit 0, read from a file.
-
-### The dry run: `Import.report` runs the drain rather than predicting it
-
-`Burl::Database#import_report` → `Import::Report` answers "what would
-this do" and writes to neither file. The design decision worth carrying
-forward is how it gets its answer: it **drains onto a `VACUUM INTO`
-mirror of home and describes what that drain did**. It is not a second
-differ over the tiers.
-
-That was the whole risk in the item. A report that re-derived "what
-merges, what queues" would agree with `apply!` the day it was written
-and drift on the first tier anybody edited — and a preview that
-disagrees with the drain it previews is worse than no preview, because a
-person acts on it. So `.check_source_file!`, `.prepare`, `.plan` and
-`Pass#apply!` are now shared verbatim between the two verbs, and the
-only report-specific code is a before/after row comparison, which cannot
-drift because it observes the result instead of predicting it.
-
-Three things that turned out to be forced rather than chosen:
-
-- **A mirror, not a transaction rolled back on home.** `read_source`
-  *writes* — it adopts theirs' `objects`/`object_edges` into the home
-  store, which is what lets `Merkle::Diff` run in one store at all. A
-  dry run against home itself could only be honest by wrapping that in
-  `BEGIN…ROLLBACK`, and ATTACH/DETACH cannot happen inside a
-  transaction. The mirror makes "does not write" structural rather than
-  argued.
-- **`VACUUM INTO`, never `File.copy`.** `wal_autocheckpoint=0` means
-  home's WAL routinely holds committed pages the main file does not, so
-  a byte copy would mirror a database missing exactly the recent work
-  somebody is previewing against. Not `save_copy_to` either — that is
-  the same statement plus a lean tail, and the tail is a markdown export
-  of every note in the file.
-- **`Pass#apply!` really runs on the mirror, and the `imports` row goes
-  in with it.** Two reasons, one discovered by a failing spec:
-  `merge_conflicts` holds a foreign key to `imports`, so a report that
-  skipped the row would have crashed on precisely the drains it exists
-  for; and `Pass#update` can queue a *cycle* conflict that planning
-  alone never sees, because whether a move closes a loop depends on the
-  parent chain as earlier updates in the same apply left it. Stopping
-  after `plan` would undercount conflicts in the one case worth warning
-  about.
-
-The vocabulary is `NoteChange` (`created`/`deleted`/`moved`/`renamed`/
-`retitled`) and `BlockChange` (`added`/`removed`/`merged`/`conflict`).
-`moved` covers a re-parent and a re-order both; `retitled` covers the
-rest of the title line — icon, format, extension, note-level rich spans.
-A note that both moved and was renamed gets two rows. A `conflict` row
-is not also a `merged` row: the engine leaves mine's text exactly where
-it was, so nothing in `blocks` changed and the row exists to say a
-question would be waiting.
-
-`import_report_spec.cr` (10 examples; backend **562**) asserts the
-report against the file rather than against `Import` — it recomputes the
-change set from the database's own before/after rows in SQL, because a
-report checked with its own machinery proves only that the machinery
-agrees with itself. The last example reports, drains, and demands the
-two sets are equal.
-
-**Found on the way, filed as #192, not fixed here:**
-`Merkle::Diff.differing_fields` reports `"extension"` (since
-`burl-note-v3`, #169) and `Import::SCALAR_FIELDS` does not list it, so a
-copy where only a note's extension changed raises
-`unknown scalar field "extension"` out of `take_theirs` and the whole
-drain rolls back. Reproduced against `b5af8d3`. The dry run inherits it
-exactly, which is the sharing working as intended rather than a second
-bug.
-
-## #149 is finished, and what "finished" means here
-
-All five pieces the ticket splits itself into are built, and so are the
-**three surfaces** its Decided section names — the CLI, `burl-ui` and
-MCP, sharing one engine. Three agents built the last of it in parallel
-worktrees off `b5af8d3`, against an API contract fixed up front so they
-could run at once: `Import.report`, `burl-backend`'s verbs, and
-`burl_merge_report`.
-
-**The dry run runs the drain.** `Import.report` does not re-derive the
-tiers and report its opinion of them — it runs the real `Pass#apply!` on
-a `VACUUM INTO` mirror of home and describes what happened. A second
-differ would have agreed on the day it was written and drifted from the
-first tier anybody edited, and a preview that disagrees with the drain
-it previews is worse than no preview, because a person acts on it. Three
-things were forced rather than chosen: the mirror (`read_source` writes
-— adopting theirs' objects is what lets `Merkle::Diff` run in one
-store), `VACUUM INTO` over `File.copy` (`wal_autocheckpoint=0` keeps
-committed pages in the WAL, so a byte copy mirrors a database missing
-the very work being previewed), and writing the `imports` row on the
-mirror (`merge_conflicts` has a foreign key to it, so skipping it
-crashed the dry run on exactly the drains it exists for).
-
-**Two defects found by finishing, both fixed here.**
-
-*A refusal was a write.* `read_source` adopted every object out of the
-source before `prepare` asked whether the source was ours. A `.burl`
-that is a published copy of **somebody else's** database clears the
-cheap `is_copy` gate, so its notes landed in this store and were only
-then refused for having no common root — measured, 4 objects to 7 with
-the stranger's text among them. Nothing rooted them, so `gc!` would free
-them, but collectable is not gone: until somebody compacted, another
-database's text sat in the file and travelled with the next published
-copy. The lineage check moved ahead of the adoption; 4 to 4 now. The
-existing spec asserted only the refusal and passed throughout, which is
-why it now counts objects and matches on the text — a delta says
-something was written, the text says whose.
-
-That one matters beyond hygiene: `burl_merge_report` hands this path a
-client-chosen file, and ADR-0015 omits `burl_attachment_read` precisely
-so burl's tools cannot compose into an arbitrary-file read. This refusal
-is what keeps that tool from being an arbitrary-`.burl` read.
-
-*#192, extension.* `Merkle::Diff.differing_fields` gained `"extension"`
-with `burl-note-v3` and `SCALAR_FIELDS` never followed, though the
-comment above it says they must track each other. One loud failure (a
-drain crashing over one note's syntax highlighting) and one silent
-(theirs' value dropped when both sides changed the note, with nothing
-recording that a decision was skipped). Both branches added; the silent
-one's regression test asserts a conflict is *queued*, because "no
-conflict" is what the bug looked like.
-
-**The fork-pin lifecycle, which ADR-0026 asked and left open.** Nothing
-ever retired a `fork:<copy_id>` pin — every drain *advances* it, which
-is what lets a copy be drained again — so ten copies over a year is ten
-pinned trees the store can never free, with `garbage_bytes` reporting
-none of it because reachable is the definition of not-garbage.
-`forget_copy!` / `published_copies`, surfaced as `burl-backend copies`
-and `forget`. A verb and not a retention policy: pruning pins by age
-would silently destroy the ability to drain a copy that still exists,
-and only the person knows whether the stick is still in the drawer. The
-amendment in ADR-0026 carries the argument.
-
-**Piece 4 was already done** and is now verified rather than assumed: a
-`0444` source drains, home takes the content and the authoritative
-consumed record, no `-wal`/`-shm` sidecars are stranded beside the copy,
-and it reopens writable afterwards.
-
-**610 backend examples**, `nix flake check` exit 0.
-
-Deliberately *not* in this: attachments, which are #60's and which the
-ticket's own correction narrows to exactly that; and a git merge driver,
-which was floated in a comment but is a fourth surface the Decided
-section never asked for. Both stay open as themselves rather than as
-unfinished business here.
----
 
 # Handoff — 2026-08-22 (v1.8.0: three UI tickets land together)
 
