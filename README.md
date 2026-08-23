@@ -109,6 +109,12 @@ launched with. See
 [0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)'s 2026-08-22
 amendment for why creating and opening are different questions.)
 
+Reintegration is exposed as **reads only**: `burl_merge_report` says what
+draining a published copy would do, `burl_conflict_list` shows the queue
+a past drain left, and there is deliberately no tool that performs the
+drain or answers a conflict — see
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
+
 Pin a release rather than tracking `master`:
 
     nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.5.0'

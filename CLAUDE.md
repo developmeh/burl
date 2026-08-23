@@ -107,7 +107,7 @@ tools act on. ADR-0015's 2026-08-22 amendment states the three
 properties that keep that a distinction rather than a dodge, and
 `mcp_spec.cr` asserts it rather than trusting it.
 
-Two rules for anyone editing it:
+Three rules for anyone editing it:
 
 - **stdout belongs to the protocol.** One compact JSON object per line,
   and nothing else may ever be written there — a single stray `puts`
@@ -122,6 +122,15 @@ Two rules for anyone editing it:
   each other's committed pages, and with one writer removing them
   changes nothing observable. `backend/spec/concurrency_spec.cr` is the
   guard.
+- **Reintegration is read-only here (#149).** `burl_merge_report` and
+  `burl_conflict_list` say what a drain *would* do and what a past drain
+  left queued; nothing in the table drains a copy or resolves a
+  conflict, though `Import.apply!` and `Conflicts.resolve!` are both one
+  method call away. Both answers to a conflict discard something
+  somebody wrote — which is why burl's own resolver binds neither to
+  `Enter` — so that decision stays with the person at the screen.
+  `mcp_spec.cr` asserts no tool name matches `resolve|import|drain`, so
+  adding one has to be a decision rather than a drift.
 
 Driving it by hand is the fastest way to check a change, and needs no
 client:

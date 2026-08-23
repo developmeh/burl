@@ -126,12 +126,13 @@ Named here rather than left to be discovered:
   with formatting on either side queues instead. Resolving such a block
   as *theirs* takes theirs' text; if you want theirs' formatting too,
   take the side you want in the editor.
-- **The dry run has no button.** The preview itself exists, and in two
-  places — `burl-backend report` and `Burl::Database#import_report`,
-  both below — but nothing in the File menu reaches either, so *from the
-  app* a drain is still something you do and then judge. What you can do
-  from there is undo one: an import is revertible, because the apply
-  retains a history root before touching a row.
+- **The menu has no dry run.** Nothing between picking the copy and the
+  merge landing shows you what is in it. The preview exists in three
+  places — `burl-backend report`, `Burl::Database#import_report`, and
+  `burl_merge_report` over MCP, all below — but no screen in burl calls
+  any of them yet. What you *can* do from here is undo a drain: an
+  import is revertible, because the apply retains a history root before
+  touching a row.
 - **No git merge driver.** The `.burl`-to-`.burl` path is what exists.
 
 ## Asking what a drain would do
@@ -192,3 +193,21 @@ stderr — so `burl-backend conflicts notes.burl | grep theirs` works.
 
 Underneath, the library verbs are `Burl::Database#import_report`,
 `#import_from!`, `#pending_conflicts` and `#resolve_conflict!`.
+
+### From an assistant
+
+`burl-mcp` ([ADR-0015](../adr/0015-mcp-server-and-two-writer-burl.md))
+exposes the two **reads** and neither write:
+
+- `burl_merge_report` — hand it the path to a copy this database
+  published and it answers what draining it would change, which blocks
+  would conflict, and whether the copy has moved at all. It writes
+  nothing, and a `.burl` that is *not* a copy of this database is
+  refused rather than read.
+- `burl_conflict_list` — the queue a past drain left behind, with base,
+  mine and theirs as text.
+
+There is deliberately no tool that drains a copy or answers a conflict.
+Both answers to a conflict discard something somebody wrote, which is
+the same reason the resolver above binds neither of them to `Enter`;
+that decision stays with the person looking at the screen.

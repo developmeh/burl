@@ -82,6 +82,74 @@ private def listed(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::A
   JSON.parse(tools.call("burl_task_list", args(arguments)))["tasks"].as_a
 end
 
+# A published copy that has moved on without home — the state
+# `burl_merge_report` exists to describe.
+#
+# Built through the real verbs for `import_spec.cr`'s reason: the merge
+# tiers are defined over *block identity*, so a fixture that forged
+# stable ids would prove nothing about what a drain would actually do.
+# `Blocks#set_text` is the editor-shaped edit that keeps a block's id;
+# `set_body` re-mints identity on every changed line, which is a
+# different scenario and would make the copy look like a rewrite.
+private def with_diverged_copy(&)
+  with_tools do |tools, notes, db|
+    with_scratch_path do |copy_path|
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      db.save
+      copy_id = db.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_blocks = Burl::Blocks.new(copy.db)
+        copy_alpha = copy_notes.all.find { |note| note.title == "Alpha" }.not_nil!
+        copy_blocks.set_text(copy_blocks.of(copy_alpha.id)[0].stable_id, "THEIRS on the train")
+        copy_notes.create(nil, "Written on the road", body: "new over there")
+      ensure
+        # At rest the way a second device hands a file back: saved,
+        # closed, WAL folded in. The engine refuses a source whose WAL is
+        # not empty, so a fixture that skipped this would be testing the
+        # refusal.
+        copy.save
+        copy.close
+      end
+
+      yield tools, notes, db, copy_path, copy_id
+    end
+  end
+end
+
+# The same fork, drained, with one row left in the queue: both sides
+# rewrote the same block in ways no character-region merge composes, so
+# `Diff3` conflicts, mine stays in the note and theirs is parked.
+private def with_queued_conflict_tools(&)
+  with_tools do |tools, notes, db|
+    with_scratch_path do |copy_path|
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      db.save
+      db.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_blocks = Burl::Blocks.new(copy.db)
+        copy_alpha = Burl::Notes.new(copy.db).all.find { |note| note.title == "Alpha" }.not_nil!
+        copy_blocks.set_text(copy_blocks.of(copy_alpha.id)[0].stable_id, "THEIRS on the train")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      home_blocks = Burl::Blocks.new(db.db)
+      home_alpha = notes.all.find { |note| note.title == "Alpha" }.not_nil!
+      home_blocks.set_text(home_blocks.of(home_alpha.id)[0].stable_id, "MINE at the desk")
+      db.save
+
+      db.import_from!(copy_path).conflict_count.should eq(1)
+      yield tools, notes, db
+    end
+  end
+end
+
 describe Burl::MCP::Protocol do
   describe "framing and the JSON-RPC envelope" do
     it "answers unparseable input with a parse error and a null id" do
@@ -1184,6 +1252,224 @@ describe Burl::MCP::Tools do
           ["integer", "string", "boolean"].should contain(schema["type"].as_s)
         end
       end
+    end
+  end
+
+  describe "reintegration, read-only" do
+    it "reports what a drain would do, and does none of it" do
+      with_diverged_copy do |tools, notes, db, copy_path, copy_id|
+        before_root = db.merkle.root_hash
+        before_bodies = notes.all.map { |note| {note.title, note.body} }.sort_by(&.[0])
+
+        report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
+
+        report["copy_id"].should eq(copy_id)
+        report["nothing_to_do"].should be_false
+        report["empty"].should be_false
+        report["applied"].should be_false
+        # The copy created a note and rewrote a line of another, so both
+        # listings have something in them and the counts are the full
+        # sizes rather than the listed ones.
+        report["note_count"].as_i.should be > 0
+        report["notes"].as_a.size.should eq(report["note_count"].as_i)
+        report["truncated"].should be_false
+        report["notes"].as_a.map { |change| change["title"].as_s }
+          .should contain("Written on the road")
+
+        # And the half that matters more than any field above: the
+        # served database is byte-for-byte where it was. A preview that
+        # quietly half-applied a merge would still produce a
+        # plausible-looking report.
+        db.merkle.root_hash.should eq(before_root)
+        notes.all.map { |note| {note.title, note.body} }.sort_by(&.[0]).should eq(before_bodies)
+        db.pending_conflict_count.should eq(0)
+      end
+    end
+
+    it "calls an unmoved copy a non-event rather than an empty merge" do
+      with_tools do |tools, notes, db|
+        with_scratch_path do |copy_path|
+          notes.create(nil, "Alpha", body: "one")
+          db.save
+          db.publish_copy_to(copy_path)
+
+          report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
+          # Two different answers that a listing alone would flatten into
+          # one: "this copy has not changed" and "this copy's changes
+          # amount to nothing".
+          report["nothing_to_do"].should be_true
+          report["empty"].should be_true
+          report["notes"].as_a.should be_empty
+        end
+      end
+    end
+
+    it "refuses a .burl this database never published" do
+      with_tools do |tools|
+        with_scratch_path do |stranger_path|
+          # A perfectly valid `.burl` that simply shares no lineage with
+          # the served one. This is the gate that keeps a path argument
+          # from being a way to read any database on the host: the
+          # engine's fork pin, not a promise in a comment.
+          Burl::Database.create(stranger_path).close
+
+          # The wording is the engine's, forwarded verbatim rather than
+          # re-phrased here — it names *which* precondition failed, and a
+          # model can act on that where it could not act on "refused".
+          expect_raises(Burl::MCP::Tools::ToolFailure,
+            /not a published copy|not published from this database|no common root|fork pin/) do
+            tools.call("burl_merge_report", args(%({"path":#{stranger_path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "refuses the served database itself, and a path that does not exist" do
+      with_tools do |tools, _, db|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /this database, not a copy/) do
+          tools.call("burl_merge_report", args(%({"path":#{db.path.to_json}})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /does not exist/) do
+          tools.call("burl_merge_report", args(%({"path":"/nonexistent/nowhere.burl"})))
+        end
+      end
+    end
+
+    it "refuses a relative path rather than resolving it somewhere invisible" do
+      with_tools do |tools|
+        # `burl_database_create`'s rule, for its reason: the client
+        # launched this process and cannot see its working directory. A
+        # relative path here would surface as a lineage refusal about a
+        # file nobody looked at, which reads exactly like a real one.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_merge_report", args(%({"path":"travel.burl"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_merge_report", args(%({"path":"~/travel.burl"})))
+        end
+      end
+    end
+
+    it "reads a queued conflict's three sides back out" do
+      with_queued_conflict_tools do |tools, _, _|
+        listing = JSON.parse(tools.call("burl_conflict_list", args("{}")))
+
+        listing["count"].should eq(1)
+        listing["truncated"].should be_false
+        listing["resolvable_here"].should be_false
+        row = listing["conflicts"][0]
+        # base is the *forked* state and not either side's current text —
+        # which is the whole reason the queue stores hashes rather than
+        # copies, and the only thing that makes a conflict still honest
+        # after a second drain.
+        row["base"].should eq("one")
+        row["mine"].should eq("MINE at the desk")
+        row["theirs"].should eq("THEIRS on the train")
+        row["scalar"].should be_false
+        row["note_title"].should eq("Alpha")
+        row["id"].as_i64.should be > 0
+      end
+    end
+
+    it "leaves the queue exactly as it found it" do
+      with_queued_conflict_tools do |tools, _, db|
+        before = db.pending_conflicts.map(&.id)
+        tools.call("burl_conflict_list", args("{}"))
+        tools.call("burl_conflict_list", args("{}"))
+        # Listing is not resolving. Said as an assertion because the two
+        # verbs sit one method apart on `Database` and the wrong one is
+        # a one-word edit away.
+        db.pending_conflicts.map(&.id).should eq(before)
+        db.pending_conflict_count.should eq(1)
+      end
+    end
+
+    it "says how much it cut rather than cutting silently" do
+      with_queued_conflict_tools do |tools, _, _|
+        listing = JSON.parse(tools.call("burl_conflict_list", args(%({"limit":1}))))
+        listing["count"].should eq(1)
+        listing["conflicts"].as_a.size.should eq(1)
+        listing["truncated"].should be_false
+      end
+    end
+
+    it "refuses a limit outside the range instead of clamping it" do
+      with_tools do |tools|
+        # Clamping would hand back 2000 rows to a caller who asked for
+        # 100000 and leave it believing it had seen everything.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_conflict_list", args(%({"limit":100000})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_conflict_list", args(%({"limit":0})))
+        end
+      end
+    end
+
+    it "frames a conflict listing as one line, however the text reads" do
+      with_queued_conflict_tools do |tools, _, _|
+        # The transport rule, asked of a payload made of somebody's note
+        # titles and body text — exactly the material a raw newline
+        # arrives in. The general loop near the top covers every
+        # *method*; this covers this payload.
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call",) +
+                  %("params":{"name":"burl_conflict_list","arguments":{}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+        JSON.parse(response)["jsonrpc"].should eq("2.0")
+      end
+    end
+
+    it "frames a merge report as one line, previews and all" do
+      with_diverged_copy do |tools, _, _, copy_path, _|
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":) +
+                  %({"name":"burl_merge_report","arguments":{"path":#{copy_path.to_json}}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+        JSON.parse(response)["result"]["content"][0]["text"].as_s.should_not be_empty
+      end
+    end
+
+    it "neither tool is in MUTATING, because neither changes the database" do
+      Burl::MCP::Tools::MUTATING.includes?("burl_merge_report").should be_false
+      Burl::MCP::Tools::MUTATING.includes?("burl_conflict_list").should be_false
+    end
+
+    it "offers no way to drain a copy or resolve a conflict" do
+      # #149 makes this piece read-only, and the rule is asserted rather
+      # than merely written down: `Import.apply!` and
+      # `Conflicts.resolve!` are both one method call from
+      # `#merge_report`, so adding a tool over either has to be
+      # somebody's decision here rather than a drift.
+      #
+      # Both answers to a conflict discard something a person wrote, and
+      # a drain rewrites bodies across the whole tree. Neither is a thing
+      # a model should be able to do while nobody is looking.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_merge_report")
+      names.should contain("burl_conflict_list")
+      names.select(&.starts_with?("burl_merge")).size.should eq(1)
+      names.select(&.starts_with?("burl_conflict")).size.should eq(1)
+      names.each { |name| name.should_not match(/resolve|import|drain|reintegrat/i) }
+    end
+
+    it "takes a path only where the engine's lineage gate is behind it" do
+      # ADR-0015's boundary is reach, not authorship, and `path` is the
+      # shape that could break it. Exactly one of these two tools names a
+      # file at all, and what bounds it is not this schema but
+      # `Burl::Import`'s refusal to report on anything that is not a copy
+      # this database published — asserted by the "never published"
+      # example above.
+      definitions = Burl::MCP::Tools::DEFINITIONS.select do |definition|
+        definition.name.in?("burl_merge_report", "burl_conflict_list")
+      end
+      definitions.size.should eq(2)
+      paths = definitions.flat_map do |definition|
+        JSON.parse(definition.input_schema)["properties"].as_h.keys.select { |key| key == "path" }
+      end
+      paths.should eq(["path"])
     end
   end
 
