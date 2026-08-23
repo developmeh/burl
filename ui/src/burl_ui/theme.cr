@@ -1,5 +1,3 @@
-require "raylib-cr"
-
 module Burl
   module UI
     # A base16 colour scheme: sixteen colours, a name, and the licence
@@ -67,7 +65,75 @@ module Burl
     # slant, silently, because there is no atlas to switch to. That is
     # why `Palette.emphasis` is a colour at all (#163), and it is the
     # one thing a scheme can ask for here that it will not get.
+    #
+    # ## No raylib in this file, deliberately
+    #
+    # A `Theme` is three bytes sixteen times over plus some strings. It
+    # holds `Theme::RGB`, not `Raylib::Color`, and `palette.cr` is where
+    # the two meet -- once per theme change rather than once per glyph,
+    # since `Palette.current=` converts all eleven roles up front.
+    #
+    # Two things fall out of that, and both are the reason rather than a
+    # bonus. `ui/spec/theme_spec.cr` runs inside `checks.burl-ui-spec`,
+    # which vendors no raylib-cr and has no GPU and no display -- so the
+    # mapping and the licences are checked by an ordinary spec instead
+    # of only by 133 goldens. And a scheme is *data*, which is what #145
+    # needs: on the shader branch a theme lives in the `.burl` at schema
+    # v8 and `burl-mcp` can extract one, and `burl-mcp` has never linked
+    # raylib. This file can cross that line unchanged, which is what
+    # makes #145 transport on top of this ticket rather than a competing
+    # theme system.
+    #
+    # The cost is that `Theme::BURL` spells burl's ten colours as byte
+    # triples instead of naming `Raylib::RAYWHITE` and friends, and a
+    # transcribed value is exactly what `palette.cr`'s header warns
+    # about. Two things answer it: the values are quoted in a comment
+    # against the file they were read from
+    # (`lib/raylib-cr/src/raylib-cr/raylib.cr`), and every one of the
+    # 133 goldens fails on a single wrong byte, because `Theme::BURL` is
+    # the default and the default is what they photograph.
     struct Theme
+      # A colour, before raylib has an opinion about it. Opaque by
+      # construction: burl draws no transparent text, `Raylib::Color`'s
+      # `a` is 255 at every call site the palette feeds, and a scheme
+      # format with an alpha channel would be inviting a value no burl
+      # renderer knows what to do with.
+      record RGB, r : UInt8, g : UInt8, b : UInt8 do
+        # `#rrggbb` in, which is how base16 schemes are written. The
+        # schemes below that come from a `.yaml` are transcribed as
+        # their own hex strings rather than as decimal triples, so a
+        # value can be diffed against the upstream file by eye -- a
+        # transcription error in a colour is invisible in every other
+        # way.
+        def self.hex(value : String) : RGB
+          raise ArgumentError.new("expected #rrggbb, got #{value.inspect}") unless value.size == 7 && value[0] == '#'
+          new(value[1, 2].to_u8(16), value[3, 2].to_u8(16), value[5, 2].to_u8(16))
+        end
+
+        def to_hex : String
+          "##{r.to_s(16).rjust(2, '0')}#{g.to_s(16).rjust(2, '0')}#{b.to_s(16).rjust(2, '0')}"
+        end
+
+        # WCAG relative luminance, 0..1. Used for "is this scheme
+        # light?" and for the contrast ratios `theme.cr` and
+        # `palette.cr` quote at each other, so that both are computed
+        # rather than eyeballed.
+        def luminance : Float64
+          channel = ->(v : UInt8) do
+            s = v.to_f / 255.0
+            s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          end
+          0.2126 * channel.call(@r) + 0.7152 * channel.call(@g) + 0.0722 * channel.call(@b)
+        end
+
+        # WCAG contrast ratio against another colour, 1..21.
+        def contrast(other : RGB) : Float64
+          a, b = luminance, other.luminance
+          a, b = b, a if b > a
+          (a + 0.05) / (b + 0.05)
+        end
+      end
+
       # The settings value -- what `Settings#theme` stores and what
       # `Settings::THEME_OPTIONS` lists. Stable across renames of
       # `#name`, because it is what a `settings.json` on disk holds.
@@ -92,24 +158,24 @@ module Burl
       getter licence_source : String
 
       # base00-base07: the ramp, page to maximum contrast.
-      getter base00 : Raylib::Color # Default Background
-      getter base01 : Raylib::Color # Lighter Background (status bars, line number, folding marks)
-      getter base02 : Raylib::Color # Selection Background
-      getter base03 : Raylib::Color # Comments, Invisibles, Line Highlighting
-      getter base04 : Raylib::Color # Dark Foreground (status bars)
-      getter base05 : Raylib::Color # Default Foreground, Caret, Delimiters, Operators
-      getter base06 : Raylib::Color # Light Foreground
-      getter base07 : Raylib::Color # Light Background
+      getter base00 : RGB # Default Background
+      getter base01 : RGB # Lighter Background (status bars, line number, folding marks)
+      getter base02 : RGB # Selection Background
+      getter base03 : RGB # Comments, Invisibles, Line Highlighting
+      getter base04 : RGB # Dark Foreground (status bars)
+      getter base05 : RGB # Default Foreground, Caret, Delimiters, Operators
+      getter base06 : RGB # Light Foreground
+      getter base07 : RGB # Light Background
 
       # base08-base0F: the eight accents.
-      getter base08 : Raylib::Color # Variables, XML Tags, Markup Link Text, Markup Lists, Diff Deleted
-      getter base09 : Raylib::Color # Integers, Boolean, Constants, XML Attributes, Markup Link Url
-      getter base0A : Raylib::Color # Classes, Markup Bold, Search Text Background
-      getter base0B : Raylib::Color # Strings, Inherited Class, Markup Code, Diff Inserted
-      getter base0C : Raylib::Color # Support, Regular Expressions, Escape Characters, Markup Quotes
-      getter base0D : Raylib::Color # Functions, Methods, Attribute IDs, Headings
-      getter base0E : Raylib::Color # Keywords, Storage, Selector, Markup Italic, Diff Changed
-      getter base0F : Raylib::Color # Deprecated, Opening/Closing Embedded Language Tags
+      getter base08 : RGB # Variables, XML Tags, Markup Link Text, Markup Lists, Diff Deleted
+      getter base09 : RGB # Integers, Boolean, Constants, XML Attributes, Markup Link Url
+      getter base0A : RGB # Classes, Markup Bold, Search Text Background
+      getter base0B : RGB # Strings, Inherited Class, Markup Code, Diff Inserted
+      getter base0C : RGB # Support, Regular Expressions, Escape Characters, Markup Quotes
+      getter base0D : RGB # Functions, Methods, Attribute IDs, Headings
+      getter base0E : RGB # Keywords, Storage, Selector, Markup Italic, Diff Changed
+      getter base0F : RGB # Deprecated, Opening/Closing Embedded Language Tags
 
       def initialize(@id, @name, @author, @licence, @licence_source,
                      @base00, @base01, @base02, @base03,
@@ -124,37 +190,22 @@ module Burl
       # light. Deliberately *not* a name-to-colour map: a slot's meaning
       # is the mapping in `palette.cr`, and a `Hash(String, Color)` here
       # would invite a second, silent copy of it.
-      def slots : Array(Raylib::Color)
+      def slots : Array(RGB)
         [@base00, @base01, @base02, @base03, @base04, @base05, @base06, @base07,
          @base08, @base09, @base0A, @base0B, @base0C, @base0D, @base0E, @base0F]
       end
 
-      # Perceived lightness of `base00` (WCAG relative luminance, 0..1).
-      # What "light scheme" means here as a number rather than as a
-      # promise -- `theme_spec.cr` asserts it of every shipped scheme so
-      # that adding a dark one is a failing test rather than 133
-      # silently re-recorded goldens.
-      def background_luminance : Float64
-        c = @base00
-        channel = ->(v : UInt8) do
-          s = v.to_f / 255.0
-          s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-        end
-        0.2126 * channel.call(c.r) + 0.7152 * channel.call(c.g) + 0.0722 * channel.call(c.b)
+      # The eight accents, `base08`-`base0F`. Named because that is the
+      # half `palette.cr` maps burl's eight inks onto as a bijection,
+      # and `theme_spec.cr` asserts the bijection over exactly this
+      # slice.
+      def accents : Array(RGB)
+        slots[8, 8]
       end
 
-      # `#rrggbb` to a `Raylib::Color`. The schemes below that come from
-      # a base16 `.yaml` are transcribed as their own hex strings rather
-      # than as decimal triples, so a value can be diffed against the
-      # upstream file by eye -- a transcription error in a colour is
-      # invisible in every other way.
-      def self.hex(value : String) : Raylib::Color
-        raise ArgumentError.new("expected #rrggbb, got #{value.inspect}") unless value.size == 7 && value[0] == '#'
-        Raylib::Color.new(
-          r: value[1, 2].to_u8(16),
-          g: value[3, 2].to_u8(16),
-          b: value[5, 2].to_u8(16),
-          a: 255_u8)
+      # Shorthand at the two call sites that read a lot of hex at once.
+      def self.hex(value : String) : RGB
+        RGB.hex(value)
       end
 
       # --- the schemes burl ships --------------------------------------
@@ -169,13 +220,22 @@ module Burl
       # Burl's own ten colours, and the default (`Settings::DEFAULT_THEME`).
       #
       # **This is what burl has always looked like**, expressed in the
-      # new format rather than changed by it. Every value below is the
-      # stock `Raylib::` constant #163 named, by reference and never by
-      # copy, which is the same rule `palette.cr`'s header gives at
-      # length: a copied colour is how two palettes drift (#155). It
-      # follows that all 133 goldens hold, because the mapping in
+      # new format rather than changed by it: the mapping in
       # `palette.cr` applied to this scheme yields exactly the eleven
-      # values #163 froze.
+      # values #163 froze, which is why all 133 goldens hold.
+      #
+      # Every value is a stock raylib colour, and the name it goes by is
+      # in the comment beside it. They are transcribed rather than
+      # referenced -- see this file's header for why raylib is not in
+      # scope here, and what stops a transcription error from being
+      # silent. Read out of
+      # `lib/raylib-cr/src/raylib-cr/raylib.cr` (raylib 5.x's
+      # `rcore.h` set, unchanged for a decade):
+      #
+      #     LIGHTGRAY 200,200,200   GRAY 130,130,130   DARKGRAY 80,80,80
+      #     MAROON 190,33,55        DARKGREEN 0,117,44
+      #     SKYBLUE 102,191,255     BLUE 0,121,241     DARKBLUE 0,82,172
+      #     DARKPURPLE 112,31,126   BLACK 0,0,0        RAYWHITE 245,245,245
       #
       # ## The two coincidences, now visible in the data
       #
@@ -215,22 +275,22 @@ module Burl
         author: "burl",
         licence: "the same licence as burl itself",
         licence_source: "this repository",
-        base00: Raylib::RAYWHITE,   # the page, unchanged since burl had one
-        base01: Raylib::LIGHTGRAY,  # ramp filler; nothing reads it
-        base02: Raylib::SKYBLUE,    # real: `App::HIGHLIGHT`, the selection band
-        base03: Raylib::GRAY,       # a comment inside a fence
-        base04: Raylib::GRAY,       # ramp filler; repeats base03 rather than inventing a grey
-        base05: Raylib::DARKGRAY,   # body prose
-        base06: Raylib::BLACK,      # ramp filler; repeats base07
-        base07: Raylib::BLACK,      # ramp filler; the dark end
-        base08: Raylib::BLUE,       # a link
-        base09: Raylib::MAROON,     # a string literal -- equal to base0A by coincidence
-        base0A: Raylib::MAROON,     # `**strong**` -- equal to base09 by coincidence
-        base0B: Raylib::DARKGREEN,  # `code`
-        base0C: Raylib::DARKPURPLE, # `*emphasis*`
-        base0D: Raylib::BLACK,      # a heading
-        base0E: Raylib::DARKBLUE,   # a keyword -- equal to base0F by coincidence
-        base0F: Raylib::DARKBLUE,   # a list bullet -- equal to base0E by coincidence
+        base00: RGB.new(245, 245, 245), # RAYWHITE   -- the page, unchanged since burl had one
+        base01: RGB.new(200, 200, 200), # LIGHTGRAY  -- ramp filler; nothing reads it
+        base02: RGB.new(102, 191, 255), # SKYBLUE    -- real: `App::HIGHLIGHT`, the selection band
+        base03: RGB.new(130, 130, 130), # GRAY       -- a comment inside a fence
+        base04: RGB.new(130, 130, 130), # GRAY again -- ramp filler; repeats base03 rather than inventing a grey
+        base05: RGB.new(80, 80, 80),    # DARKGRAY   -- body prose
+        base06: RGB.new(0, 0, 0),       # BLACK      -- ramp filler; repeats base07
+        base07: RGB.new(0, 0, 0),       # BLACK      -- ramp filler; the dark end
+        base08: RGB.new(0, 121, 241),   # BLUE       -- a link
+        base09: RGB.new(190, 33, 55),   # MAROON     -- a string literal; equal to base0A by coincidence
+        base0A: RGB.new(190, 33, 55),   # MAROON     -- `**strong**`; equal to base09 by coincidence
+        base0B: RGB.new(0, 117, 44),    # DARKGREEN  -- `code`
+        base0C: RGB.new(112, 31, 126),  # DARKPURPLE -- `*emphasis*`
+        base0D: RGB.new(0, 0, 0),       # BLACK      -- a heading
+        base0E: RGB.new(0, 82, 172),    # DARKBLUE   -- a keyword; equal to base0F by coincidence
+        base0F: RGB.new(0, 82, 172),    # DARKBLUE   -- a list bullet; equal to base0E by coincidence
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.

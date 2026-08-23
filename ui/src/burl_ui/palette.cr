@@ -118,6 +118,23 @@ module Burl
         theme
       end
 
+      # The one place a `Theme::RGB` becomes a `Raylib::Color`, which is
+      # the whole of what this module adds to the struct next door.
+      # Always opaque: burl draws no transparent text, and a scheme
+      # carrying an alpha channel would be offering a value no renderer
+      # here knows what to do with (see `Theme::RGB`).
+      #
+      # Converted per call rather than precomputed into eleven class
+      # variables. A `Raylib::Color` is four bytes with no allocation, a
+      # frame asks for a few thousand of them, and `draw_text` is four
+      # orders of magnitude more expensive than any of it -- so a second
+      # cache would buy nothing and would be a second thing
+      # `.current=` has to remember to refresh. `#token_colors` below is
+      # cached because a `Hash` genuinely allocates; this does not.
+      private def self.color(c : Theme::RGB) : Raylib::Color
+        Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+      end
+
       # --- the ramp ----------------------------------------------------
 
       # The page. `base00`, "Default Background", which is the one slot
@@ -132,7 +149,7 @@ module Burl
       # hardcoded `RAYWHITE`: a theme must not quietly turn every colour
       # assertion in the render suite into a lie.
       def self.background : Raylib::Color
-        @@current.base00
+        color(@@current.base00)
       end
 
       # Body prose. `base05`, "Default Foreground, Caret, Delimiters,
@@ -143,7 +160,7 @@ module Burl
       # identically whether it went through the markdown producer or
       # not, so the only visible difference is real structure.
       def self.text : Raylib::Color
-        @@current.base05
+        color(@@current.base05)
       end
 
       # A comment inside a fence. `base03`, "Comments, Invisibles, Line
@@ -161,7 +178,7 @@ module Burl
       # comments are too faint is a scheme to fix in #166, not a mapping
       # to bend.
       def self.code_comment : Raylib::Color
-        @@current.base03
+        color(@@current.base03)
       end
 
       # --- prose roles --------------------------------------------------
@@ -183,7 +200,7 @@ module Burl
       # base16 names headings in exactly one slot and this is it; no
       # other role wants it. Uncontested.
       def self.heading : Raylib::Color
-        @@current.base0D
+        color(@@current.base0D)
       end
 
       # `**strong**`, the editing view's `:strong`, the richtext B
@@ -201,7 +218,7 @@ module Burl
       # means, and a mapping that chases hue instead of role would work
       # for the three schemes somebody eyeballed and fail for the rest.
       def self.strong : Raylib::Color
-        @@current.base0A
+        color(@@current.base0A)
       end
 
       # `*emphasis*`, the editing view's `:emphasis`, the richtext I
@@ -227,7 +244,7 @@ module Burl
       # The lost slant is not silent here even though it is silent on
       # screen: `theme.cr` says so, and this is the role it costs.
       def self.emphasis : Raylib::Color
-        @@current.base0C
+        color(@@current.base0C)
       end
 
       # Markdown's own punctuation: list bullets, the `- - - - -` a
@@ -270,7 +287,7 @@ module Burl
       # other. Solarized Light separates them; burl's own scheme does
       # not, because that is what burl looks like.
       def self.marker : Raylib::Color
-        @@current.base0F
+        color(@@current.base0F)
       end
 
       # Links, both real markdown links and `[[wiki links]]`.
@@ -293,7 +310,7 @@ module Burl
       # mapping that reassigned roles to keep links blue would be
       # picking colours by eye again with extra steps.
       def self.link : Raylib::Color
-        @@current.base08
+        color(@@current.base08)
       end
 
       # --- code roles ---------------------------------------------------
@@ -324,7 +341,7 @@ module Burl
       # which is base16's literals slot and a real home rather than a
       # leftover; see there.
       def self.code : Raylib::Color
-        @@current.base0B
+        color(@@current.base0B)
       end
 
       # A language keyword inside a fence.
@@ -337,7 +354,7 @@ module Burl
       # `marker` for why that is a statement and not an oversight, and
       # why they are two slots.
       def self.code_keyword : Raylib::Color
-        @@current.base0E
+        color(@@current.base0E)
       end
 
       # A string literal inside a fence.
@@ -357,7 +374,7 @@ module Burl
       # never a name and never a slot, and either may move without the
       # other -- Solarized Light moves both.
       def self.code_string : Raylib::Color
-        @@current.base09
+        color(@@current.base09)
       end
 
       # --- the editing view's vocabulary ---------------------------------
