@@ -145,6 +145,20 @@ module Burl
       # On a parsed line that is a no-op — a prefix token that ran to the
       # end of the line captured an empty gap already.
       #
+      # **And the mirror of it, which #178 found by running the corpus
+      # through an edit rather than by reading this method.** That same
+      # prefix token captured an *empty* gap, so the moment something
+      # gives the line a body — `with_due` on `"x 2026-08-10"`, which is
+      # a real line in a real file — the two get emitted with nothing
+      # between them and `"x 2026-08-10due:2026-09-01"` reads back as a
+      # task about a word. So the last gap is forced to a single space
+      # when there is text for it to separate. That is provably a no-op
+      # on every parsed line: `DONE_MARKER` and `PRIORITY` capture
+      # `(\s+)`, and the only pattern that can capture an empty gap at
+      # all is `LEADING_DATE`'s `(\s+|\z)` — whose `\z` arm means there
+      # was nothing after it, i.e. exactly the case above where the gap
+      # is dropped instead.
+      #
       # ## What it cannot round-trip
       #
       # Only records the format itself cannot express. A done line whose
@@ -173,10 +187,104 @@ module Burl
           io << layout.indent
           parts.each_with_index do |part, i|
             io << part[0]
-            io << part[1] unless text.empty? && i == parts.size - 1
+            last = i == parts.size - 1
+            next if text.empty? && last
+            gap = part[1]
+            gap = " " if last && gap.empty?
+            io << gap
           end
           io << text << layout.trailing
         end
+      end
+
+      # --- the edit path (ticket #178) ------------------------------------
+      #
+      # #175 stopped short of these deliberately: it made the record
+      # writable and left the *token* edits to the first caller that
+      # needed one, so the shape of "set a due date" would be decided by
+      # something with a user in front of it rather than guessed. The
+      # CONTEXT column's TODO section (#178) is that caller;
+      # `burl-mcp`'s task tools (#181) are the second, which is why
+      # these live here beside the parser rather than in `ui/`.
+      #
+      # Three of the four are **text-token rewrites**, and that follows
+      # directly from the representation this record chose: `due`,
+      # `projects` and `contexts` are indices into `text`, not fields
+      # lifted out of it, so changing one means changing the sentence.
+      # The alternative — a typed field the writer re-emits — is exactly
+      # what the comment above rejects, because re-emitting has to
+      # decide *where*, and the file already decided.
+      #
+      # Each returns a new record with `text` and the affected index
+      # rebuilt together (`#with_text`), so the two cannot disagree.
+      # Nothing here touches `Layout`: the structural whitespace a file
+      # had is not this edit's business, and `#to_line` still writes back
+      # every gap it captured.
+
+      # This line with `priority` set, or cleared with `nil`.
+      #
+      # A named method rather than a bare `copy_with` at the call sites
+      # because it is the one of the four that *is* a bare `copy_with` —
+      # the priority is a real field, not a token in the sentence — and a
+      # caller should not have to know which of the four is which. It is
+      # also where the format's own rule lives: a priority is a single
+      # *uppercase* letter (`PRIORITY`), so a lowercase one is upcased
+      # rather than written out as something the parser would read back
+      # as ordinary text.
+      def with_priority(priority : Char?) : TodoLine
+        copy_with(priority: priority.try(&.upcase))
+      end
+
+      # This line with `due:value`, or with its due token removed when
+      # `value` is nil.
+      #
+      # The value is written **verbatim** and is not required to be a
+      # date, for the same reason `due` is a `String?` in the first
+      # place: `due:tomorrow` is in files people keep, and a setter that
+      # accepted only a `Time` could not express half of what the reader
+      # already reads.
+      #
+      # Where it lands: in place when the line already had one — which is
+      # the whole point of the index representation, the token stays in
+      # the sentence where the file put it — and appended to the end of
+      # `text` when it did not, which is where the format says key/value
+      # pairs go.
+      def with_due(value : String?) : TodoLine
+        with_text(Todotxt.rewrite_token(text, DUE, value.try { |v| "due:#{v}" }))
+      end
+
+      # This line's **first** `+project` replaced, or removed with `nil`.
+      #
+      # First, not all, and that is the deliberate half. A task may carry
+      # several projects, and this is the setter behind a control that
+      # names one — the CONTEXT column's `PROJECT [ +Family ▾ ]` row.
+      # Replacing the first in place and leaving any others alone keeps
+      # the edit the same size as the gesture: editing the *set* is a
+      # different control, and one that silently dropped a line's second
+      # project would be losing text the user can see.
+      def with_project(name : String?) : TodoLine
+        with_text(Todotxt.rewrite_token(text, PROJECT, name.try { |n| "+#{n}" }))
+      end
+
+      # This line's first `@context`, on exactly the terms above.
+      def with_context(name : String?) : TodoLine
+        with_text(Todotxt.rewrite_token(text, CONTEXT, name.try { |n| "@#{n}" }))
+      end
+
+      # This line with a different sentence, and the three indices into
+      # it rebuilt from that sentence.
+      #
+      # The one write path all three token edits share, so that "text and
+      # its indices agree" is a property of a single method rather than a
+      # discipline three of them have to keep. Public because it is also
+      # what a caller rewriting the prose itself wants: #176's completion
+      # toggle does not need it, a task rename does.
+      def with_text(new_text : String) : TodoLine
+        copy_with(
+          text: new_text,
+          due: new_text.match(DUE).try(&.[1]),
+          projects: Todotxt.tags(new_text, PROJECT),
+          contexts: Todotxt.tags(new_text, CONTEXT))
       end
     end
 
@@ -330,10 +438,56 @@ module Burl
       nil
     end
 
+    # Replace the first token `pattern` matches in `text` with
+    # `replacement`, remove it when `replacement` is nil, or append it
+    # when the line has no such token yet (ticket #178).
+    #
+    # One function for all three tag patterns, because all three of them
+    # open with the same `(?:\A|\s)` word-start anchor and that anchor is
+    # what makes removal safe: `match[0]` therefore carries the
+    # *separator* as well as the token, so taking the whole match out
+    # takes one space with it and never leaves a double gap where a tag
+    # used to be. A rewriter that matched only the token would leave
+    # `Call Mom  @Phone` behind, which is a formatting change to a line
+    # the user only asked to retag — and this module's whole contract is
+    # that it does not do that.
+    #
+    # Deliberately *first* rather than all: see `TodoLine#with_project`
+    # for why the control this exists for names one tag and not a set.
+    def self.rewrite_token(text : String, pattern : Regex,
+                           replacement : String?) : String
+      unless match = text.match(pattern)
+        return text if replacement.nil?
+        return replacement if text.empty?
+        return "#{text} #{replacement}"
+      end
+      whole = match[0]
+      start = text.index(whole).not_nil!
+      finish = start + whole.size
+      # The whitespace the anchor consumed, empty only when the token was
+      # at the very start of the sentence.
+      lead = whole[0, whole.size - whole.lstrip.size]
+      if replacement
+        "#{text[0...start]}#{lead}#{replacement}#{text[finish..]}"
+      else
+        rest = text[finish..]
+        # A token at position 0 had no leading separator to take with it,
+        # so its *trailing* one is the one that would be orphaned.
+        rest = rest.lstrip if lead.empty?
+        "#{text[0...start]}#{rest}"
+      end
+    end
+
     # Deduplicated, in first-appearance order: "+home +home" is one
     # project, and a renderer listing the line's projects should not show
     # it twice.
-    private def self.tags(text : String, pattern : Regex) : Array(String)
+    #
+    # Not `private` since #178: `TodoLine#with_text` rebuilds the two tag
+    # indices after a rewrite and this is the function that built them in
+    # the first place. A second copy inside the record would be two
+    # answers to "what are this line's projects", which is the one thing
+    # the record must not have.
+    def self.tags(text : String, pattern : Regex) : Array(String)
       found = [] of String
       text.scan(pattern) do |match|
         tag = match[1]
