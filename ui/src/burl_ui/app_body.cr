@@ -612,11 +612,44 @@ module Burl
       # and would silently follow a rename's stale text instead, which
       # is the exact failure `[[Text::id]]` exists to remove.
       private def body_link_at(px : Int32, py : Int32) : LinkTarget?
-        return nil unless in_body_pane?(px, py)
+        body_interaction_at(px, py)[0]
+      end
+
+      # The named action under the pixel, or nil (#176) -- a todo.txt
+      # checkbox is the only thing that has one so far.
+      #
+      # Structural view only, and by construction rather than by a
+      # guard: `#structured_body_lines` is nil in the editing view (its
+      # first line is `return nil if editing_body?`), so the only branch
+      # that can produce an action is the branch that draws the box. A
+      # click at the same pixel with the caret in the body puts the
+      # caret there, exactly as it did before this ticket -- see
+      # `#toggle_todo!` for why the *named* action refuses that state
+      # too rather than leaving a back door open behind the hit test.
+      private def body_action_at(px : Int32, py : Int32) : String?
+        body_interaction_at(px, py)[1]
+      end
+
+      # Both of the above in one pass: whatever the pixel is over, as a
+      # {link, action} pair.
+      #
+      # One method because `#update_body_link_cursor` runs on every
+      # frame the pointer is in this pane and asks both questions of the
+      # same pixel. Asked separately that would be two whole
+      # `#place_structured` passes per frame over the same lines, which
+      # doubles the cost that method's own comment already weighs and
+      # accepts one of. The two fields are disjoint on any given span
+      # (`StyledSpan#action`), so nothing is lost by finding it once.
+      private def body_interaction_at(px : Int32, py : Int32) : {LinkTarget?, String?}
+        return {nil, nil} unless in_body_pane?(px, py)
         if lines = structured_body_lines
-          structured_link_at(lines, px, py)
+          span = structured_hit_at(lines, px, py)
+          {span.try(&.link), span.try(&.action)}
         else
-          source_link_at(px, py)
+          # The source view has no checkboxes to find -- it is the raw
+          # todo.txt text, where a `[ ]` is not drawn at all and the `x `
+          # marker is characters the caret can sit in.
+          {source_link_at(px, py), nil}
         end
       end
 
@@ -718,6 +751,31 @@ module Burl
         end
       end
 
+      # Runs the named action under (`px`, `py`), and says whether it
+      # did (#176) -- a todo.txt checkbox, and nothing else yet.
+      #
+      # `@actions[name]?` rather than `@actions[name]`, and the nil is
+      # not defensive padding: `#todotxt_lines` only puts a name on a
+      # box it can name (see `MAX_TODO_TOGGLES`), so a box past that
+      # bound simply has no action and never reaches here -- but a
+      # *future* producer that put an unregistered name on a span would
+      # otherwise take down the app on a click. Falling through to the
+      # ordinary click is the same treatment a dangling link gets, for
+      # the same reason: what the user can do about a control that does
+      # nothing is edit the text behind it.
+      #
+      # `false` when nothing was there, so the caller falls through to
+      # the caret exactly as it does for a link -- see `#handle_click`,
+      # where the two sit in one `unless` because they are two answers
+      # to one question ("did the click land on something in this pane
+      # that is not text?").
+      private def trigger_body_action_at?(px : Int32, py : Int32) : Bool
+        return false unless name = body_action_at(px, py)
+        return false unless action = @actions[name]?
+        action.call
+        true
+      end
+
       # The pointer's own answer to "is this blue text a button?".
       #
       # Called once per frame from `#update`. A hand over a link that
@@ -756,13 +814,21 @@ module Burl
         # honest answer -- it only has to declare its bounds to be
         # excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
-        ref = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        ref, action = blocked ? {nil, nil} : body_interaction_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to
         # the OS) and one visible consequence, which is that the hand
         # does not come up. See there.
-        wanted = (hovered = ref) ? followable_link?(hovered) : false
+        #
+        # A checkbox takes the hand on the same terms and for the same
+        # reason (#176): it is a control drawn in the same ink as the
+        # punctuation around it, so the pointer is the only thing that
+        # says it can be clicked before it is. There is no `followable?`
+        # question to ask of one -- an action either resolves in
+        # `@actions` or was never put on the span -- so its half is just
+        # "is there one here".
+        wanted = ((hovered = ref) ? followable_link?(hovered) : false) || !action.nil?
         return if wanted == @body_link_cursor
         @body_link_cursor = wanted
         Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)

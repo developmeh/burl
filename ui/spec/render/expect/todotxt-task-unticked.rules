@@ -1,0 +1,20 @@
+# Ticket #176, the other direction: a click on the *second* task's
+# `[x]`, which is the fixture's completed line. The frame shows `[ ]`
+# and the line back at full contrast, `@errands` in `Palette.qualifier`
+# again (#173's seventeenth slot) rather than receding with the rest.
+#
+# Row 2, not row 1: task 1 wraps onto two rows in a 210px pane, so the
+# second task's box is the third row of the body. That is worth having
+# a scenario stand on -- it is the same arithmetic that decides a
+# continuation row has no box to click.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+
+# `x 2026-08-01` gone, marker and completion date together. This line
+# has no creation date to keep, which is why the *pair* of scenarios
+# matters: `todotxt_spec.cr` is where "the creation date survives" is
+# asserted, and this is where "burl's own buffer got the line the
+# writer produced" is.
+body_text (A) Call Mom @phone +family\nBuy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

@@ -108,6 +108,61 @@ module Burl
       # same thing twice. Recorded because "todo.txt has no
       # strikethrough" stopped being a limitation and became a choice.
 
+      # --- ticket #176: the box is a control ----------------------------
+
+      # How many of a note's tasks get a clickable box.
+      #
+      # An index in an action name needs a bound, and this file's
+      # neighbours say why: `#build_actions` holds zero-argument entries
+      # and registers `open-recent:n` up front *because* that list is
+      # capped at `Settings::MAX_RECENT_PATHS`, giving "N named actions"
+      # a fixed, small, statically known size. A note's task count has
+      # no such cap, so one had to be chosen rather than derived, and
+      # choosing one is honest work rather than a formality.
+      #
+      # 512 is not a claim about the format. It is the point past which
+      # a single todo.txt note has stopped being a thing a person
+      # maintains by hand -- the whole reason this view exists -- and it
+      # costs 512 closures built once at startup, which is the same
+      # order as the sixteen theme slots and the five spell suggestions
+      # registered beside them.
+      #
+      # Past it the boxes are still **drawn** and are simply not
+      # interactive: `#todotxt_lines` does not put a name on a span it
+      # cannot register, so nothing is ever looked up and missed. That
+      # is a real limitation, stated here rather than left to be
+      # discovered -- a note with a 513th task can still tick it in the
+      # editing view, which is where every task could be ticked before
+      # this ticket.
+      MAX_TODO_TOGGLES = 512
+
+      # The completion date `#toggle_todo!` stamps, pinned.
+      #
+      # `App::CLOCK_OVERRIDE` one axis over, and not optional decoration
+      # for the same reason: a real date in a committed expectation file
+      # expires at midnight. It is the *body text* rather than the
+      # pixels here -- this view never draws a date, so a golden of a
+      # ticked task is date-free either way -- but `expect/*.rules` can
+      # assert `body_text`, and asserting the write is the only way the
+      # harness sees what this ticket is about rather than just that a
+      # box changed shape.
+      #
+      # Unvalidated on purpose. It is the same trust the harness's other
+      # `BURL_UI_*` hooks are given, and a malformed value writes a
+      # malformed date and reaches nothing else -- `Todotxt` keeps date
+      # fields as strings precisely because a file can already contain
+      # `2026-13-45`.
+      TODAY_OVERRIDE = ENV["BURL_UI_TODAY"]?
+
+      # The named action a click on the `index`-th task's box resolves
+      # to. A helper rather than the string spelled at both call sites,
+      # on `App.theme_slot_action`'s pattern and for its reason: the
+      # producer that writes the name onto a span and the table that
+      # registers it must not be able to disagree about it.
+      def self.todo_toggle_action(index : Int32) : String
+        "todo-toggle:#{index}"
+      end
+
       # A todo.txt body: one line per task, `Todotxt.parse` having
       # already dropped blank lines and stripped the structural prefixes.
       private def todotxt_lines(source : String) : Array(StyledLine)
@@ -121,8 +176,8 @@ module Burl
         # change here, because `Todotxt.parse` indexes into the text it
         # is given and nothing downstream needs an offset back into the
         # body.
-        Todotxt.parse(BodyDisplay.strip(source)).each do |todo|
-          append_wrapped(lines, todo_spans(todo, size), 0)
+        Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
+          append_wrapped(lines, todo_spans(todo, size, index), 0)
         end
         lines
       end
@@ -147,7 +202,14 @@ module Burl
       # body and a strip that removed characters would still be counting
       # the real *lines* but handing back text the file does not contain.
       # So the id is hidden here, at the one point that is about drawing.
-      private def todo_spans(todo : Todotxt::TodoLine, size : Int32) : Array(StyledSpan)
+      # `toggle_index` is what makes the checkbox clickable (#176), and
+      # **the aggregate deliberately does not pass one.** #180 is a
+      # read-only view over notes that own their text, so its rows draw
+      # the identical spans with no action on them: read-only is a
+      # property of the caller here rather than a second renderer, which
+      # is the whole reason this method is shared.
+      private def todo_spans(todo : Todotxt::TodoLine, size : Int32,
+                             toggle_index : Int32? = nil) : Array(StyledSpan)
         spans = [] of StyledSpan
         # A completed task recedes *whole*: its priority and its tags
         # dim along with its text rather than staying bright inside a
@@ -157,7 +219,33 @@ module Burl
         # pane.
         done = todo.done
         muted = Palette.muted
-        spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size)
+        # The one clickable thing in this view (#176). The action is a
+        # *name* the click resolves in `#build_actions`, which is what
+        # keeps a mouse press and a scripted `todo-toggle:2` the same
+        # code path -- and `#place_structured` is what makes the
+        # rectangle it is hit-tested in the rectangle it is drawn in.
+        # Only the box carries it, so a click in the sentence still
+        # reaches whatever is under it.
+        #
+        # **This is what re-recorded twelve goldens**, and it is worth
+        # knowing why rather than blaming drift. A *done* line draws its
+        # box and its words in the same `Palette.muted`, so `#coalesce`
+        # used to merge `[x] ` into the sentence after it and draw the
+        # whole thing as one `draw_text`. `action` joins the merge key,
+        # so it no longer can -- and `#measure_text` rounds to whole
+        # pixels, which is `#coalesce`'s own stated reason for existing:
+        # one string measured in two pieces is not the same width as
+        # that string measured whole.
+        #
+        # Measured, not assumed: in `todotxt-view` exactly one row moved
+        # -- the done one -- and every other row, and the tree, context
+        # and footer regions, differ by 0 pixels. The open rows are
+        # untouched because #173 made the box `marker` and the words
+        # `text`, two roles, so they were already two spans. Before #173
+        # both were `DARKGRAY` and this would have moved every row.
+        toggle = toggle_index
+        spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size,
+          action: toggle && toggle < MAX_TODO_TOGGLES ? App.todo_toggle_action(toggle) : nil)
         if priority = todo.priority
           spans << StyledSpan.new("(#{priority}) ", done ? muted : Palette.strong, size)
         end
@@ -187,6 +275,119 @@ module Burl
           spans << StyledSpan.new(token, color, size)
         end
         spans
+      end
+
+      # The buffer row holding the `index`-th task, or nil when there is
+      # no such task -- the note is shorter than the view that named it,
+      # which a stale scripted step or a note edited by the MCP server
+      # under a running app can both produce.
+      private def todo_row_at(index : Int32) : Int32?
+        seen = 0
+        @body_editor.line_count.times do |row|
+          next if @body_editor.line(row).blank?
+          return row if seen == index
+          seen += 1
+        end
+        nil
+      end
+
+      # Tick, or un-tick, the `index`-th task of the note on screen
+      # (#176). The whole of what a click on a `[ ]` does.
+      #
+      # ## It is a write, not a display state
+      #
+      # `Todotxt::TodoLine#toggled` produces the new line and the buffer
+      # takes it, so what changes is the note's *text* -- `x 2026-08-23`
+      # appears in front of the task, the editing view shows it, an
+      # export has it, and another todo.txt tool reading the file agrees
+      # with burl about which tasks are done. A `done` flag kept beside
+      # the body would have been none of that.
+      #
+      # ## Two guards, and both of them are the same rule
+      #
+      # A named action must not be able to do what the gesture behind it
+      # cannot -- `#build_actions`' "no back door", which
+      # `#apply_spell_suggestion!` states as its own reason for gating
+      # on the mode.
+      #
+      #   * **The format**, because a `[ ]` is only drawn for a todotxt
+      #     note. A `todo-toggle:0` scripted at a markdown note would
+      #     otherwise rewrite its first non-blank line as a todo.txt
+      #     task, which is a corruption no click can produce.
+      #   * **The editing view**, which is the ticket's own open
+      #     question and the answer is *nothing happens*. The box is
+      #     drawn by the structural producer and `#structured_body_lines`
+      #     returns nil while `#editing_body?`, so with the caret in the
+      #     body there is no box on screen, no span carrying an action,
+      #     and a click at those pixels puts the caret between two
+      #     characters of `x 2026-08-01` exactly as it always has. This
+      #     line is what stops a *scripted* step reaching past that into
+      #     a state the mouse cannot.
+      #
+      # ## Which line is the `index`-th task
+      #
+      # `Todotxt.parse` drops blank lines, so `index` counts non-blank
+      # lines and not rows of the buffer -- the same walk, done again
+      # here over the real buffer rather than over the display text
+      # `#todotxt_lines` parsed. That is the ticket #42 split those two
+      # methods live either side of: the view parses
+      # `BodyDisplay.strip(source)` so a bound link's `::id` is not on
+      # screen, and the edit happens in the buffer that still has it.
+      # The two agree about *which* line because `BodyDisplay.strip`
+      # rewrites lines without adding or removing any, and cannot turn a
+      # non-blank line blank -- it only ever removes the `::id` from
+      # inside a `[[Text::id]]`, which leaves the brackets and the text.
+      #
+      # ## Why it flushes rather than leaving it to the autosaver
+      #
+      # This edit happens in `Mode::Tree`, and `#sync_body_to_selection!`
+      # deliberately only flushes a body the caret was in: "in `Tree`
+      # mode the pane is a read-only view that cannot have diverged from
+      # the database". Ticking a box is exactly what makes that sentence
+      # stop being true for one frame, so the tick has to close the gap
+      # itself -- otherwise clicking a box and then a tree row would
+      # discard the write, silently, with the box drawn ticked right up
+      # until the selection moved.
+      def toggle_todo!(index : Int32) : Nil
+        return unless @body_format == "todotxt"
+        return if editing_body?
+        return unless @body_note_id
+
+        row = todo_row_at(index)
+        return unless row
+        source = @body_editor.line(row)
+        # `Time.local`, not `Time.utc`: a task ticked at 11pm is done
+        # today, in the timezone of the person who ticked it.
+        #
+        # `#completed`/`#reopened` and not a `copy_with` here -- the two
+        # transitions set the layout as well as the fields, and doing it
+        # by hand at a call site is how a completed line ends up spelled
+        # `x (A) 2026-08-23 …`, which burl reads back perfectly and no
+        # other todo.txt tool does. See those methods.
+        today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
+        task = Todotxt.parse_line(source)
+        toggled = (task.done ? task.reopened : task.completed(on: today)).to_line
+        return if toggled == source
+
+        # `TextEditor` has no line-replace, so this is the idiom
+        # `#replace_word!` and `#insert_link_at_caret!` already use:
+        # park every cursor at the end of the run, delete backwards over
+        # it, insert. Exactly `source.size` deletions from column
+        # `source.size`, so the loop stops at column zero and can never
+        # eat the newline above -- which would join this task onto the
+        # one before it.
+        before = body_text
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
+        source.size.times { @body_editor.delete_backward }
+        @body_editor.insert_text(toggled)
+        after = body_text
+        # A todotxt note has no rich spans of its own, but one switched
+        # here from `richtext` keeps them (`#set_selected_format!`), and
+        # a line getting eleven characters longer moves every offset
+        # after it. Same call and same reason as `#replace_word!`'s.
+        sync_rich_spans!(before, after)
+        @body_autosaver.edited
+        flush_body!
       end
     end
   end

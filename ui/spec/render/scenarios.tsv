@@ -608,6 +608,28 @@ markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\
 todotxt-view	expand-all,down,down,down,down,down
 todotxt-edit-shows-source	expand-all,down,down,down,down,down,edit-body
 
+# Ticket #176: the box is clickable without opening the editor, in both
+# directions. A pair, because the two are not one feature seen twice --
+# completing prepends `x` and today's date and dims the whole line,
+# un-completing removes the marker *and* the date it stamped while
+# leaving a creation date alone, and only a golden of each says the
+# second half happened.
+#
+# `todotxt-view` above is the before frame for both; recording a third
+# identical one would just be that image again under another name.
+#
+# The pixels are the checkbox runs of tasks 1 and 2 as
+# `#place_structured` puts them -- x 400 is the body pane's left edge,
+# y 16 is row 0's band and y 54 is row 2's, task 1 having wrapped onto
+# two rows in a 210px pane. Deliberately a `click:` and not a
+# `todo-toggle:N` step: the named action is reachable either way, and
+# only the click passes through `#handle_click`'s arm and the hit test,
+# which is the half of this ticket that could be wrong. (Neither passes
+# through raylib's real mouse polling, which is why this landed with an
+# xdotool pass as well -- see HANDOFF.)
+todotxt-task-ticked	expand-all,down,down,down,down,down,click:406:16
+todotxt-task-unticked	expand-all,down,down,down,down,down,click:406:54
+
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given
 # a body rather than a seventh row, for the row-count reason above.

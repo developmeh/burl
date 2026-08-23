@@ -757,6 +757,18 @@ module Burl
           actions[App.theme_slot_action(i)] = ->{ select_theme_slot!(i); nil }
         end
 
+        # #176's checkboxes, on the same pattern as the three above and
+        # bounded the same way -- see `App::MAX_TODO_TOGGLES`
+        # (app_todotxt.cr) for the bound, which is the one here that had
+        # to be *chosen* rather than read off a format or a `MAX_*`
+        # somebody had already chosen. A clicked box resolves its name
+        # here, so a scripted `todo-toggle:1` and a mouse press on the
+        # second task's `[ ]` are the identical code path, which is what
+        # lets a golden photograph a task being ticked at all.
+        MAX_TODO_TOGGLES.times do |i|
+          actions[App.todo_toggle_action(i)] = ->{ toggle_todo!(i); nil }
+        end
+
         actions
       end
     end
