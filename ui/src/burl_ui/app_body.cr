@@ -1,8 +1,8 @@
 require "raylib-cr"
 require "raylib-widgets/body_memo"
+require "raylib-widgets/body_selection"
 require "./app"
 require "./body_display"
-require "./body_selection"
 require "./body_tokens"
 
 module Burl
@@ -1897,15 +1897,16 @@ module Burl
           # rectangles it actually is, because the row loop is already
           # the only place that knows where those rows are.
           #
-          # Which columns is `BodySelection.band`'s, next door, and it is
+          # Which columns is `RaylibWidgets::BodySelection.band`'s, and it is
           # a separate raylib-free module for the reason its own header
           # gives: the whole risk in a band is off-by-one, and there it
-          # is asserted directly by `ui/spec/body_selection_spec.cr`
-          # rather than only by a photograph.
+          # is asserted directly by that shard's
+          # `spec/body_selection_spec.cr` rather than only by a
+          # photograph.
           unless selections.empty?
             last_segment = wrapped[i + 1]?.try(&.logical_row) != wl.logical_row
             selections.each do |(from, to)|
-              next unless band = BodySelection.band(wl, from, to, last_segment)
+              next unless band = RaylibWidgets::BodySelection.band(wl, from, to, last_segment)
               band_from, band_to, band_eol = band
               # Both edges measured as a *prefix* of the drawn row,
               # never as the width of the slice between them. The caret
