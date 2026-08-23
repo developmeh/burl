@@ -8,7 +8,8 @@ description: >
   Immediate-mode UI widgets for raylib-cr/raygui that neither provides --
   a virtualised outline tree, a hand-built text editor (cursor, selection,
   word wrap, undo, clipboard), a headless directory browser, interaction
-  primitives (draggable splitter, scrollbar, popup menu, button), and the
+  primitives (draggable splitter, scrollbar, popup menu, button), a
+  calendar model and date picker over a clock-free calendar date, and the
   small pieces that hang off those (selection-band geometry over a
   wrapped line, content-keyed memos for values derived from an editor's
   buffer or from a caller's own state). Zero dependencies, including on
