@@ -654,6 +654,22 @@ module Burl
       Import.apply!(self, source_path)
     end
 
+    # What `#import_from!` *would* do, having done none of it (#149).
+    #
+    # Not a write at all from this file's point of view — no WAL, no
+    # save, no lean tail — which is the one property the whole method
+    # exists for. `Burl::Import.report` gets there by draining onto a
+    # `VACUUM INTO` mirror of this database and describing what happened
+    # there; see its module comment for why that rather than a second
+    # differ.
+    #
+    # Here beside `#import_from!` for that method's reason: a caller
+    # holding a `Database` should not have to know which module
+    # implements a verb.
+    def import_report(source_path : String) : Import::Report
+      Import.report(self, source_path)
+    end
+
     # The conflict queue a drain left behind, and the two verbs over it
     # (#149). `Burl::Conflicts` owns the reasoning; these are here for
     # the same reason `#import_from!` is, which is that the UI and the
