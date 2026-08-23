@@ -514,6 +514,67 @@ describe Burl::Merkle do
       end
     end
 
+    it "counts the edge rows that cascade, not only the bodies" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Churn")
+        # Many *small* blocks -- one per line -- so the edge rows a
+        # version writes outweigh the bodies behind them. That is the
+        # shape the v2 serialisation made ordinary (a note object carries
+        # its blocks' hashes, so N blocks is N edges per version) and it
+        # is the shape the body-only phrasing could not see: ticket #194.
+        lines = Array.new(200) { |i| "line #{i}" }
+        20.times { |v| notes.set_body(note.id, "#{lines.join('\n')}\nv#{v}") }
+
+        merkle = notes.merkle
+
+        # What the old phrasing measured: unreachable *bodies* alone.
+        body_only = db.db.scalar(<<-SQL).as(Int64)
+          #{Burl::Merkle::REACHABLE_CTE}
+          SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
+               - (SELECT COALESCE(SUM(o.size), 0)
+                  FROM reachable r JOIN objects o ON o.hash = r.hash)
+          SQL
+        body_only.should be > 0
+
+        # ...and the cascade is the larger term, which is the whole of
+        # #194. A gate reading `body_only` sees a fraction of what a
+        # collection will actually hand back.
+        merkle.garbage_bytes.should be > body_only
+
+        # Nothing unreachable left means nothing to estimate, bodies and
+        # rows alike -- the edge terms have to go to zero too, or the
+        # gate would keep firing on a freshly collected store.
+        merkle.gc!
+        merkle.garbage_bytes.should eq(0)
+        merkle.consistent?.should be_true
+      end
+    end
+
+    it "under-promises rather than over-promises against a real compact!" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Churn")
+        lines = Array.new(200) { |i| "line #{i}" }
+        40.times { |v| notes.set_body(note.id, "#{lines.join('\n')}\nv#{v}") }
+        db.save
+
+        # The direction matters more than the accuracy. `EDGE_ROW_BYTES`
+        # and `OBJECT_ROW_OVERHEAD` are rounded down precisely so this
+        # holds: a gate that fires slightly late costs nothing, where one
+        # that fires early spends a whole-database rewrite to reclaim
+        # less than it was promised.
+        estimate = db.garbage_bytes + db.reclaimable_bytes
+        before = File.size(db.path)
+        db.compact!
+        freed = before - File.size(db.path)
+
+        estimate.should be > 0
+        freed.should be >= estimate
+        notes.find(note.id).not_nil!.body.should end_with("v39")
+      end
+    end
+
     it "keeps history exactly as long as something names it" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
