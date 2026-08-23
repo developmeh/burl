@@ -15,6 +15,66 @@
       isLinux = pkgs.stdenv.hostPlatform.isLinux;
       isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
 
+      # Ticket #168. Every derivation below used to declare `src = ./.`,
+      # which hashes the whole shard -- including `spec/`'s 129 golden
+      # PNGs (6.6 MB), 116 `.rules` files and 24 spec `.cr` files. None
+      # of those is an input to *compiling* burl-ui, but all of them sat
+      # inside the hashed store path, so re-recording one golden changed
+      # the derivation and Crystal recompiled and relinked against raylib
+      # to emit a byte-identical binary. That is the loop this repo runs
+      # constantly -- edit a `.rules`, re-record the golden, check,
+      # repeat -- and it paid a full release build every turn for a
+      # binary that did not change.
+      #
+      # `packages.burl-render-rules` below already had the right shape
+      # (`src = ./spec/render`), so each `src` here is that local pattern
+      # applied where the compile is slow, not a new idea.
+      #
+      # Narrowing too far is safe to iterate on: a file the build needs
+      # and no longer has is a build failure, never a subtly wrong
+      # binary.
+      #
+      # `lib/` appears in none of these lists on purpose, and its absence
+      # is not an oversight: `ui/.gitignore` excludes it, so a local
+      # `shards install`'s tree is not part of the flake source at all,
+      # and `vendorShards` below reconstructs it inside the sandbox from
+      # pinned store paths. There is nothing checked in for a `src` to
+      # carry.
+      uiSrc = paths: lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions paths;
+      };
+      # What `crystal build` and `crystal docs` actually open: the code,
+      # and the two shard manifests that describe it.
+      uiCode = [ ./src ./shard.yml ./shard.lock ];
+
+      # The two sibling shards `vendorShards` copies in, narrowed for the
+      # same reason and with the same effect: without this, editing
+      # `backend/spec/` or a `backend/db/*_bench.cr` relinks burl-ui,
+      # because `${../backend}` hashes that whole directory too.
+      #
+      # `db/schema.sql` is the one non-`src/` file the backend needs at
+      # *compile* time -- `Burl::Database` bakes it in with
+      # `{{ read_file(...) }}` (backend/src/burl/database.cr) precisely so
+      # the packaged binary does not depend on the file still being on
+      # disk. The rest of `db/` is benchmarks and reference SQL.
+      backendSrc = lib.fileset.toSource {
+        root = ../backend;
+        fileset = lib.fileset.unions [
+          ../backend/src
+          ../backend/shard.yml
+          ../backend/shard.lock
+          ../backend/db/schema.sql
+        ];
+      };
+      widgetsSrc = lib.fileset.toSource {
+        root = ../raylib-widgets;
+        fileset = lib.fileset.unions [
+          ../raylib-widgets/src
+          ../raylib-widgets/shard.yml
+        ];
+      };
+
       # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
       # path rather than a .ttf committed into this repo, for the same
       # reason raylib, raygui, sqlite and cmark-gfm are: this repo has
@@ -279,8 +339,8 @@
       vendorShards = ''
         mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
         cp -r ${raylib-cr-src}/. lib/raylib-cr/
-        cp -r ${../backend}/. lib/burl-backend/
-        cp -r ${../raylib-widgets}/. lib/raylib-widgets/
+        cp -r ${backendSrc}/. lib/burl-backend/
+        cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
@@ -365,7 +425,11 @@
       packages.burl-ui = pkgs.stdenv.mkDerivation {
         pname = "burl-ui";
         version = burlVersion;
-        src = ./.;
+        # `assets/` on top of the code because the installPhase below is
+        # the one that reads it -- burl.desktop, burl.svg, burl-mime.xml
+        # on Linux and Info.plist on darwin. Nothing under `spec/` or
+        # `bench/` is opened by either phase (ticket #168).
+        src = uiSrc (uiCode ++ [ ./assets ]);
         # `librsvg` is build-only: the installPhase rasterises the icon
         # into hicolor's fixed sizes, and nothing needs it at run time.
         # `pkg-config` is how `spell.cr`'s `@[Link]` finds hunspell --
@@ -693,7 +757,9 @@
       packages.burl-ui-docs = pkgs.stdenv.mkDerivation {
         pname = "burl-ui-docs";
         version = burlVersion;
-        src = ./.;
+        # `crystal docs` documents the public API under `src/` and reads
+        # nothing else in the tree (ticket #168).
+        src = uiSrc uiCode;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
@@ -737,13 +803,15 @@
       packages.burl-body-frame-bench = pkgs.stdenv.mkDerivation {
         pname = "burl-body-frame-bench";
         version = burlVersion;
-        src = ./.;
+        # The benchmark and the code it times; `bench/*.cr` reach into
+        # `../src/burl_ui/` directly (ticket #168).
+        src = uiSrc (uiCode ++ [ ./bench ]);
         nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           export HOME=$TMPDIR
           mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
-          cp -r ${../backend}/. lib/burl-backend/
-          cp -r ${../raylib-widgets}/. lib/raylib-widgets/
+          cp -r ${backendSrc}/. lib/burl-backend/
+          cp -r ${widgetsSrc}/. lib/raylib-widgets/
           cp -r ${crystal-db-src}/. lib/db/
           cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
           cp -r ${cmark-gfm-src}/. lib/cmark/
@@ -869,14 +937,29 @@
         # the C library it links has to be present for this check too.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
-          src = ./.;
+          # `spec/` minus the two directories the *pixel* harness owns.
+          # `crystal spec` compiles `spec/**/*_spec.cr` and those files
+          # open neither: `spec/render/golden/` is 6.6 MB of PNGs and
+          # `spec/render/expect/` is the 116 `.rules` files, and both are
+          # read only by `spec/render/harness.sh`, which runs in
+          # `checks.burl-ui-render` and reaches them through its own
+          # `${./spec/render/...}` paths rather than through this `src`
+          # (see `harnessInvocation`). Verified by grep before it was
+          # relied on, not assumed. Keeping them out means re-recording a
+          # golden stops re-running this suite too (ticket #168).
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.difference
+              (lib.fileset.unions (uiCode ++ [ ./spec ]))
+              (lib.fileset.unions [ ./spec/render/golden ./spec/render/expect ]);
+          };
           nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config ]
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
             mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
-            cp -r ${../backend}/. lib/burl-backend/
-            cp -r ${../raylib-widgets}/. lib/raylib-widgets/
+            cp -r ${backendSrc}/. lib/burl-backend/
+            cp -r ${widgetsSrc}/. lib/raylib-widgets/
             cp -r ${crystal-db-src}/. lib/db/
             cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
             cp -r ${cmark-gfm-src}/. lib/cmark/
