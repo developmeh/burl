@@ -73,6 +73,12 @@ module Burl
       SRC  = "src"
       MOVE = "move"
       FIND = "find"
+      # #180's top-level task list, which is the outline column's third
+      # possible occupant and therefore the third thing the tree-side
+      # chip can say. `.chips` needed nothing for it, exactly as it
+      # needed nothing for `FIND`: that method has always taken whichever
+      # name is active and only ever special-cases `SRC`.
+      TASKS = "tasks"
 
       KB = 1024_i64
       MB = 1024_i64 * 1024

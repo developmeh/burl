@@ -401,6 +401,41 @@ module Burl
             nil
           },
 
+          # --- #180's top-level task list -------------------------------
+          #
+          # The door (Ctrl/Cmd+T, and the File menu's "Tasks" row), then
+          # one verb per thing the panel's own keys and clicks can do --
+          # which is what makes a render scenario able to reach a filtered
+          # list and a moved selection with no interactive user, the same
+          # reason every other surface's verbs are here.
+          "tasks" => ->{ open_tasks! },
+          # Stepping verbs, and here they are *forced* rather than
+          # merely conventional. Every entry in this table is
+          # zero-argument, so a per-tag action would have to be a name
+          # like `open-recent:3` -- and the comment at the foot of this
+          # method says exactly when that is affordable: when the set is
+          # fixed, small and statically known. A tag vocabulary is none
+          # of those; it is whatever people have typed, and it changes
+          # while the app runs. So the keyboard cycles, the mouse clicks
+          # a chip (or a tag inside a task row), and both land on the one
+          # `#set_tasks_filter!` -- see `app_tasks.cr`.
+          #
+          # Two directions rather than one taking a sign, like
+          # `reorder-up`/`reorder-down` and for the same reason: Tab and
+          # Shift+Tab are two keys, and a vocabulary long enough to need
+          # a chip row that wraps is long enough that walking backwards
+          # has to be possible.
+          "tasks-filter-next" => ->{ step_tasks_filter!(1) },
+          "tasks-filter-prev" => ->{ step_tasks_filter!(-1) },
+          "tasks-up"          => ->{ move_tasks_selection(-1) },
+          "tasks-down"        => ->{ move_tasks_selection(1) },
+          # Enter: go to where this task lives, with the caret on its
+          # line. Not "complete it" -- this list is read-only by
+          # decision, and #176 makes a task completable in the note that
+          # owns the text. This is the way *to* that place, which is what
+          # a read-only aggregate is for.
+          "tasks-open" => ->{ open_selected_task! },
+
           # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
           # for the surface itself, and for why it is a sub-state of
           # `Mode::EditBody` rather than a mode.

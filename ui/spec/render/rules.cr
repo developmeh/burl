@@ -194,6 +194,14 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The top-level task list's model side (ticket #180): which chip is
+  # lit, how many tasks that chip selected, and the tag vocabulary the
+  # chips were derived from. A manifest that predates it reads as "no
+  # filter, no tasks, no tags", which is what those frames meant --
+  # nothing had scanned.
+  getter tasks_filter : String
+  getter tasks_count : Int32
+  getter tasks_tags : Array(String)
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -260,6 +268,10 @@ class Manifest
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    tasks = j["tasks"]?
+    @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
+    @tasks_count = tasks.try(&.["count"].as_i) || 0
+    @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -354,8 +366,19 @@ class Rules
     # below rather than as an `if`/`elsif` pair, which is what that
     # independence actually looks like in code.
     empty_state = m.regions.find { |r| r.name == "empty_state" }
+    # The two modes that *replace* the outline column's contents rather
+    # than floating over them: find-as-you-type and, since #180, the
+    # top-level task list. Both legitimately have nothing to list -- an
+    # unasked query, a file with no todo.txt notes in it, a filter that
+    # matches nothing -- and both are the same fact as far as the row
+    # rules below are concerned. `App#draw`'s own `if/elsif/else` and
+    # `#write_manifest`'s `empty_state` guard are the other two places
+    # this one decision is written; all three have to agree or a frame
+    # can be asked to be both an empty database screen and an open
+    # panel at once.
     find_mode = m.mode == "Find"
-    empty_results = find_mode && m.rows.empty?
+    tasks_mode = m.mode == "Tasks"
+    empty_results = (find_mode || tasks_mode) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -411,6 +434,25 @@ class Rules
       # this size. A find frame that drew nothing scores 0.
       check "find panel has visible content (ink ratio #{find_ratio.round(4)})" do
         find_ratio > 0.01
+      end
+    end
+
+    # The same replacement for #180's task list, and stricter than the
+    # row rules for the same reason: the claim "the column is not
+    # silently blank" still has to hold for a frame whose list is
+    # legitimately empty, so it goes to the pixels.
+    #
+    # A lower bar than find's 0.01, and measured rather than guessed:
+    # find always draws a bordered box the full width of the panel,
+    # which is most of that number on its own. The worst case here is a
+    # file with no todo.txt notes at all -- one header, one `all` chip,
+    # one line of placeholder -- which is real text and nowhere near
+    # 1% of a 372x420 column. A frame that drew nothing still scores 0.
+    if tasks_mode && (tree = m.regions.find { |r| r.name == "tree" })
+      tx, ty, tw, th = tree.bbox
+      tasks_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
+      check "task list has visible content (ink ratio #{tasks_ratio.round(4)})" do
+        tasks_ratio > 0.001
       end
     end
 
@@ -702,6 +744,9 @@ class Rules
   #   find_query one
   #   find_scope .re
   #   find_results 2
+  #   tasks_filter +burl
+  #   tasks_count 2
+  #   tasks_tags +burl, +family, @errands
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
@@ -1015,6 +1060,55 @@ class Rules
         got = parts[0] == "find_query" ? @manifest.find_query : @manifest.find_scope
         check "#{parts[0]}: expected #{find_want.inspect}, got #{got.inspect}" do
           got == find_want
+        end
+      when "tasks_count"
+        # How many tasks the lit chip selected -- the number the panel's
+        # own header prints, and the only thing that can say a filter
+        # actually filtered. Deliberately not the drawn-row count: a
+        # note header is a row on screen and is not a task, exactly as a
+        # find section header is not a result.
+        want = parts[1].to_i
+        check "expected #{want} task(s), got #{@manifest.tasks_count}" do
+          @manifest.tasks_count == want
+        end
+      when "tasks_filter"
+        # Which chip is lit, as its label (`all`, `+burl`, `@errands`).
+        # Rest of line, unquoted, like `find_query` -- a tag is whatever
+        # somebody typed and may contain anything but whitespace, and
+        # the same latitude costs nothing.
+        #
+        # This is the assertion no golden can make: a tag view and the
+        # unfiltered list are the same rows drawn the same way with
+        # fewer of them, so a photograph cannot tell "filtered to +burl"
+        # from "this file has two tasks in it".
+        tasks_want = line.split(' ', 2)[1]? || ""
+        check "tasks_filter: expected #{tasks_want.inspect}, got #{@manifest.tasks_filter.inspect}" do
+          @manifest.tasks_filter == tasks_want
+        end
+      when "tasks_tags"
+        # The whole derived vocabulary, comma-separated and in drawing
+        # order -- the same shape `menu` uses, and asserted in full for
+        # the same reason: this list is the one part of the feature that
+        # is a *computation* rather than a layout, and the claim worth
+        # making is that the chips came out of the file's own text.
+        # Order is part of it (projects, then contexts, each sorted).
+        #
+        # Split on `", "` and not on `','` like `menu`/`backlinks`
+        # above, and that is this list's own hazard rather than a
+        # style choice: a todo.txt tag is `\S+`, so `@desk,` is a legal
+        # tag *ending in a comma* -- the demo fixture contains one, and
+        # a bare comma split turned it into `@desk` plus an empty
+        # string. Whitespace is exactly what a tag cannot contain, so
+        # comma-space is unambiguous where comma is not.
+        tags_raw = line.split(' ', 2)[1]? || ""
+        # `tasks_tags none` for a file with no tags in it, the same
+        # spelling `menu`/`backlinks`/`links_out` use for their empty
+        # case -- a bare key with nothing after it is too easy to read
+        # as an unfinished line.
+        tags_raw = "" if tags_raw == "none"
+        tags_want = tags_raw.split(", ").map(&.strip).reject(&.empty?)
+        check "expected tags #{tags_want.inspect}, got #{@manifest.tasks_tags.inspect}" do
+          @manifest.tasks_tags == tags_want
         end
       when "link_picker_open"
         # The wikilink dropdown (ticket #41). Worth its own rule because

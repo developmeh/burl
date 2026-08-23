@@ -50,11 +50,13 @@ module Burl
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
       def draw : Nil
-        # The outline column has exactly two possible contents, and this
-        # is where that is decided: the tree, or -- while `Mode::Find` is
-        # up -- the query field, the scope chips and the results
-        # (`app_find.cr`, mockup rev 2 frame 4). A *replacement*, not an
-        # overlay, which is why it is a branch here rather than another
+        # The outline column has exactly three possible contents, and
+        # this is where that is decided: the tree; while `Mode::Find` is
+        # up, the query field, the scope chips and the results
+        # (`app_find.cr`, mockup rev 2 frame 4); and while `Mode::Tasks`
+        # is up, the task list and its tag chips (`app_tasks.cr`, #180).
+        # Both of the latter are a *replacement*, not an
+        # overlay, which is why they are branches here rather than another
         # `draw_*_if_mode` line below beside the three panels that float
         # over the tree: the rows underneath are not drawn at all, so
         # there is nothing for the manifest to call `occluded`.
@@ -68,6 +70,15 @@ module Burl
         # that leaves one mode missing the footer.
         if @mode == Mode::Find
           draw_find_panel
+        elsif @mode == Mode::Tasks
+          # #180's aggregate, on exactly the terms above: a *replacement*
+          # for the column's contents, not an overlay, so it is a second
+          # arm of this one branch rather than another `draw_*_if_mode`
+          # line below. Everything after it -- the divider, the overlays,
+          # the body pane, the footer -- is untouched, which is the whole
+          # reason the branch is here and not an early return with a copy
+          # of the tail after it.
+          draw_tasks_panel
         else
           # Clipped to the outline column, for the same reason the body
           # pane below is clipped to its own -- and it is the same bug,

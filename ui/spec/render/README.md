@@ -51,7 +51,7 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-151 scenarios today — count it with
+158 scenarios today — count it with
 `grep -cvE '^\s*#|^\s*$' scenarios.tsv` rather than trusting this line,
 which has been wrong three times: tree navigation (D2), editing — create,
 delete, indent, undo, rename (D3) — the body editor pane, opened from
@@ -142,9 +142,17 @@ Never restate these in an expectations file:
   band is the panel's, and asserting otherwise asserts that a modal panel
   is see-through
 - rows are drawn top to bottom in index order
-- exactly one row is selected, and its band is actually painted the
-  highlight colour (for a row being renamed, that it is at least not the
-  page background — the exact shade is raygui's theme, not ours)
+- at least one row was drawn, and exactly one row is selected, and its
+  band is actually painted the highlight colour (for a row being renamed,
+  that it is at least not the page background — the exact shade is
+  raygui's theme, not ours). All three step aside for a frame with no
+  rows that is *entitled* to have none: the empty-database screen, and
+  the two modes that replace the outline column's contents (`Find`, and
+  `Tasks` since #180), where an empty list is a state the feature is
+  expected to sit in — an unasked query, a file with no todo.txt notes, a
+  filter that matches nothing. What stands in for them there is stricter
+  rather than weaker: an ink-ratio check over the whole column, so "the
+  column is silently blank" still fails
 - the pane divider is actually drawn
 - in `EditBody` mode: a body region is declared, it contains real ink,
   and the editor reports at least one wrapped line

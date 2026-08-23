@@ -1,0 +1,26 @@
+# A file with nothing to aggregate: the one todotxt note is switched to
+# markdown first, so the scan finds no tasks at all.
+#
+# Worth a frame because it is the state the row invariants had to be
+# taught about. "At least one row was drawn" and "exactly one row is
+# selected" are rules about a populated outline, and this column is
+# legitimately empty -- the same exemption `Mode::Find` already has for
+# an unasked query. What replaces them is stricter, not weaker: the ink
+# check in `rules.cr` goes to the pixels and requires the header, the
+# `all` chip and the placeholder to have actually reached the
+# framebuffer, so "the column is silently blank" still fails.
+mode Tasks
+footer_chip tasks
+tasks_count 0
+tasks_filter all
+rows 0
+
+# No tasks means no tags: the vocabulary is derived from the tasks and
+# is stored nowhere, so it empties with them. Only the `all` chip is
+# drawn, which is the one filter that cannot go stale.
+tasks_tags none
+
+# The tree selection is where the format switch left it -- `Second root
+# note`, row 5 of the fully expanded outline. The panel does not touch
+# it: with no tasks there is nothing to reveal.
+selected 5

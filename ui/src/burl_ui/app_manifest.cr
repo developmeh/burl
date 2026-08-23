@@ -120,7 +120,15 @@ module Burl
                 # region without drawing into it (or the reverse) is
                 # exactly the "manifest disagrees with the pixels" case
                 # this whole file exists to prevent.
-                if empty_tree? && @mode != Mode::Find
+                #
+                # `Mode::Tasks` (#180) joins that guard rather than
+                # getting one of its own: it replaces the same column on
+                # the same terms, and a zero-note database can have the
+                # task list open (nothing stops Ctrl+T) exactly as it can
+                # have Find open. `#draw`'s own `if/elsif/else` already
+                # makes this true on the pixel side; this is the same one
+                # decision written on the manifest side.
+                if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks
                   ex, ey, ew, eh = empty_state_bounds
                   emit_region.call("empty_state", ex, ey, ew, eh)
                 end
@@ -286,6 +294,33 @@ module Burl
                 # answered (a half-typed regex, an unclosed quote) --
                 # see `Find.run`.
                 j.field "error", @find_results.error
+              end
+            end
+            # The top-level task list's model-side ground truth (#180),
+            # on exactly the contract the `find` object above keeps and
+            # emitted in every mode for the same reason: a field that
+            # only exists on some frames is one nobody can rely on.
+            #
+            # It carries three things no golden can. `filter` says *which*
+            # chip is lit -- a tag view and the unfiltered list are the
+            # same rows in the same places with fewer of them, so a
+            # photograph cannot tell "filtered to +burl" from "this file
+            # only has two tasks". `tags` is the derived vocabulary,
+            # which is the one part of this feature that is a computation
+            # rather than a layout: it proves the chips came out of the
+            # file's own text rather than out of a list somebody stored.
+            # And `count` is the number the header prints, so a scenario
+            # can assert the filter actually filtered.
+            #
+            # A frame that never opened the panel reports `all`, zero and
+            # no tags, and that is honest rather than a placeholder: the
+            # scan is what *opening* costs (`Burl::Tasks` prices it and
+            # says so), and nothing has scanned.
+            j.field "tasks" do
+              j.object do
+                j.field "filter", TaskList.chip_label(@tasks_filter)
+                j.field "count", @tasks.size
+                j.field "tags" { j.array { @tasks_tags.each { |t| j.string t.label } } }
               end
             end
             # The wikilink dropdown's model-side ground truth (ticket

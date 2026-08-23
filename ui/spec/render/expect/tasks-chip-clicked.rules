@@ -1,0 +1,17 @@
+# The chip row with a mouse: a press at (120,40) lands on `+family`.
+#
+# The keyboard reaches every tag by cycling and the chips are what a
+# person can *see*, so both have to work -- and a scripted click is the
+# only way a render scenario can prove the second one, since
+# `#each_tasks_chip` is the single layout both the drawing and the hit
+# test walk. A chip drawn by one arithmetic and clicked by another is a
+# control that responds somewhere other than where it looks, which is
+# the rule `#place_structured` is written under.
+mode Tasks
+footer_chip tasks
+tasks_filter +family
+tasks_count 1
+rows 1
+row 0 title [ ] (A) Call Mom @phone +family
+tasks_tags +burl, +family, @desk,, @errands, @phone
+selected 1
