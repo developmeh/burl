@@ -1218,6 +1218,43 @@ code-block-highlighted	expand-all,down,down,edit-body,clipboard:```crystal\n# a 
 # view, for the reason `code-block-highlighted` gives above.
 code-block-languages	expand-all,down,down,edit-body,clipboard:```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSELECT id # a hash\n```,paste,escape
 
+# A comment that outlives the line it opened on (ticket #165), and the
+# language whose comments are mostly that shape.
+#
+# Four lines of C doing two jobs at once, which is why one block covers
+# a ticket with two halves:
+#
+#   - `/* a note` and `   over lines */` are one comment across two
+#     lines. The second line is the whole of #165 in one row: it holds
+#     no marker of its own, so *nothing* a line lexer can see on it says
+#     comment, and it was drawn in the block's base colour until the
+#     delimiter started reaching the line below.
+#   - `#include <x>` is what the `c` profile is for. The shared rules
+#     read `#` as a comment marker, so the first line of most C files
+#     was grey from column zero -- a colour asserting something false
+#     rather than a colour missing.
+#
+# Short lines for the reason `code-block-languages` gives: a fenced
+# block is never wrapped and the pane's right edge clips it.
+#
+# **The pair is the assertion, not either frame.** `-editing` below is
+# the same paste with no `escape`, so the same buffer is drawn by the
+# other renderer. The risk #165 actually carries is that the two views
+# thread the delimiter separately -- `BodyTokens.for_lines` and
+# `app_markdown.cr`'s block loop are two implementations of one rule --
+# and a golden of one view could not see them disagree. That is #157's
+# lesson repeated: the drift was invisible until something compared the
+# frames.
+#
+# `Examples` (row 2 after expand-all) for the reason
+# `code-block-highlighted` gives: the one seeded note with an empty
+# body.
+code-block-multiline-reading	expand-all,down,down,edit-body,clipboard:```c\n/* a note\n   over lines */\n#include <x>\n```,paste,escape
+
+# The editing half of the pair above: same note, same paste, no
+# `escape`, so this is the raw source with the caret in it.
+code-block-multiline-editing	expand-all,down,down,edit-body,clipboard:```c\n/* a note\n   over lines */\n#include <x>\n```,paste
+
 # Headings have weight (ticket #64). The bug this photographs was that
 # `###` and deeper drew at *exactly* body-text size, leaving
 # `Palette::HEADING`'s black-against-darkgray as the only difference -- which

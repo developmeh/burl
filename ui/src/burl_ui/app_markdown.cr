@@ -193,9 +193,21 @@ module Burl
           # The tag is resolved **once per block**, not once per line:
           # every line of a fence is in the same language by definition,
           # and `#language` normalises a string on every call.
+          #
+          # **The tokenising moved out of `#code_spans` and into this
+          # loop** (ticket #165), which is the same move `BodyTokens
+          # .for_lines` made on the editing side and for the same
+          # reason: a `/* */` or a `"""` runs between lines, so the
+          # delimiter left open by one line has to reach the next one,
+          # and this loop is the only thing here that sees a block as a
+          # block. `#code_spans` below now colours the tokens it is
+          # handed instead of finding them.
           language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
+          open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
-            lines << StyledLine.new(code_spans(code, size, language), indent + STRUCT_INDENT_PX)
+            result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
+            open = result.open
+            lines << StyledLine.new(code_spans(code, size, result.tokens), indent + STRUCT_INDENT_PX)
           end
         when Markdown.table?(node)
           append_table(lines, node, indent)
@@ -240,17 +252,18 @@ module Burl
       # so an unmapped token degrades to the surrounding code colour
       # instead of to body-text grey.
       #
-      # `language` is the profile the *block's* tag resolved to (ticket
-      # #160), passed in rather than looked up here because this method
-      # is per line and a tag is per block. Required rather than
-      # defaulted to `SHARED`: a default would let a future caller get
-      # the fallback colouring by forgetting an argument, which is
-      # indistinguishable at the call site from a fence that genuinely
-      # had no tag. `SyntaxHighlighter.language(nil)` is how you say the
-      # latter, and it says it out loud.
+      # **`tokens` used to be a `language`, and this method used to do
+      # its own tokenising** (ticket #165). The note here argued that
+      # the profile had to be passed in rather than looked up, because
+      # this method is per line and a tag is per block — and the same
+      # argument, followed one step further, is why the tokens are now
+      # passed in too. A block comment is per *block* as well: the
+      # scanner has to be told what the line above left open, and only
+      # the caller walking the block knows. What is left here is the
+      # part that was always per line, which is turning column ranges
+      # into coloured spans.
       private def code_spans(code : String, size : Int32,
-                             language : RaylibWidgets::SyntaxHighlighter::Language) : Array(StyledSpan)
-        tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language)
+                             tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array(StyledSpan)
         return [StyledSpan.new(code, Palette::CODE, size)] if tokens.empty?
         spans = [] of StyledSpan
         at = 0

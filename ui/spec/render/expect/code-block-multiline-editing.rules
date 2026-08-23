@@ -1,0 +1,29 @@
+# The editing half of ticket #165's pair: the same body as
+# `code-block-multiline-reading`, same note, same paste -- and no
+# `escape`, so the caret is in the body and this is the raw source view.
+#
+# `mode EditBody` is why the scenario exists. The delimiter that keeps a
+# block comment alive across lines is threaded twice, once in
+# `BodyTokens.for_lines` for this frame and once in `app_markdown.cr`'s
+# block loop for the other, and two implementations of one rule are
+# exactly what #155 and #157 both found drifted. A golden of either view
+# alone cannot see that; the pair can.
+#
+# What must be true of both frames: `/* a note` and `   over lines */`
+# are the same comment grey, the second one having no marker on it at
+# all, and `include` is a keyword rather than the whole `#include <x>`
+# line being a comment.
+#
+# The fence lines themselves stay one flat `MD_CODE` run in here and are
+# not drawn at all next door, which is not a miss -- markdown-palette
+# -editing.rules says why: they are the block's delimiters.
+#
+# `selected 2` and the row rules are identical to the reading half on
+# purpose: the note, the tree and the buffer are the same, and the only
+# thing that differs is which renderer drew them.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+row 2 depth 1
+body_text ```c\n/* a note\n   over lines */\n#include <x>\n```

@@ -32,9 +32,10 @@ module RaylibWidgets
   # Since ticket #160 `#tokenize_code` takes a `Language`, and the
   # `LANGUAGES` table beside it is the second thing in this module that
   # is not about markdown. It is here for the same reason and by the
-  # same rule: a profile is a set of words, two comment markers and two
-  # quote characters, which is a lexer's vocabulary and not a
-  # renderer's. A caller with a fence tag or a file extension asks
+  # same rule: a profile is a set of words, some comment markers, some
+  # quote characters and some paired delimiters, which is a lexer's
+  # vocabulary and not a renderer's. A caller with a fence tag or a
+  # file extension asks
   # `#language` what it means; nothing about a colour, a font or a pixel
   # crosses this boundary in either direction.
   #
@@ -105,6 +106,29 @@ module RaylibWidgets
     # fit. See `#thematic_break` for what that costs and what it
     # deliberately does not attempt.
     record Result, tokens : Array(Token), in_code_block : Bool, paragraph : Bool = false
+
+    # `#tokenize_code`'s answer: one line's tokens, plus the `Delimiter`
+    # still open at the end of it -- a `/*` with no `*/` yet, a `"""`
+    # docstring still running -- or nil for a line that ends cleanly.
+    # The caller threads `open` into the next line's call, exactly the
+    # way it already threads `Result#in_code_block`.
+    #
+    # A record of its own rather than a fourth field on `Result`, and
+    # not out of caution: the two travel through the same loop but they
+    # are not the same state. `Result`'s fields describe *markdown* --
+    # which block the line is in, and what was above it -- and are
+    # answered by `#tokenize`, which never looks inside a fence. This one
+    # describes the language *in* the fence, is answered by
+    # `#tokenize_code`, and has no meaning outside one. Folding them
+    # together would mean `#tokenize` carrying a field it cannot compute
+    # and `#tokenize_code` carrying two it cannot, which is a pass-
+    # through wearing the costume of state.
+    #
+    # Both are records with defaulted fields for the same reason: the
+    # next kind of cross-line state joins whichever of the two it
+    # actually belongs to, by adding a field, without touching a call
+    # site that has no opinion about it.
+    record CodeResult, tokens : Array(Token), open : Delimiter? = nil
 
     # The number of leading `#` that still counts as a heading; a
     # seventh is literal text in CommonMark, and treating it as a
@@ -325,19 +349,58 @@ module RaylibWidgets
       "use", "var", "when", "while", "with", "yield",
     }
 
+    # A construct that opens with one string and closes with another,
+    # and is under no obligation to do both on the same line: `/*` and
+    # `*/`, Python's `"""`, Nix's `''`, Go's backtick raw string.
+    #
+    # This is the one part of a profile that needs the *caller* to carry
+    # something, which is why it arrived long after the other four
+    # fields (ticket #165), and why it is a record rather than a pair of
+    # strings. `kind` is here because a block is not always a comment:
+    # `/* */` is grey and `"""` is a string, and a caller made to infer
+    # that from the delimiter would be re-deciding per language exactly
+    # what this table exists to state once.
+    #
+    # **`after_word` is false only where an opener that ignored its left
+    # neighbour would be worse than no colouring at all**, and exactly
+    # one delimiter in the table needs it. Nix identifiers may contain
+    # `'`, so `foo''` is one identifier and not an identifier followed
+    # by a string opener -- and `NIX` exists *because* of that
+    # apostrophe rule, so an opener that forgot it would re-introduce
+    # the bug the profile was added to fix, now running to the end of
+    # the block instead of the end of the line. It is not the default,
+    # because the common case is the other way round: `f"""..."""` and
+    # `x/*why*/y` both open directly after a word character and both
+    # are ordinary.
+    record Delimiter,
+      open : String,
+      close : String,
+      kind : Symbol,
+      after_word : Bool = true
+
     # Everything `#tokenize_code` needs to know about one language, and
     # nothing else: the words that are keywords, the markers that open a
-    # comment, and the characters that open a string.
+    # comment, the characters that open a string, and the paired
+    # delimiters that open something one line may not finish.
     #
-    # Three fields because three fields are what actually differ between
-    # the languages people put in a fenced block. SQL's `--` and Crystal's
+    # These fields, because these are what actually differ between the
+    # languages people put in a fenced block. SQL's `--` and Crystal's
     # `#` are not the same comment; SQL's `#` is not a comment at all;
-    # Nix has no single-quoted string. Those are the differences a reader
-    # notices when they are wrong, and they are cheap to describe. What is
-    # deliberately *not* here is anything needing a grammar — nested
-    # comments, heredocs, interpolation, block comments spanning lines —
-    # because this is still a line-at-a-time lexer and a field it could
-    # not honour would be a promise in a table rather than behaviour.
+    # Nix has no single-quoted string; CSS's *only* comment is `/* */`.
+    # Those are the differences a reader notices when they are wrong,
+    # and they are cheap to describe.
+    #
+    # **`blocks` is the field this table used to say it could not
+    # have** (ticket #165). The note here listed "block comments
+    # spanning lines" beside nested comments, heredocs and
+    # interpolation, as things a line-at-a-time lexer must not promise.
+    # The other three still are. That one was never a grammar problem,
+    # only a state problem, and the state is one nilable field carried
+    # in a loop the caller already runs. What is deliberately still
+    # *not* here is anything that needs a parse: nesting (Rust's
+    # `/* /* */ */` closes at the first `*/` here), escapes inside a
+    # block, and any delimiter whose meaning depends on what came
+    # before it.
     #
     # `case_insensitive` exists for exactly one language in the table and
     # is still a field rather than a special case: SQL is conventionally
@@ -352,7 +415,15 @@ module RaylibWidgets
       keywords : Set(String),
       line_comments : Array(String),
       quotes : Array(Char),
-      case_insensitive : Bool = false
+      case_insensitive : Bool = false,
+      blocks : Array(Delimiter) = [] of Delimiter
+
+    # `/* ... */`, which most of the profiles below share and none of
+    # them owns. Named once rather than written out per language for the
+    # reason `KEYWORDS` is one set: it is the same construct in every
+    # one of them, and a copy per profile is a place for one of them to
+    # quietly grow a different answer.
+    BLOCK_COMMENT = Delimiter.new("/*", "*/", :comment)
 
     # The profile a fence with no tag, or a tag nothing here recognises,
     # is coloured by — the shared `KEYWORDS`, `#` and `//` comments,
@@ -364,6 +435,17 @@ module RaylibWidgets
     # the property worth stating out loud, because it is what lets a
     # small table be honest: burl does not have to know a language to
     # keep colouring a block, it only does *better* when it does.
+    #
+    # **`blocks` stays empty here, and that is not an omission** (ticket
+    # #165). It is the one field a fallback must not guess at: a `/*` in
+    # a language nothing recognised might be a comment or might be a
+    # glob, and the cost of being wrong is not one miscoloured word but
+    # every remaining line of the block in comment grey until something
+    # happens to contain `*/`. Every other field's failure mode is one
+    # token; this one's is the rest of the block, so it is the field
+    # that only a named language may set. Keeping it empty is also what
+    # keeps this profile byte-for-byte the pre-#160 rules, which
+    # `.language` above and its spec both rest on.
     SHARED = Language.new("shared", KEYWORDS, ["#", "//"], ['"', '\''])
 
     # Crystal. `#` comments, `"` strings and `'` character literals.
@@ -383,18 +465,33 @@ module RaylibWidgets
       "until", "verbatim", "when", "while", "with", "yield",
     }, ["#"], ['"', '\''])
 
-    # Python. `#` comments; `"` and `'` both open strings, and the triple
-    # forms are not recognised — a `"""docstring"""` on one line comes out
-    # as an empty string, its text, and another empty string, and one
-    # spanning lines is not coloured at all. A line lexer cannot do
-    # better, and the alternative was leaving the language out.
+    # Python. `#` comments; `"` and `'` both open strings, and **the
+    # triple forms are `blocks`** (ticket #165).
+    #
+    # This entry used to be the module's standing apology. It said the
+    # triple forms were not recognised, so a `"""docstring"""` on one
+    # line came out as an empty string, its text, and another empty
+    # string, and one spanning lines was not coloured at all — "a line
+    # lexer cannot do better, and the alternative was leaving the
+    # language out". The first half of that was true and the second was
+    # the thing worth doubting: a line lexer *can* do better as soon as
+    # its caller carries one field, and Python is the language that
+    # makes the case, because a docstring is the first thing in most
+    # files anybody pastes.
+    #
+    # Both triples, `"""` and `'''`, and both are listed before nothing
+    # else needs ordering — `#block_at` tries `blocks` before `quotes`,
+    # so the triple always wins over the single it starts with.
     PYTHON = Language.new("python", Set{
       "and", "as", "assert", "async", "await", "break", "class",
       "continue", "def", "del", "elif", "else", "except", "False",
       "finally", "for", "from", "global", "if", "import", "in", "is",
       "lambda", "None", "nonlocal", "not", "or", "pass", "raise",
       "return", "True", "try", "while", "with", "yield",
-    }, ["#"], ['"', '\''])
+    }, ["#"], ['"', '\''], blocks: [
+      Delimiter.new("\"\"\"", "\"\"\"", :string),
+      Delimiter.new("'''", "'''", :string),
+    ])
 
     # SQL, case-insensitively, with `--` comments.
     #
@@ -409,8 +506,13 @@ module RaylibWidgets
     # false positive of the same cosmetic class every other entry here
     # accepts, and dropping it would leave quoted identifiers in the base
     # colour while their obvious neighbour `'text'` was coloured — which
-    # reads as a bug rather than as a rule. `/* ... */` is not here at
-    # all: it spans lines, and this lexer does not.
+    # reads as a bug rather than as a rule.
+    #
+    # `/* ... */` used to be excluded here with the words "it spans
+    # lines, and this lexer does not". It does now (ticket #165), and
+    # SQL is where a block comment is most often a commented-*out*
+    # query rather than prose — the case where leaving it in the base
+    # colour reads as live SQL.
     SQL = Language.new("sql", Set{
       "add", "all", "alter", "and", "as", "asc", "begin", "between",
       "by", "case", "cast", "check", "column", "commit", "constraint",
@@ -422,18 +524,30 @@ module RaylibWidgets
       "references", "returning", "right", "rollback", "select", "set",
       "table", "then", "transaction", "trigger", "union", "unique",
       "update", "using", "values", "view", "when", "where", "with",
-    }, ["--"], ['"', '\''], case_insensitive: true)
+    }, ["--"], ['"', '\''], case_insensitive: true, blocks: [BLOCK_COMMENT])
 
     # Nix. `#` comments, `"` strings — and **no `'`**, which is the
     # entry that earns its place: Nix's other string is the doubled
     # `''...''`, so a lone apostrophe is an ordinary identifier
     # character (`foo'`) and treating it as a quote opener is how the
-    # shared rules turn the rest of a line pink. The `''` form itself is
-    # not coloured, for the reason Python's triple quotes are not.
+    # shared rules turn the rest of a line pink.
+    #
+    # **That other string is now a block** (ticket #165), which matters
+    # more here than anywhere else in the table: a nixpkgs derivation is
+    # mostly `buildPhase = '' ... '';`, so the uncoloured case was most
+    # of the file rather than an occasional docstring.
+    #
+    # `after_word: false` is the half that keeps the original entry
+    # true. `foo''` is a legal Nix identifier, and an opener that took
+    # it would turn the rest of the *block* into a string — the same bug
+    # this profile exists to fix, one order of magnitude worse. What is
+    # still not honoured is the escape `''${`, which contains the
+    # closer: the string ends early and its tail is left plain, which is
+    # the direction this module errs in everywhere else.
     NIX = Language.new("nix", Set{
       "assert", "builtins", "else", "false", "if", "import", "in",
       "inherit", "let", "null", "or", "rec", "then", "true", "with",
-    }, ["#"], ['"'])
+    }, ["#"], ['"'], blocks: [Delimiter.new("''", "''", :string, after_word: false)])
 
     # POSIX shell and bash. `#` comments, `"` and `'` strings.
     #
@@ -448,31 +562,277 @@ module RaylibWidgets
       "readonly", "return", "shift", "then", "until", "while",
     }, ["#"], ['"', '\''])
 
+    # C and C++, one profile. `//` comments, `/* */` blocks, `"` strings
+    # and `'` character literals.
+    #
+    # **`#` is not a comment in C**, and that is the failure this entry
+    # is here for: under `SHARED` every `#include`, `#define` and
+    # `#ifdef` — the most visually prominent lines in a C file, and the
+    # first ones in it — is grey from the hash to the end of the line.
+    # The preprocessor words are keywords here for the same reason: a
+    # run stops at the `#`, so what the scanner sees is `include`, and
+    # the directive is the thing worth colouring on those lines.
+    #
+    # The type names (`int`, `char`, `void`, `size_t`'s friends are not
+    # here but the built-ins are) are keywords in C in a way they are
+    # not in the languages `KEYWORDS` was drawn from, where `string` and
+    # `int` are ordinary identifiers. A named profile is allowed to be
+    # precise about its own language; that is what naming it buys.
+    #
+    # **`new` and `delete` are deliberately absent** even though they
+    # are C++ operators, and they are the entry in here that reads like
+    # an oversight. C shares this profile, `new` is a perfectly ordinary
+    # C variable name for the second half of a pair with `old`, and the
+    # cost of the two directions is not symmetric: leaving them out
+    # means two uncoloured operators in C++, putting them in means a
+    # variable lighting up as a keyword in every C file that has one.
+    C = Language.new("c", Set{
+      "alignas", "alignof", "auto", "bool", "break", "case", "catch",
+      "char", "class", "const", "constexpr", "continue", "default",
+      "define", "do", "double", "elif", "else", "endif", "enum",
+      "explicit", "extern", "false", "float", "for", "friend", "goto",
+      "if", "ifdef", "ifndef", "include", "inline", "int", "long",
+      "mutable", "namespace", "noexcept", "nullptr", "operator",
+      "override", "pragma", "private", "protected", "public",
+      "register", "restrict", "return", "short", "signed", "sizeof",
+      "static", "struct", "switch", "template", "this", "throw", "true",
+      "try", "typedef", "typename", "undef", "union", "unsigned",
+      "using", "virtual", "void", "volatile", "while",
+    }, ["//"], ['"', '\''], blocks: [BLOCK_COMMENT])
+
+    # CSS. `/* */` and **nothing else**, which is the entry that earns
+    # this profile more than any other in the table.
+    #
+    # `SHARED` gets CSS backwards twice on the same line. `#` opens a
+    # comment there and in CSS it opens an id selector and every hex
+    # colour, so `color: #fff;` loses everything from the hash onward to
+    # comment grey — in a language where a hex colour is on a large
+    # fraction of the lines. And `//` is a comment in `SHARED` and is
+    # simply not a comment in CSS, so a `//` somebody pasted from Sass
+    # greys a line the browser is going to execute. Both are the shape
+    # of error this module cares most about: not a missing colour, but a
+    # colour asserting something false.
+    #
+    # **Five keywords, and no property or value names.** `important`,
+    # `inherit`, `initial`, `unset` and `revert` are the words that are
+    # never anything else in a stylesheet. A list of properties would be
+    # a list of English words — `font`, `color`, `content`, `order`,
+    # `filter` — that appear as values, as parts of custom property
+    # names and inside `calc()`, and colouring them would light up most
+    # of the file. `@media` and friends are absent for a mechanical
+    # reason on top of that: a word run stops at the `@`, so the entry
+    # would have to be `media`, which is also a value.
+    CSS = Language.new("css", Set{
+      "important", "inherit", "initial", "revert", "unset",
+    }, [] of String, ['"', '\''], blocks: [BLOCK_COMMENT])
+
+    # Go. `//` comments, `/* */` blocks, `"` strings, `'` runes, and the
+    # backtick raw string — which is a `blocks` entry because a raw
+    # string is Go's here-doc and routinely spans lines.
+    #
+    # The failure without it is `SHARED`'s keyword set rather than its
+    # comments: `end` is in there, and `start, end := 0, len(s)` is
+    # about as ordinary as Go gets, so a Go block today has a variable
+    # shouting in keyword blue while `chan`, `defer`, `range`, `select`
+    # and `go` itself stay plain. `class`, `def`, `elsif`, `require` and
+    # `then` are the same story with less traffic.
+    #
+    # `make`, `len`, `cap`, `append` and `error` are predeclared
+    # identifiers rather than keywords, and are left out on the rule
+    # `SHELL` states for `echo` and `cd`: they can be shadowed, they read
+    # as ordinary calls, and colouring them would make the profile a
+    # standard-library index instead of a grammar.
+    GO = Language.new("go", Set{
+      "break", "case", "chan", "const", "continue", "default", "defer",
+      "else", "fallthrough", "false", "for", "func", "go", "goto", "if",
+      "import", "interface", "iota", "map", "nil", "package", "range",
+      "return", "select", "struct", "switch", "true", "type", "var",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("`", "`", :string),
+    ])
+
+    # Rust. `//` comments, `/* */` blocks, `"` strings — and **no `'`**,
+    # which is Nix's lesson arriving in a second language.
+    #
+    # A Rust `'` is far more often a lifetime than a character literal:
+    # `fn f<'a>(s: &'a str) -> &'a str` has three of them and no string
+    # at all, and `SHARED` pairs the first with the second and colours
+    # `'a>(s: &'` pink. `'static` alone on a line is the same bug with
+    # one apostrophe. Char literals lose their colouring in exchange,
+    # which is the under-colouring this module always prefers.
+    #
+    # **`#` is not a comment either**, and in Rust the hash is the
+    # attribute sigil: `#[derive(Debug)]` and `#![allow(dead_code)]` sit
+    # directly above the items they describe, so under `SHARED` the most
+    # common non-code line in a Rust file reads as a comment.
+    #
+    # `/* */` nests in real Rust and does not here — the first `*/`
+    # closes it. That is stated at `Delimiter` and repeated here because
+    # Rust is the language where somebody will notice.
+    RUST = Language.new("rust", Set{
+      "as", "async", "await", "break", "const", "continue", "crate",
+      "dyn", "else", "enum", "extern", "false", "fn", "for", "if",
+      "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+      "ref", "return", "static", "struct", "super", "trait", "true",
+      "type", "unsafe", "use", "where", "while",
+    }, ["//"], ['"'], blocks: [BLOCK_COMMENT])
+
+    # JavaScript and TypeScript, one profile. `//` comments, `/* */`
+    # blocks, `"` and `'` strings, and the backtick template literal as
+    # a block — a tagged template or a multi-line HTML fragment is the
+    # normal way to write one.
+    #
+    # `#` is not a comment: a private class field is `this.#count`, so
+    # `SHARED` greys the rest of every line that touches one. And JSDoc
+    # is a `/** ... */` block, which means the documentation above every
+    # exported function was the uncoloured half of the file.
+    #
+    # **The contextual keywords are left out**, and that is where this
+    # entry does its thinking. `type`, `any`, `get`, `set`, `from`,
+    # `of`, `as`, `declare` and `namespace` are all reserved in some
+    # position and all ordinary identifiers in others — `const type =
+    # req.query.type` is unremarkable code, and `get`/`set` are method
+    # names before they are anything else. `of` and `as` are the two
+    # kept, because `for (const x of xs)` and `x as T` are common enough
+    # to be worth one rare false positive; the rest are not.
+    JAVASCRIPT = Language.new("javascript", Set{
+      "as", "async", "await", "break", "case", "catch", "class",
+      "const", "continue", "debugger", "default", "delete", "do",
+      "else", "enum", "export", "extends", "false", "finally", "for",
+      "function", "if", "implements", "import", "in", "instanceof",
+      "interface", "let", "new", "null", "of", "private", "protected",
+      "public", "readonly", "return", "static", "super", "switch",
+      "this", "throw", "true", "try", "typeof", "undefined", "var",
+      "void", "while", "with", "yield",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("`", "`", :string),
+    ])
+
+    # Java. `//` comments, `/* */` blocks, `"` strings, `'` chars, and
+    # the `"""` text block.
+    #
+    # Both blocks are the reason this entry exists rather than the
+    # keywords, which `SHARED` mostly already had. Javadoc is a
+    # `/** ... */` above every public member, so in a language whose
+    # convention is that every API is documented, the documentation was
+    # the part with no colour. Text blocks are Java's answer to the
+    # heredoc and hold the SQL and JSON people actually paste.
+    #
+    # `var`, `record`, `sealed` and `yield` are contextual keywords and
+    # are left out: all four are legal identifiers, `var` and `record`
+    # are common ones, and the rule this table follows is that a word
+    # earns keyword colour by being a keyword wherever it appears.
+    JAVA = Language.new("java", Set{
+      "abstract", "assert", "boolean", "break", "byte", "case", "catch",
+      "char", "class", "const", "continue", "default", "do", "double",
+      "else", "enum", "extends", "false", "final", "finally", "float",
+      "for", "goto", "if", "implements", "import", "instanceof", "int",
+      "interface", "long", "native", "new", "null", "package",
+      "private", "protected", "public", "return", "short", "static",
+      "strictfp", "super", "switch", "synchronized", "this", "throw",
+      "throws", "transient", "true", "try", "void", "volatile", "while",
+    }, ["//"], ['"', '\''], blocks: [
+      BLOCK_COMMENT,
+      Delimiter.new("\"\"\"", "\"\"\"", :string),
+    ])
+
+    # HTML, and XML and SVG with it. `<!-- -->` blocks, `"` and `'`
+    # attribute quotes, **no line comments and no keywords at all**.
+    #
+    # The empty keyword set is the honest answer rather than a gap. A
+    # markup language has no identifiers that are reserved words; what
+    # it has is tags and attributes, and `SHARED` colouring `class` in
+    # `<label for="x" class="y">` is not it recognising HTML, it is a
+    # Java keyword happening to be spelled the same. Strings and
+    # comments are what there is to say here, so they are what this
+    # profile says.
+    #
+    # `//` had to go for a reason that shows up in prose rather than in
+    # markup: an unquoted `http://example.com` in the page's text greys
+    # everything after it. `#` had to go for the same reason a CSS
+    # colour did.
+    #
+    # XML and SVG map here rather than to a profile of their own because
+    # this profile is exactly the three rules all of them share, and a
+    # second copy of it would be three constants to keep in step for no
+    # difference on screen.
+    HTML = Language.new("html", Set(String).new, [] of String, ['"', '\''],
+      blocks: [Delimiter.new("<!--", "-->", :comment)])
+
     # Tag or extension to profile. Both spellings of each language, since
     # the same table answers a fence's info string (```` ```crystal ````)
     # and a code note's extension (`.cr`) — they are one question asked by
     # two callers, and a note whose extension is `.cr` and a block tagged
     # `crystal` had better look the same.
     #
-    # **Five languages, and the shortness is the design.** The first four
-    # are what this repository is written in, which is the only set whose
-    # keywords anybody here can check against real files rather than
-    # against memory; Python is the fifth because it is the language a
-    # person is most likely to paste. Everything else falls to `SHARED`
-    # and looks exactly as it did before, so the table can grow one
-    # verified language at a time instead of arriving as a wall of
-    # half-remembered grammars.
+    # **Twelve languages, and it used to be five.** The note here argued
+    # the shortness was the design: the first four are what this
+    # repository is written in, which is the only set whose keywords
+    # anybody here can check against real files rather than against
+    # memory, and Python was the fifth because it is the language a
+    # person is most likely to paste. Everything else fell to `SHARED`,
+    # so the table could grow one verified language at a time instead of
+    # arriving as a wall of half-remembered grammars.
+    #
+    # That is still the rule the seven additions were held to, and each
+    # of them names the thing that is *wrong* today rather than a
+    # grammar it would like to have (ticket #165): `#include` read as a
+    # comment in C, `#fff` read as a comment in CSS, `end` read as a
+    # keyword in Go, `'a` read as a string in Rust, `this.#count` read
+    # as a comment in JavaScript, an undocumented-looking Javadoc in
+    # Java, `http://` read as a comment in an HTML page's prose. Every
+    # one of those is `SHARED` asserting something false, which is a
+    # worse failure than the missing colour a new profile also happens
+    # to fix.
+    #
+    # **What is deliberately still absent is as much of the argument as
+    # what is here.** JSON, YAML and TOML are the obvious next names and
+    # none of them earns an entry: `#` really is YAML's and TOML's
+    # comment, `"` and `'` really are their strings, `true`/`false`/
+    # `null` are already in `KEYWORDS`, and JSON has no comment at all
+    # to get wrong. A profile that changes nothing on screen is a
+    # constant to keep current in exchange for no colour. Ruby is absent
+    # for a narrower reason: what it would add over `SHARED` is
+    # `=begin`/`=end`, and those are only comments at column zero, which
+    # is an anchoring rule `Delimiter` cannot express and should not
+    # learn for one language.
     LANGUAGES = {
-      "cr"      => CRYSTAL,
-      "crystal" => CRYSTAL,
-      "py"      => PYTHON,
-      "python"  => PYTHON,
-      "sql"     => SQL,
-      "nix"     => NIX,
-      "sh"      => SHELL,
-      "bash"    => SHELL,
-      "zsh"     => SHELL,
-      "shell"   => SHELL,
+      "cr"         => CRYSTAL,
+      "crystal"    => CRYSTAL,
+      "py"         => PYTHON,
+      "python"     => PYTHON,
+      "sql"        => SQL,
+      "nix"        => NIX,
+      "sh"         => SHELL,
+      "bash"       => SHELL,
+      "zsh"        => SHELL,
+      "shell"      => SHELL,
+      "c"          => C,
+      "h"          => C,
+      "cc"         => C,
+      "cpp"        => C,
+      "cxx"        => C,
+      "hpp"        => C,
+      "c++"        => C,
+      "css"        => CSS,
+      "go"         => GO,
+      "rs"         => RUST,
+      "rust"       => RUST,
+      "js"         => JAVASCRIPT,
+      "jsx"        => JAVASCRIPT,
+      "mjs"        => JAVASCRIPT,
+      "cjs"        => JAVASCRIPT,
+      "javascript" => JAVASCRIPT,
+      "ts"         => JAVASCRIPT,
+      "tsx"        => JAVASCRIPT,
+      "typescript" => JAVASCRIPT,
+      "java"       => JAVA,
+      "html"       => HTML,
+      "htm"        => HTML,
+      "xml"        => HTML,
+      "svg"        => HTML,
     }
 
     # The profile for a fence tag or a file extension, `SHARED` for
@@ -542,8 +902,16 @@ module RaylibWidgets
     # argument produced. The old behaviour is the floor rather than the
     # ceiling.
     #
-    # Three kinds, in scan order, because the order *is* the disambiguation:
+    # Four rules, in scan order, because the order *is* the
+    # disambiguation:
     #
+    #   - a `language.blocks` delimiter — its own `kind`, from the opener
+    #     to past its closer, or to the end of the line with the
+    #     delimiter handed back in `CodeResult#open` when the closer is
+    #     not on this line. **Checked first**, which is the whole reason
+    #     Python's `"""` is one string rather than two empty ones and its
+    #     text between them: `"` also opens a string, and the longer
+    #     opener has to be tried before the shorter one it starts with.
     #   - `:comment` — one of `language.line_comments` to end of line. A
     #     marker inside a string is already consumed by the string,
     #     because whichever opens first wins.
@@ -556,18 +924,61 @@ module RaylibWidgets
     #     are consumed entire, so the boundary check is free: `endif` and
     #     `my_end` are one run each and match nothing.
     #
-    # Not a `Result`: a fenced block's extent is decided by whatever
-    # walked the document above this, so there is no cross-line state to
-    # thread. A *code note* — a note whose whole body is one block — has
-    # no fence to find at all, and its caller passes every line.
-    def self.tokenize_code(line : String, language : Language = SHARED) : Array(Token)
+    # **A block delimiter is the one construct here that may outlive its
+    # line, and that is a deliberate exception to the rule the bullet
+    # above states** (ticket #165). An unclosed `'` is not a token
+    # because a half-typed quote is the ordinary state of a line being
+    # edited, and colouring to the end of it would flicker on every
+    # keystroke; an unclosed `/*` is not half-typed, it is a block
+    # comment whose closer is three lines down, and leaving it plain is
+    # what the reading view does not do. The difference is that the
+    # caller can *tell* the two apart — it threads `open`, and a line
+    # tokenized in isolation passes nil and gets the old behaviour
+    # exactly.
+    #
+    # `open` and `CodeResult` are why this returns a record now. It used
+    # to return a bare `Array(Token)` and this note used to argue for
+    # that: a fenced block's extent is decided by whatever walked the
+    # document above, so there was no cross-line state to thread. There
+    # is one piece of it now, it is a different piece from the two
+    # `Result` carries, and `CodeResult` says which. A *code note* — a
+    # note whose whole body is one block — has no fence to find at all,
+    # and its caller passes every line and threads `open` through all of
+    # them.
+    def self.tokenize_code(line : String, language : Language = SHARED,
+                           open : Delimiter? = nil) : CodeResult
       tokens = [] of Token
       i = 0
+
+      # Continuing a block opened on an earlier line. Its closer may be
+      # anywhere, including column 0 — a lone `*/` — and until it turns
+      # up the whole line is one token of the delimiter's kind. An empty
+      # line inside a block gets no token at all, matching what every
+      # other branch in this module does with an empty line rather than
+      # emitting a zero-width span for callers to filter out.
+      if delimiter = open
+        if close = closing_delimiter(line, 0, delimiter)
+          tokens << Token.new(0, close, delimiter.kind)
+          i = close
+        else
+          tokens << Token.new(0, line.size, delimiter.kind) unless line.empty?
+          return CodeResult.new(tokens, delimiter)
+        end
+      end
+
       while i < line.size
         c = line[i]
-        if comment_at?(line, i, language)
+        if delimiter = block_at(line, i, language)
+          if close = closing_delimiter(line, i + delimiter.open.size, delimiter)
+            tokens << Token.new(i, close, delimiter.kind)
+            i = close
+            next
+          end
+          tokens << Token.new(i, line.size, delimiter.kind)
+          return CodeResult.new(tokens, delimiter)
+        elsif comment_at?(line, i, language)
           tokens << Token.new(i, line.size, :comment)
-          return tokens
+          return CodeResult.new(tokens)
         elsif language.quotes.includes?(c)
           if close = closing_quote(line, i, c)
             tokens << Token.new(i, close + 1, :string)
@@ -585,23 +996,77 @@ module RaylibWidgets
         end
         i += 1
       end
-      tokens
+      CodeResult.new(tokens)
     end
 
-    # Whether a comment marker starts at `at`. Compared character by
-    # character rather than with `String#starts_with?`, which has no
-    # offset form -- and a `line[at..]` slice per character would
-    # allocate a string for every column of every line of every fenced
-    # block on screen.
-    private def self.comment_at?(line : String, at : Int32, language : Language) : Bool
-      language.line_comments.each do |marker|
-        k = 0
-        while k < marker.size && line[at + k]? == marker[k]
-          k += 1
-        end
-        return true if k == marker.size
+    # The `language.blocks` delimiter opening at `at`, or nil.
+    #
+    # First match wins, so a profile listing two delimiters that share a
+    # prefix must list the longer one first — the same rule
+    # `#inline_tokens` follows for `**` before `*`. Nothing in the table
+    # does today; the ordering is stated so the first profile that needs
+    # it does not have to rediscover why its shorter delimiter ate the
+    # longer one.
+    private def self.block_at(line : String, at : Int32, language : Language) : Delimiter?
+      language.blocks.each do |delimiter|
+        next unless match_at?(line, at, delimiter.open)
+        next if !delimiter.after_word && at > 0 && word_char?(line[at - 1])
+        return delimiter
       end
-      false
+      nil
+    end
+
+    # The column just *past* `delimiter`'s closer, searching from `from`,
+    # or nil if this line does not contain one.
+    #
+    # Past rather than at, because every caller wants the end of the
+    # token and a `Token`'s `end_col` is exclusive; returning the closer's
+    # own column would put the same `+ close.size` at both call sites.
+    #
+    # `from` is what keeps a symmetric delimiter honest: `"""` opens and
+    # closes with the same three characters, so a search starting at the
+    # opener would find the opener. The caller passes the column after
+    # it, which makes `""""""` an empty docstring rather than an
+    # unterminated one.
+    #
+    # No escape handling, deliberately, and it is the same call
+    # `#closing_quote` makes in the other direction. A backslash inside a
+    # `/* */` does not escape the `*/`, and inside a `"""` block Python
+    # says it does — honouring one and not the other needs to know which,
+    # and getting it wrong in the permissive direction runs a string's
+    # colour to the end of the block. Closing early leaves the tail
+    # plain, which is the failure this module always chooses.
+    private def self.closing_delimiter(line : String, from : Int32,
+                                       delimiter : Delimiter) : Int32?
+      i = from < 0 ? 0 : from
+      last = line.size - delimiter.close.size
+      while i <= last
+        return i + delimiter.close.size if match_at?(line, i, delimiter.close)
+        i += 1
+      end
+      nil
+    end
+
+    # Whether a comment marker starts at `at`.
+    private def self.comment_at?(line : String, at : Int32, language : Language) : Bool
+      language.line_comments.any? { |marker| match_at?(line, at, marker) }
+    end
+
+    # Whether `marker` sits at `at`. Compared character by character
+    # rather than with `String#starts_with?`, which has no offset form --
+    # and a `line[at..]` slice per character would allocate a string for
+    # every column of every line of every fenced block on screen.
+    #
+    # `line[at + k]?` rather than an index, so a marker running off the
+    # end of the line is false instead of an exception; that is what lets
+    # the two callers scan to `line.size` without a bounds check of their
+    # own.
+    private def self.match_at?(line : String, at : Int32, marker : String) : Bool
+      k = 0
+      while k < marker.size && line[at + k]? == marker[k]
+        k += 1
+      end
+      k == marker.size
     end
 
     private def self.keyword?(word : String, language : Language) : Bool

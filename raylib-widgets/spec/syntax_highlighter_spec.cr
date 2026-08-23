@@ -19,11 +19,12 @@ private def para_spans(line : String)
   tokenize(line, false, true).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
-# The same triples, for `.tokenize_code`, which returns the tokens
-# directly (a fenced block's extent is not its problem, so there is no
-# state to carry and no `Result` to unwrap).
+# The same triples, for `.tokenize_code` on a line that opens inside no
+# block -- which is every example that predates ticket #165, and the
+# only way a caller colouring one line in isolation can call it.
 private def code_spans(line : String)
-  RaylibWidgets::SyntaxHighlighter.tokenize_code(line).map { |t| {t.start_col, t.end_col, t.kind} }
+  RaylibWidgets::SyntaxHighlighter.tokenize_code(line)
+    .tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
 # The same, under a named language profile (ticket #160). Takes the tag
@@ -33,7 +34,31 @@ end
 private def code_spans(line : String, tag : String?)
   language = RaylibWidgets::SyntaxHighlighter.language(tag)
   RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language)
-    .map { |t| {t.start_col, t.end_col, t.kind} }
+    .tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
+# A whole block, walked the way a caller does (ticket #165): one
+# `CodeResult` per line, each one's `open` threaded into the next. The
+# answer is one array of triples per line, so an example can assert
+# where a `/* */` starts and where it stops in the same breath.
+private def code_block_spans(lines : Array(String), tag : String?)
+  language = RaylibWidgets::SyntaxHighlighter.language(tag)
+  open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+  lines.map do |line|
+    result = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open)
+    open = result.open
+    result.tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+  end
+end
+
+# What is still open at the end of a walked block -- nil when it closed.
+private def code_block_open(lines : Array(String), tag : String?)
+  language = RaylibWidgets::SyntaxHighlighter.language(tag)
+  open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+  lines.each do |line|
+    open = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open).open
+  end
+  open
 end
 
 describe RaylibWidgets::SyntaxHighlighter do
@@ -425,7 +450,7 @@ describe RaylibWidgets::SyntaxHighlighter do
     end
 
     it "returns tokens in ascending, non-overlapping column order" do
-      tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(%(def f() { return "a" } // end))
+      tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(%(def f() { return "a" } // end)).tokens
       tokens.each_cons(2) do |(a, b)|
         a.end_col.should be <= b.start_col
       end
@@ -527,6 +552,282 @@ describe RaylibWidgets::SyntaxHighlighter do
       line = %(def f() { return "a" } // end)
       code_spans(line, "wombat").should eq(code_spans(line))
       code_spans(line, nil).should eq(code_spans(line))
+    end
+  end
+
+  # Ticket #165. The state `CodeResult#open` carries, and the four
+  # constructs that were uncoloured without it.
+  describe ".tokenize_code across lines" do
+    it "colours a block comment from its opener to its closer" do
+      code_block_spans([
+        "select 1; /* two",
+        "commented",
+        "lines */ select 2;",
+      ], "sql").should eq([
+        [{0, 6, :keyword}, {10, 16, :comment}],
+        [{0, 9, :comment}],
+        [{0, 8, :comment}, {9, 15, :keyword}],
+      ])
+    end
+
+    it "leaves the block open until the closer turns up" do
+      code_block_open(["/* one", "two"], "sql").should_not be_nil
+      code_block_open(["/* one", "two */"], "sql").should be_nil
+    end
+
+    it "hands back the delimiter it is inside, not merely a flag" do
+      # Which delimiter opened the block is the part a caller cannot
+      # recompute: `#tokenize_code` needs the closer to look for, and
+      # the kind to paint the lines between with.
+      open = code_block_open([%(x = """doc)], "py")
+      open.should_not be_nil
+      open.try(&.close).should eq(%("""))
+      open.try(&.kind).should eq(:string)
+    end
+
+    it "takes a whole line inside a block, markers and all" do
+      # A `#` in the middle of a block comment is not a comment, and a
+      # keyword in there is not a keyword -- the block already owns the
+      # line, so nothing else gets to scan it.
+      code_block_spans(["/* a", "select # x", "*/"], "sql").should eq([
+        [{0, 4, :comment}],
+        [{0, 10, :comment}],
+        [{0, 2, :comment}],
+      ])
+    end
+
+    it "gives an empty line inside a block no token and keeps it open" do
+      code_block_spans(["/*", "", "*/"], "sql").should eq([
+        [{0, 2, :comment}],
+        [] of Tuple(Int32, Int32, Symbol),
+        [{0, 2, :comment}],
+      ])
+      code_block_open(["/*", ""], "sql").should_not be_nil
+    end
+
+    it "colours a Python docstring, on one line and across several" do
+      # The one-line form used to come back as an empty string, its
+      # text, and another empty string.
+      code_spans(%("""doc"""), "py").should eq([{0, 9, :string}])
+      code_block_spans([%(def f():), %(    """what), %(    it does"""), %(    return 1)], "py")
+        .should eq([
+          [{0, 3, :keyword}],
+          [{4, 11, :string}],
+          [{0, 14, :string}],
+          [{4, 10, :keyword}],
+        ])
+    end
+
+    it "reads an empty docstring as closed rather than as an opener" do
+      # The closer is searched for *past* the opener, so the second
+      # triple is a closer and not the same three characters again.
+      code_spans(%(""""""), "py").should eq([{0, 6, :string}])
+      code_block_open([%(""""""), "x"], "py").should be_nil
+    end
+
+    it "colours both of Python's triple forms" do
+      code_spans(%('''doc'''), "py").should eq([{0, 9, :string}])
+    end
+
+    it "colours a Nix indented string, which is most of a derivation" do
+      code_block_spans([
+        "buildPhase = ''",
+        "  make all",
+        "'';",
+      ], "nix").should eq([
+        [{13, 15, :string}],
+        [{0, 10, :string}],
+        [{0, 2, :string}],
+      ])
+    end
+
+    it "does not open a Nix string on an identifier's own apostrophes" do
+      # `foo''` is one Nix identifier. An opener that ignored its left
+      # neighbour would turn every line below it into a string -- the
+      # bug the NIX profile exists to prevent, one line at a time.
+      code_spans("let foo'' = 1;", "nix").should eq([{0, 3, :keyword}])
+      code_block_open(["let foo'' = 1;"], "nix").should be_nil
+    end
+
+    it "keeps the shared rules blockless, so an unknown tag cannot run away" do
+      RaylibWidgets::SyntaxHighlighter::SHARED.blocks.should be_empty
+      # `/*` under the fallback is what it always was: two characters of
+      # ordinary text, and the lines below it untouched.
+      code_block_spans(["/* one", "two"], "wombat").should eq([
+        [] of Tuple(Int32, Int32, Symbol),
+        [] of Tuple(Int32, Int32, Symbol),
+      ])
+      code_block_open(["/* one", "two"], "wombat").should be_nil
+    end
+
+    it "still refuses to colour an unclosed quote, which is not the same case" do
+      # A half-typed string is the ordinary state of a line being
+      # edited; an unclosed `/*` is a block comment whose closer is
+      # further down. Only the second one earns the rest of the line.
+      code_spans(%(x = "half), "sql").should be_empty
+      code_spans("x = /* half", "sql").should eq([{4, 11, :comment}])
+    end
+
+    it "resumes ordinary scanning after the closer on the same line" do
+      code_block_spans([%(a = """doc), %(more""" + b # tail)], "py").should eq([
+        [{4, 10, :string}],
+        [{0, 7, :string}, {12, 18, :comment}],
+      ])
+    end
+
+    it "colours a Go raw string, which is the language's here-doc" do
+      code_block_spans(["q := `SELECT", "  1`"], "go").should eq([
+        [{5, 12, :string}],
+        [{0, 4, :string}],
+      ])
+    end
+
+    it "colours a JavaScript template literal across its lines" do
+      code_block_spans(["const t = `<p>", "hi</p>`;"], "ts").should eq([
+        [{0, 5, :keyword}, {10, 14, :string}],
+        [{0, 7, :string}],
+      ])
+    end
+
+    it "colours a Java text block, and the Javadoc above it" do
+      code_block_spans([
+        "/** Returns",
+        " * the query. */",
+        "String q = \"\"\"",
+        "  select 1\"\"\";",
+      ], "java").should eq([
+        [{0, 11, :comment}],
+        [{0, 16, :comment}],
+        [{11, 14, :string}],
+        [{0, 13, :string}],
+      ])
+    end
+
+    it "colours an HTML comment, which is the only comment HTML has" do
+      code_block_spans(["<!-- a note", "over two lines -->"], "html").should eq([
+        [{0, 11, :comment}],
+        [{0, 18, :comment}],
+      ])
+    end
+
+    it "colours a CSS comment, which is the only comment CSS has" do
+      code_block_spans(["/* the header", "   rules */", "a { color: red }"], "css").should eq([
+        [{0, 13, :comment}],
+        [{0, 11, :comment}],
+        [] of Tuple(Int32, Int32, Symbol),
+      ])
+    end
+
+    it "carries no block state when the caller does not thread it" do
+      # The pre-#165 call, and the one a caller colouring a single line
+      # in isolation has to make: the second line knows nothing about
+      # the first, exactly as before.
+      code_spans("commented", "sql").should be_empty
+    end
+  end
+
+  # Ticket #165's other half. Every example in here is a line that
+  # `SHARED` gets *wrong* rather than merely leaves plain -- which is
+  # the bar a new profile had to clear, since an uncoloured construct
+  # costs nothing and a miscoloured one contradicts the reading view.
+  describe "the profiles added for their failures" do
+    it "stops reading a C preprocessor directive as a comment" do
+      # The first line of most C files, grey from column zero under the
+      # shared rules because `#` opens a comment there.
+      code_spans("#include <stdio.h>", nil).should eq([{0, 18, :comment}])
+      code_spans("#include <stdio.h>", "c").should eq([{1, 8, :keyword}])
+    end
+
+    it "leaves C's new and old alone, since C shares C++'s profile" do
+      code_spans("int new = 1;", "c").should eq([{0, 3, :keyword}])
+    end
+
+    it "stops reading a CSS hex colour as a comment" do
+      code_spans("color: #fff;", nil).should eq([{7, 12, :comment}])
+      code_spans("color: #fff;", "css").should be_empty
+    end
+
+    it "does not read a stray // as a comment in CSS, which has none" do
+      code_spans("a { top: 0 } // sass", nil).should eq([{13, 20, :comment}])
+      code_spans("a { top: 0 } // sass", "css").should be_empty
+    end
+
+    it "colours the five CSS words that are never anything else" do
+      code_spans("  color: red !important;", "css").should eq([{14, 23, :keyword}])
+    end
+
+    it "stops colouring end as a keyword in Go, where it is a variable" do
+      code_spans("start, end := 0, 1", nil).should eq([{7, 10, :keyword}])
+      code_spans("start, end := 0, 1", "go").should be_empty
+      # And the words Go actually reserves, which the shared set lacks.
+      code_spans("go func() {}", "go").should eq([{0, 2, :keyword}, {3, 7, :keyword}])
+      code_spans("select {}", "go").should eq([{0, 6, :keyword}])
+    end
+
+    it "stops reading a Rust lifetime as a string" do
+      # Nix's apostrophe rule in a second language: two lifetimes on one
+      # signature pair up under the shared rules and colour nine
+      # characters of type in string pink.
+      line = "fn f<'a>(x: &'a str) {}"
+      code_spans(line, nil).should eq([{0, 2, :keyword}, {5, 14, :string}])
+      code_spans(line, "rs").should eq([{0, 2, :keyword}])
+    end
+
+    it "stops reading a Rust attribute as a comment" do
+      code_spans("#[derive(Debug)]", nil).should eq([{0, 16, :comment}])
+      code_spans("#[derive(Debug)]", "rust").should be_empty
+    end
+
+    it "stops reading a JavaScript private field as a comment" do
+      code_spans("this.#count += 1;", nil).should eq([{0, 4, :keyword}, {5, 17, :comment}])
+      code_spans("this.#count += 1;", "js").should eq([{0, 4, :keyword}])
+    end
+
+    it "leaves JavaScript's contextual keywords plain" do
+      # `type` is reserved in a TypeScript alias and an ordinary
+      # identifier three lines later, so it is not in the set.
+      code_spans("const type = req.query.type", "ts").should eq([{0, 5, :keyword}])
+    end
+
+    it "stops reading a URL in HTML prose as a comment" do
+      code_spans("see http://x.test now", nil).should eq([{9, 21, :comment}])
+      code_spans("see http://x.test now", "html").should be_empty
+    end
+
+    it "colours HTML's attribute values and nothing else" do
+      # `for` and `class` are attribute names here, not keywords; the
+      # shared rules colour them because they are keywords in Java.
+      line = %(<label for="x" class="y">)
+      code_spans(line, nil).should eq([
+        {7, 10, :keyword}, {11, 14, :string},
+        {15, 20, :keyword}, {21, 24, :string},
+      ])
+      code_spans(line, "html").should eq([{11, 14, :string}, {21, 24, :string}])
+    end
+
+    it "maps every spelling of the new languages onto one profile each" do
+      {
+        RaylibWidgets::SyntaxHighlighter::C          => {"c", "h", "cpp", "cc", "hpp", ".c"},
+        RaylibWidgets::SyntaxHighlighter::JAVASCRIPT => {"js", "ts", "tsx", "javascript", ".ts"},
+        RaylibWidgets::SyntaxHighlighter::RUST       => {"rs", "rust", ".rs"},
+        RaylibWidgets::SyntaxHighlighter::HTML       => {"html", "htm", "xml", "svg"},
+      }.each do |profile, tags|
+        tags.each { |tag| RaylibWidgets::SyntaxHighlighter.language(tag).should eq(profile) }
+      end
+    end
+
+    it "keeps every profile's markers non-empty, which a typo would not" do
+      # A `""` in `line_comments` matches at every column and turns the
+      # whole block into a comment; a `""` closer closes immediately.
+      # Cheap to assert once for the whole table rather than to
+      # rediscover from a screenshot.
+      RaylibWidgets::SyntaxHighlighter::LANGUAGES.each_value do |language|
+        language.line_comments.each(&.should_not(be_empty))
+        language.blocks.each do |delimiter|
+          delimiter.open.should_not be_empty
+          delimiter.close.should_not be_empty
+        end
+      end
     end
   end
 end
