@@ -472,20 +472,28 @@ module Burl
       # `.shift` hand back fresh arrays, so identity would miss on every
       # keystroke in a richtext note for no reason, and the arrays are
       # a handful of runs.
-      #   - **the theme's id** (#164). A `StyledLine` carries a
-      #     `Raylib::Color` per span, so these are *themed* values, and
-      #     picking a scheme in the settings panel changes every one of
-      #     them without touching a single character of the buffer.
-      #     Without this field the body pane would keep the previous
-      #     scheme's colours until the next edit -- a memo returning a
-      #     correct answer to a question nobody is asking any more,
-      #     which is exactly the failure `body_memo.cr`'s "anything a
-      #     memoised value reads and this key does not name is a bug"
-      #     is about. The id rather than the `Theme` because `Theme` is
-      #     a struct of sixteen colours and this key is compared with
-      #     `==` every frame; the id is unique across `Theme::ALL` by
-      #     construction.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), String}
+      #   - **the palette's generation** (#164, changed in #166). A
+      #     `StyledLine` carries a `Raylib::Color` per span, so these
+      #     are *themed* values, and picking a scheme in the settings
+      #     panel changes every one of them without touching a single
+      #     character of the buffer. Without this field the body pane
+      #     would keep the previous scheme's colours until the next edit
+      #     -- a memo returning a correct answer to a question nobody is
+      #     asking any more, which is exactly the failure
+      #     `body_memo.cr`'s "anything a memoised value reads and this
+      #     key does not name is a bug" is about.
+      #
+      #     This was `Palette.current.id` under #164 and had to stop
+      #     being it under #166: an id is a complete answer only while
+      #     the colours behind it cannot move, and a scheme edited in
+      #     the theme editor keeps its id across all sixteen of them
+      #     changing. `Palette.generation` is a counter incremented at
+      #     the one place the palette can change; see it for why a
+      #     counter rather than a fingerprint of the sixteen. Not the
+      #     `Theme` itself, for the reason the id was not: it is a
+      #     struct of sixteen colours and this key is compared with `==`
+      #     every frame.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64}
       @body_structured_memo = BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1097,6 +1105,13 @@ module Burl
           @body_editor.insert_char(ch)
         when Mode::Find     then find_type_char(ch)
         when Mode::Rename   then rename_type_char(ch)
+        # #166's hex field, and it is here rather than in a
+        # `Raygui.text_box` for the reason `#draw_find_field` gives:
+        # raygui's box reads the keyboard itself from inside its own
+        # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
+        # through this one method is what makes `type:#1d2021` a
+        # scenario step.
+        when Mode::ThemeEditor then theme_type_char(ch)
         end
       end
 
@@ -2105,7 +2120,7 @@ module Burl
         return nil if editing_body?
         return nil unless @body_note_id
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
-               @rich_spans, @dangling_links, Palette.current.id}
+               @rich_spans, @dangling_links, Palette.generation}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has

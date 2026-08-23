@@ -1,0 +1,672 @@
+require "raylib-cr/raygui"
+require "./app"
+
+module Burl
+  module UI
+    # The theme editor (ticket #166): sixteen swatches, a colour picker,
+    # a hex field, and a contrast reading -- over the tree, so the note
+    # beside it keeps drawing while the colours move.
+    #
+    # ## Why a mode of its own and not another settings row
+    #
+    # #164 put the scheme *picker* in the settings panel and had to
+    # argue about six pixels to do it: an open `GuiDropdownBox` is
+    # (items + 1) rows tall, `ui.cr`'s minimum window leaves 280px above
+    # the footer, and that budget is what pinned both dropdowns to rows
+    # 2 and 3 (see `SETTINGS_ROW_THEME`). Sixteen swatches, a picker, a
+    # text field and two buttons are 250px on their own. There was no
+    # version of this that fitted in that panel, and the shape that
+    # *would* have fitted -- one row at a time, no grid -- is the one
+    # thing the feature cannot be, because a palette is judged as a set.
+    #
+    # So it is `Mode::ThemeEditor`, and the wiring `Mode::SpellMenu`'s
+    # comment records getting wrong once is all here rather than
+    # scattered: the `Mode` arm and `#update` dispatch (`app.cr`), the
+    # `#draw` arm and `#modal_overlay_bounds` arm (`app_draw.cr`), the
+    # footer chip (`app_footer.cr`, and the `else` really is right for
+    # this one -- see there), and the manifest (`app_manifest.cr`).
+    # `#editing_body?` deliberately does **not** grow an arm: this
+    # overlay is opened from the settings panel with the keyboard in the
+    # tree, not from inside the editor, so it is the `Settings` case and
+    # not the `SpellMenu` one.
+    #
+    # ## Live preview is the feature, and burl already had it
+    #
+    # There is no preview pane here, on purpose. A markdown note with a
+    # heading, `**strong**`, a `[[link]]`, a bullet and a fenced block
+    # already exercises ten of the eleven roles at once, and it is on
+    # screen to the right of this panel the whole time -- so the editor's
+    # only obligation is to **not cover it** and to make each change
+    # visible immediately. The panel therefore lives inside the tree
+    # pane, at the settings panel's own x and width, and every colour
+    # change goes through `Palette.current=`, which is the one writer of
+    # the module state every glyph in the app reads.
+    #
+    # `@body_structured_memo` used to be the thing that broke that:
+    # `StyledLine`s computed under the old scheme, keyed on content that
+    # did not change. #164 named `Palette.current.id` in
+    # `StructuredKey` for it, which was enough while a scheme could only
+    # be *chosen* -- an edited scheme keeps its id. `Palette.generation`
+    # replaced it here, and `palette.cr` explains why it is a counter
+    # rather than a fingerprint.
+    #
+    # ## What raygui contributes, and what it deliberately does not
+    #
+    # The picker is `Raygui.color_picker`, which is the same trade the
+    # settings panel already made for `dropdown_box` and `spinner`: a
+    # saturation/value square plus a hue bar is a genuinely fiddly
+    # widget and raygui has a working one. It fits at 800x450 -- 240px
+    # of square plus raygui's own 8px padding and 16px hue bar (read out
+    # of `GuiLoadStyleDefault`, not guessed) is 264 of the 284 the panel
+    # has inside its border.
+    #
+    # The hex field is **not** `Raygui.text_box`, and that is the same
+    # decision `app_find.cr#draw_find_field` and `#draw_rename_field`
+    # already made twice, for the reason both of them give: raygui's box
+    # does its own keyboard reading inside its own draw call, so
+    # `BURL_UI_SCRIPT` -- whose steps all run before the first frame --
+    # can never reach it, and a golden could only ever photograph it
+    # pre-filled. Typing here goes through `App#type_char` like every
+    # other typed character in the app, so `type:#1d2021` is a scenario
+    # step and the hex path is photographable.
+    #
+    # ADR-0018's bar is met the same way the settings panel meets it:
+    # **the trigger stays burl's**. A swatch is burl's own hit test
+    # dispatching `theme-slot:N` by name, the two buttons resolve
+    # `theme-slot-reset`/`theme-reset-all` through `@actions`, and the
+    # keyboard reaches all of it. What raygui owns is one square of
+    # pixels that produces a value.
+    class App
+      # The panel, at the settings panel's own x and width -- which is
+      # not laziness, it is inheriting that constant's argument whole:
+      # 40 + 300 = 340 is comfortably left of the divider's 380 default,
+      # so these pixels stay inside the "tree" region the manifest
+      # already declares unconditionally and no new region is needed.
+      #
+      # Higher and taller than the settings panel, because it has to be:
+      # `THEME_PANEL_Y + THEME_PANEL_H` is 274, and `ui.cr`'s minimum
+      # 500x300 window has 280px of content above the footer. That is
+      # the same budget the settings dropdowns are measured against and
+      # this one is six pixels inside it -- worth checking again if any
+      # row below grows.
+      THEME_PANEL_X = 40
+      THEME_PANEL_Y = 24
+      THEME_PANEL_W = 300
+      THEME_PANEL_H = 250
+      # The border is 1px and the swatch grid is measured against the
+      # inside of it.
+      THEME_PAD = 8
+
+      # A swatch, and the grid of sixteen. Two rows of eight rather than
+      # four of four: base16's slots are a **ramp** (`base00`-`base07`)
+      # and eight **accents** (`base08`-`base0F`), so one row per half is
+      # the structure the format actually has -- `theme.cr` opens with
+      # exactly that distinction, and a 4x4 grid would draw a shape the
+      # scheme does not have.
+      #
+      # 8 * 33 + 7 * 2 = 278, inside the 284 the panel has between its
+      # padding.
+      THEME_SWATCH_W   = 33
+      THEME_SWATCH_H   = 20
+      THEME_SWATCH_GAP = 2
+
+      # The rows, as offsets from the panel's top edge. Named for the
+      # same reason `SETTINGS_ROW_*` are: drawing, hit-testing and the
+      # panel's own bounds have to agree about where each thing is.
+      THEME_ROW_NAME     =   6 # the scheme's name
+      THEME_ROW_CREDIT   =  26 # who to credit, and under what licence
+      THEME_ROW_SWATCH   =  44 # ramp; accents follow one swatch below
+      THEME_ROW_CAPTION  =  90 # the selected slot, and what draws with it
+      THEME_ROW_CONTRAST = 110 # ...and whether it can be read
+      THEME_ROW_FIELD    = 132 # the hex field and the two reset buttons
+      THEME_ROW_PICKER   = 162 # raygui's saturation/value square
+
+      THEME_FIELD_W  =  96
+      THEME_FIELD_H  =  22
+      THEME_BUTTON_W =  86
+      # 240 of square, plus raygui's `HUEBAR_PADDING` (8) and
+      # `HUEBAR_WIDTH` (16) and the 2px its selector overflows by = 266,
+      # inside 284. Read out of `GuiLoadStyleDefault` in raygui.h rather
+      # than guessed, exactly as `SETTINGS_DROPDOWN_SPACING` was.
+      THEME_PICKER_W = 240
+      THEME_PICKER_H =  76
+      # raygui's `COLOR_SELECTOR_SIZE` is 8 and the selector is centred
+      # on the picked point, so it hangs 4px outside the square on every
+      # edge when the selection is at a corner. The square is inset by
+      # that much or a fully-saturated colour would put ink 4px left of
+      # the panel's padding -- which is still inside the panel, but only
+      # by accident rather than by measurement.
+      THEME_PICKER_INSET = 4
+
+      # The scheme `Settings` describes, with `"custom"` rebuilt from
+      # its sixteen stored hex strings.
+      #
+      # **The one place an id becomes a `Theme`**, and it has three
+      # callers (`App#initialize`, `#set_theme_index!`, and the reset
+      # verbs below) for the reason a second copy would be bad rather
+      # than merely redundant: the two halves it has to keep together
+      # are what is *stored* and what is *live*, and a second resolver
+      # that got one of them wrong would be a scheme on screen that no
+      # `settings.json` describes, or the reverse. Neither is visible
+      # until the next launch.
+      #
+      # Every failure resolves to the parent scheme rather than to an
+      # error, which is the tolerance `Settings#theme_index` and
+      # `#wrap_columns` already extend to the same file and for the same
+      # reason -- it is hand-editable, and a typo should cost the
+      # setting, not the app. `Settings#custom_theme_hexes` has already
+      # rejected anything that is not sixteen `#rrggbb` values, so the
+      # `RGB.hex` calls here cannot raise.
+      def settings_theme : Theme
+        id = @settings.theme
+        return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
+        parent = Theme.find?(@settings.custom_theme_parent) || Theme.default
+        hexes = @settings.custom_theme_hexes
+        return Theme.derive(parent) unless hexes
+        Theme.derive(parent, hexes.map { |h| Theme::RGB.hex(h) })
+      end
+
+      # Open the editor on the live scheme.
+      #
+      # **Opening forks nothing.** The panel shows `Palette.current`
+      # whatever it is, and `settings.json` is not touched until a
+      # colour actually moves -- so looking at Solarized Light's sixteen
+      # values leaves you on Solarized Light. An open-time fork would
+      # make "I wanted to see what was in it" indistinguishable from "I
+      # changed it", and the difference matters here more than usual:
+      # the shipped schemes carry other people's attribution, and a copy
+      # made by accident is a copy nobody knows is a copy.
+      def open_theme_editor! : Nil
+        @mode = Mode::ThemeEditor
+        # **The press that opened this panel must not also drive what is
+        # now underneath it**, and this is not hypothetical -- it shipped
+        # for about an hour and was found by driving the real binary
+        # with xdotool.
+        #
+        # The door in is the settings panel's "Edit theme..." row, which
+        # sits at y=252. The colour picker occupies y=186..262 of the
+        # panel that replaces it. raygui's controls respond to a button
+        # that is *held*, not only to one that was newly pressed, so
+        # every frame between the mousedown that chose the menu row and
+        # the mouseup ~50ms later was another frame of `GuiColorPicker`
+        # reading a pointer inside its own square -- and the editor
+        # opened with `base00` already dragged to a near-black. Opening
+        # it changed the theme, which is the one thing
+        # `#open_theme_editor!` is documented not to do, two paragraphs
+        # up.
+        #
+        # `BURL_UI_SCRIPT` is structurally blind to it: scripted steps
+        # run before the first frame and raygui never sees a mouse at
+        # all, so `theme-editor-open` photographs a perfect panel.
+        #
+        # The fix is to remember that a button was already down when the
+        # panel opened and keep raygui locked until it comes back up
+        # (`#draw_theme_editor`). Not a frame counter: how long a real
+        # person holds a mouse button is not something to guess at.
+        @theme_press_swallowed = Raylib::MouseButton::Left.down?
+        # Both dropdowns cleared on the way *out* of the settings panel,
+        # exactly as `"escape"` does -- the flag is the control's whole
+        # memory, and leaving one set would reopen the panel with a list
+        # hanging under a row nobody clicked.
+        @wrap_dropdown_open = false
+        @theme_dropdown_open = false
+        @settings_menu.close
+        select_theme_slot!(@theme_slot)
+      end
+
+      # Point the editor at slot `index`, and load that slot's value
+      # into the hex field.
+      #
+      # The field is *reloaded* rather than left alone, which is the
+      # whole reason this is a method rather than an assignment: the
+      # field and the swatch are two views of one value, and a field
+      # still holding the last slot's hex would apply it to this one on
+      # the next keystroke.
+      def select_theme_slot!(index : Int32) : Nil
+        @theme_slot = index.clamp(0, 15)
+        @theme_hex = Palette.current.slot(@theme_slot).to_hex
+      end
+
+      # Set slot `index` of the live scheme to `colour`, persist it, and
+      # put it on screen.
+      #
+      # **This is where an edit forks.** Whatever was live becomes the
+      # parent, `Theme.derive` carries its author and licence across
+      # (see there for why the attribution rides along rather than being
+      # replaced), and `Settings#theme` becomes `"custom"` -- so the
+      # dropdown in the settings panel agrees with what is on screen,
+      # which is the property #164's `#theme_index` note is about.
+      # Editing an already-custom scheme keeps the original parent id,
+      # or a fork of a fork would claim to descend from itself.
+      #
+      # Persisted immediately and with no debounce, which is this
+      # panel's rule from `#set_font_size!` onward. Worth stating what
+      # that costs here, because it is more than it costs a spinner: a
+      # drag across the picker writes `settings.json` on every frame the
+      # colour changes. It is a sub-kilobyte `File.write` and the
+      # alternative is a debounce with a flush obligation on the way out
+      # of the mode -- one more thing that has to be remembered, for a
+      # write that is already cheaper than the frame drawing it.
+      private def set_theme_slot!(index : Int32, colour : Theme::RGB) : Nil
+        live = Palette.current
+        return if live.slot(index) == colour
+        parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
+        edited = Theme.derive(live, live.with_slot(index, colour).slots)
+        @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent)
+        @settings.theme = Theme::CUSTOM_ID
+        @settings.save
+        # The one writer of the module state every glyph reads, and it
+        # rebuilds the token-colour table and bumps `Palette.generation`
+        # with it -- so nothing here has a memo to invalidate. See
+        # `palette.cr`.
+        Palette.current = edited
+      end
+
+      # Put the selected slot back to what the parent scheme has in it.
+      #
+      # Reverting the *scheme* rather than the edit history: there is no
+      # undo stack here and there deliberately isn't one, because the
+      # thing somebody actually wants back is "what Solarized Light had"
+      # and not "what I had four drags ago".
+      def reset_theme_slot! : Nil
+        parent = theme_editor_parent
+        set_theme_slot!(@theme_slot, parent.slot(@theme_slot))
+        select_theme_slot!(@theme_slot)
+      end
+
+      # Drop the custom scheme entirely and go back to its parent.
+      #
+      # This clears `custom_theme` rather than rewriting it with the
+      # parent's sixteen, and the difference is visible in the settings
+      # dropdown: the point is to stop being on `"custom"`, not to be on
+      # a custom scheme that happens to be identical to a shipped one.
+      def reset_theme! : Nil
+        parent = theme_editor_parent
+        @settings.set_custom_theme!([] of String, parent.id)
+        @settings.theme = parent.id
+        @settings.save
+        Palette.current = parent
+        select_theme_slot!(@theme_slot)
+      end
+
+      # What the live scheme was forked from, or the live scheme itself
+      # when it is not a fork.
+      private def theme_editor_parent : Theme
+        return Palette.current unless Palette.current.id == Theme::CUSTOM_ID
+        Theme.find?(@settings.custom_theme_parent) || Theme.default
+      end
+
+      # A typed character in the hex field.
+      #
+      # Routed from `App#type_char` like every other typed character in
+      # the app (`app_body.cr`), which is what lets a render scenario
+      # reach this field with a `type:` step -- see this file's header
+      # for why that ruled out `Raygui.text_box`.
+      #
+      # Filtered to what a colour can contain: a field that accepted `z`
+      # would have to explain itself later, and there is nothing else a
+      # keystroke here could mean. Capped at seven characters for the
+      # same reason -- `#rrggbb` is the whole grammar.
+      #
+      # **`#` restarts the field rather than appending to it**, and that
+      # is not a nicety -- without it the field is unusable. It arrives
+      # pre-filled with the selected slot's value (`#select_theme_slot!`
+      # loads it, so the field and the swatch cannot disagree), which
+      # means it is already at its seven-character cap the moment you
+      # look at it, and every subsequent keystroke would be dropped. A
+      # hex colour always begins with `#`, so the character that can
+      # only ever start one is the one that clears what was there. It
+      # also makes transcribing a scheme from a `.yaml` work the way
+      # somebody would expect: select a slot, type the seven characters,
+      # done, with no Backspace ritual first.
+      #
+      # (The alternative -- clearing the field on select -- was worse:
+      # an empty box beside a coloured swatch says nothing about what
+      # the slot currently is, and reading a value out is half of what
+      # this field is for.)
+      def theme_type_char(ch : Char) : Nil
+        if ch == '#'
+          @theme_hex = "#"
+          return
+        end
+        return unless ch.ascii_number? || "abcdefABCDEF".includes?(ch)
+        return if @theme_hex.size >= 7
+        @theme_hex += ch
+        apply_theme_hex!
+      end
+
+      def theme_backspace! : Nil
+        return if @theme_hex.empty?
+        @theme_hex = @theme_hex[0, @theme_hex.size - 1]
+      end
+
+      # Apply the hex field if it holds a whole colour.
+      #
+      # **On every keystroke rather than on Enter**, which is the live
+      # preview working the way the ticket asks for rather than a
+      # shortcut: the field is only ever a complete `#rrggbb` or a
+      # prefix of one, so "valid" and "finished" are the same state and
+      # there is nothing for a commit key to disambiguate. Typing the
+      # seventh character is what changes the note beside the panel.
+      private def apply_theme_hex! : Nil
+        return unless Settings::HEX_COLOUR.matches?(@theme_hex)
+        set_theme_slot!(@theme_slot, Theme::RGB.hex(@theme_hex))
+      end
+
+      # One frame of the editor's input.
+      #
+      # Everything raygui owns -- the picker's drag, the two buttons --
+      # happens later in the same frame inside `#draw_theme_editor`,
+      # because that is what an immediate-mode control is; the settings
+      # panel's `#update_settings` makes the same split and its comment
+      # is the long version. What is here is the keyboard, the swatch
+      # hit test, and the click-away.
+      private def update_theme_editor : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        if Raylib::KeyboardKey::Backspace.pressed?
+          theme_backspace!
+          return
+        end
+        # Left/Right along a row, Up/Down between the ramp and the
+        # accents -- the grid's own geometry, so the keys agree with
+        # what is drawn rather than treating sixteen swatches as one
+        # list that happens to be folded.
+        @actions["theme-slot-prev"].call if Raylib::KeyboardKey::Left.pressed?
+        @actions["theme-slot-next"].call if Raylib::KeyboardKey::Right.pressed?
+        @actions["theme-slot-up"].call if Raylib::KeyboardKey::Up.pressed?
+        @actions["theme-slot-down"].call if Raylib::KeyboardKey::Down.pressed?
+
+        # **The hex field's typing, and the second thing driving the
+        # real binary found that no scenario could.** raylib queues typed
+        # characters separately from key-press events and every mode
+        # that accepts text drains that queue itself -- `#update_find`,
+        # `#update_edit_body` and the rename field each have this exact
+        # loop. This one did not, so `App#type_char`'s `ThemeEditor` arm
+        # was reachable from `BURL_UI_SCRIPT` (which calls it directly)
+        # and from nothing else: every scripted `type:` step worked and
+        # the field was stone dead under a real keyboard.
+        #
+        # That is precisely the shape HANDOFF warns about -- a harness
+        # that dispatches into the model verifies a path no user takes
+        # -- and it is why the field is drawn by hand in the first place
+        # (`Raygui.text_box` reads the keyboard itself and would have
+        # had the opposite failure: alive under fingers, invisible to
+        # every golden).
+        #
+        # Ctrl-guarded like the other three: a chord is not text, and
+        # without it a Ctrl+V would type a `v` into the field.
+        unless @accel_down.call
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
+        end
+
+        return unless Raylib::MouseButton::Left.pressed?
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if slot = theme_swatch_at(mx, my)
+          # By name, not by calling `#select_theme_slot!` -- the same
+          # "no back door" rule the settings panel's popup entries
+          # follow, and what makes a clicked swatch and a scripted
+          # `theme-slot:13` the identical code path.
+          action = App.theme_slot_action(slot)
+          unless act = @actions[action]?
+            raise "burl: theme swatch #{action.inspect} has no matching action"
+          end
+          act.call
+          return
+        end
+        # A press anywhere else inside the panel belongs to whatever
+        # raygui control is under it, which hit-tests itself later this
+        # same frame; the settings panel's own note says why resolving
+        # it here first would dismiss the panel on the frame a control
+        # was clicked. Outside the panel is a click-away.
+        return if in_theme_panel?(mx, my)
+        @actions["escape"].call
+      end
+
+      # One spelling of the indexed action name, so the swatch that
+      # builds it and `#build_actions`, which registers sixteen of them,
+      # cannot drift -- the same reason `.spell_suggest_action` exists.
+      def self.theme_slot_action(index : Int32) : String
+        "theme-slot:#{index}"
+      end
+
+      private def in_theme_panel?(px : Int32, py : Int32) : Bool
+        px >= THEME_PANEL_X && px < THEME_PANEL_X + THEME_PANEL_W &&
+          py >= THEME_PANEL_Y && py < THEME_PANEL_Y + THEME_PANEL_H
+      end
+
+      # Every pixel the panel can be responsible for. Nothing overhangs
+      # it -- there is no dropdown here -- so unlike
+      # `#settings_panel_bounds` this is just the box, and
+      # `#modal_overlay_bounds` uses it for the manifest's occlusion
+      # bookkeeping: a tree row underneath really is covered.
+      def theme_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        {THEME_PANEL_X, THEME_PANEL_Y, THEME_PANEL_W, THEME_PANEL_H}
+      end
+
+      # Where swatch `index` is drawn. The single source of truth for
+      # it, read by the drawing and by the hit test.
+      def theme_swatch_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        row, col = index // 8, index % 8
+        {THEME_PANEL_X + THEME_PAD + col * (THEME_SWATCH_W + THEME_SWATCH_GAP),
+         THEME_PANEL_Y + THEME_ROW_SWATCH + row * (THEME_SWATCH_H + THEME_SWATCH_GAP),
+         THEME_SWATCH_W, THEME_SWATCH_H}
+      end
+
+      private def theme_swatch_at(px : Int32, py : Int32) : Int32?
+        (0...16).find do |i|
+          x, y, w, h = theme_swatch_bounds(i)
+          px >= x && px < x + w && py >= y && py < y + h
+        end
+      end
+
+      private def theme_button_bounds(slot : Bool) : Raylib::Rectangle
+        x = THEME_PANEL_X + THEME_PAD + THEME_FIELD_W + 6
+        x += THEME_BUTTON_W + 4 unless slot
+        Raylib::Rectangle.new(
+          x: x.to_f32,
+          y: (THEME_PANEL_Y + THEME_ROW_FIELD).to_f32,
+          width: THEME_BUTTON_W.to_f32,
+          height: THEME_FIELD_H.to_f32)
+      end
+
+      # What the contrast row says about the selected slot: the ratio,
+      # and a word for it.
+      #
+      # **Three answers rather than two**, and `theme.cr`'s two
+      # thresholds are why -- see `Theme::MIN_CONTRAST` for the long
+      # version. Below 3:1 the glyphs genuinely vanish and that is worth
+      # interrupting somebody over; between 3 and 4.5 is where several
+      # schemes people like live *by design*, and calling that broken
+      # would be the editor arguing with them. A slot burl draws nothing
+      # with gets neither, because a contrast reading for a colour that
+      # cannot appear on screen is a number about nothing.
+      def theme_contrast_text : String
+        theme = Palette.current
+        role = Theme::SLOT_ROLES[@theme_slot]
+        return "the page itself" if @theme_slot == 0
+        return "burl draws nothing with this slot" unless role
+        ratio = theme.slot_contrast(@theme_slot) || 1.0
+        verdict =
+          if ratio < Theme::LOW_CONTRAST
+            "unreadable on this page"
+          elsif ratio < Theme::MIN_CONTRAST
+            "low"
+          else
+            "ok"
+          end
+        "#{"%.1f" % ratio}:1 against base00 -- #{verdict}"
+      end
+
+      # The selected slot's name and the role that reads it.
+      def theme_caption_text : String
+        name = Theme::SLOT_NAMES[@theme_slot]
+        role = Theme::SLOT_ROLES[@theme_slot]
+        role ? "#{name}   #{role}" : "#{name}   (unused)"
+      end
+
+      # The panel. Drawn and updated together for the controls raygui
+      # owns, which is what an immediate-mode control is -- see
+      # `#draw_settings_panel`'s note, which this follows exactly.
+      private def draw_theme_editor : Nil
+        px, py, pw, ph = theme_panel_bounds
+        Raylib.draw_rectangle(px, py, pw, ph, Palette.background)
+        Raylib.draw_rectangle_lines(px, py, pw, ph, Raylib::DARKGRAY)
+
+        # raygui sizes its own control text from a global style property
+        # rather than from the font it was handed, so the two buttons
+        # would render in raygui's 10px default beside 16px labels
+        # without this. Set per draw for the reason
+        # `#draw_settings_panel` sets it per draw: the value can change
+        # between any two frames.
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+
+        # Everything raygui owns stays inert until the button that
+        # opened this panel is released -- see `#open_theme_editor!` for
+        # the bug that is, and for why it is a held-button check rather
+        # than a frame count. `Raygui.lock` is raygui's own answer here,
+        # the same one `#draw_settings_panel` uses for an open dropdown,
+        # and it is checked by every control's update block.
+        #
+        # Held in a local rather than re-read at the unlock, exactly as
+        # the settings panel does: the flag is cleared on the frame the
+        # button comes up, so re-reading it there would skip the unlock
+        # and leave raygui locked for the rest of the session.
+        swallow = @theme_press_swallowed
+        @theme_press_swallowed = false unless Raylib::MouseButton::Left.down?
+        Raygui.lock if swallow
+
+        theme = Palette.current
+        inner_x = px + THEME_PAD
+        inner_w = pw - 2 * THEME_PAD
+
+        draw_text(theme.name, inner_x, py + THEME_ROW_NAME, MENU_FONT_SIZE, Raylib::BLACK)
+        # The attribution, truncated to the panel rather than wrapped.
+        # It is here because `theme.cr` put `author`/`licence` on the
+        # struct for exactly this: a derived scheme that loses its
+        # credit on the way through an editor is the failure that was
+        # worth designing out, and a credit nobody can see is the same
+        # failure with extra steps.
+        credit = Footer.truncate("#{theme.author} -- #{theme.licence}", inner_w) do |s|
+          measure_text(s, FOOTER_FONT_SIZE)
+        end
+        draw_text(credit, inner_x, py + THEME_ROW_CREDIT, FOOTER_FONT_SIZE, Raylib::GRAY)
+
+        draw_theme_swatches(theme)
+
+        draw_text(theme_caption_text, inner_x, py + THEME_ROW_CAPTION,
+          MENU_FONT_SIZE, Raylib::BLACK)
+        # The one line in this panel that changes colour to make its
+        # point: an unreadable slot is reported in a colour that is
+        # itself readable, which is the whole joke and also the reason
+        # `Raylib::MAROON` is hardcoded here rather than taken from the
+        # palette. A warning drawn in a scheme the user is in the middle
+        # of breaking is a warning that can be broken.
+        ratio = theme.slot_contrast(@theme_slot)
+        warn = ratio && ratio < Theme::LOW_CONTRAST
+        draw_text(theme_contrast_text, inner_x, py + THEME_ROW_CONTRAST,
+          FOOTER_FONT_SIZE, warn ? Raylib::MAROON : Raylib::GRAY)
+
+        draw_theme_hex_field
+        draw_theme_buttons
+        draw_theme_picker(theme)
+
+        Raygui.unlock if swallow
+      end
+
+      # Sixteen swatches, each filled with its slot and outlined; the
+      # selected one gets a heavier frame.
+      #
+      # A slot burl reads nothing from is drawn with a diagonal through
+      # it rather than left looking like the fifteen that do something.
+      # `Theme::SLOT_ROLES`' own comment says why that is worth a line
+      # of drawing: five of the sixteen cannot appear on screen at all,
+      # and a swatch that does not say so is ten minutes of somebody's
+      # afternoon.
+      private def draw_theme_swatches(theme : Theme) : Nil
+        16.times do |i|
+          x, y, w, h = theme_swatch_bounds(i)
+          c = theme.slot(i)
+          Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
+          Raylib.draw_line(x, y + h, x + w, y, Raylib::GRAY) unless Theme::SLOT_ROLES[i]
+          if i == @theme_slot
+            Raylib.draw_rectangle_lines(x - 1, y - 1, w + 2, h + 2, Raylib::BLACK)
+            Raylib.draw_rectangle_lines(x, y, w, h, Raylib::BLACK)
+          else
+            Raylib.draw_rectangle_lines(x, y, w, h, Raylib::GRAY)
+          end
+        end
+      end
+
+      # The hex field: a border, the text, a caret. Hand-drawn for the
+      # reason this file's header gives at length -- the same one
+      # `#draw_find_field` and `#draw_rename_field` give, and it is
+      # drawn the way they are, from their constants, rather than
+      # inventing a third look for a text field.
+      private def draw_theme_hex_field : Nil
+        x = THEME_PANEL_X + THEME_PAD
+        y = THEME_PANEL_Y + THEME_ROW_FIELD
+        Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
+        Raylib.draw_rectangle_lines(x, y, THEME_FIELD_W, THEME_FIELD_H, FIND_BORDER)
+        text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
+        w = measure_text(@theme_hex, MENU_FONT_SIZE)
+        draw_text(@theme_hex, x + 4, text_y, MENU_FONT_SIZE, Raylib::BLACK)
+        Raylib.draw_rectangle(x + 4 + w + 2, text_y, FIND_CARET_W, MENU_FONT_SIZE, FIND_CARET)
+      end
+
+      # The two resets. `Raygui.button` rather than a hand-drawn box for
+      # the reason the footer's menu trigger already is one: a button is
+      # the most stock control raygui has, it reports a plain click, and
+      # burl has nothing to say about how a button should look. What
+      # burl keeps is the *dispatch* -- both of these resolve a name in
+      # `@actions`, so the render harness can reach them (ADR-0018).
+      private def draw_theme_buttons : Nil
+        theme_button_clicked(theme_button_bounds(true), "Reset slot", "theme-slot-reset")
+        theme_button_clicked(theme_button_bounds(false), "Reset all", "theme-reset-all")
+      end
+
+      private def theme_button_clicked(bounds : Raylib::Rectangle, label : String, action : String) : Nil
+        return if Raygui.button(bounds, label).zero?
+        unless act = @actions[action]?
+          raise "burl: theme editor button #{action.inspect} has no matching action"
+        end
+        act.call
+      end
+
+      # raygui's saturation/value square and hue bar, reading and
+      # writing the selected slot.
+      #
+      # Read back and compared rather than trusting the return value,
+      # which is the same shape `GuiCheckBox` forced on the settings
+      # panel and for the same reason: `GuiColorPicker` reports "a
+      # control was interacted with", not "the colour changed", and
+      # `#set_theme_slot!` is a no-op when they are equal anyway.
+      #
+      # The hex field is rewritten from the picked colour rather than
+      # left alone. They are two views of one value and the field is the
+      # one somebody types into, so a field still showing the old hex
+      # after a drag would apply it back on the next keystroke -- which
+      # is the field-and-swatch hazard `#select_theme_slot!` is about,
+      # arriving from the other direction.
+      private def draw_theme_picker(theme : Theme) : Nil
+        c = theme.slot(@theme_slot)
+        colour = Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+        bounds = Raylib::Rectangle.new(
+          x: (THEME_PANEL_X + THEME_PAD + THEME_PICKER_INSET).to_f32,
+          y: (THEME_PANEL_Y + THEME_ROW_PICKER).to_f32,
+          width: THEME_PICKER_W.to_f32,
+          height: THEME_PICKER_H.to_f32)
+        Raygui.color_picker(bounds, Pointer(LibC::Char).null, pointerof(colour))
+        picked = Theme::RGB.new(colour.r, colour.g, colour.b)
+        return if picked == c
+        set_theme_slot!(@theme_slot, picked)
+        @theme_hex = picked.to_hex
+      end
+    end
+  end
+end

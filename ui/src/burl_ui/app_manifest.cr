@@ -198,6 +198,31 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The palette's model-side ground truth (ticket #166), and
+            # emitted in every mode for the reason the `find` object
+            # below is: "the scheme is `burl` and its `base0D` is
+            # `#000000`" is a true and assertable statement about any
+            # frame, and a field that only exists on some of them is one
+            # nobody can rely on.
+            #
+            # It carries what no golden can. A theme is *all* colour --
+            # two frames under two schemes are the same glyphs in the
+            # same places -- so a golden proves the pixels moved and
+            # cannot say which slot moved them, or that the hex a
+            # scenario typed is the hex that landed, or that the editor
+            # is pointed at the slot it looks like it is pointed at.
+            # `slot`/`hex` describe the theme editor's selection and are
+            # `-1`/`""` in every other mode, on the same
+            # "empty means it was not there" convention `format` and
+            # `extension` already use.
+            j.field "theme" do
+              j.object do
+                j.field "id", Palette.current.id
+                j.field "slots" { j.array { Palette.current.slots.each { |c| j.string c.to_hex } } }
+                j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
+                j.field "hex", @mode == Mode::ThemeEditor ? @theme_hex : ""
+              end
+            end
             # Find-as-you-type's model-side ground truth. Emitted in
             # every mode, like the footer's zones and for the same
             # reason: a rule that only exists on some frames is a rule

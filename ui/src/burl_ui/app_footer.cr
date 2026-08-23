@@ -218,8 +218,9 @@ module Burl
       # the chip would say `nav` during the one operation the footer is
       # simultaneously narrating.
       #
-      # Every modal overlay (`Settings`/`FileMenu`/`ContextMenu`/
-      # `FileBrowser`/`Rename`) falls to `nav` through the `else`, which
+      # Every modal overlay (`Settings`/`ThemeEditor`/`FileMenu`/
+      # `ContextMenu`/`FileBrowser`/`Rename`) falls to `nav` through the
+      # `else`, which
       # is deliberate rather than unhandled: the `Mode` enum's own
       # comment calls them modal overlays *over the tree*, not a third
       # place the keyboard can be. `Mode::Find` is the one that is, and
@@ -236,6 +237,11 @@ module Burl
         # caret is still sitting in the text behind it, and Escape puts
         # you back there -- so a footer saying `nav` would be describing
         # a place the keyboard is not (#115).
+        # `ThemeEditor` (#166) deliberately has no arm and takes the
+        # `else`. It is an overlay over the tree opened from the
+        # settings panel -- the keyboard was in the tree before it and
+        # is back there after Escape -- so it is the `Settings` case,
+        # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
         else                                      Footer::NAV

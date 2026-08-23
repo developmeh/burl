@@ -1,0 +1,12 @@
+# Reset all, after a real edit (#166).
+#
+# **The one assertion that separates the two things reset could mean.**
+# `theme burl` says the custom scheme was *dropped* and the settings
+# dropdown is pointing at a shipped scheme again. Rewriting `custom`
+# with burl's sixteen would produce a pixel-identical frame and a
+# different settings file, and only this rule can tell them apart --
+# which is exactly the case the manifest field was added for.
+mode ThemeEditor
+theme burl
+theme_slot 13 #000000
+theme_hex #000000

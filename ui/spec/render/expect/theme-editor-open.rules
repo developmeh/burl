@@ -1,0 +1,20 @@
+# The theme editor as it opens (#166).
+#
+# **Opening forks nothing**, which is the assertion that matters most
+# here and the one a golden cannot make: the panel is up, and the
+# scheme is still `burl` rather than a copy of it under another name.
+# An editor that forked on open would make "I wanted to see what was in
+# Solarized" indistinguishable from "I changed it", and the shipped
+# schemes carry other people's attribution.
+mode ThemeEditor
+theme burl
+theme_slot 0 #f5f5f5
+# The hex field is loaded from the selected slot on the way in, so it
+# already reads back what the swatch shows -- a field still holding a
+# previous slot's value would apply it on the next keystroke.
+theme_hex #f5f5f5
+# (No `body_text` line: the fixture is the six-line markdown block the
+# #164 scenarios use, and spelling it out here would assert the
+# clipboard rather than the theme. What this file is about is which
+# colours that body is being drawn in, and the manifest's `theme`
+# object is the only thing that can say.)

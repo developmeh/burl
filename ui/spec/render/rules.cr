@@ -217,6 +217,20 @@ class Manifest
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
   getter body_selection : Array(Array(Int32))
+  # The live palette, and the theme editor's selection (ticket #166).
+  # `theme_slot` is -1 and `theme_hex` empty on every frame the editor
+  # is not up, which is the same "empty means it was not there"
+  # convention `format` and `extension` use.
+  #
+  # This is the one thing that can say *which* colour a frame is
+  # drawing in. A theme is all colour, so two frames under two schemes
+  # are the same glyphs in the same places -- a golden proves the pixels
+  # moved and cannot say what moved them, or that the hex a scenario
+  # typed is the hex that landed.
+  getter theme_id : String
+  getter theme_slots : Array(String)
+  getter theme_slot : Int32
+  getter theme_hex : String
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -255,6 +269,11 @@ class Manifest
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
+    theme = j["theme"]?
+    @theme_id = theme.try(&.["id"].as_s) || ""
+    @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
+    @theme_slot = theme.try(&.["slot"].as_i) || -1
+    @theme_hex = theme.try(&.["hex"].as_s) || ""
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     @regions = j["regions"].as_a.map do |r|
@@ -817,6 +836,45 @@ class Rules
         want_extension = parts[1] == "none" ? "" : parts[1]
         check "expected extension #{want_extension.inspect}, got #{@manifest.extension.inspect}" do
           @manifest.extension == want_extension
+        end
+      when "theme"
+        # `theme <id>` -- which scheme the frame drew in (ticket #164),
+        # and `custom` for one edited in #166's editor.
+        want_theme = parts[1]
+        check "expected theme #{want_theme}, got #{@manifest.theme_id}" do
+          @manifest.theme_id == want_theme
+        end
+      when "theme_slot"
+        # `theme_slot <n> [#rrggbb]` -- which of the sixteen the theme
+        # editor is pointed at, and optionally what colour is in it.
+        #
+        # **This is the whole of what a theme golden cannot say.** A
+        # scheme is nothing but colour: a frame under a changed slot is
+        # the same glyphs in the same places, so the PNG proves that
+        # *something* moved and this proves *which slot* and *to what*.
+        # It is also the only assertion available for a slot burl draws
+        # nothing with -- five of the sixteen -- where the pixels of the
+        # note beside the panel do not change at all.
+        want_slot = parts[1].to_i
+        check "expected theme slot #{want_slot}, got #{@manifest.theme_slot}" do
+          @manifest.theme_slot == want_slot
+        end
+        if want_hex = parts[2]?
+          got = @manifest.theme_slots[want_slot]? || "none"
+          check "expected slot #{want_slot} to be #{want_hex}, got #{got}" do
+            got == want_hex
+          end
+        end
+      when "theme_hex"
+        # `theme_hex <text>` -- what is in the editor's hex field, which
+        # is *not* the same statement as `theme_slot N #rrggbb`: a
+        # half-typed `#c62` is a field with three characters in it and a
+        # slot that has not moved, and telling those two apart is the
+        # only way to assert that the field applies on the seventh
+        # character rather than on the first.
+        want_hex_field = parts[1]? == "none" ? "" : (parts[1]? || "")
+        check "expected hex field #{want_hex_field.inspect}, got #{@manifest.theme_hex.inspect}" do
+          @manifest.theme_hex == want_hex_field
         end
       when "rich_spans"
         # The rich-text spans the app is holding, as JSON, exactly as

@@ -104,6 +104,14 @@ module Burl
         # it, so that "the file browser is up" stays one fact.
         FileMenu
         FileBrowser
+        # The theme editor (#166): sixteen swatches, a colour picker and
+        # a hex field, over the tree. A modal overlay over the tree
+        # exactly as `Settings` is -- it is opened *from* that panel and
+        # Escape goes back to `Tree` -- so it takes the `Settings`
+        # shape whole rather than the `SpellMenu` one, and in particular
+        # `#editing_body?` gets no arm for it: the keyboard was never in
+        # the body. See `app_theme_editor.cr`.
+        ThemeEditor
         # Find-as-you-type (Ctrl-K, mockup rev 2 frame 4). The one mode
         # here that is *not* a modal overlay over the tree: it takes the
         # outline column's contents rather than floating above them, and
@@ -545,8 +553,12 @@ module Burl
         # An id `Theme.find?` does not know -- a scheme removed since
         # this `settings.json` was written, or one a newer burl added --
         # falls back to burl's own rather than raising, matching what
-        # `Settings#theme_index` shows in the dropdown for it.
-        Palette.current = Theme.find?(@settings.theme) || Theme.default
+        # `Settings#theme_index` shows in the dropdown for it. Since
+        # #166 that resolution also has to rebuild `"custom"` out of
+        # sixteen stored hex strings, which is why it is a method
+        # (`#settings_theme`, app_theme_editor.cr) rather than the one
+        # expression it used to be.
+        Palette.current = settings_theme
         # The spellchecker (ADR-0022), opened only if the setting says
         # so -- a session with it off never loads a dictionary, which is
         # what makes "off" mean the work does not happen. `.open` answers
@@ -576,6 +588,26 @@ module Burl
         # handed *its* `editMode` every frame, and an index would have
         # to be unpacked back into two booleans at both call sites.
         @theme_dropdown_open = false
+        # The theme editor's two pieces of state (#166): which of the
+        # sixteen slots is selected, and what is in the hex field.
+        #
+        # Here rather than in `app_theme_editor.cr` for the reason every
+        # other reopened file's ivars are here -- Crystal rejects
+        # indirect initialization, so `initialize` has to name them all.
+        #
+        # There is deliberately no third ivar holding the theme being
+        # edited. `Palette.current` is the theme being edited: it is
+        # what the app draws with, `Theme` is a struct so there is
+        # nothing to alias, and a copy here would be a second answer to
+        # "what colours are we looking at" that could disagree with the
+        # screen.
+        @theme_slot = 0
+        @theme_hex = ""
+        # Whether the mouse button that opened the editor is still
+        # down. One frame's worth of "this press was not for you" --
+        # `#open_theme_editor!` says what happens without it, and it is
+        # not a hypothetical.
+        @theme_press_swallowed = false
         # The File dropdown, the same widget the settings panel uses --
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this
@@ -1959,6 +1991,8 @@ module Burl
           link_picker_open? ? update_link_picker : update_edit_body
         when Mode::Settings
           update_settings
+        when Mode::ThemeEditor
+          update_theme_editor
         when Mode::ContextMenu
           update_context_menu
         when Mode::SpellMenu

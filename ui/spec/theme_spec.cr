@@ -185,6 +185,118 @@ describe Burl::UI::Theme do
     Theme::ONE_LIGHT.licence.should eq("MIT")
   end
 
+  # **The check that keeps #166's swatch captions honest.**
+  # `Theme::SLOT_ROLES` is the reverse of the eleven decisions in
+  # `palette.cr` and the editor labels its sixteen swatches with it, so
+  # it has to agree with `MAPPING` above -- which is itself the declared
+  # second opinion on those decisions. Three copies, one of which is a
+  # spec: move a role in `palette.cr` and not here and this fails.
+  #
+  # The `nil`s are asserted as hard as the names are, and they are the
+  # half the editor most needs right: five slots draw nothing at all,
+  # and a swatch that does not say so is ten minutes of somebody's
+  # afternoon spent tuning a colour that cannot appear.
+  it "names the role each slot draws, and says when nothing draws it" do
+    Theme::SLOT_NAMES.size.should eq(16)
+    Theme::SLOT_ROLES.size.should eq(16)
+
+    MAPPING.each do |role, slot_name|
+      index = Theme::SLOT_NAMES.index(slot_name)
+      index.should_not be_nil
+      Theme::SLOT_ROLES[index.not_nil!].should eq(role.to_s)
+    end
+
+    # Eleven roles, so eleven named slots and five that nothing reads.
+    Theme::SLOT_ROLES.compact.size.should eq(MAPPING.size)
+    Theme::SLOT_ROLES.compact.uniq.size.should eq(MAPPING.size)
+    unused = (0...16).reject { |i| Theme::SLOT_ROLES[i] }.map { |i| Theme::SLOT_NAMES[i] }
+    unused.should eq(%w[base01 base02 base04 base06 base07])
+  end
+
+  # #166 edits a scheme by replacing one slot at a time, and `Theme` is
+  # a struct -- so this is a copy, and the other fifteen have to come
+  # through it untouched. The identity check is the interesting half: a
+  # `#with_slot` that rebuilt from `#slots` in the wrong order would
+  # pass a spot check on one slot and scramble the rest.
+  it "replaces one slot and leaves the other fifteen alone" do
+    red = Theme::RGB.new(255, 0, 0)
+    edited = Theme::BURL.with_slot(13, red)
+
+    edited.slot(13).should eq(red)
+    edited.base0D.should eq(red)
+    16.times do |i|
+      next if i == 13
+      edited.slot(i).should eq(Theme::BURL.slot(i))
+    end
+    # ...and the original is untouched, which is what makes a struct
+    # the right shape for a live palette.
+    Theme::BURL.base0D.should eq(Theme::RGB.new(0, 0, 0))
+  end
+
+  # **A derived scheme must not lose its attribution**, which is the
+  # failure `theme.cr` says `#author`/`#licence` exist to design out.
+  # The licence travels verbatim, the name records the derivation, and
+  # deriving a derived scheme does not grow "after Custom (after ...)".
+  it "carries attribution through a fork" do
+    forked = Theme.derive(Theme::SOLARIZED_LIGHT)
+    forked.id.should eq(Theme::CUSTOM_ID)
+    forked.licence.should eq("MIT")
+    forked.licence_source.should eq(Theme::SOLARIZED_LIGHT.licence_source)
+    forked.author.should eq(Theme::SOLARIZED_LIGHT.author)
+    forked.name.should contain("Solarized Light")
+    forked.slots.should eq(Theme::SOLARIZED_LIGHT.slots)
+
+    again = Theme.derive(forked.with_slot(0, Theme::RGB.new(1, 2, 3)))
+    again.name.should eq(forked.name)
+    again.author.should eq(forked.author)
+    again.slot(0).should eq(Theme::RGB.new(1, 2, 3))
+  end
+
+  # The contrast reading #166's editor puts under the swatch grid.
+  # `nil` for the five slots nothing draws and for `base00` itself,
+  # because a contrast reading against the page for the page is a number
+  # about nothing.
+  it "reports a slot's contrast against the page, and nothing for a slot nothing draws" do
+    t = Theme::BURL
+    t.slot_contrast(0).should be_nil  # base00 is the page
+    t.slot_contrast(1).should be_nil  # nothing reads base01
+    t.slot_contrast(2).should be_nil
+    t.slot_contrast(4).should be_nil
+    t.slot_contrast(6).should be_nil
+    t.slot_contrast(7).should be_nil
+
+    # BLACK on RAYWHITE, which is burl's heading on burl's page --
+    # nearly the 21:1 maximum, and computed rather than eyeballed for
+    # the reason the WCAG examples next door are.
+    t.slot_contrast(13).not_nil!.should be_close(19.3, 0.1)
+    t.slot_contrast(13).should eq(t.base0D.contrast(t.base00))
+  end
+
+  # **The guard that kept base16-gruvbox-light out**, now expressed as
+  # a property of the shipped set rather than as a sentence in a
+  # comment: nothing burl distributes may have ink a person cannot read
+  # on its own page. `theme.cr`'s note about gruvbox quotes 1.9:1 for
+  # its comment slot -- below `LOW_CONTRAST`, which is where that
+  # number put the line -- while One Light's 2.5:1 comment slot is
+  # above it and ships. Both halves matter: a threshold that failed a
+  # scheme burl already ships would make the editor's warning noise.
+  it "ships no scheme with an illegible slot" do
+    Theme::ALL.each do |t|
+      t.illegible_slots.should be_empty
+    end
+
+    # ...including the two that come closest to the line, which is what
+    # makes the assertion above about this threshold rather than about
+    # some threshold.
+    Theme::ONE_LIGHT.slot_contrast(3).not_nil!.should be_close(2.5, 0.1)
+    Theme::SOLARIZED_LIGHT.slot_contrast(10).not_nil!.should be < Theme::MIN_CONTRAST
+
+    # And it is not vacuous: a scheme whose body text is nearly its own
+    # page really is reported.
+    broken = Theme::BURL.with_slot(5, Theme::RGB.new(244, 244, 244))
+    broken.illegible_slots.should eq([5])
+  end
+
   it "finds a scheme by id and answers nil for one it has never heard of" do
     Theme.find?("solarized-light").should eq(Theme::SOLARIZED_LIGHT)
     Theme.find?("burl").should eq(Theme::BURL)
@@ -198,13 +310,25 @@ describe "Settings#theme" do
   # and the reason `settings.cr` is allowed to spell the list out
   # instead of deriving it: three lists that must agree, with a test
   # that says so.
+  #
+  # Since #166 the list is the shipped schemes **plus `"custom"`**,
+  # which is not one of them: `Theme::ALL` is what burl distributes and
+  # a scheme somebody edited is not distributed by anybody. So the
+  # assertion is that the options are `ALL` followed by exactly that one
+  # extra, in that order -- `"theme-next"` steps this array and #164's
+  # three render scenarios step it from `"burl"`, so an entry inserted
+  # anywhere but the end would move a golden to say nothing.
   it "keeps THEME_OPTIONS, THEME_LABELS and Theme::ALL in step" do
     options = Burl::UI::Settings::THEME_OPTIONS
     labels = Burl::UI::Settings::THEME_LABELS.split(';')
 
-    options.should eq(Theme::ALL.map(&.id))
-    labels.should eq(Theme::ALL.map(&.name))
+    options[0, Theme::ALL.size].should eq(Theme::ALL.map(&.id))
+    labels[0, Theme::ALL.size].should eq(Theme::ALL.map(&.name))
     options.size.should eq(labels.size)
+
+    options.last.should eq(Theme::CUSTOM_ID)
+    options.size.should eq(Theme::ALL.size + 1)
+    Theme.find?(Theme::CUSTOM_ID).should be_nil
   end
 
   it "defaults to burl's own scheme, which is the first option" do
@@ -223,6 +347,53 @@ describe "Settings#theme" do
     # verb and has to get back round.
     settings.set_theme_index!(Burl::UI::Settings::THEME_OPTIONS.size)
     settings.theme.should eq("burl")
+  end
+
+  # #166's storage. Sixteen hex strings and a parent id, and the
+  # all-or-nothing reading of them: a scheme with one bad slot is a file
+  # somebody hand-edited and got wrong, and half-applying it would hand
+  # them a palette that is *nearly* what they wrote.
+  it "stores a custom scheme as sixteen hex strings, or not at all" do
+    settings = Burl::UI::Settings.new
+    settings.custom_theme_hexes.should be_nil # never edited
+
+    hexes = Theme::SOLARIZED_LIGHT.slots.map(&.to_hex)
+    settings.set_custom_theme!(hexes, "solarized-light")
+    settings.custom_theme_hexes.should eq(hexes)
+    settings.custom_theme_parent.should eq("solarized-light")
+
+    settings.set_custom_theme!(hexes[0, 15], "solarized-light")
+    settings.custom_theme_hexes.should be_nil # fifteen is not a scheme
+
+    broken = hexes.dup
+    broken[3] = "blue"
+    settings.set_custom_theme!(broken, "solarized-light")
+    settings.custom_theme_hexes.should be_nil # and neither is this
+  end
+
+  it "round-trips a custom scheme through settings.json" do
+    path = File.tempname("burl-ui-custom-spec", ".json")
+    begin
+      settings = Burl::UI::Settings.new(theme: Theme::CUSTOM_ID)
+      settings.set_custom_theme!(Theme::ONE_LIGHT.slots.map(&.to_hex), "one-light")
+      settings.save(path)
+
+      loaded = Burl::UI::Settings.load(path)
+      loaded.theme.should eq(Theme::CUSTOM_ID)
+      loaded.custom_theme_parent.should eq("one-light")
+      loaded.custom_theme_hexes.should eq(Theme::ONE_LIGHT.slots.map(&.to_hex))
+      # The dropdown points at the last entry, which is what makes it
+      # agree with what is on screen rather than at `"burl"`.
+      loaded.theme_index.should eq(Burl::UI::Settings::THEME_OPTIONS.size - 1)
+
+      # And a file written before #166 still loads, which is every
+      # `settings.json` on disk today -- the same property the fields
+      # before it assert.
+      File.write(path, %({"font_size":14,"theme":"one-light"}))
+      Burl::UI::Settings.load(path).custom_theme_hexes.should be_nil
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
   end
 
   # A scheme removed since this `settings.json` was written, or one a

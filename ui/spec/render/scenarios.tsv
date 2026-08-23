@@ -1748,3 +1748,61 @@ theme-one-light	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line wit
 # that shows all three scheme *names*, which is the surface a person
 # actually picks from.
 settings-theme-dropdown-open	settings,theme-dropdown-toggle
+
+# --- The theme editor (ticket #166) ------------------------------------
+#
+# **Five frames, and the same body fixture the #164 block above uses**,
+# for the reason that block gives: one markdown note with a heading,
+# `**strong**`, `*emphasis*`, a bullet, a `[[wiki link]]` and a fenced
+# block exercises ten of the eleven roles at once. Here it is doing a
+# second job as well -- it is the *live preview*. The editor sits in the
+# tree pane and the note keeps drawing beside it, so a scenario that
+# changes a slot photographs the panel and the effect in one frame,
+# which is what this ticket is actually about.
+#
+# **`BURL_UI_SETTINGS` is what keeps these five from moving the other
+# 141**, and it was verified rather than assumed: `harness.sh` assigns
+# `settings="$(mktemp -d)/settings.json"` *inside* the per-scenario
+# loop, next to the fresh `.burl`, so every scenario starts from an
+# absent preferences file. These scripts leave the theme on `custom`
+# and nothing carries it anywhere.
+#
+# The four verbs used here are all in `#build_actions`
+# (`app_theme_editor.cr` says why each has to be): `theme-editor` opens
+# the panel, `theme-slot:N` is the same name a clicked swatch resolves,
+# `type:` reaches the hex field through `App#type_char` -- which is why
+# that field is hand-drawn rather than a `Raygui.text_box`, since a
+# scripted step runs before the first frame and raygui's box would
+# never see it -- and `theme-reset-all` is the second button.
+
+# The panel as it opens: sixteen swatches, `base00` selected, the
+# scheme's name and credit above them, and burl's own colours
+# everywhere because opening the editor deliberately forks nothing.
+theme-editor-open	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor
+# `base01`, one of the five slots burl draws nothing with. The swatch
+# is struck through, the caption reads `(unused)` and the contrast row
+# says so instead of quoting a ratio about nothing. This is the frame
+# with no pixels in the body pane to assert -- the note beside it is
+# identical to the one above -- so the manifest's `theme_slot` is the
+# only thing that can say the editor is pointed where it looks.
+theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:1
+# The live preview, typed: `base0D` is the heading slot, and the seven
+# characters of `#c62828` land on the seventh -- the field applies when
+# it holds a whole colour rather than on a commit key. The heading in
+# the note beside the panel is red in this frame and black in the two
+# above it, which is the entire feature in one diff.
+theme-editor-heading-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828
+# **The warning doing its job.** `base05` is body prose, `#f0f0f0` is
+# very nearly `#f5f5f5`, and the note goes almost invisible -- which is
+# exactly the state the ticket says the editor must not let somebody
+# reach without being told. The contrast row is drawn in a fixed
+# `MAROON` rather than in the palette being broken, so the warning
+# stays readable in the scheme it is warning about; that is what this
+# frame is for.
+theme-editor-illegible	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:5,type:#f0f0f0
+# Reset all, after the same red heading: the custom scheme is dropped
+# rather than rewritten with its parent's sixteen, so this frame is
+# back on `burl` and not on a custom scheme that happens to match one.
+# Only the manifest's `theme` can tell those two apart, which is why
+# the rule exists.
+theme-editor-reset	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828,theme-reset-all
