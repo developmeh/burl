@@ -32,9 +32,10 @@ module RaylibWidgets
   # Since ticket #160 `#tokenize_code` takes a `Language`, and the
   # `LANGUAGES` table beside it is the second thing in this module that
   # is not about markdown. It is here for the same reason and by the
-  # same rule: a profile is a set of words, two comment markers and two
-  # quote characters, which is a lexer's vocabulary and not a
-  # renderer's. A caller with a fence tag or a file extension asks
+  # same rule: a profile is a set of words, some comment markers, some
+  # quote characters and some paired delimiters, which is a lexer's
+  # vocabulary and not a renderer's. A caller with a fence tag or a
+  # file extension asks
   # `#language` what it means; nothing about a colour, a font or a pixel
   # crosses this boundary in either direction.
   #
@@ -104,6 +105,29 @@ module RaylibWidgets
     # fit. See `#thematic_break` for what that costs and what it
     # deliberately does not attempt.
     record Result, tokens : Array(Token), in_code_block : Bool, paragraph : Bool = false
+
+    # `#tokenize_code`'s answer: one line's tokens, plus the `Delimiter`
+    # still open at the end of it -- a `/*` with no `*/` yet, a `"""`
+    # docstring still running -- or nil for a line that ends cleanly.
+    # The caller threads `open` into the next line's call, exactly the
+    # way it already threads `Result#in_code_block`.
+    #
+    # A record of its own rather than a fourth field on `Result`, and
+    # not out of caution: the two travel through the same loop but they
+    # are not the same state. `Result`'s fields describe *markdown* --
+    # which block the line is in, and what was above it -- and are
+    # answered by `#tokenize`, which never looks inside a fence. This one
+    # describes the language *in* the fence, is answered by
+    # `#tokenize_code`, and has no meaning outside one. Folding them
+    # together would mean `#tokenize` carrying a field it cannot compute
+    # and `#tokenize_code` carrying two it cannot, which is a pass-
+    # through wearing the costume of state.
+    #
+    # Both are records with defaulted fields for the same reason: the
+    # next kind of cross-line state joins whichever of the two it
+    # actually belongs to, by adding a field, without touching a call
+    # site that has no opinion about it.
+    record CodeResult, tokens : Array(Token), open : Delimiter? = nil
 
     # The number of leading `#` that still counts as a heading; a
     # seventh is literal text in CommonMark, and treating it as a
@@ -324,19 +348,58 @@ module RaylibWidgets
       "use", "var", "when", "while", "with", "yield",
     }
 
+    # A construct that opens with one string and closes with another,
+    # and is under no obligation to do both on the same line: `/*` and
+    # `*/`, Python's `"""`, Nix's `''`, Go's backtick raw string.
+    #
+    # This is the one part of a profile that needs the *caller* to carry
+    # something, which is why it arrived long after the other four
+    # fields (ticket #165), and why it is a record rather than a pair of
+    # strings. `kind` is here because a block is not always a comment:
+    # `/* */` is grey and `"""` is a string, and a caller made to infer
+    # that from the delimiter would be re-deciding per language exactly
+    # what this table exists to state once.
+    #
+    # **`after_word` is false only where an opener that ignored its left
+    # neighbour would be worse than no colouring at all**, and exactly
+    # one delimiter in the table needs it. Nix identifiers may contain
+    # `'`, so `foo''` is one identifier and not an identifier followed
+    # by a string opener -- and `NIX` exists *because* of that
+    # apostrophe rule, so an opener that forgot it would re-introduce
+    # the bug the profile was added to fix, now running to the end of
+    # the block instead of the end of the line. It is not the default,
+    # because the common case is the other way round: `f"""..."""` and
+    # `x/*why*/y` both open directly after a word character and both
+    # are ordinary.
+    record Delimiter,
+      open : String,
+      close : String,
+      kind : Symbol,
+      after_word : Bool = true
+
     # Everything `#tokenize_code` needs to know about one language, and
     # nothing else: the words that are keywords, the markers that open a
-    # comment, and the characters that open a string.
+    # comment, the characters that open a string, and the paired
+    # delimiters that open something one line may not finish.
     #
-    # Three fields because three fields are what actually differ between
-    # the languages people put in a fenced block. SQL's `--` and Crystal's
+    # These fields, because these are what actually differ between the
+    # languages people put in a fenced block. SQL's `--` and Crystal's
     # `#` are not the same comment; SQL's `#` is not a comment at all;
-    # Nix has no single-quoted string. Those are the differences a reader
-    # notices when they are wrong, and they are cheap to describe. What is
-    # deliberately *not* here is anything needing a grammar — nested
-    # comments, heredocs, interpolation, block comments spanning lines —
-    # because this is still a line-at-a-time lexer and a field it could
-    # not honour would be a promise in a table rather than behaviour.
+    # Nix has no single-quoted string; CSS's *only* comment is `/* */`.
+    # Those are the differences a reader notices when they are wrong,
+    # and they are cheap to describe.
+    #
+    # **`blocks` is the field this table used to say it could not
+    # have** (ticket #165). The note here listed "block comments
+    # spanning lines" beside nested comments, heredocs and
+    # interpolation, as things a line-at-a-time lexer must not promise.
+    # The other three still are. That one was never a grammar problem,
+    # only a state problem, and the state is one nilable field carried
+    # in a loop the caller already runs. What is deliberately still
+    # *not* here is anything that needs a parse: nesting (Rust's
+    # `/* /* */ */` closes at the first `*/` here), escapes inside a
+    # block, and any delimiter whose meaning depends on what came
+    # before it.
     #
     # `case_insensitive` exists for exactly one language in the table and
     # is still a field rather than a special case: SQL is conventionally
@@ -351,7 +414,15 @@ module RaylibWidgets
       keywords : Set(String),
       line_comments : Array(String),
       quotes : Array(Char),
-      case_insensitive : Bool = false
+      case_insensitive : Bool = false,
+      blocks : Array(Delimiter) = [] of Delimiter
+
+    # `/* ... */`, which most of the profiles below share and none of
+    # them owns. Named once rather than written out per language for the
+    # reason `KEYWORDS` is one set: it is the same construct in every
+    # one of them, and a copy per profile is a place for one of them to
+    # quietly grow a different answer.
+    BLOCK_COMMENT = Delimiter.new("/*", "*/", :comment)
 
     # The profile a fence with no tag, or a tag nothing here recognises,
     # is coloured by — the shared `KEYWORDS`, `#` and `//` comments,
@@ -363,6 +434,17 @@ module RaylibWidgets
     # the property worth stating out loud, because it is what lets a
     # small table be honest: burl does not have to know a language to
     # keep colouring a block, it only does *better* when it does.
+    #
+    # **`blocks` stays empty here, and that is not an omission** (ticket
+    # #165). It is the one field a fallback must not guess at: a `/*` in
+    # a language nothing recognised might be a comment or might be a
+    # glob, and the cost of being wrong is not one miscoloured word but
+    # every remaining line of the block in comment grey until something
+    # happens to contain `*/`. Every other field's failure mode is one
+    # token; this one's is the rest of the block, so it is the field
+    # that only a named language may set. Keeping it empty is also what
+    # keeps this profile byte-for-byte the pre-#160 rules, which
+    # `.language` above and its spec both rest on.
     SHARED = Language.new("shared", KEYWORDS, ["#", "//"], ['"', '\''])
 
     # Crystal. `#` comments, `"` strings and `'` character literals.
@@ -382,18 +464,33 @@ module RaylibWidgets
       "until", "verbatim", "when", "while", "with", "yield",
     }, ["#"], ['"', '\''])
 
-    # Python. `#` comments; `"` and `'` both open strings, and the triple
-    # forms are not recognised — a `"""docstring"""` on one line comes out
-    # as an empty string, its text, and another empty string, and one
-    # spanning lines is not coloured at all. A line lexer cannot do
-    # better, and the alternative was leaving the language out.
+    # Python. `#` comments; `"` and `'` both open strings, and **the
+    # triple forms are `blocks`** (ticket #165).
+    #
+    # This entry used to be the module's standing apology. It said the
+    # triple forms were not recognised, so a `"""docstring"""` on one
+    # line came out as an empty string, its text, and another empty
+    # string, and one spanning lines was not coloured at all — "a line
+    # lexer cannot do better, and the alternative was leaving the
+    # language out". The first half of that was true and the second was
+    # the thing worth doubting: a line lexer *can* do better as soon as
+    # its caller carries one field, and Python is the language that
+    # makes the case, because a docstring is the first thing in most
+    # files anybody pastes.
+    #
+    # Both triples, `"""` and `'''`, and both are listed before nothing
+    # else needs ordering — `#block_at` tries `blocks` before `quotes`,
+    # so the triple always wins over the single it starts with.
     PYTHON = Language.new("python", Set{
       "and", "as", "assert", "async", "await", "break", "class",
       "continue", "def", "del", "elif", "else", "except", "False",
       "finally", "for", "from", "global", "if", "import", "in", "is",
       "lambda", "None", "nonlocal", "not", "or", "pass", "raise",
       "return", "True", "try", "while", "with", "yield",
-    }, ["#"], ['"', '\''])
+    }, ["#"], ['"', '\''], blocks: [
+      Delimiter.new("\"\"\"", "\"\"\"", :string),
+      Delimiter.new("'''", "'''", :string),
+    ])
 
     # SQL, case-insensitively, with `--` comments.
     #
@@ -408,8 +505,13 @@ module RaylibWidgets
     # false positive of the same cosmetic class every other entry here
     # accepts, and dropping it would leave quoted identifiers in the base
     # colour while their obvious neighbour `'text'` was coloured — which
-    # reads as a bug rather than as a rule. `/* ... */` is not here at
-    # all: it spans lines, and this lexer does not.
+    # reads as a bug rather than as a rule.
+    #
+    # `/* ... */` used to be excluded here with the words "it spans
+    # lines, and this lexer does not". It does now (ticket #165), and
+    # SQL is where a block comment is most often a commented-*out*
+    # query rather than prose — the case where leaving it in the base
+    # colour reads as live SQL.
     SQL = Language.new("sql", Set{
       "add", "all", "alter", "and", "as", "asc", "begin", "between",
       "by", "case", "cast", "check", "column", "commit", "constraint",
@@ -421,18 +523,30 @@ module RaylibWidgets
       "references", "returning", "right", "rollback", "select", "set",
       "table", "then", "transaction", "trigger", "union", "unique",
       "update", "using", "values", "view", "when", "where", "with",
-    }, ["--"], ['"', '\''], case_insensitive: true)
+    }, ["--"], ['"', '\''], case_insensitive: true, blocks: [BLOCK_COMMENT])
 
     # Nix. `#` comments, `"` strings — and **no `'`**, which is the
     # entry that earns its place: Nix's other string is the doubled
     # `''...''`, so a lone apostrophe is an ordinary identifier
     # character (`foo'`) and treating it as a quote opener is how the
-    # shared rules turn the rest of a line pink. The `''` form itself is
-    # not coloured, for the reason Python's triple quotes are not.
+    # shared rules turn the rest of a line pink.
+    #
+    # **That other string is now a block** (ticket #165), which matters
+    # more here than anywhere else in the table: a nixpkgs derivation is
+    # mostly `buildPhase = '' ... '';`, so the uncoloured case was most
+    # of the file rather than an occasional docstring.
+    #
+    # `after_word: false` is the half that keeps the original entry
+    # true. `foo''` is a legal Nix identifier, and an opener that took
+    # it would turn the rest of the *block* into a string — the same bug
+    # this profile exists to fix, one order of magnitude worse. What is
+    # still not honoured is the escape `''${`, which contains the
+    # closer: the string ends early and its tail is left plain, which is
+    # the direction this module errs in everywhere else.
     NIX = Language.new("nix", Set{
       "assert", "builtins", "else", "false", "if", "import", "in",
       "inherit", "let", "null", "or", "rec", "then", "true", "with",
-    }, ["#"], ['"'])
+    }, ["#"], ['"'], blocks: [Delimiter.new("''", "''", :string, after_word: false)])
 
     # POSIX shell and bash. `#` comments, `"` and `'` strings.
     #
@@ -541,8 +655,16 @@ module RaylibWidgets
     # argument produced. The old behaviour is the floor rather than the
     # ceiling.
     #
-    # Three kinds, in scan order, because the order *is* the disambiguation:
+    # Four rules, in scan order, because the order *is* the
+    # disambiguation:
     #
+    #   - a `language.blocks` delimiter — its own `kind`, from the opener
+    #     to past its closer, or to the end of the line with the
+    #     delimiter handed back in `CodeResult#open` when the closer is
+    #     not on this line. **Checked first**, which is the whole reason
+    #     Python's `"""` is one string rather than two empty ones and its
+    #     text between them: `"` also opens a string, and the longer
+    #     opener has to be tried before the shorter one it starts with.
     #   - `:comment` — one of `language.line_comments` to end of line. A
     #     marker inside a string is already consumed by the string,
     #     because whichever opens first wins.
@@ -555,18 +677,61 @@ module RaylibWidgets
     #     are consumed entire, so the boundary check is free: `endif` and
     #     `my_end` are one run each and match nothing.
     #
-    # Not a `Result`: a fenced block's extent is decided by whatever
-    # walked the document above this, so there is no cross-line state to
-    # thread. A *code note* — a note whose whole body is one block — has
-    # no fence to find at all, and its caller passes every line.
-    def self.tokenize_code(line : String, language : Language = SHARED) : Array(Token)
+    # **A block delimiter is the one construct here that may outlive its
+    # line, and that is a deliberate exception to the rule the bullet
+    # above states** (ticket #165). An unclosed `'` is not a token
+    # because a half-typed quote is the ordinary state of a line being
+    # edited, and colouring to the end of it would flicker on every
+    # keystroke; an unclosed `/*` is not half-typed, it is a block
+    # comment whose closer is three lines down, and leaving it plain is
+    # what the reading view does not do. The difference is that the
+    # caller can *tell* the two apart — it threads `open`, and a line
+    # tokenized in isolation passes nil and gets the old behaviour
+    # exactly.
+    #
+    # `open` and `CodeResult` are why this returns a record now. It used
+    # to return a bare `Array(Token)` and this note used to argue for
+    # that: a fenced block's extent is decided by whatever walked the
+    # document above, so there was no cross-line state to thread. There
+    # is one piece of it now, it is a different piece from the two
+    # `Result` carries, and `CodeResult` says which. A *code note* — a
+    # note whose whole body is one block — has no fence to find at all,
+    # and its caller passes every line and threads `open` through all of
+    # them.
+    def self.tokenize_code(line : String, language : Language = SHARED,
+                           open : Delimiter? = nil) : CodeResult
       tokens = [] of Token
       i = 0
+
+      # Continuing a block opened on an earlier line. Its closer may be
+      # anywhere, including column 0 — a lone `*/` — and until it turns
+      # up the whole line is one token of the delimiter's kind. An empty
+      # line inside a block gets no token at all, matching what every
+      # other branch in this module does with an empty line rather than
+      # emitting a zero-width span for callers to filter out.
+      if delimiter = open
+        if close = closing_delimiter(line, 0, delimiter)
+          tokens << Token.new(0, close, delimiter.kind)
+          i = close
+        else
+          tokens << Token.new(0, line.size, delimiter.kind) unless line.empty?
+          return CodeResult.new(tokens, delimiter)
+        end
+      end
+
       while i < line.size
         c = line[i]
-        if comment_at?(line, i, language)
+        if delimiter = block_at(line, i, language)
+          if close = closing_delimiter(line, i + delimiter.open.size, delimiter)
+            tokens << Token.new(i, close, delimiter.kind)
+            i = close
+            next
+          end
+          tokens << Token.new(i, line.size, delimiter.kind)
+          return CodeResult.new(tokens, delimiter)
+        elsif comment_at?(line, i, language)
           tokens << Token.new(i, line.size, :comment)
-          return tokens
+          return CodeResult.new(tokens)
         elsif language.quotes.includes?(c)
           if close = closing_quote(line, i, c)
             tokens << Token.new(i, close + 1, :string)
@@ -584,23 +749,77 @@ module RaylibWidgets
         end
         i += 1
       end
-      tokens
+      CodeResult.new(tokens)
     end
 
-    # Whether a comment marker starts at `at`. Compared character by
-    # character rather than with `String#starts_with?`, which has no
-    # offset form -- and a `line[at..]` slice per character would
-    # allocate a string for every column of every line of every fenced
-    # block on screen.
-    private def self.comment_at?(line : String, at : Int32, language : Language) : Bool
-      language.line_comments.each do |marker|
-        k = 0
-        while k < marker.size && line[at + k]? == marker[k]
-          k += 1
-        end
-        return true if k == marker.size
+    # The `language.blocks` delimiter opening at `at`, or nil.
+    #
+    # First match wins, so a profile listing two delimiters that share a
+    # prefix must list the longer one first — the same rule
+    # `#inline_tokens` follows for `**` before `*`. Nothing in the table
+    # does today; the ordering is stated so the first profile that needs
+    # it does not have to rediscover why its shorter delimiter ate the
+    # longer one.
+    private def self.block_at(line : String, at : Int32, language : Language) : Delimiter?
+      language.blocks.each do |delimiter|
+        next unless match_at?(line, at, delimiter.open)
+        next if !delimiter.after_word && at > 0 && word_char?(line[at - 1])
+        return delimiter
       end
-      false
+      nil
+    end
+
+    # The column just *past* `delimiter`'s closer, searching from `from`,
+    # or nil if this line does not contain one.
+    #
+    # Past rather than at, because every caller wants the end of the
+    # token and a `Token`'s `end_col` is exclusive; returning the closer's
+    # own column would put the same `+ close.size` at both call sites.
+    #
+    # `from` is what keeps a symmetric delimiter honest: `"""` opens and
+    # closes with the same three characters, so a search starting at the
+    # opener would find the opener. The caller passes the column after
+    # it, which makes `""""""` an empty docstring rather than an
+    # unterminated one.
+    #
+    # No escape handling, deliberately, and it is the same call
+    # `#closing_quote` makes in the other direction. A backslash inside a
+    # `/* */` does not escape the `*/`, and inside a `"""` block Python
+    # says it does — honouring one and not the other needs to know which,
+    # and getting it wrong in the permissive direction runs a string's
+    # colour to the end of the block. Closing early leaves the tail
+    # plain, which is the failure this module always chooses.
+    private def self.closing_delimiter(line : String, from : Int32,
+                                       delimiter : Delimiter) : Int32?
+      i = from < 0 ? 0 : from
+      last = line.size - delimiter.close.size
+      while i <= last
+        return i + delimiter.close.size if match_at?(line, i, delimiter.close)
+        i += 1
+      end
+      nil
+    end
+
+    # Whether a comment marker starts at `at`.
+    private def self.comment_at?(line : String, at : Int32, language : Language) : Bool
+      language.line_comments.any? { |marker| match_at?(line, at, marker) }
+    end
+
+    # Whether `marker` sits at `at`. Compared character by character
+    # rather than with `String#starts_with?`, which has no offset form --
+    # and a `line[at..]` slice per character would allocate a string for
+    # every column of every line of every fenced block on screen.
+    #
+    # `line[at + k]?` rather than an index, so a marker running off the
+    # end of the line is false instead of an exception; that is what lets
+    # the two callers scan to `line.size` without a bounds check of their
+    # own.
+    private def self.match_at?(line : String, at : Int32, marker : String) : Bool
+      k = 0
+      while k < marker.size && line[at + k]? == marker[k]
+        k += 1
+      end
+      k == marker.size
     end
 
     private def self.keyword?(word : String, language : Language) : Bool

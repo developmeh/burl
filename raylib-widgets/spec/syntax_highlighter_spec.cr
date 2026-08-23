@@ -19,11 +19,12 @@ private def para_spans(line : String)
   tokenize(line, false, true).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
-# The same triples, for `.tokenize_code`, which returns the tokens
-# directly (a fenced block's extent is not its problem, so there is no
-# state to carry and no `Result` to unwrap).
+# The same triples, for `.tokenize_code` on a line that opens inside no
+# block -- which is every example that predates ticket #165, and the
+# only way a caller colouring one line in isolation can call it.
 private def code_spans(line : String)
-  RaylibWidgets::SyntaxHighlighter.tokenize_code(line).map { |t| {t.start_col, t.end_col, t.kind} }
+  RaylibWidgets::SyntaxHighlighter.tokenize_code(line)
+    .tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
 # The same, under a named language profile (ticket #160). Takes the tag
@@ -33,7 +34,31 @@ end
 private def code_spans(line : String, tag : String?)
   language = RaylibWidgets::SyntaxHighlighter.language(tag)
   RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language)
-    .map { |t| {t.start_col, t.end_col, t.kind} }
+    .tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
+# A whole block, walked the way a caller does (ticket #165): one
+# `CodeResult` per line, each one's `open` threaded into the next. The
+# answer is one array of triples per line, so an example can assert
+# where a `/* */` starts and where it stops in the same breath.
+private def code_block_spans(lines : Array(String), tag : String?)
+  language = RaylibWidgets::SyntaxHighlighter.language(tag)
+  open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+  lines.map do |line|
+    result = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open)
+    open = result.open
+    result.tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+  end
+end
+
+# What is still open at the end of a walked block -- nil when it closed.
+private def code_block_open(lines : Array(String), tag : String?)
+  language = RaylibWidgets::SyntaxHighlighter.language(tag)
+  open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+  lines.each do |line|
+    open = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open).open
+  end
+  open
 end
 
 describe RaylibWidgets::SyntaxHighlighter do
@@ -425,7 +450,7 @@ describe RaylibWidgets::SyntaxHighlighter do
     end
 
     it "returns tokens in ascending, non-overlapping column order" do
-      tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(%(def f() { return "a" } // end))
+      tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(%(def f() { return "a" } // end)).tokens
       tokens.each_cons(2) do |(a, b)|
         a.end_col.should be <= b.start_col
       end
@@ -527,6 +552,134 @@ describe RaylibWidgets::SyntaxHighlighter do
       line = %(def f() { return "a" } // end)
       code_spans(line, "wombat").should eq(code_spans(line))
       code_spans(line, nil).should eq(code_spans(line))
+    end
+  end
+
+  # Ticket #165. The state `CodeResult#open` carries, and the four
+  # constructs that were uncoloured without it.
+  describe ".tokenize_code across lines" do
+    it "colours a block comment from its opener to its closer" do
+      code_block_spans([
+        "select 1; /* two",
+        "commented",
+        "lines */ select 2;",
+      ], "sql").should eq([
+        [{0, 6, :keyword}, {10, 16, :comment}],
+        [{0, 9, :comment}],
+        [{0, 8, :comment}, {9, 15, :keyword}],
+      ])
+    end
+
+    it "leaves the block open until the closer turns up" do
+      code_block_open(["/* one", "two"], "sql").should_not be_nil
+      code_block_open(["/* one", "two */"], "sql").should be_nil
+    end
+
+    it "hands back the delimiter it is inside, not merely a flag" do
+      # Which delimiter opened the block is the part a caller cannot
+      # recompute: `#tokenize_code` needs the closer to look for, and
+      # the kind to paint the lines between with.
+      open = code_block_open([%(x = """doc)], "py")
+      open.should_not be_nil
+      open.try(&.close).should eq(%("""))
+      open.try(&.kind).should eq(:string)
+    end
+
+    it "takes a whole line inside a block, markers and all" do
+      # A `#` in the middle of a block comment is not a comment, and a
+      # keyword in there is not a keyword -- the block already owns the
+      # line, so nothing else gets to scan it.
+      code_block_spans(["/* a", "select # x", "*/"], "sql").should eq([
+        [{0, 4, :comment}],
+        [{0, 10, :comment}],
+        [{0, 2, :comment}],
+      ])
+    end
+
+    it "gives an empty line inside a block no token and keeps it open" do
+      code_block_spans(["/*", "", "*/"], "sql").should eq([
+        [{0, 2, :comment}],
+        [] of Tuple(Int32, Int32, Symbol),
+        [{0, 2, :comment}],
+      ])
+      code_block_open(["/*", ""], "sql").should_not be_nil
+    end
+
+    it "colours a Python docstring, on one line and across several" do
+      # The one-line form used to come back as an empty string, its
+      # text, and another empty string.
+      code_spans(%("""doc"""), "py").should eq([{0, 9, :string}])
+      code_block_spans([%(def f():), %(    """what), %(    it does"""), %(    return 1)], "py")
+        .should eq([
+          [{0, 3, :keyword}],
+          [{4, 11, :string}],
+          [{0, 14, :string}],
+          [{4, 10, :keyword}],
+        ])
+    end
+
+    it "reads an empty docstring as closed rather than as an opener" do
+      # The closer is searched for *past* the opener, so the second
+      # triple is a closer and not the same three characters again.
+      code_spans(%(""""""), "py").should eq([{0, 6, :string}])
+      code_block_open([%(""""""), "x"], "py").should be_nil
+    end
+
+    it "colours both of Python's triple forms" do
+      code_spans(%('''doc'''), "py").should eq([{0, 9, :string}])
+    end
+
+    it "colours a Nix indented string, which is most of a derivation" do
+      code_block_spans([
+        "buildPhase = ''",
+        "  make all",
+        "'';",
+      ], "nix").should eq([
+        [{13, 15, :string}],
+        [{0, 10, :string}],
+        [{0, 2, :string}],
+      ])
+    end
+
+    it "does not open a Nix string on an identifier's own apostrophes" do
+      # `foo''` is one Nix identifier. An opener that ignored its left
+      # neighbour would turn every line below it into a string -- the
+      # bug the NIX profile exists to prevent, one line at a time.
+      code_spans("let foo'' = 1;", "nix").should eq([{0, 3, :keyword}])
+      code_block_open(["let foo'' = 1;"], "nix").should be_nil
+    end
+
+    it "keeps the shared rules blockless, so an unknown tag cannot run away" do
+      RaylibWidgets::SyntaxHighlighter::SHARED.blocks.should be_empty
+      # `/*` under the fallback is what it always was: two characters of
+      # ordinary text, and the lines below it untouched.
+      code_block_spans(["/* one", "two"], "wombat").should eq([
+        [] of Tuple(Int32, Int32, Symbol),
+        [] of Tuple(Int32, Int32, Symbol),
+      ])
+      code_block_open(["/* one", "two"], "wombat").should be_nil
+    end
+
+    it "still refuses to colour an unclosed quote, which is not the same case" do
+      # A half-typed string is the ordinary state of a line being
+      # edited; an unclosed `/*` is a block comment whose closer is
+      # further down. Only the second one earns the rest of the line.
+      code_spans(%(x = "half), "sql").should be_empty
+      code_spans("x = /* half", "sql").should eq([{4, 11, :comment}])
+    end
+
+    it "resumes ordinary scanning after the closer on the same line" do
+      code_block_spans([%(a = """doc), %(more""" + b # tail)], "py").should eq([
+        [{4, 10, :string}],
+        [{0, 7, :string}, {12, 18, :comment}],
+      ])
+    end
+
+    it "carries no block state when the caller does not thread it" do
+      # The pre-#165 call, and the one a caller colouring a single line
+      # in isolation has to make: the second line knows nothing about
+      # the first, exactly as before.
+      code_spans("commented", "sql").should be_empty
     end
   end
 end

@@ -115,7 +115,16 @@ module Burl
         # confuse it.
         if language = code_language
           coded = Array(Array(Token)).new(lines.size)
-          lines.each { |line| coded << with_link_tokens(line, code_tokens(line, language)) }
+          # A code note is the one buffer where a block comment can span
+          # the *whole* body, so this is the loop #165's state matters
+          # most in: without it a `.c` note's file header is grey for one
+          # line and plain for the next eight.
+          open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+          lines.each do |line|
+            code = code_tokens(line, language, open)
+            open = code.open
+            coded << with_link_tokens(line, code.tokens)
+          end
           return coded
         end
         in_code_block = false
@@ -134,6 +143,13 @@ module Burl
         # every call and every line of a block is in the same language by
         # definition.
         language = RaylibWidgets::SyntaxHighlighter::SHARED
+        # The block comment or multi-line string still open inside the
+        # fence (ticket #165). A fourth thing threaded through this one
+        # loop, and the one that is *not* on `Result`: it belongs to the
+        # language inside the fence rather than to the markdown around
+        # it, which is why `SyntaxHighlighter` gives it a `CodeResult` of
+        # its own.
+        open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
         lines.map do |line|
           was_inside = in_code_block
           result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph)
@@ -143,14 +159,27 @@ module Burl
           # after. A *closing* fence takes the other arm and leaves the
           # profile alone; nothing reads it again until the next opener
           # overwrites it, so there is no stale value to clear.
+          #
+          # `open` *is* cleared here, and it is the one piece of this
+          # state that has to be: a fence whose `/*` never closed must
+          # not colour the next fence, and there is no closing event to
+          # clear it on. A new block starts outside every delimiter by
+          # definition, so the opener is exactly where it is known.
           if !was_inside && in_code_block
             language = RaylibWidgets::SyntaxHighlighter.language(
               RaylibWidgets::SyntaxHighlighter.fence_language(line))
+            open = nil
           end
           # Both halves: `was_inside` alone would catch the *closing*
           # fence, which belongs to the block and stays one `:code` run,
           # exactly as the opening one does.
-          tokens = was_inside && in_code_block ? code_tokens(line, language) : result.tokens
+          tokens = if was_inside && in_code_block
+                     code = code_tokens(line, language, open)
+                     open = code.open
+                     code.tokens
+                   else
+                     result.tokens
+                   end
           with_link_tokens(line, tokens)
         end
       end
@@ -180,11 +209,27 @@ module Burl
       # (ticket #160), passed in for the reason `#code_spans` next door
       # in `app_markdown.cr` takes it too: this is per line, a tag is per
       # block, and the caller is the one walking the fences.
+      #
+      # `open` is the delimiter the *previous* line left unclosed
+      # (ticket #165) and is threaded straight through — the tiling
+      # below neither reads it nor changes it, since a line inside a
+      # block comment comes back as one token covering the whole line
+      # and the gap-filling has nothing to fill. It is handed back in
+      # the `CodeResult` rather than dropped because this is the only
+      # place the caller's loop can get it from.
+      #
+      # An empty line still returns no tokens at all, and now has to say
+      # so without losing the state: an empty line in the middle of a
+      # `/* */` keeps the block open, and returning `[] of Token` alone
+      # would end it.
       private def self.code_tokens(line : String,
-                                   language : RaylibWidgets::SyntaxHighlighter::Language) : Array(Token)
-        return [] of Token if line.empty?
-        inner = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language)
-        return [Token.new(0, line.size, :code)] if inner.empty?
+                                   language : RaylibWidgets::SyntaxHighlighter::Language,
+                                   open : RaylibWidgets::SyntaxHighlighter::Delimiter?) : RaylibWidgets::SyntaxHighlighter::CodeResult
+        return RaylibWidgets::SyntaxHighlighter::CodeResult.new([] of Token, open) if line.empty?
+        result = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open)
+        inner = result.tokens
+        return RaylibWidgets::SyntaxHighlighter::CodeResult.new(
+          [Token.new(0, line.size, :code)], result.open) if inner.empty?
         tokens = [] of Token
         at = 0
         inner.each do |token|
@@ -193,7 +238,7 @@ module Burl
           at = token.end_col
         end
         tokens << Token.new(at, line.size, :code) if at < line.size
-        tokens
+        RaylibWidgets::SyntaxHighlighter::CodeResult.new(tokens, result.open)
       end
 
       # D7's `[[...]]`, merged into the markdown tokens as a `:link`
