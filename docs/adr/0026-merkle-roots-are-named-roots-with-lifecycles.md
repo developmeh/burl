@@ -283,9 +283,94 @@ than refusing it on sight. A copy stops mattering when the person says
 so, because only they know whether the stick is still in the drawer.
 
 The cost, stated plainly: forgetting is irreversible, and a later drain
-of a forgotten copy is refused with *"not published from this
-database"* — the same message a stranger's file gets, which is honest,
-because after this it is one.
+of a forgotten copy is refused — the same refusal a stranger's file
+gets, which is honest, because after this it is one. The amendment below
+narrows *when* that refusal arrives.
+
+## Amendment, 2026-08-23: a named root is also how a base is found
+
+This ADR gave a `merkle_roots` row two jobs — keep a tree from being
+collected, and say which lifecycle retires it. #195 gives it a third,
+and it is a consequence rather than a new mechanism: **a tree named on
+both sides of a fork is the two files' agreed base.**
+
+The ticket that forced it is a plain one. `Import` gated on the source
+carrying a `copy_id` this database issued, which made *how the bytes
+were copied* the precondition — and a `.burl` records nothing about
+that. `cp`, a file manager, a sync folder: all refused, all carrying the
+same trees as the copy burl wrote. The stamp is the strongest evidence
+there is and it stays the fast path; with no `copy_id` that resolves
+here, `Import.discover_base` intersects `merkle_roots.hash` against
+`theirs.merkle_roots.hash` and takes the newest tree both files name.
+
+**Named, not merely present.** The tempting weaker test is whether
+theirs' store *holds* the object, which would cover far more cases —
+and it is wrong, measurably. `objects` never forgets: every `touch!` on
+the way to a save stores the intermediate root it computed, so a store
+holds a root for every state it passed through, not just the states it
+stood at. Measured on a four-note fixture (seed Alpha, Beta, Parent,
+Child; `cp`; delete Child on the copy), the copy's *live* root was
+already in home's `objects`, because deleting Child lands on exactly the
+tree home held before Child was created. Presence would have picked that
+as the base, concluded there was nothing to do, and dropped the delete
+in silence. A row in `merkle_roots` is the stronger claim — a tree a
+side deliberately named — and two files naming the same non-trivial tree
+is shared history, because a note's hash covers its stable id and those
+are UUIDs.
+
+**The one tree they can share by coincidence** is the empty forest.
+Every `.burl` passes through it, its hash is identical in all of them
+(`eaf2756442d3e863…`, measured), and a copy-out pins it — so two
+unrelated databases each copied while empty name it for good. Discovery
+skips it and refuses in those terms, because unioning two strangers'
+files without a word is exactly what the old gate was right to prevent.
+
+**Ordering is a quality choice, not a correctness one**, and the
+distinction is worth keeping: every candidate is a tree both files
+genuinely held, so any of them is a legitimate three-way base — an older
+one costs a bigger diff and more conflicts, never a wrong merge. Newest
+first by *home's* `created_at`, which is what `Merkle#roots` already
+orders by. Home's, because the two files only agree on `created_at` for
+rows that existed when the bytes were copied; a retention snapshot each
+side takes of the same tree afterwards is a different row, with a random
+name and its own clock. Within home it is monotone — `retain!` names the
+live tree just before the write that would orphan it, `pin!` names it at
+copy-out, `publish_root!` restamps `live` on every save. The known way
+to order badly is a conflicted import's `import:<id>:base` pin, whose
+`created_at` is the import's clock over an older tree.
+
+**Two consequences worth stating rather than discovering.**
+
+*Re-drains key on the tree.* `published_copies.consumed_root` keys on a
+`copy_id` and a discovered source has none, so the apply pins theirs'
+drained root under `import:<id>:theirs` — which makes it a root both
+files name, so the next drain over the same bytes discovers it and stops
+at *nothing to do*. `Checkout.unwind_imports` already retires that name,
+which is why it is that name: a reverted discovered import has to become
+re-drainable exactly as a stamped one does.
+
+*`forget` promises less.* Reach is a property of the two stores' roots
+now, so dropping the stamp and the pin cannot un-share a tree something
+else still names — most obviously home's own live root, while home has
+not written since the copy went out. That residue is a fast-forward of
+the copy's work onto an unchanged home; the accident the verb warns
+about is a stale copy landing on a database that has moved on, and
+moving on is precisely what takes the last name off the fork tree.
+
+**What discovery does not reach**, stated because it is the honest shape
+of the feature: both files must still *name* the tree they parted at.
+Retention fires on destructive writes (#153), so a divergence of pure
+edits and creates names nothing new, and if neither file happens to
+still name an older shared tree the drain refuses — measured: one root
+each, none shared, while both stores still hold the fork object. What
+makes this bearable in practice is the pin from #195's first half: a
+database that has ever produced a copy carries a named tree for good,
+and every `cp` of it inherits that name, so both files share one however
+their divergence went. Closing the gap properly means naming a root
+somewhere burl currently does not, which is a retention-policy decision
+this ADR owns and #195 did not take — the numbers that ruled out keeping
+every root are in that half (`burl.burl`, 7.42 MB over 121 KB of text,
+4.89 MB reclaimable).
 
 ## More information
 

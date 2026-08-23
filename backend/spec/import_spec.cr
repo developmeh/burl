@@ -364,7 +364,13 @@ describe Burl::Import do
           other.publish_copy_to(foreign_path)
           with_fork do |home, _, _|
             before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
-            expect_raises(Burl::Import::Refused, /not published from this database/) do
+            # #195 dropped the stamp from the refusal's *reasoning* — a
+            # `copy_id` this database never issued now falls through to
+            # discovery rather than refusing on the id alone — so the
+            # sentence changed and the property did not: two databases
+            # that share no named tree still share no base, and the
+            # refusal still lands before a byte is adopted.
+            expect_raises(Burl::Import::Refused, /no common root/) do
               home.import_from!(foreign_path)
             end
             home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
@@ -393,7 +399,7 @@ describe Burl::Import do
           other.publish_copy_to(foreign_path)
           with_fork do |home, _, _|
             before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
-            expect_raises(Burl::Import::Refused, /not published from this database/) do
+            expect_raises(Burl::Import::Refused, /no common root/) do
               home.import_report(foreign_path)
             end
             home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
@@ -422,18 +428,113 @@ describe Burl::Import do
       end
     end
 
-    # The refusal the spec above used to carry, moved onto the source
-    # that genuinely has no fork point: bytes copied outside burl. A
-    # shared-root lookup is what would answer this one instead of
-    # refusing it; until that exists, refusing is right, because nothing
-    # here has retained the tree that would have been the base.
-    it "refuses bytes copied outside burl, which carry no fork point" do
+    # #195's other half, and this spec used to assert its opposite: that
+    # bytes copied outside burl are refused for carrying no fork point.
+    # They are not refused any more. How a file was copied is not
+    # something the file records and is not what makes a base knowable —
+    # the two stores' root hashes are, and intersecting them finds one
+    # without a `copy_id`, a pin, or any cooperation from whoever made
+    # the copy.
+    #
+    # Pure edits and a create on the copy, deliberately: retention (#153)
+    # fires on destructive writes, so this divergence retains nothing and
+    # names nothing new. What both files still name is the `fork:` pin
+    # `with_fork`'s publish left in home, which the raw byte copy
+    # inherited — an *older* tree than the one they parted at, which
+    # costs a larger diff and nothing else. Everything both sides did
+    # since is still here afterwards.
+    it "drains bytes copied outside burl, by discovering a root both files name" do
       with_fork do |home, _, _|
         with_scratch_path do |raw_path|
+          # `#save` first, and not for tidiness: `wal_autocheckpoint=0`
+          # (`Database.connect`) means the publish's own rows -- the pin
+          # this drain is about to find -- are sitting in home's WAL, and
+          # `cp` copies the main file. Copying an unsaved `.burl` gets
+          # you the state of its last checkpoint, which is a real trap
+          # and not one this spec is here to exercise.
+          home.save
           File.copy(home.path, raw_path)
-          expect_raises(Burl::Import::Refused, /not a published copy/) do
-            home.import_from!(raw_path)
+          with_copy(raw_path) do |copy, notes, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "typed on the other machine")
+            notes.create(nil, "Delta", body: "made on the copy")
           end
+          Burl::Blocks.new(home.db).set_text(block_sid(home, "Beta", 0), "typed at home")
+          home.save
+
+          result = home.import_from!(raw_path)
+          result.nothing_to_do.should be_false
+          result.conflict_count.should eq(0)
+          note_titled(home, "Alpha").body.lines.first.should eq("typed on the other machine")
+          note_titled(home, "Beta").body.lines.first.should eq("typed at home")
+          note_titled(home, "Delta").body.should contain("made on the copy")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The re-drain question a discovered source raises and a stamped one
+    # does not: `published_copies.consumed_root` keys on a `copy_id`, and
+    # there isn't one. The tree is the key instead — the apply pins
+    # theirs' drained root, which makes it a root *both* files name, so
+    # the next discovery over the same bytes finds it and stops.
+    #
+    # Draining the same `cp` twice must not re-apply, and this is what
+    # says so.
+    it "does not re-apply a discovered source drained once already" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          home.save
+          File.copy(home.path, raw_path)
+          with_copy(raw_path) do |copy, notes, _|
+            notes.delete(note_titled(copy, "Child").id)
+          end
+          home.import_from!(raw_path).nothing_to_do.should be_false
+
+          again = home.import_from!(raw_path)
+          again.nothing_to_do.should be_true
+          again.detail.not_nil!.should contain("consumed it at")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The one tree two unrelated databases can name by coincidence: the
+    # empty forest. Every `.burl` starts there, its hash is the same in
+    # all of them, and a copy-out *pins* it — so two strangers each
+    # copied while empty name it for good, and a discovery that took the
+    # newest shared root at its word would union their files without a
+    # word about it.
+    #
+    # Measured, not supposed: both stores really do hold
+    # `eaf2756442d3e863…`. So it is skipped, the refusal says which
+    # coincidence it is refusing, and — the half with teeth — nothing is
+    # written, because the discovery reads root hashes before a byte is
+    # adopted.
+    it "refuses two strangers that share only the empty tree, without writing" do
+      with_test_db do |home|
+        with_test_db do |other|
+          with_scratch_path do |home_copy|
+            with_scratch_path do |other_copy|
+              # The pin each copy-out leaves on the tree it forked at —
+              # here, the empty one, in both files.
+              home.save_copy_to(home_copy)
+              other.save_copy_to(other_copy)
+            end
+          end
+          Burl::Notes.new(home.db).create(nil, "Mine", body: "only mine")
+          Burl::Notes.new(other.db).create(nil, "Theirs", body: "a stranger's secret")
+          home.save
+          other.save
+
+          before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+          expect_raises(Burl::Import::Refused, /only tree both files name is the empty one/) do
+            home.import_from!(other.path)
+          end
+          home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+          home.db.scalar(
+            "SELECT count(*) FROM objects WHERE body LIKE '%stranger''s secret%'")
+            .as(Int64).should eq(0)
+          Burl::Notes.new(home.db).all.map(&.title).should eq(["Mine"])
         end
       end
     end

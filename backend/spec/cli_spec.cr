@@ -385,6 +385,23 @@ describe Burl::CLI do
       text.should end_with("nothing was written\n")
     end
 
+    # #195's shape of report: a source burl never stamped, whose base
+    # was discovered from a root both files name. There is no id to
+    # print, and printing an empty one would read as a bug — so the line
+    # says how the base was arrived at instead.
+    it "says where the base came from when the source carries no id" do
+      report = Burl::Import::Report.new(
+        copy_id: nil, base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [Burl::Import::NoteChange.new("n1", "Written on the road", "created")],
+        blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0)
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "home.burl", "copy.burl", buffer).should eq(Burl::CLI::OK)
+      buffer.to_s.should contain("base discovered from a shared root")
+      buffer.to_s.should_not contain("copy \n")
+    end
+
     it "exits 0 when nothing it found would conflict" do
       report = Burl::Import::Report.new(
         copy_id: "c", base_root: "a" * 64, theirs_root: "b" * 64,
@@ -515,7 +532,7 @@ describe Burl::CLI do
 
         run = cli("forget", home_path, copy_id)
         run.status.should eq(0)
-        run.stdout.should contain("never be drained here again")
+        run.stdout.should contain("nothing here holds its fork tree")
 
         reading(home_path) do |home|
           home.merkle.root_hash_named("fork:#{copy_id}").should be_nil
@@ -527,16 +544,32 @@ describe Burl::CLI do
     # Forgetting is not reversible, and the refusal a later drain gets is
     # the same one a stranger's file gets -- which is honest, because
     # after this it *is* one.
-    it "makes the copy undrainable, with the refusal a foreign file gets" do
+    #
+    # #195 narrowed what the verb can promise, and this says so rather
+    # than papering over it. Reach is a property of the two stores'
+    # roots now, not of `published_copies`, so `forget` drops the stamp
+    # and releases the pin -- it cannot un-share a tree something else
+    # still names. **Home edits here for exactly that reason:** with home
+    # still sitting on the tree it forked at, its own live root names it,
+    # and the drain stays discoverable however thoroughly the
+    # bookkeeping was dropped. That case is a pure fast-forward of the
+    # copy's work onto an unchanged home, which is hard to call the
+    # accident the warning is about; the accident is draining a stale
+    # stick onto a database that has moved on, and moving on is what
+    # takes the last name off the fork tree.
+    it "makes the copy undrainable once home has moved off the fork tree" do
       with_fork do |home_path, copy_path, copy_id|
         editing(copy_path) do |_, notes, _|
           notes.create(nil, "Written on the road", body: "only the laptop has this")
+        end
+        editing(home_path) do |_, notes, _|
+          notes.create(nil, "Written at the desk", body: "only home has this")
         end
         cli("forget", home_path, copy_id).status.should eq(0)
 
         run = cli("merge", home_path, copy_path)
         run.status.should eq(1)
-        run.stderr.should contain("not published from this database")
+        run.stderr.should contain("no common root")
       end
     end
 

@@ -8,10 +8,15 @@ and `backend/src/burl/import.cr`; what follows is the part you touch.
 
 ## Before you start: what makes a file importable
 
-Not any `.burl`. Reintegration works on **a copy burl itself wrote** —
-*File > Save as...*, or `Database#save_copy_to` and `#publish_copy_to`
-underneath it. All three stamp the same two things: a shared id in both
-files, and a **fork point** naming the tree they diverged from.
+Not any `.burl`. What a drain needs is **a tree both files agree they
+once held** — the base a three-way merge reads both sides' changes
+against. There are two ways to have one, and burl tries them in that
+order.
+
+The strong one is a copy burl itself wrote: *File > Save as...*, or
+`Database#save_copy_to` and `#publish_copy_to` underneath it. All three
+stamp the same two things: a shared id in both files, and a **fork
+point** naming the tree they diverged from.
 
 That stamp is a stamp rather than a guess because a three-way merge with
 a guessed base is worse than no merge at all: it reads every change
@@ -24,21 +29,34 @@ copy forked from is still there when you come back next month. Nothing
 else retains it: on the two real databases measured for #195,
 `merkle_roots` held exactly one row, the live one.
 
-**A copy made outside burl — `cp`, a file manager, a sync folder — is
-refused**, because nothing stamped it and nothing named the tree it
-forked from. Recovering the base by intersecting the two stores is
-possible and is not built (#195); until it is, make the copy with *Save
-as...* and `cp` that.
+The weaker one is **discovery**, and it is what makes a copy taken
+outside burl — `cp`, a file manager, a sync folder — importable too
+(#195). Nothing stamped such a file, so there is no fork point to look
+up; burl intersects the root hashes the two stores *name* and takes the
+newest tree both of them still name. No id, no pin, no cooperation from
+whoever made the copy. How the bytes were copied is not something a file
+records, and it was never what made a base knowable.
+
+What discovery needs is that something on each side still names the tree
+they parted at. A copy-out names one for good, which is the pin above —
+so any database that has ever produced a copy carries a shared tree its
+`cp`s inherit. A delete on either side names the tree it was about to
+orphan. A divergence that is only edits and new notes names nothing new;
+if neither file happens to still name an older shared tree, the drain
+refuses with *no common root*. Both stores usually still hold the
+objects — but neither one calls them anything, and an unnamed tree is a
+tree the next `compact!` is free to collect, so it is not something a
+merge can be promised on.
 
 Until v1.14 *Save a copy...* wrote a file this page told you to import
 and burl always refused, because only `#publish_copy_to` stamped and
-nothing outside the specs called it. If you have such a file, it cannot
-be drained: nothing recorded where it forked.
+nothing outside the specs called it. Such a file drains now — it is
+stamped like its sibling, and would be discoverable even if it were not.
 
 | refusal | what it means |
 |---|---|
-| not a published copy | nothing burl wrote produced this file, so there is no recorded fork point |
-| no common root | the file was stamped, but not by this database |
+| no common root | neither file still names a tree the other names, so there is no state both sides agreed on to merge from |
+| the only tree both files name is the empty one | every database passes through the empty tree; sharing only that is a coincidence, not a history |
 | already consumed at this state | you drained this copy and nothing has changed on it since |
 | the source is a newer schema | the copy came from a later burl than this binary |
 
@@ -249,7 +267,7 @@ same engine the menu drives, with no display and nothing to click:
     burl-backend conflicts notes.burl           # the queue, all three sides of each row
     burl-backend resolve notes.burl 17 theirs   # retire one row
     burl-backend copies notes.burl              # copies this database has published
-    burl-backend forget notes.burl COPY_ID      # release one, permanently
+    burl-backend forget notes.burl COPY_ID      # release its pin, permanently
 
 **The exit code is the interface**, not the output: `0` when nothing is
 waiting, `1` when a precondition refused (nothing was written, and the

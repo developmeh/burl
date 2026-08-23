@@ -15,13 +15,39 @@ module Burl
   #
   # ## The shape of a drain
   #
-  # `publish_copy_to` stamped both files with a `copy_id`, a
+  # Both copy-out verbs stamp both files with a `copy_id`, a
   # `published_copies` row each, and a `fork:<copy_id>` pin on the root
-  # they parted at. A drain therefore never guesses its base: it is the
-  # pinned fork root on the first drain, and the recorded
+  # they parted at. A drain of such a copy never guesses its base: it is
+  # the pinned fork root on the first drain, and the recorded
   # `consumed_root` on every drain after — the state of *theirs* that the
   # previous drain consumed, which is the last state both sides provably
   # agreed on.
+  #
+  # ## The base when nothing stamped one (#195)
+  #
+  # A `.burl` copied outside burl — `cp`, a file manager, a sync folder —
+  # carries no stamp, and refusing it said the wrong thing: how the bytes
+  # were copied is not something the file records, and it is not what
+  # makes a base knowable. So the stamp is a **fast path**, not the
+  # precondition. With no `copy_id` that resolves here, `.discover_base`
+  # takes the newest tree both files *name* — `merkle_roots` against
+  # `theirs.merkle_roots`, root hashes and nothing else — and refuses
+  # only when that is genuinely empty.
+  #
+  # Two things that follow are worth stating where they are easy to
+  # break. The discovery reads root hashes **before** the adoption
+  # below, because a refusal must not be a write. And a discovered drain
+  # has no id to key a re-drain on, so it keys on the tree: the apply
+  # pins theirs' drained root, which is then a root both files name, and
+  # the next drain of the same bytes discovers *it* and stops at
+  # `nothing_to_do`.
+  #
+  # What discovery does not reach is stated with it, because it is the
+  # honest shape of the feature: both files must still *name* the tree
+  # they parted at. A copy whose divergence is pure edits and creates
+  # retains nothing (retention fires on destructive writes, #153), and
+  # then neither file names the fork tree even though both stores still
+  # hold the object — measured, and left refusing.
   #
   # The source is opened by copying it to a scratch file and attaching
   # *that*: the original is never opened writable by the merge itself
@@ -190,7 +216,7 @@ module Burl
     # report that listed changes without saying what it diffed could not
     # be argued with.
     record Report,
-      copy_id : String,
+      copy_id : String?,
       base_root : String,
       theirs_root : String,
       nothing_to_do : Bool,
@@ -274,13 +300,22 @@ module Burl
       rich_spans : String?
 
     # Everything read out of the source while its scratch was attached.
+    #
+    # `copy_id` is nil for a source burl did not stamp — bytes somebody
+    # copied with `cp`, a file manager or a sync folder — and then
+    # `discovered_base` holds the root the two stores were found to
+    # share instead (#195). Exactly one of the two is ever set: a stamp
+    # home cannot vouch for is dropped in `.read_source` rather than
+    # carried alongside a discovered base, because a `copy_id` this
+    # database never issued keys nothing here.
     record Source,
-      copy_id : String,
-      claimed_fork_root : String,
+      copy_id : String?,
+      claimed_fork_root : String?,
       theirs_root : String,
       pin : String?,
       notes : Hash(String, TheirNote),
-      blocks : Hash(String, Array(TheirBlock))
+      blocks : Hash(String, Array(TheirBlock)),
+      discovered_base : String? = nil
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
@@ -336,16 +371,33 @@ module Burl
           # import additionally pins base and theirs under its own name,
           # so all three sides of every queued row survive this pin
           # moving again on the next drain.
-          store.pin!("fork:#{source.copy_id}", source.theirs_root)
+          if copy_id = source.copy_id
+            store.pin!("fork:#{copy_id}", source.theirs_root)
+          else
+            # A discovered source has no id, so `published_copies` has
+            # nowhere to record what was consumed — the tree has to be
+            # the key instead (#195). This pin is that record: it names
+            # theirs' drained root here, which makes it a root both files
+            # name, so the next discovery over the same bytes finds it,
+            # and `.prepare` answers `nothing_to_do` rather than
+            # replaying the merge. It is also what keeps that tree alive
+            # to be found. `import:<id>:theirs` rather than a name of its
+            # own because `Checkout.unwind_imports` already retires that
+            # one, and a reverted import has to become re-drainable
+            # exactly the way a stamped one does.
+            store.pin!("import:#{import_id}:theirs", source.theirs_root)
+          end
           unless conflicts.empty?
             store.pin!("import:#{import_id}:base", base)
             store.pin!("import:#{import_id}:theirs", source.theirs_root)
           end
-          conn.exec(<<-SQL, source.theirs_root, source.copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id
-            SQL
+          if copy_id = source.copy_id
+            conn.exec(<<-SQL, source.theirs_root, copy_id)
+              UPDATE published_copies
+              SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
+              WHERE copy_id = :copy_id
+              SQL
+          end
           conn.exec "COMMIT"
         rescue ex
           begin
@@ -367,7 +419,14 @@ module Burl
       notes = Notes.new(db.db)
       notes.all.each { |note| notes.sync_links!(note.id, note.body) }
 
-      record_consumption_on_copy(source_path, source.copy_id, source.theirs_root)
+      # Only a stamped copy gets a consumed record written back into it:
+      # there is no row to update in a file burl did not stamp, and
+      # minting one would be this database writing its bookkeeping into
+      # somebody else's file to key a drain the home side already keys
+      # on the tree.
+      if copy_id = source.copy_id
+        record_consumption_on_copy(source_path, copy_id, source.theirs_root)
+      end
 
       Result.new(import_id, merged_root, conflicts.size)
     end
@@ -573,9 +632,53 @@ module Burl
           end
         end
 
+      if copy_id = source.copy_id
+        base = stamped_base(db, source_path, source, copy_id)
+      else
+        # Discovered in `.read_source`, before adoption and from root
+        # hashes alone. Nothing else is asked of it here: the stamped
+        # gates below it are all *about* the stamp, and there is no
+        # weaker version of them a shared root has not already answered.
+        base = source.discovered_base.not_nil!
+      end
+
+      if source.theirs_root == base
+        detail =
+          if copy_id = source.copy_id
+            db.db.query_one?(<<-SQL, copy_id, as: String)
+              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
+              FROM imports WHERE copy_id = :copy_id AND finished_at IS NOT NULL
+              ORDER BY finished_at DESC LIMIT 1
+              SQL
+          else
+            # The re-drain key for a source with no id: the tree, not the
+            # copy. `.apply!` pins theirs' drained root, so draining the
+            # same `cp` twice finds that pin as the newest shared root
+            # and lands here rather than replaying the merge.
+            db.db.query_one?(<<-SQL, source.theirs_root, as: String)
+              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
+              FROM imports
+              WHERE copy_id IS NULL AND theirs_root = :root AND finished_at IS NOT NULL
+              ORDER BY finished_at DESC LIMIT 1
+              SQL
+          end
+        return Prepared.new(source, base,
+          detail || (source.copy_id ? "the copy has not changed since it was published"
+                                    : "that file holds no tree this database is missing"))
+      end
+
+      Prepared.new(source, base, nil)
+    end
+
+    # The stamped half of `.prepare`: home's own record of the fork, and
+    # the pin gates that make it a proof rather than a claim. Unchanged
+    # by #195 — a resolving `copy_id` is still the strongest evidence
+    # there is, and it costs one indexed lookup.
+    private def self.stamped_base(db : Database, source_path : String,
+                                  source : Source, copy_id : String) : String
       home_fork_root = nil.as(String?)
       consumed_root = nil.as(String?)
-      db.db.query_one?(<<-SQL, source.copy_id) do |rs|
+      db.db.query_one?(<<-SQL, copy_id) do |rs|
         SELECT fork_root, consumed_root FROM published_copies WHERE copy_id = :copy_id
         SQL
         home_fork_root = rs.read(String)
@@ -583,12 +686,12 @@ module Burl
       end
       unless home_fork_root
         raise Refused.new(
-          "no common root: #{source_path} (copy #{source.copy_id}) was not published from this database")
+          "no common root: #{source_path} (copy #{copy_id}) was not published from this database")
       end
       base = consumed_root || home_fork_root.not_nil!
 
-      home_pin = db.merkle.root_hash_named("fork:#{source.copy_id}")
-      raise Refused.new("the fork pin fork:#{source.copy_id} is missing here") unless home_pin
+      home_pin = db.merkle.root_hash_named("fork:#{copy_id}")
+      raise Refused.new("the fork pin fork:#{copy_id} is missing here") unless home_pin
       raise Refused.new("the copy carries no fork pin — not a published copy of this lineage") unless source.pin
       unless home_pin == base
         raise Refused.new(
@@ -604,18 +707,7 @@ module Burl
         raise Refused.new(
           "fork pins disagree: here #{base[0, 12]}…, in the copy #{source.pin.not_nil![0, 12]}… — no common root")
       end
-
-      if source.theirs_root == base
-        detail = db.db.query_one?(<<-SQL, source.copy_id, as: String)
-          SELECT 'import ' || import_id || ' consumed it at ' || finished_at
-          FROM imports WHERE copy_id = :copy_id AND finished_at IS NOT NULL
-          ORDER BY finished_at DESC LIMIT 1
-          SQL
-        return Prepared.new(source, base,
-          detail || "the copy has not changed since it was published")
-      end
-
-      Prepared.new(source, base, nil)
+      base
     end
 
     # The base tree must be producible here — the fork pin has kept it
@@ -810,23 +902,23 @@ module Burl
               claimed = rs.read(String)
             end
           end
-          if count.zero?
-            raise Refused.new(
-              "not a published copy: no is_copy row, so this is a backup or a live database, not a drain source")
-          end
           raise Refused.new("ambiguous source: #{count} rows claim to be the copy") if count > 1
+
+          theirs_root = conn.query_one?(
+            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
+                        raise Refused.new("the source has no live merkle root to drain")
 
           # **Lineage before adoption, and the order is the whole point.**
           #
-          # `#prepare` asks this same question below and raises the same
-          # refusal, so as a *gate* this is redundant. What it is not
-          # redundant about is when it runs. The adoption a few lines
-          # down copies every object out of the source into this store,
-          # and until this check moved up here it ran first — so a
-          # `.burl` that is a published copy of somebody *else's*
-          # database would clear the `is_copy` gate above, have its notes
-          # adopted, and only then be refused for having no common root,
-          # leaving another database's note text inside this one.
+          # `#prepare` asks the stamped half of this question again below
+          # and raises the same refusal, so as a *gate* that half is
+          # redundant. What it is not redundant about is when it runs.
+          # The adoption a few lines down copies every object out of the
+          # source into this store, and until this check moved up here it
+          # ran first — so a `.burl` that is a published copy of somebody
+          # *else's* database would clear the `is_copy` gate, have its
+          # notes adopted, and only then be refused for having no common
+          # root, leaving another database's note text inside this one.
           #
           # It is collectable (nothing roots it, so `garbage_count`
           # reports it and `#gc!` frees it), which is what makes this
@@ -835,22 +927,33 @@ module Burl
           # travel with the next `publish_copy_to` or export. **A
           # refusal must not be a write.**
           #
+          # #195 widened what counts as proof and did not move it: the
+          # discovery below reads `theirs.merkle_roots.hash` and nothing
+          # else — root hashes, no note, no block, no body — and it still
+          # runs before a byte is adopted. `burl_merge_report` is the
+          # surface that depends on that, and `import_spec.cr` asserts it
+          # by counting objects *and* grepping for the stranger's text.
+          #
           # Unqualified `published_copies` is *this* database's, not
           # `theirs.` — the source's own row is what the `is_copy` query
           # above already read, and a file claiming a lineage is exactly
           # the thing that must not be taken at its word.
-          unless conn.query_one?(
-                   "SELECT 1 FROM published_copies WHERE copy_id = :copy_id", copy_id, as: Int64)
-            raise Refused.new(
-              "no common root: copy #{copy_id} was not published from this database")
+          stamped = !copy_id.nil? && !conn.query_one?(
+            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id", copy_id, as: Int64).nil?
+          discovered = nil.as(String?)
+          unless stamped
+            # A stamp home never issued is worth exactly nothing here, so
+            # it goes: a copy of a copy, and a copy of a stranger's
+            # database, both arrive carrying one and both have to be
+            # judged on the roots alone.
+            copy_id = nil
+            claimed = nil
+            discovered = discover_base(conn, theirs_root)
           end
 
-          theirs_root = conn.query_one?(
-            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
-                        raise Refused.new("the source has no live merkle root to drain")
-          pin = conn.query_one?(
+          pin = copy_id ? conn.query_one?(
             "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
-            "fork:#{copy_id}", as: String)
+            "fork:#{copy_id}", as: String) : nil
 
           # Adoption: the whole reason the rest of the engine runs in
           # one store. Content-addressed, so OR IGNORE is exact; objects
@@ -904,11 +1007,93 @@ module Burl
             end
           end
 
-          Source.new(copy_id.not_nil!, claimed.not_nil!, theirs_root, pin, notes, blocks)
+          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered)
         ensure
           conn.exec "DETACH theirs"
         end
       end
+    end
+
+    # The base for a source burl never stamped: the newest tree this
+    # database and `theirs.` **both name** (#195).
+    #
+    # ## Why a shared name and not a shared object
+    #
+    # `objects` is content-addressed and never forgets: every `touch!`
+    # on the way to a save stores the intermediate root it computed, so
+    # a store holds a root object for every state it passed *through*,
+    # not just the states it stood at. Measured on a four-note fixture —
+    # seed Alpha, Beta, Parent, Child; `cp`; delete Child on the copy —
+    # the copy's new live root was already in home's `objects`, because
+    # deleting Child lands on exactly the tree home held after creating
+    # Parent and before creating Child. Had presence-in-`objects` been
+    # the test, that drain would have picked the copy's own live root as
+    # the base, concluded `nothing_to_do`, and silently dropped the
+    # delete.
+    #
+    # A row in `merkle_roots` is a different claim: a tree a side
+    # deliberately *named* — its live root, a fork pin, a retention
+    # snapshot. Both sides naming the same non-trivial tree is shared
+    # history, because a note's hash covers its stable id and those are
+    # UUIDs; two databases do not arrive at one by coincidence.
+    #
+    # ## The one tree they can share by coincidence
+    #
+    # The empty forest. Every `.burl` passes through it, its hash is the
+    # same in every file that ever existed, and a copy-out *pins* it —
+    # so two unrelated databases that were each copied while empty both
+    # name it for good (measured: `eaf2756442d3e863…` in both). Taking
+    # it as a base would union two strangers' files without a word, so
+    # it is skipped, and if it was the only thing shared the refusal
+    # says so in those terms rather than claiming no root was found.
+    #
+    # ## Ordering
+    #
+    # Newest first by *home's* `created_at`, which is what `Merkle#roots`
+    # already orders by. Home's, not theirs': the two files agree on
+    # `created_at` only for rows that existed when the bytes were copied
+    # — a retention snapshot each side takes of the same tree afterwards
+    # is a different row with a different random name and its own clock —
+    # so there is no shared timestamp to appeal to, and home's own record
+    # of when it last named a tree is the half this database can vouch
+    # for. Within home it is monotone: `retain!` names the live tree just
+    # before the write that would orphan it, `pin!` names it at
+    # copy-out, and `publish_root!` restamps `live` on every save.
+    #
+    # It is a *quality* choice, not a correctness one, and that is worth
+    # being explicit about: every candidate here is a tree both files
+    # genuinely held, so any of them is a legitimate three-way base. An
+    # older one costs a bigger diff and more conflicts, never a wrong
+    # merge. The known way to pick badly is a conflicted import's
+    # `import:<id>:base` pin, whose `created_at` is the *import's* clock
+    # over an *older* tree — it can outrank a newer shared root and make
+    # the next discovered drain do more work than it had to.
+    # Refuses rather than returning nil, so the two empty answers keep
+    # their own sentences: "you have no history in common" and "the only
+    # thing you have in common is the tree every database starts at" are
+    # different situations and want different next steps.
+    private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
+      shared = [] of String
+      conn.query(<<-SQL) do |rs|
+        SELECT hash FROM merkle_roots
+        WHERE hash IN (SELECT hash FROM theirs.merkle_roots)
+        ORDER BY created_at DESC, name DESC
+        SQL
+        rs.each { shared << rs.read(String) }
+      end
+      store = Merkle.new(conn)
+      if base = shared.find { |hash| !store.root_children(hash).empty? }
+        return base
+      end
+      unless shared.empty?
+        raise Refused.new(
+          "no common root: the only tree both files name is the empty one, which every " \
+          "database passes through — that is a coincidence, not a shared history")
+      end
+      raise Refused.new(
+        "no common root: this database names no tree the source also names, so there is " \
+        "nothing both sides agreed on to merge from — either it is not a copy of this " \
+        "database, or neither side still keeps the tree they parted at")
     end
 
     # The copy-side consumed record, strictly best-effort and strictly
