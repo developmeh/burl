@@ -31,11 +31,13 @@ end
 
 private def sample_row(title : String = "Title",
                        stable_id : String = "a" * 32, sort_key : String = "V1a4kQ",
-                       format : String = "markdown", icon : String? = nil,
+                       format : String = "markdown", extension : String? = nil,
+                       icon : String? = nil,
                        rich_spans : String? = nil) : Burl::Merkle::Row
   Burl::Merkle::Row.new(
     id: 1_i64, parent_id: nil, stable_id: stable_id, sort_key: sort_key,
-    title: title, format: format, icon: icon, rich_spans: rich_spans)
+    title: title, format: format, extension: extension, icon: icon,
+    rich_spans: rich_spans)
 end
 
 # A note's text no longer reaches the serialisation as a `body` field
@@ -88,6 +90,44 @@ describe Burl::Merkle do
       absent.should_not eq(empty)
     end
 
+    it "tells two code notes apart by their extension alone (v3)" do
+      # Ticket #169, stated as the bug it was: same title, same body, same
+      # `format`, one Crystal and one SQL -- and until `burl-note-v3` the
+      # tree said they were the same note. `format` was already hashed
+      # because it is how the body is meant to be read; for a code note
+      # `extension` is the rest of that same sentence.
+      crystal = Burl::Merkle.serialize_note(
+        sample_row(format: "code", extension: "cr"), nil, block_hashes("x = 1"), [] of String)
+      sql = Burl::Merkle.serialize_note(
+        sample_row(format: "code", extension: "sql"), nil, block_hashes("x = 1"), [] of String)
+      crystal.should_not eq(sql)
+      Burl::Merkle.digest(crystal).should_not eq(Burl::Merkle.digest(sql))
+    end
+
+    it "tells NULL extension from empty extension" do
+      # The `opt` marker, for `icon`'s reason one example up. A code note
+      # with no extension falls back to the language-less rules and a code
+      # note whose extension is `""` is the same thing *chosen*, which is
+      # a state `Notes#set_extension` can write and a hash that collapsed
+      # the two would let one device silently adopt the other's.
+      absent = Burl::Merkle.serialize_note(sample_row(extension: nil), nil, [] of String, [] of String)
+      empty = Burl::Merkle.serialize_note(sample_row(extension: ""), nil, [] of String, [] of String)
+      absent.should_not eq(empty)
+    end
+
+    it "cannot let an extension impersonate the field beside it" do
+      # `extension` sits immediately after `format`, so the pair is where
+      # a run-together encoding would be easiest to fool: ("code", "cr")
+      # and ("codec", "r") are two different notes. Length prefixes are
+      # what keep them two different objects, and this is the `format`
+      # neighbourhood's version of the title/body example at the top.
+      left = Burl::Merkle.serialize_note(
+        sample_row(format: "code", extension: "cr"), nil, [] of String, [] of String)
+      right = Burl::Merkle.serialize_note(
+        sample_row(format: "codec", extension: "r"), nil, [] of String, [] of String)
+      left.should_not eq(right)
+    end
+
     it "distinguishes a root note from a note under a parent of the same name" do
       unparented = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, [] of String, [] of String)
@@ -100,14 +140,15 @@ describe Burl::Merkle do
       note = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       root = Burl::Merkle.serialize_root([] of String)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v2,")
+      note.should start_with("12:burl-note-v3,")
       root.should start_with("12:burl-tree-v1,")
     end
 
     it "round-trips every field, blocks and children included" do
       children = ["c" * 64, "d" * 64]
       blocks = block_hashes("line\nline\t,:")
-      row = sample_row(title: "Ünïcode ✓", icon: "✓", rich_spans: "[]")
+      row = sample_row(title: "Ünïcode ✓", format: "code", extension: "cr",
+        icon: "✓", rich_spans: "[]")
       text = Burl::Merkle.serialize_note(row, "b" * 32, blocks, children)
       parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(text), text)
 
@@ -116,6 +157,7 @@ describe Burl::Merkle do
       parsed.sort_key.should eq(row.sort_key)
       parsed.title.should eq(row.title)
       parsed.format.should eq(row.format)
+      parsed.extension.should eq("cr")
       parsed.icon.should eq("✓")
       parsed.rich_spans.should eq("[]")
       # Two lists of hashes back to back, and the count in front of each
@@ -154,7 +196,7 @@ describe Burl::Merkle do
       # plausible wrong note, and each raises instead.
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3]) }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk") }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v2,") }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v3,") }
     end
   end
 
@@ -286,6 +328,29 @@ describe Burl::Merkle do
         elsewhere[0].should eq(elsewhere[1])
       end
     end
+
+    it "writes two rows for two peers' code notes that differ only in extension" do
+      # Ticket #169's headline, end to end and through two databases
+      # rather than through `serialize_note` alone: the same note, on two
+      # devices, one holding it as Crystal and one as SQL. Before
+      # `burl-note-v3` these were one object and the tree said the peers
+      # agreed.
+      #
+      # The example above is the control -- same everything, one row --
+      # so the two together say the store dedupes what is genuinely the
+      # same and no longer dedupes this.
+      hashes = ["cr", "sql"].map do |extension|
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.restore(
+            planted(9_i64, nil, "f" * 32, "V1a4kQ", "main", "puts 1", format: "code"),
+            blocks: planted_blocks(9_i64, "f" * 32, "puts 1"))
+          notes.set_extension(9_i64, extension)
+          notes.merkle.hash_of(9_i64).not_nil!
+        end
+      end
+      hashes[0].should_not eq(hashes[1])
+    end
   end
 
   # ------------------------------------------------------------------
@@ -335,6 +400,15 @@ describe Burl::Merkle do
         notes.set_rich_spans(child.id, %([{"from":0,"to":1,"bold":true}]))
         check.call("set_rich_spans")
 
+        # `#set_extension` has called `#touch!` since ticket #160, and
+        # until #169 it recomputed a hash that could not have changed --
+        # so it was in this list and invisible in it, indistinguishable
+        # from a method with no `touch!` at all. Now it moves the root
+        # like every other line here, and `seen_roots` below is what says
+        # so: drop the `touch!` and the count is short by one.
+        notes.set_extension(child.id, "cr")
+        check.call("set_extension")
+
         sibling = notes.create(nil, "Sibling")
         notes.move(child.id, sibling.id, notes.next_sort_key(sibling.id))
         check.call("move")
@@ -365,10 +439,10 @@ describe Burl::Merkle do
         notes.delete(root.id)
         check.call("delete a root note")
 
-        # Twelve checks, eleven distinct roots -- the restore above is
+        # Thirteen checks, twelve distinct roots -- the restore above is
         # the only repeat, and every other step moved the tree. A method
         # that mutated without hashing would collapse two more.
-        seen_roots.size.should eq(11)
+        seen_roots.size.should eq(12)
       end
     end
 

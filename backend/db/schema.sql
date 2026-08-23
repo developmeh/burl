@@ -638,6 +638,11 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- had, the v1 ones are unreachable the moment the tree is rehashed, and
 -- `#gc!` frees them without ever having been taught to read one.
 --
+-- It arrived a second time with ticket #169 (`extension` joins the hash,
+-- v2 becomes `burl-note-v3`), and held again without a line of the
+-- collector changing. A property that survives one version bump might be
+-- luck; the second one is the argument.
+--
 -- No foreign key on `child_hash`, unlike `parent_hash`. The collector
 -- deletes the whole unreachable set in one statement, and an FK on the
 -- child would make the *order* rows happen to be visited inside that

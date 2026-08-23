@@ -191,6 +191,14 @@ module Burl
         fields << "sort_key" if base.sort_key != other.sort_key
         fields << "title" if base.title != other.title
         fields << "format" if base.format != other.format
+        # Since `burl-note-v3` (ticket #169). It has to be here and not
+        # only in the serialisation: `#record` drops a change whose field
+        # list comes back empty, so a note the tree correctly reports as
+        # *different* -- two peers, same text, one Crystal and one SQL --
+        # would be diffed into nothing at all and silently not merged.
+        # A field entering the hash and not entering this list is the one
+        # way to make the Merkle tree right and the merge wrong.
+        fields << "extension" if base.extension != other.extension
         fields << "icon" if base.icon != other.icon
         # Still reported as `body`, because that is the field a caller is
         # asking about and `notes.body` is still the column it lands in.

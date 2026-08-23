@@ -50,6 +50,15 @@ module Burl
     # Which is why step 9 below is guarded on a *probe* and not on this
     # number at all. See its comment -- and #162, which is about the
     # steps that still are.
+    #
+    # **It stays at 9 through ticket #169**, which rehashes every note
+    # into `burl-note-v3`. That step changes no schema -- not a table, not
+    # a column, not an index -- so a file it has run on and a file it has
+    # not are the same database as far as this number describes one, and
+    # `migrate_spec.cr` compares a migrated file's `sqlite_schema` against
+    # a fresh one's on exactly that understanding. The serialisation
+    # version it *does* change is recorded where it has always been: in
+    # the first field of every note object. See `#live_tree_current?`.
     CURRENT_VERSION = 9
 
     V1_INSERT = <<-SQL
@@ -174,6 +183,35 @@ module Burl
               to_v9(conn)
               migrated = true
             end
+            # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
+            # and **it has no version number at all** -- not even a
+            # skipped one. See `#live_tree_current?` for why the tag on
+            # the live tree is a better guard here than any number could
+            # be, and `Merkle::NOTE_TAG` for why the tag is where the
+            # serialisation version has always lived.
+            #
+            # **This is now the only thing in the file that builds the
+            # tree**, and it is last for two reasons that turned out to
+            # be the same reason. It hashes rows, so every step that
+            # rewrites one has to have run first -- and since v3 the hash
+            # covers `notes.extension`, so every step that *adds a column
+            # it hashes* has to have run first too. Step 5 used to end
+            # with the rebuild and now cannot: it would be asking
+            # `Merkle` for a column step 9 has not added yet, and it
+            # failed exactly that way. See `#to_v5`.
+            #
+            # So a 0.x file arrives here with no tree, and gets one. A
+            # file already carrying a `burl-note-v2` tree gets it
+            # replaced. A file already current is read, found current,
+            # and left alone -- which is what makes this affordable to
+            # run unconditionally on every open.
+            if !live_tree_current?(conn)
+              # On `conn` for `#to_v5`'s reason: this is inside the
+              # migration's `BEGIN IMMEDIATE` and a pooled checkout would
+              # be a second connection outside it.
+              Merkle.new(conn).rebuild!
+              migrated = true
+            end
             conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
             # Step 10 of SQLite's procedure, and it earns its place here
             # rather than being ceremony: foreign keys were off for the
@@ -233,6 +271,101 @@ module Burl
       conn.scalar(
         "SELECT COUNT(*) FROM pragma_table_info(:table) WHERE name = :name", table, name)
         .as(Int64) > 0
+    end
+
+    # Is the live Merkle tree already written in the current note
+    # serialisation? The guard for the `burl-note-v3` rehash (ticket
+    # #169), and the reason it is shaped like this is worth the paragraphs
+    # because a rehash is the one migration step that has nothing
+    # structural to probe for.
+    #
+    # ## Why not a version number
+    #
+    # #160 established the failure: `version < N && !probe` short-circuits
+    # on the number, so a file some other lineage stamped higher reaches
+    # the step and is skipped in silence. Two such lineages already exist.
+    # A bare `version < 10` here would inherit that exactly, and the
+    # symptom would be worse than #160's rather than better -- a missing
+    # column fails loudly the first time something writes it, whereas
+    # wrong hashes fail *silently* and only once a second device exists to
+    # disagree with them, which is precisely the failure the Merkle tree
+    # is there to make impossible.
+    #
+    # ## Why not recompute one note and compare
+    #
+    # That is a genuine probe and it self-corrects, but it answers the
+    # wrong question. A hash that disagrees with the rows means either
+    # "this tree is an older serialisation" or "some write path forgot to
+    # hash", and those want different responses -- the second is a bug
+    # `Merkle#consistent?` exists to name, and quietly rehashing over it
+    # on every open would hide it. It also costs a note plus all its
+    # blocks read and SHA-256'd on every single open, forever, to answer a
+    # question that has a constant-time answer.
+    #
+    # ## Why not record the note-tag version in a new column
+    #
+    # Because it is already recorded, durably, in the only place that
+    # cannot drift from the thing it describes: the tag is the **first
+    # field inside the hashed bytes**, put there so that a format change
+    # is a different hash rather than a silent reinterpretation of old
+    # ones (`Merkle::NOTE_TAG`). A column beside it would be a second
+    # source of truth for the same fact, and the interesting case is
+    # exactly the one where the two disagree.
+    #
+    # So: read the tag. One indexed three-way join, one row, no parsing --
+    # `Merkle.parse_note` would raise on the old object rather than
+    # answering, which is correct for a reader and useless for a probe, so
+    # this compares the netstring prefix and nothing else.
+    #
+    # ## Which object gets asked
+    #
+    # A note object the **live root reaches**, not any note object in the
+    # store. Old objects are not deleted by a rehash -- they become
+    # unreachable and wait for `Merkle#gc!` -- so "a v2 object exists" is
+    # true forever after the first bump and would rehash on every open.
+    # Reachability from `'live'` is the same definition the collector
+    # uses, and it is the only one that means "this is the tree in force".
+    #
+    # ## What "cannot tell" means
+    #
+    # False, i.e. rehash. The two directions are not symmetric: rehashing
+    # a file that did not need it costs one idempotent rebuild, and
+    # skipping one that did leaves wrong hashes nothing will notice. So
+    # a file with notes and no live root -- a tree that was never built,
+    # or was built and then lost -- gets rebuilt, which is the repair.
+    #
+    # The one case that is genuinely *nothing to do* is a file with no
+    # notes: the root object is `burl-tree-v1` over an empty child list in
+    # every serialisation, so there is no note object to ask about and no
+    # hash that could be stale. It has to be checked explicitly, or a
+    # brand-new empty `.burl` would report itself migrated -- and a
+    # migration is a write, so `Database.open` would save on every open of
+    # a file nothing had touched.
+    private def self.live_tree_current?(conn : DB::Connection) : Bool
+      # A file whose object store was never created has no tree to be
+      # stale, and `Merkle#rebuild!` could not run against it anyway.
+      return true unless table?(conn, "objects")
+      return true unless conn.query_one?("SELECT 1 FROM notes LIMIT 1", as: Int32)
+      body = conn.query_one?(<<-SQL, Merkle::LIVE_ROOT, as: String)
+        SELECT o.body
+          FROM merkle_roots r
+          JOIN object_edges e ON e.parent_hash = r.hash
+          JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+         WHERE r.name = :name
+         ORDER BY e.seq
+         LIMIT 1
+        SQL
+      return false unless body
+      body.starts_with?(note_tag_prefix)
+    end
+
+    # The exact bytes a current note object opens with: the tag, as the
+    # netstring `Merkle.serialize_note` writes first. Built from the
+    # constant rather than spelled out, so the day the tag moves again
+    # this guard moves with it and the step above starts firing without
+    # anybody having to remember it exists.
+    private def self.note_tag_prefix : String
+      "#{Merkle::NOTE_TAG.bytesize}:#{Merkle::NOTE_TAG},"
     end
 
     private def self.check_foreign_keys(conn : DB::Connection) : Nil
@@ -506,6 +639,13 @@ module Burl
       # format, which is what `migrate_spec.cr` asserts); what changed is
       # that it is no longer built twice, the first time in a format the
       # code can no longer produce.
+      #
+      # Ticket #169 adds a second builder -- the `burl-note-v3` rehash at
+      # the end of `.run` -- and the rule survives it intact, because that
+      # step asks what serialisation the live tree is already in before
+      # doing anything. On a 0.x file `to_v5` builds a current tree and
+      # the rehash step then finds nothing to do, so "built once" is still
+      # what happens rather than merely what is intended.
     end
 
     # 3 -> 4: an index on `title COLLATE NOCASE` (ticket #41).
@@ -563,12 +703,14 @@ module Burl
     #      constraint cannot be altered either, so this is the same table
     #      rebuild `to_v1` is -- in miniature, since `objects` is the
     #      target of no cascade and holds no rowid anybody references.
-    #   3. **The tree is rebuilt**, in the new serialisation. Every
-    #      `burl-note-v1` object stays in the store, now unreachable, and
-    #      `Merkle#gc!` frees it on the next compaction without ever
-    #      having been able to parse one -- which is precisely the
-    #      property `object_edges` was introduced to have, arriving at
-    #      the first serialisation bump exactly as its comment predicted.
+    #   3. **The tree is rebuilt** in the new serialisation -- which used
+    #      to happen here and now happens at the end of `.run`; see below.
+    #      Wherever it runs, every `burl-note-v1` object stays in the
+    #      store, now unreachable, and `Merkle#gc!` frees it on the next
+    #      compaction without ever having been able to parse one -- which
+    #      is precisely the property `object_edges` was introduced to
+    #      have, arriving at the first serialisation bump exactly as its
+    #      comment predicted, and at the second one unchanged.
     #
     # A file whose notes are large pays for this once. On the shape of
     # database this is aimed at -- a few hundred notes of a few dozen
@@ -583,21 +725,46 @@ module Burl
     # would do) has the `blocks` table but a version-3 `objects`. One
     # guard over all three would read the first answer and skip the other
     # two, leaving a database with no tree at all and nothing saying so.
+    #
+    # ## The rebuild used to be here, and ticket #169 moved it
+    #
+    # This step ended with an unguarded `Merkle.new(conn).rebuild!`, which
+    # was right for as long as the serialisation covered only columns that
+    # existed by step 5. `burl-note-v3` hashes `notes.extension`, and that
+    # column arrives in step 9 -- so the rebuild ran here and failed with
+    # `no such column: extension` on every 0.x file, which is how this was
+    # found rather than reasoned about.
+    #
+    # The fix is not to move the column earlier. `#to_v3`'s comment
+    # already states the rule this is a second instance of: **a migration
+    # step is a historical artifact and `Merkle` is not.** There is one
+    # `Merkle` in the binary, it speaks the current schema and the current
+    # serialisation, and a step that calls it is asking for whatever
+    # `Merkle` is *today* rather than for its own version. So the tree is
+    # built exactly once, at the very end of `.run`, after every step that
+    # can touch a row or a column it hashes -- and the next field to join
+    # the hash cannot break this step, because this step no longer hashes.
+    #
+    # A 0.x file therefore arrives at the end with no tree at all, and
+    # `#live_tree_current?` says so (no live root) and builds it. Same end
+    # state, one rebuild instead of one-that-crashes.
     private def self.to_v5(conn : DB::Connection, device : String) : Bool
+      changed = false
       unless table?(conn, "blocks")
         create_blocks(conn, device)
+        changed = true
       end
-      widen_object_kinds(conn) unless objects_allow_block?(conn)
-      # Unguarded, and last. It is idempotent -- hashing is a pure
-      # function of the rows -- so the cost of running it on a file that
-      # did not need it is one rehash, against a file left with a v1 tree
-      # and nothing to notice it if this were skipped.
-      #
-      # On `conn`, not on a `DB::Database`: this is inside the migration's
-      # own `BEGIN IMMEDIATE`, and a pooled checkout would be a second
-      # connection outside that transaction.
-      Merkle.new(conn).rebuild!
-      true
+      unless objects_allow_block?(conn)
+        widen_object_kinds(conn)
+        changed = true
+      end
+      # Reports what it actually did, now that the unconditional rebuild
+      # is gone: with it there, "this step wrote something" was true by
+      # construction. Under-reporting would be the dangerous direction --
+      # ADR-0011's lean tail has to be rebuilt after any write -- and the
+      # rehash at the end of `.run` sets the flag for anything this
+      # skipped but still left stale.
+      changed
     end
 
     # 5 -> 6: a covering index for `Attachments#list`'s tier-1 arm
@@ -672,14 +839,15 @@ module Burl
     #     somebody's file report itself as modified today would be a
     #     visible change made by an invisible one -- `migrate_spec.cr`
     #     asserts this for v1 and v5 and now for this step too.
-    #   - **`Merkle`.** `extension` is not in `Merkle.serialize_note`,
-    #     so no hash moves and no rehash is needed. That is a real gap
-    #     rather than an oversight, and it is **ticket #169**: two peers
-    #     holding the same note with different extensions currently hash
-    #     identically. Fixing it is a serialisation bump
-    #     (`burl-note-v2` -> v3) plus a whole-file rehash, which is more
-    #     than this ticket was, and #149 is where the question of what
-    #     "the same note" means across peers gets settled anyway.
+    #   - **`Merkle`.** This step still does not touch it, and that is
+    #     now a division of labour rather than the gap it was. #160 left
+    #     `extension` outside `Merkle.serialize_note`; **ticket #169**
+    #     put it in, as `burl-note-v3` plus the whole-file rehash at the
+    #     end of `.run`. The two stayed separate steps because they are
+    #     guarded by different questions -- this one asks the schema
+    #     whether the column is there, that one asks the object store
+    #     which serialisation the tree is in -- and a file can genuinely
+    #     need either without the other.
     #   - **Every existing row's `extension`,** which stays NULL. There
     #     is nothing to infer it from: no note has ever been `'code'`.
     private def self.to_v9(conn : DB::Connection) : Nil

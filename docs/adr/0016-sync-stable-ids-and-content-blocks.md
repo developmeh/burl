@@ -523,6 +523,68 @@ where two peers last agreed, and "what have I done since" is a diff
 against a base that is already in the file, with no separate base store to
 keep, invalidate, or get out of step.
 
+## Addendum, 2026-08-23: the field list, brought current to `burl-note-v3`
+
+The addendum above describes `burl-note-v1` and has been two versions
+stale since [#40](https://todo.sr.ht/~ninjapanzer/burl/40). It is left
+as written — it is the record of what part 5 decided — and this is the
+list as it actually stands. `backend/src/burl/merkle.cr`'s `NOTE_TAG`
+constant is the authority; this is the summary a reader of the ADR needs
+in order not to be misled by the one above.
+
+    12:burl-note-v3,
+    <stable_id>
+    <parent's stable_id, optional>
+    <sort_key> <title> <format>
+    <extension, optional>
+    <icon, optional>
+    <rich_spans, optional>
+    <block count> <block hash>...
+    <child count> <child hash>...
+
+**v2** ([#40](https://todo.sr.ht/~ninjapanzer/burl/40)) replaced `body`
+with the note's block hashes in `ordinal` order — which is what puts
+block *identity* inside the tree, so a merge can say "this block
+changed" rather than "the text differs somewhere" — and folded in
+`icon`, closing half of the gap the addendum above names as a gap.
+Attachments are still outside, and [#60](https://todo.sr.ht/~ninjapanzer/burl/60)
+is still open for them: `sqlar` is keyed on the local rowid, so what
+identifies an attachment across devices is genuinely unsettled.
+
+**v3** ([#169](https://todo.sr.ht/~ninjapanzer/burl/169)) folded in
+`notes.extension`, the column [#160](https://todo.sr.ht/~ninjapanzer/burl/160)
+added to say which language a `'code'` note is in. Until it did, two
+notes differing only in extension hashed identically — same text, one
+Crystal and one SQL, and the tree said they were the same note. It sits
+immediately after `format` because that is the argument for hashing it
+at all: `format` is *how the body is meant to be read*, and for a code
+note `extension` is a refinement of exactly that. Hashing one and not
+the other says "markdown vs todotxt changes what this note is, Crystal
+vs SQL does not".
+
+**It landed before reintegration rather than inside it**, and the reason
+is worth recording because it expires. Nothing syncs yet, so no peer
+holds a hash anybody has to agree with, and a serialisation bump costs
+one local rehash. The same bump after
+[#149](https://todo.sr.ht/~ninjapanzer/burl/149) exists costs a rehash
+coordinated across peers that disagree about what they hold. Any further
+field that belongs in the hash is cheapest to add *now*, and that window
+closes with #149.
+
+**The rehash is guarded by the tag, not by `PRAGMA user_version`.** A
+rehash changes no schema, so there is nothing structural to probe for —
+but there is no need to invent a record of the serialisation version,
+because the tag is the first field of every note object precisely so
+that a format change is a different hash rather than a silent
+reinterpretation of old bytes. `Burl::Migrate` reads it off a note
+object the live root reaches, and "cannot tell" means rehash. That also
+retired the last unconditional `Merkle#rebuild!` inside a numbered
+migration step: `Merkle` speaks the current schema and the current
+serialisation, so a step that calls it is asking for whatever `Merkle`
+is *today* rather than for its own version. The tree is now built
+exactly once, at the end of the run, after every step that can touch a
+row or a column it hashes.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s
