@@ -802,6 +802,22 @@ empty-state-first-note	new-empty-database,create-sibling,escape
 # and what replaces them.
 find-open	find
 
+# Find reached from the File menu (ticket #151) rather than from the
+# chord, which is the route that ticket exists to add: before it, a
+# chord was the only way to know find was there.
+#
+# `find` is the exact string the "Find" row carries as its action --
+# `#handle_file_menu_click` raises on an entry whose action `@actions`
+# has no key for, so naming it here is the same claim
+# `export-sql-written` makes about its own row.
+#
+# The assertion is what is *not* in the frame. `draw_file_menu` is gated
+# on `@mode == Mode::FileMenu` and `#open_find!` moves the mode to
+# `Find`, so a correct run leaves no dropdown drawn over the find panel;
+# an entry that opened find without leaving `FileMenu` would photograph
+# the menu sitting on top of it.
+file-menu-find	file-menu,find
+
 # A query with results in both groups, which is the whole point of this
 # one: `one` is a token in "Another one"'s *title* and in "A nested
 # note"'s *body* ("a nested one"), so the list has a TITLES section and a

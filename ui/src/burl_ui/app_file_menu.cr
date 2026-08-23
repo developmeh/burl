@@ -211,8 +211,9 @@ module Burl
       # Ctrl+, dispatches to, and "Save" is the same `"save"` Ctrl+S
       # does, with no menu-specific logic anywhere in this file.
       #
-      # Order follows the mockup: create/open, then save, then export,
-      # then settings, then quit. What the mockup has and this does not:
+      # Order follows the mockup: create/open, then save, then the views
+      # (find, settings), then export, then quit. What the mockup has and
+      # this does not:
       #
       #   * **Separators.** `PopupMenu` draws a flat list of labelled
       #     rows and has no separator entry; adding one would mean an
@@ -251,6 +252,27 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
           RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
           RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
+          # "Find" (ticket #151), beside "Settings" rather than in a block
+          # of its own, because it is the same *kind* of row: both leave
+          # this menu for a mode (`Mode::Find`, `Mode::Settings`) that
+          # Escape returns from. Before find had a row, a chord was the
+          # only way to know it existed at all -- and a feature with no
+          # visible affordance is one most people never learn they have.
+          #
+          # No `...` and no `>`, and both omissions are the same
+          # decision. Every `...` in this menu opens the **file browser**
+          # specifically, and `Open recent >` earned its `>` by replacing
+          # the menu with a list of its own; find does neither -- it takes
+          # over the outline column. Borrowing either suffix would be
+          # promising a surface that is not the one that appears. Bare,
+          # it matches "Settings" exactly, which is the row it is most
+          # like and the only other one that opens a view.
+          #
+          # The chord is deliberately *not* right-aligned in the row: no
+          # entry here shows one, `PopupMenu::Entry` is a label and an
+          # action, and a second column is a change to a widget with two
+          # consumers. Left where the rest of the menu left it.
+          RaylibWidgets::PopupMenu::Entry.new("Find", "find"),
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
@@ -271,8 +293,10 @@ module Burl
       #
       # Inlining loses on arithmetic before taste gets a say: the menu
       # opens *upward* from the footer, so its top edge is
-      # `footer_y - entries.size * 22`, and ten fixed entries plus eight
-      # recents is 396px in a window whose minimum height is 300.
+      # `footer_y - entries.size * 22`, and eleven fixed entries plus
+      # eight recents is 418px in a window whose minimum height is 300.
+      # (Ten and 396px when this was written; the "Find" row of #151 made
+      # the arithmetic worse, not different.)
       #
       # A second panel loses on everything it drags in behind it. A new
       # `Mode` for its input (and every `case @mode` that would then have
