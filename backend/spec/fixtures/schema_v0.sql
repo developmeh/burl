@@ -48,6 +48,16 @@ CREATE TABLE notes (
     -- 'richtext' is burl's own minimal rich body (bold/italic/colour runs
     -- over the plain `body` text, held in `rich_spans` below), not RTF the
     -- file format, which docs/design/0001-ui-overview.md SS4 rules out.
+    --
+    -- SNAPSHOT, NOT A DUPLICATE (ticket #170). Four values, and 'code'
+    -- is missing on purpose: this is the set v0 allowed, and a v0 file
+    -- is what this fixture exists to be. `Burl::Note::FORMATS` is the
+    -- *current* set and this line must not track it — widening the CHECK
+    -- here would make `migrate_spec.cr` build a pre-migration database
+    -- that never existed, and the 0 -> 1 step would then be tested
+    -- against a fiction. Nothing derives this list from anywhere, and
+    -- nothing should; leave it alone even though it disagrees with
+    -- schema.sql, because disagreeing with schema.sql is its job.
     format        TEXT NOT NULL DEFAULT 'markdown'
                   CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
     -- Styling runs for a 'richtext' note: a JSON array of

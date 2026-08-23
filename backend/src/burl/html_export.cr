@@ -396,12 +396,15 @@ module Burl
 
     # A note body as HTML, according to its `format`.
     #
-    # Only `"markdown"` goes through cmark. The other three formats
-    # (`"plain"`, `"todotxt"`, `"richtext"` -- schema.sql's CHECK
-    # constraint is the authority) become a `<pre>` of their own source,
-    # which is exactly what they are: todo.txt is a line grammar whose
-    # alignment carries meaning, and a richtext note's styling lives
-    # beside the body in `notes.rich_spans`, not in it. Dropping that
+    # Only `"markdown"` goes through cmark. Every other format in
+    # `Burl::Note::FORMATS` becomes a `<pre>` of its own source, which is
+    # exactly what they are: todo.txt is a line grammar whose alignment
+    # carries meaning, and a richtext note's styling lives beside the
+    # body in `notes.rich_spans`, not in it. Written as an `else` and
+    # not as an arm per format, so a format added to that list is
+    # exported as source without this method being touched -- the
+    # conservative default, and the reason ticket #170 did not need to
+    # list this file. Dropping that
     # styling on export is a stated, accepted v1 gap (HANDOFF.md) that
     # `#export_markdown` already takes; it is not this ticket's to
     # close, and rendering the spans would mean parsing a UI-owned JSON

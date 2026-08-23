@@ -2793,8 +2793,16 @@ question for a future context menu, now resolved and real.
 > reader of this paragraph would otherwise expect to have vanished with
 > it.
 
-**Notes have a `format`** (`plain`/`markdown`/`todotxt`/`richtext`, default
-`markdown` -- `backend/db/schema.sql`, `Note#format`). Markdown is real
+**Notes have a `format`** — default `markdown`. **Do not write the set
+out here.** `backend/db/schema.sql`'s `CHECK (format IN (...))` is the
+authority and `Burl::Note::FORMATS` is its mirror in Crystal; this
+paragraph used to carry a fourth-hand copy of the values, and it was
+already stale (it said four, and there had been five since #160). That
+copy was one of the ten ticket #170 was filed about, and prose is the
+one kind of copy no spec can catch — so the fix here is to name where
+the answer lives rather than to repeat a fresher wrong answer.
+`backend/spec/formats_spec.cr` holds the rest of the story, including
+which copies are snapshots that must *not* track the set. Markdown is real
 `cr-cmark-gfm` (Crystal bindings to GitHub's own `cmark-gfm` C library,
 `ui/src/burl_ui/markdown.cr`); todo.txt is a small hand-rolled parser
 (`ui/src/burl_ui/todotxt.cr` -- no library exists for it, a deliberate,

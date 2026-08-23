@@ -483,18 +483,24 @@ describe Burl::MCP::Tools do
     # --- ticket #160: `code`, and the extension that goes with it -------
 
     it "offers `code` in both format enums, and accepts it" do
-      # The tool schemas carry their own copy of the format set, and a
-      # value the database accepts but `tools/list` does not advertise is
-      # a value no model will ever send. Read out of the published
+      # A value the database accepts but `tools/list` does not advertise
+      # is a value no model will ever send. Read out of the published
       # schema rather than out of `FORMATS`, because the published
       # schema is what a client actually sees.
+      #
+      # This stays #160's example -- "`code` specifically reached this
+      # surface" -- and it names `code` on purpose. The general claim
+      # that these enums equal the canonical set moved to
+      # `formats_spec.cr` with ticket #170, which is also where the
+      # hand-written list that used to sit on the line below went: a
+      # spec asserting a set by writing the set out again is the
+      # eleventh copy, not the guard.
       with_tools do |tools, notes|
         Burl::MCP::Tools::FORMATS.should contain("code")
         {"burl_note_create", "burl_note_set_format"}.each do |name|
           definition = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == name }.not_nil!
           schema = JSON.parse(definition.input_schema)
-          schema["properties"]["format"]["enum"].as_a.map(&.as_s)
-            .should eq(["plain", "markdown", "todotxt", "richtext", "code"])
+          schema["properties"]["format"]["enum"].as_a.map(&.as_s).should contain("code")
           # And the extension reaches the same surface, or a model can
           # make a code note it has no way to say the language of.
           schema["properties"]["extension"]?.should_not be_nil

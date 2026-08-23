@@ -217,7 +217,13 @@ describe Burl::Notes do
   it "round-trips an explicit format through create" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
-      %w[plain markdown todotxt richtext].each_with_index do |format, i|
+      # Over `Burl::Note::FORMATS` rather than a list written out here
+      # (ticket #170): this spec had drifted to four values and was
+      # silently not covering `code` at all, which is precisely the
+      # failure mode of a hand-copied set -- the test that was supposed
+      # to notice a new format was itself a place a new format had to be
+      # remembered.
+      Burl::Note::FORMATS.each_with_index do |format, i|
         note = notes.create(nil, "Note #{i}", format: format)
         note.format.should eq(format)
         notes.find(note.id).try(&.format).should eq(format)
