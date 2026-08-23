@@ -58,24 +58,40 @@ module Burl
   #
   # A full scan: one query, then one `Todotxt.parse_line` per non-blank
   # line of every todotxt note. Measured rather than assumed —
-  # `backend/db/tasks_scan_bench.cr` is the measurement, and at burl's
-  # stated target of a few hundred notes of a few dozen lines the whole
-  # scan is **about 3 ms** (500 notes x 40 lines = 20 000 tasks, ~12 ms;
-  # 100 notes x 20 lines, ~0.6 ms). Filtering costs nothing extra: it is
-  # the same scan with a predicate, because the tags are inside the text
-  # and only the parser knows where.
+  # `backend/db/tasks_scan_bench.cr` is the measurement, half the notes
+  # in it markdown so the `WHERE` is excluding something, and on this
+  # machine:
+  #
+  #     100 notes x 20 lines      800 tasks     0.9 ms
+  #     300 notes x 40 lines    4 800 tasks     6.1 ms
+  #     500 notes x 40 lines    8 000 tasks    11.8 ms
+  #   1 000 notes x 40 lines   16 000 tasks    24.2 ms
+  #
+  # So burl's stated target — a few hundred notes of a few dozen lines —
+  # is **single-digit milliseconds**, and it is linear past it. `#of` on
+  # one 40-line note is 0.035 ms. Filtering is free: `all(project:
+  # "Family")` is *faster* than `all` at every size, because it is the
+  # same parse and it allocates fewer `Task`s.
+  #
+  # That budget is a view opening, not a frame drawing. Nothing here is
+  # cached, so anything asking this question sixty times a second is
+  # asking it wrong — it is cheap enough to rebuild whenever the file
+  # changes and far too expensive to rebuild whenever the screen does.
   #
   # There is a cheaper source and this deliberately does not use it.
   # `notes.body` is a `group_concat` over `blocks` (ADR-0016), so reading
   # `blocks` directly would skip the join and the concatenation and hand
-  # back a line at a time already split. The trade is that this reader
-  # would then be coupled to the block representation — it would break
-  # when blocks stop being lines, which is exactly the change ADR-0016's
-  # "paragraph" wording leaves open — in exchange for saving three
-  # milliseconds on a workload that happens when a person opens a view.
-  # It is not worth it *yet*, and the number above is what that sentence
-  # means. If it ever is, `Task#line` is already a block ordinal, so the
-  # swap is invisible to every caller.
+  # back a line at a time already split. The bench prices exactly that:
+  # of the 11.8 ms above, the parse alone over the same bytes is 8.6 ms,
+  # so **everything the block path could win is the other 3.2 ms** — at
+  # most a quarter, and less than that in practice since the rows still
+  # have to be read. The trade against it is that this reader would be
+  # coupled to the block representation, and would break when a block
+  # stops being a line — precisely the change ADR-0016's "paragraph"
+  # wording leaves open. A quarter of a millisecond-scale number is not
+  # worth that yet, and the table above is what "yet" means. If it ever
+  # is, `Task#line` is already a block ordinal, so the swap is invisible
+  # to every caller.
   class Tasks
     # The one `notes.format` this reads. A member of `Note::FORMATS`,
     # which `schema.sql`'s CHECK is the authority on — `tasks_spec.cr`
