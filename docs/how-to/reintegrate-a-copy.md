@@ -126,16 +126,48 @@ Named here rather than left to be discovered:
   with formatting on either side queues instead. Resolving such a block
   as *theirs* takes theirs' text; if you want theirs' formatting too,
   take the side you want in the editor.
-- **There is no dry run.** You cannot preview a drain before it lands.
-  What you *can* do is undo one: an import is revertible, because the
-  apply retains a history root before touching a row.
+- **The dry run has no menu entry yet.** The preview itself exists —
+  `Burl::Database#import_report`, below — but nothing in the File menu
+  reaches it, so from the UI a drain is still something you do and then
+  judge. What you can do from there is undo one: an import is
+  revertible, because the apply retains a history root before touching
+  a row.
 - **No git merge driver.** The `.burl`-to-`.burl` path is what exists.
+
+## Asking what a drain would do
+
+`Burl::Database#import_report` answers that, and answers it without
+writing to either file — not a row, not a pin, not a byte. It returns
+which notes would be created, deleted, moved, renamed or retitled;
+which blocks would be added, removed, or merged; and — the part worth
+asking for — how many blocks would **conflict**, before any of them is
+queued.
+
+    report = db.import_report("/media/usb/travel.burl")
+    report.clean?          # nothing would need answering
+    report.empty?          # nothing would change at all
+    report.nothing_to_do   # already drained at exactly this state
+    report.conflict_count
+
+It refuses what a drain refuses, with the same message: previewing a
+refusal has to *be* a refusal, or the preview is lying about the one
+case where you most need the truth. And `nothing_to_do` comes back the
+friendly way it does from a real drain, naming the import that consumed
+the copy, rather than as an error.
+
+It is not a second opinion about the merge. It runs the actual drain
+against a throwaway copy of your database and reports what that drain
+did, which is why it cannot disagree with the drain you run afterwards —
+see the "dry run" section of `backend/src/burl/import.cr`. Running one
+changes nothing about the drain that follows: report as often as you
+like, then import.
 
 ## Driving it without the UI
 
 The whole flow is scriptable, which is how the screenshots above are
-produced — see `Burl::Database#import_from!`, `#pending_conflicts` and
-`#resolve_conflict!`. There is a playground in the repo root:
+produced — see `Burl::Database#import_from!`, `#import_report`,
+`#pending_conflicts` and `#resolve_conflict!`. There is a playground in
+the repo root:
 
     crystal run play.cr -- fork     # publish a copy and diverge both sides
     crystal run play.cr -- merge    # drain it back and report the queue

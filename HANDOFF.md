@@ -1362,8 +1362,76 @@ that does not rot.
 moved because the menu grew a row). Backend **552 examples**.
 `nix flake check` exit 0, read from a file.
 
-Still open on #149: the dry-run report verb, marking the source consumed
-from the UI, an MCP tool, attachments (#60), and the git merge driver.
+### The dry run: `Import.report` runs the drain rather than predicting it
+
+`Burl::Database#import_report` → `Import::Report` answers "what would
+this do" and writes to neither file. The design decision worth carrying
+forward is how it gets its answer: it **drains onto a `VACUUM INTO`
+mirror of home and describes what that drain did**. It is not a second
+differ over the tiers.
+
+That was the whole risk in the item. A report that re-derived "what
+merges, what queues" would agree with `apply!` the day it was written
+and drift on the first tier anybody edited — and a preview that
+disagrees with the drain it previews is worse than no preview, because a
+person acts on it. So `.check_source_file!`, `.prepare`, `.plan` and
+`Pass#apply!` are now shared verbatim between the two verbs, and the
+only report-specific code is a before/after row comparison, which cannot
+drift because it observes the result instead of predicting it.
+
+Three things that turned out to be forced rather than chosen:
+
+- **A mirror, not a transaction rolled back on home.** `read_source`
+  *writes* — it adopts theirs' `objects`/`object_edges` into the home
+  store, which is what lets `Merkle::Diff` run in one store at all. A
+  dry run against home itself could only be honest by wrapping that in
+  `BEGIN…ROLLBACK`, and ATTACH/DETACH cannot happen inside a
+  transaction. The mirror makes "does not write" structural rather than
+  argued.
+- **`VACUUM INTO`, never `File.copy`.** `wal_autocheckpoint=0` means
+  home's WAL routinely holds committed pages the main file does not, so
+  a byte copy would mirror a database missing exactly the recent work
+  somebody is previewing against. Not `save_copy_to` either — that is
+  the same statement plus a lean tail, and the tail is a markdown export
+  of every note in the file.
+- **`Pass#apply!` really runs on the mirror, and the `imports` row goes
+  in with it.** Two reasons, one discovered by a failing spec:
+  `merge_conflicts` holds a foreign key to `imports`, so a report that
+  skipped the row would have crashed on precisely the drains it exists
+  for; and `Pass#update` can queue a *cycle* conflict that planning
+  alone never sees, because whether a move closes a loop depends on the
+  parent chain as earlier updates in the same apply left it. Stopping
+  after `plan` would undercount conflicts in the one case worth warning
+  about.
+
+The vocabulary is `NoteChange` (`created`/`deleted`/`moved`/`renamed`/
+`retitled`) and `BlockChange` (`added`/`removed`/`merged`/`conflict`).
+`moved` covers a re-parent and a re-order both; `retitled` covers the
+rest of the title line — icon, format, extension, note-level rich spans.
+A note that both moved and was renamed gets two rows. A `conflict` row
+is not also a `merged` row: the engine leaves mine's text exactly where
+it was, so nothing in `blocks` changed and the row exists to say a
+question would be waiting.
+
+`import_report_spec.cr` (10 examples; backend **562**) asserts the
+report against the file rather than against `Import` — it recomputes the
+change set from the database's own before/after rows in SQL, because a
+report checked with its own machinery proves only that the machinery
+agrees with itself. The last example reports, drains, and demands the
+two sets are equal.
+
+**Found on the way, filed as #192, not fixed here:**
+`Merkle::Diff.differing_fields` reports `"extension"` (since
+`burl-note-v3`, #169) and `Import::SCALAR_FIELDS` does not list it, so a
+copy where only a note's extension changed raises
+`unknown scalar field "extension"` out of `take_theirs` and the whole
+drain rolls back. Reproduced against `b5af8d3`. The dry run inherits it
+exactly, which is the sharing working as intended rather than a second
+bug.
+
+Still open on #149: a UI surface for the dry run, marking the source
+consumed from the UI, an MCP tool, attachments (#60), and the git merge
+driver.
 
 ---
 

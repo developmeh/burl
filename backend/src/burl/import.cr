@@ -76,6 +76,37 @@ module Burl
   # import queued anything. Revert removes them with the import's queue;
   # a future resolution surface retires them when the last conflict
   # resolves.
+  #
+  # ## The dry run
+  #
+  # `.report` answers "what would this do" without writing to either
+  # file, and it answers it by **doing the drain on a throwaway mirror of
+  # home and looking at what happened**. That is the whole design, and it
+  # is a deliberate rejection of the obvious alternative: a second differ
+  # that re-derives the tiers above and reports its own opinion. Such a
+  # differ would agree with `.apply!` on the day it was written and drift
+  # from it on the first tier anybody edited, and a preview that
+  # disagrees with the drain it previews is worse than no preview — a
+  # person acts on it.
+  #
+  # So the two verbs share every decision: the same `.check_source_file!`
+  # and `.prepare` gates, the same `.plan`, the same `Pass#apply!`. What
+  # `.report` adds is a before/after snapshot of `notes` and of the
+  # blocks the plan touches, and a plain row comparison over the two —
+  # which cannot drift, because it observes the result rather than
+  # predicting it. What it skips is bookkeeping that changes nothing
+  # about *what* the merge does: the retained history root, the `imports`
+  # row, the rebuild, the pin advance, the consumed records, and the
+  # post-commit `sync_links!` (which reconciles the `links` table only —
+  # it never rewrites a body, so the rows the report describes are the
+  # rows the apply lands).
+  #
+  # The mirror is made with `VACUUM INTO`, the same read-only
+  # whole-database copy `Database#save_copy_to` is built on: home is only
+  # ever read, and every write the dry run makes — the object adoption
+  # included, which is a write and is why running this against home
+  # itself was never an option — lands in a file that is deleted before
+  # `.report` returns.
   module Import
     class Error < Exception
     end
@@ -94,6 +125,95 @@ module Burl
       conflict_count : Int32,
       nothing_to_do : Bool = false,
       detail : String? = nil
+
+    # One note a drain would touch, in the vocabulary of the tree rather
+    # than of the merge — this is read by a person deciding whether to
+    # drain, not by anything that has to act on it.
+    #
+    # `kind` is one of:
+    #
+    # - `"created"` — the note is not here and would arrive (theirs added
+    #   it, or theirs edited one mine deleted and edit beats deletion).
+    # - `"deleted"` — theirs' deletion stands and the note goes away.
+    # - `"moved"` — its place changed: a new parent, or a new sort key
+    #   among the same siblings. One kind for both because a reorder and
+    #   a re-parent are the same sentence to a reader ("it is somewhere
+    #   else now"), and `Merkle::Diff::Change` already splits them for
+    #   anyone who needs the distinction.
+    # - `"renamed"` — its title changed. burl's verb for that is
+    #   `Notes#rename` and this is the same event.
+    # - `"retitled"` — its title *line* changed some other way: icon,
+    #   format, extension, or the note-level rich spans that style the
+    #   title. Grouped rather than given a kind each because they are one
+    #   thing to a reader — how the note presents itself in the tree —
+    #   and because none of them is worth a line of its own in a preview.
+    #
+    # A note that changed in several of these ways gets several rows: the
+    # kinds are facts about the note, not a classification of it, and
+    # collapsing "moved and renamed" into one row would have to pick
+    # which half to drop.
+    record NoteChange,
+      stable_id : String,
+      title : String,
+      kind : String
+
+    # One block a drain would touch, and — for `"conflict"` — one row it
+    # would queue.
+    #
+    # `kind` is one of `"added"`, `"removed"`, `"merged"` (the block ends
+    # up with text neither side had, or with theirs' text taken cleanly —
+    # either way nobody has to answer anything), and `"conflict"` (the
+    # drain would keep mine in place and park theirs in the queue).
+    #
+    # A `"conflict"` row is deliberately *not* also a `"merged"` row: the
+    # engine leaves mine's text exactly where it was, so as far as the
+    # blocks table is concerned nothing changed, and the row exists to
+    # say a question would be waiting.
+    #
+    # `block_stable_id` carries `Import`'s documented convention for a
+    # note-scalar conflict, which has nowhere block-shaped to point at
+    # and so parks the *note's* stable id there (see `Conflicts`). Such a
+    # row's `preview` names the fields that disagree rather than quoting
+    # text, because there is no block text to quote.
+    record BlockChange,
+      note_stable_id : String,
+      note_title : String,
+      block_stable_id : String,
+      kind : String,
+      preview : String
+
+    # What a drain would do, having done none of it.
+    #
+    # `base_root` and `theirs_root` are here because they are the two
+    # facts that make the rest of the report checkable: the state both
+    # sides last agreed on, and the state of theirs being drained. A
+    # report that listed changes without saying what it diffed could not
+    # be argued with.
+    record Report,
+      copy_id : String,
+      base_root : String,
+      theirs_root : String,
+      nothing_to_do : Bool,
+      detail : String?,
+      notes : Array(NoteChange),
+      blocks : Array(BlockChange),
+      conflict_count : Int32 do
+      # Nothing would queue. Deliberately not "nothing would change":
+      # most drains change a great deal and ask nothing, which is the
+      # answer somebody hovering over the menu item wants.
+      def clean? : Bool
+        conflict_count.zero?
+      end
+
+      # Nothing would change at all. Weaker than `nothing_to_do`, and the
+      # gap between them is real: theirs' root can have moved (so the
+      # copy is not "already consumed") while every change on it is one
+      # home already has or one mine's deletion outranks, and then there
+      # is genuinely nothing to apply.
+      def empty? : Bool
+        notes.empty? && blocks.empty? && conflict_count.zero?
+      end
+    end
 
     # Theirs' rows, buffered while the scratch copy is attached. Note
     # objects carry everything else; these carry what they cannot —
@@ -121,12 +241,37 @@ module Burl
       rich_spans : String?
 
     # One queued conflict, before it has an import id.
+    #
+    # `preview` is the odd one out: it is never written to
+    # `merge_conflicts`, which stores hashes precisely so that a row goes
+    # on describing something as the blocks under it keep being edited
+    # (see `Conflicts`). It is carried here because the queue's *author*
+    # is the only place that has theirs' text and the differing field
+    # names already in hand, and the dry-run report would otherwise have
+    # to resolve three hashes back through the store to say one line —
+    # for a row it is not going to write anyway. Nothing but `.report`
+    # reads it.
     record Conflict,
       note_stable_id : String,
       block_stable_id : String,
       base_hash : String?,
       mine_hash : String?,
-      theirs_hash : String
+      theirs_hash : String,
+      preview : String = ""
+
+    # One note's hashed fields as a row, for the dry run's before/after
+    # comparison. `Merkle::NoteObject`'s field set minus the child and
+    # block hash lists, because those are the tree and the body and both
+    # are reported by other means.
+    record NoteState,
+      stable_id : String,
+      parent_stable_id : String?,
+      sort_key : String,
+      title : String,
+      format : String,
+      extension : String?,
+      icon : String?,
+      rich_spans : String?
 
     # Everything read out of the source while its scratch was attached.
     record Source,
@@ -151,7 +296,245 @@ module Burl
     # did.
     def self.apply!(db : Database, source_path : String,
                     device : String = DeviceId.current) : Result
-      if File.expand_path(source_path) == File.expand_path(db.path)
+      check_source_file!(db.path, source_path)
+      prepared = prepare(db, source_path)
+      source = prepared.source
+      base = prepared.base
+      if detail = prepared.consumed_detail
+        return Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
+      end
+
+      import_id = UUID.random.hexstring
+      conflicts = [] of Conflict
+      merged_root = ""
+
+      db.db.using_connection do |conn|
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          store = Merkle.new(conn)
+          require_base!(conn, base)
+
+          home_live = store.root_hash
+          store.retain!("import #{import_id}", home_live)
+          conn.exec(<<-SQL, import_id, source.copy_id, base, source.theirs_root, home_live)
+            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
+            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
+            SQL
+
+          pass = plan(conn, store, source, base, home_live, device, import_id)
+          pass.apply!
+          conflicts = pass.conflicts
+
+          merged_root = store.rebuild!
+          conn.exec(<<-SQL, merged_root, import_id)
+            UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
+            WHERE import_id = :import_id
+            SQL
+
+          # The pin advance — to theirs' drained root, never the merged
+          # root; the module comment carries the argument. A conflicted
+          # import additionally pins base and theirs under its own name,
+          # so all three sides of every queued row survive this pin
+          # moving again on the next drain.
+          store.pin!("fork:#{source.copy_id}", source.theirs_root)
+          unless conflicts.empty?
+            store.pin!("import:#{import_id}:base", base)
+            store.pin!("import:#{import_id}:theirs", source.theirs_root)
+          end
+          conn.exec(<<-SQL, source.theirs_root, source.copy_id)
+            UPDATE published_copies
+            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
+            WHERE copy_id = :copy_id
+            SQL
+          conn.exec "COMMIT"
+        rescue ex
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # A failure that already aborted the transaction leaves
+            # nothing to roll back; the original exception is the
+            # interesting one and must not be replaced by this.
+          end
+          raise ex
+        end
+      end
+
+      # Links after commit, titles all in place first — the ordering
+      # ADR-0016 §6 requires of any merge-shaped write, and the same
+      # discipline `Checkout.revert!` follows. Every note rather than a
+      # computed subset: a renamed note changes which *other* bodies
+      # resolve to it, so the honest touched-set is the file.
+      notes = Notes.new(db.db)
+      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+
+      record_consumption_on_copy(source_path, source.copy_id, source.theirs_root)
+
+      Result.new(import_id, merged_root, conflicts.size)
+    end
+
+    # What draining `source_path` into `home` **would** do, having
+    # written to neither file. The module comment's "The dry run" section
+    # carries the design; the short version is that this drains onto a
+    # mirror of home and reports what the drain did, so there is no
+    # second differ to disagree with `.apply!`.
+    #
+    # The preconditions are the real ones, because they are literally the
+    # same code: a source that is not a copy of this lineage, or is a
+    # newer schema, raises `Refused` with the message the drain would
+    # have raised, and a copy already consumed at this exact state comes
+    # back as `nothing_to_do` with the same `detail` sentence rather than
+    # as an exception. Previewing a refusal has to *be* a refusal — a
+    # preview that said "nothing would happen" where the drain says
+    # "refused, and here is why" would be the one lie this method exists
+    # to prevent.
+    def self.report(home : Database, source_path : String,
+                    device : String = DeviceId.current) : Report
+      # Asked of the real database before anything is copied. It is the
+      # one gate that is about *which file this is*, and the mirror below
+      # has a different path, so it cannot be asked down there.
+      check_source_file!(home.path, source_path)
+
+      mirror_path = File.tempname("burl-dry-run", ".burl")
+      begin
+        # `VACUUM INTO` rather than `File.copy`: `wal_autocheckpoint=0`
+        # (see `Database.connect`) means home's WAL routinely holds
+        # committed pages the main file does not, so copying the bytes
+        # of `home.path` would mirror a database missing whatever has
+        # not been checkpointed — including, quite likely, the changes
+        # somebody is asking about. `VACUUM INTO` runs from a read
+        # transaction on the live connection and sees all of it.
+        #
+        # Not `Database#save_copy_to`, which is the same statement plus a
+        # lean tail: the tail is a markdown export of every note in the
+        # file, and this mirror is deleted a few milliseconds from now.
+        home.db.exec "VACUUM INTO :path", mirror_path
+        mirror = Database.open(mirror_path)
+        begin
+          report_on(mirror, source_path, device)
+        ensure
+          mirror.close
+        end
+      ensure
+        # `-journal` beside the WAL pair: `VACUUM INTO` writes a database
+        # in SQLite's default rollback-journal mode and `Database.open`
+        # flips it, so both shapes of sidecar can have existed here.
+        {mirror_path, "#{mirror_path}-wal", "#{mirror_path}-shm",
+         "#{mirror_path}-journal"}.each do |leftover|
+          File.delete(leftover) if File.exists?(leftover)
+        end
+      end
+    end
+
+    # The dry run, on a database that is already a throwaway: prepare,
+    # plan, snapshot, apply, snapshot, compare.
+    #
+    # `Pass#apply!` really runs. That is not laziness about a preview —
+    # it is the only way to get two of the answers right. `Pass#update`
+    # can queue a conflict the *planning* pass never sees (mine moved an
+    # ancestor under a note theirs moved under that ancestor: whether
+    # that closes a cycle depends on the parent chain as earlier updates
+    # this apply have already left it), and `Pass#create` fills in the
+    # block rows of a note that arrives whole. A report that stopped
+    # after planning would undercount conflicts in exactly the case a
+    # person most needs warning about.
+    private def self.report_on(mirror : Database, source_path : String,
+                               device : String) : Report
+      prepared = prepare(mirror, source_path)
+      source = prepared.source
+      if detail = prepared.consumed_detail
+        return Report.new(source.copy_id, prepared.base, source.theirs_root,
+          nothing_to_do: true, detail: detail,
+          notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0)
+      end
+
+      notes = [] of NoteChange
+      blocks = [] of BlockChange
+      conflicts = [] of Conflict
+      after_notes = {} of String => NoteState
+
+      import_id = UUID.random.hexstring
+
+      mirror.db.using_connection do |conn|
+        store = Merkle.new(conn)
+        require_base!(conn, prepared.base)
+        home_live = store.root_hash
+        pass = plan(conn, store, source, prepared.base, home_live, device, import_id)
+
+        # Both snapshots are taken over the same note set — the one the
+        # *plan* names — rather than over whatever `@rewrites` holds
+        # afterwards: `Pass#create` adds a created note's rows to it as
+        # it inserts them, and a created note's blocks arrive with the
+        # note rather than as changes to one.
+        rewritten = pass.rewritten_notes
+        before_notes = note_snapshot(conn)
+        before_blocks = block_snapshot(conn, rewritten)
+
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          # The `imports` row, on a mirror that will never be read
+          # again. Not bookkeeping this could skip: `merge_conflicts`
+          # holds a foreign key to it, so a drain that queues anything
+          # needs its import to exist first, and skipping the row here
+          # would make the dry run fail on exactly the drains it is
+          # most needed for. Everything else the real apply writes
+          # around the pass — the retained history root, the pin
+          # advance, the rebuild, the consumed records — is left out,
+          # because none of it changes what the pass does.
+          conn.exec(<<-SQL, import_id, source.copy_id, prepared.base, source.theirs_root, home_live)
+            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
+            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
+            SQL
+          pass.apply!
+          conn.exec "COMMIT"
+        rescue ex
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # Same reasoning as `.apply!`'s: an already-aborted
+            # transaction has nothing to roll back and the original
+            # exception is the one worth raising.
+          end
+          raise ex
+        end
+
+        after_notes = note_snapshot(conn)
+        notes = describe_notes(before_notes, after_notes)
+        blocks = describe_blocks(after_notes, before_blocks,
+          block_snapshot(conn, rewritten))
+        conflicts = pass.conflicts
+      end
+
+      # Conflicts last, after the blocks that would simply change: a
+      # reader scanning the list wants the questions at the end, where a
+      # queue is.
+      conflicts.each do |conflict|
+        blocks << BlockChange.new(
+          conflict.note_stable_id,
+          after_notes[conflict.note_stable_id]?.try(&.title) || "",
+          conflict.block_stable_id, "conflict", excerpt(conflict.preview))
+      end
+
+      # `conflicts.size`, not the number of rows `merge_conflicts` would
+      # end up with. `Pass#insert_conflicts` writes `OR IGNORE` against
+      # `UNIQUE (import_id, block_stable_id)`, so a note that hit both
+      # the scalar and the cycle path collapses to one row — but
+      # `Result#conflict_count` counts the list, and a report that
+      # disagreed with the result it predicts would fail its own test.
+      Report.new(source.copy_id, prepared.base, source.theirs_root,
+        nothing_to_do: false, detail: nil,
+        notes: notes, blocks: blocks, conflict_count: conflicts.size)
+    end
+
+    # ------------------------------------------------------------------
+    # Shared between the drain and the dry run
+    # ------------------------------------------------------------------
+
+    # The gates that are about the source *file*, asked before anything
+    # is copied or attached. Split out of `.apply!` so `.report` can ask
+    # them of the real home path while everything after runs against a
+    # mirror.
+    private def self.check_source_file!(home_path : String, source_path : String) : Nil
+      if File.expand_path(source_path) == File.expand_path(home_path)
         raise Refused.new("#{source_path} is this database, not a copy of it")
       end
       raise Refused.new("#{source_path} does not exist") unless File.exists?(source_path)
@@ -163,7 +546,22 @@ module Burl
       if File.exists?(wal) && !File.size(wal).zero?
         raise Refused.new("#{source_path} is not at rest (its WAL is not empty) — close it and retry")
       end
+    end
 
+    # Everything both verbs must establish before either can say a word
+    # about the merge: theirs' rows in hand, the lineage proven, the base
+    # resolved — and, when there is nothing to drain, the sentence naming
+    # the import that already took it.
+    #
+    # `db` is the home database for `.apply!` and a mirror of it for
+    # `.report`, which is why every gate here asks the database and none
+    # of them asks the path.
+    record Prepared,
+      source : Source,
+      base : String,
+      consumed_detail : String?
+
+    private def self.prepare(db : Database, source_path : String) : Prepared
       scratch = File.tempname("burl-import", ".burl")
       source =
         begin
@@ -213,86 +611,165 @@ module Burl
           FROM imports WHERE copy_id = :copy_id AND finished_at IS NOT NULL
           ORDER BY finished_at DESC LIMIT 1
           SQL
-        return Result.new(nil, nil, 0, nothing_to_do: true,
-          detail: detail || "the copy has not changed since it was published")
+        return Prepared.new(source, base,
+          detail || "the copy has not changed since it was published")
       end
 
-      import_id = UUID.random.hexstring
-      conflicts = [] of Conflict
-      merged_root = ""
+      Prepared.new(source, base, nil)
+    end
 
-      db.db.using_connection do |conn|
-        conn.exec "BEGIN IMMEDIATE"
-        begin
-          store = Merkle.new(conn)
-          # The base tree must be producible here — the fork pin has
-          # kept it reachable since the publish, so a miss means a
-          # damaged store, never a gate to skip.
-          unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
-            raise Refused.new("the base #{base[0, 12]}… is not in this store — no common root to merge from")
-          end
+    # The base tree must be producible here — the fork pin has kept it
+    # reachable since the publish, so a miss means a damaged store, never
+    # a gate to skip.
+    private def self.require_base!(conn : DB::Connection, base : String) : Nil
+      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
+        raise Refused.new("the base #{base[0, 12]}… is not in this store — no common root to merge from")
+      end
+    end
 
-          home_live = store.root_hash
-          store.retain!("import #{import_id}", home_live)
-          conn.exec(<<-SQL, import_id, source.copy_id, base, source.theirs_root, home_live)
-            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
-            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
-            SQL
+    # The classification itself: both sides diffed from the base, and
+    # every theirs-side change planned against what mine did to the same
+    # note. Returns the `Pass` unapplied — planning writes nothing, which
+    # is what lets the dry run stop here and look at it.
+    private def self.plan(conn : DB::Connection, store : Merkle, source : Source,
+                          base : String, home_live : String, device : String,
+                          import_id : String) : Pass
+      mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
+      theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
+      pass = Pass.new(conn, store, source, device, import_id,
+        mine_changes.index_by(&.stable_id))
+      theirs_changes.each { |change| pass.plan(change) }
+      pass
+    end
 
-          mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
-          theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
+    # ------------------------------------------------------------------
+    # The dry run's before/after comparison
+    # ------------------------------------------------------------------
 
-          pass = Pass.new(conn, store, source, device, import_id,
-            mine_changes.index_by(&.stable_id))
-          theirs_changes.each { |change| pass.plan(change) }
-          pass.apply!
-          conflicts = pass.conflicts
-
-          merged_root = store.rebuild!
-          conn.exec(<<-SQL, merged_root, import_id)
-            UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
-            WHERE import_id = :import_id
-            SQL
-
-          # The pin advance — to theirs' drained root, never the merged
-          # root; the module comment carries the argument. A conflicted
-          # import additionally pins base and theirs under its own name,
-          # so all three sides of every queued row survive this pin
-          # moving again on the next drain.
-          store.pin!("fork:#{source.copy_id}", source.theirs_root)
-          unless conflicts.empty?
-            store.pin!("import:#{import_id}:base", base)
-            store.pin!("import:#{import_id}:theirs", source.theirs_root)
-          end
-          conn.exec(<<-SQL, source.theirs_root, source.copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id
-            SQL
-          conn.exec "COMMIT"
-        rescue ex
-          begin
-            conn.exec "ROLLBACK"
-          rescue
-            # A failure that already aborted the transaction leaves
-            # nothing to roll back; the original exception is the
-            # interesting one and must not be replaced by this.
-          end
-          raise ex
+    # Every note's hashed scalar fields, keyed by stable id, in row
+    # order. The whole table rather than the plan's touched set, because
+    # a drain moves notes the plan never names — `Pass#reparent_survivors`
+    # lifts *mine's* children out from under a note theirs deleted, and
+    # that is a change somebody previewing a drain should be told about.
+    private def self.note_snapshot(conn : DB::Connection) : Hash(String, NoteState)
+      snapshot = {} of String => NoteState
+      conn.query(<<-SQL) do |rs|
+        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
+               n.extension, n.icon, n.rich_spans
+        FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+        ORDER BY n.id
+        SQL
+        rs.each do
+          state = NoteState.new(
+            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
+            sort_key: rs.read(String), title: rs.read(String),
+            format: rs.read(String), extension: rs.read(String?),
+            icon: rs.read(String?), rich_spans: rs.read(String?))
+          snapshot[state.stable_id] = state
         end
       end
+      snapshot
+    end
 
-      # Links after commit, titles all in place first — the ordering
-      # ADR-0016 §6 requires of any merge-shaped write, and the same
-      # discipline `Checkout.revert!` follows. Every note rather than a
-      # computed subset: a renamed note changes which *other* bodies
-      # resolve to it, so the honest touched-set is the file.
-      notes = Notes.new(db.db)
-      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+    # The block rows of the named notes. Bounded by the plan rather than
+    # the file: `blocks` is every line of every note, and the only ones a
+    # drain can change are the ones it plans to rewrite.
+    private def self.block_snapshot(conn : DB::Connection,
+                                    note_sids : Array(String)) : Hash(String, Array(BlockRow))
+      snapshot = {} of String => Array(BlockRow)
+      note_sids.each do |sid|
+        rows = [] of BlockRow
+        conn.query(<<-SQL, sid) do |rs|
+          SELECT b.stable_id, b.ordinal, b.text, b.rich_spans
+          FROM blocks b JOIN notes n ON n.id = b.note_id
+          WHERE n.stable_id = :sid ORDER BY b.ordinal
+          SQL
+          rs.each do
+            rows << BlockRow.new(rs.read(String), rs.read(String),
+              rs.read(String), rs.read(String?))
+          end
+        end
+        snapshot[sid] = rows
+      end
+      snapshot
+    end
 
-      record_consumption_on_copy(source_path, source.copy_id, source.theirs_root)
+    private def self.describe_notes(before : Hash(String, NoteState),
+                                    after : Hash(String, NoteState)) : Array(NoteChange)
+      changes = [] of NoteChange
+      after.each do |sid, now|
+        was = before[sid]?
+        if was.nil?
+          changes << NoteChange.new(sid, now.title, "created")
+          next
+        end
+        if was.parent_stable_id != now.parent_stable_id || was.sort_key != now.sort_key
+          changes << NoteChange.new(sid, now.title, "moved")
+        end
+        changes << NoteChange.new(sid, now.title, "renamed") if was.title != now.title
+        if was.format != now.format || was.extension != now.extension ||
+           was.icon != now.icon || was.rich_spans != now.rich_spans
+          changes << NoteChange.new(sid, now.title, "retitled")
+        end
+      end
+      # Deletions last, and reported under the title they still have
+      # here: there is no after-state to name them by, and "Child would
+      # be deleted" is the only sentence available.
+      before.each do |sid, was|
+        changes << NoteChange.new(sid, was.title, "deleted") unless after.has_key?(sid)
+      end
+      changes
+    end
 
-      Result.new(import_id, merged_root, conflicts.size)
+    # Block rows, by identity rather than by position: a block that moved
+    # up the note because the one above it went away is not a change to
+    # *it*, and ordinals are not something a reader of this report has
+    # ever seen.
+    private def self.describe_blocks(after_notes : Hash(String, NoteState),
+                                     before : Hash(String, Array(BlockRow)),
+                                     after : Hash(String, Array(BlockRow))) : Array(BlockChange)
+      changes = [] of BlockChange
+      before.each do |sid, was_rows|
+        # The note itself went away, or never existed here; either way
+        # its `NoteChange` is the whole story and enumerating the lines
+        # of a note that is arriving or leaving whole is noise.
+        note = after_notes[sid]? || next
+        now_rows = after[sid]? || [] of BlockRow
+        was_by = was_rows.index_by(&.stable_id)
+        now_by = now_rows.index_by(&.stable_id)
+
+        now_rows.each do |row|
+          if old = was_by[row.stable_id]?
+            next if old.text == row.text && old.rich_spans == row.rich_spans
+            changes << BlockChange.new(sid, note.title, row.stable_id,
+              "merged", excerpt(row.text))
+          else
+            changes << BlockChange.new(sid, note.title, row.stable_id,
+              "added", excerpt(row.text))
+          end
+        end
+        was_rows.each do |row|
+          next if now_by.has_key?(row.stable_id)
+          changes << BlockChange.new(sid, note.title, row.stable_id,
+            "removed", excerpt(row.text))
+        end
+      end
+      changes
+    end
+
+    # How much of a line a preview shows. Long enough that the todo.txt
+    # and outline lines burl is mostly made of arrive whole, short enough
+    # that a report of forty changes still reads as a list.
+    EXCERPT_LIMIT = 72
+
+    # Blocks are lines (#40), so an excerpt is a prefix — but a line
+    # pasted in from elsewhere can still carry a tab or a stray newline,
+    # and one wrapped row would break the shape of the whole report.
+    # Collapsed first, then cut.
+    private def self.excerpt(text : String) : String
+      flat = text.gsub(/\s+/, " ").strip
+      return flat if flat.size <= EXCERPT_LIMIT
+      "#{flat[0, EXCERPT_LIMIT - 1].rstrip}…"
     end
 
     # Attach a scratch copy of the source, refuse or migrate its schema,
@@ -466,6 +943,14 @@ module Burl
         end
       end
 
+      # The notes whose block rows this plan would rewrite. Asked by
+      # `.report_on` between planning and applying, which is the only
+      # window in which the answer is "the notes whose bodies change"
+      # rather than "those, plus every note arriving whole".
+      def rewritten_notes : Array(String)
+        @rewrites.keys
+      end
+
       # Classify one theirs-side change against what mine did to the
       # same note. Every branch here is one line of the tier table in
       # the module comment.
@@ -525,7 +1010,7 @@ module Burl
                                      mine_obj : Merkle::NoteObject,
                                      theirs_obj : Merkle::NoteObject) : Nil
         fields = @updates[sid] ||= {} of String => String?
-        scalar_conflict = false
+        colliding = [] of String
         SCALAR_FIELDS.each do |field|
           mine_v = field_of(mine_obj, field)
           theirs_v = field_of(theirs_obj, field)
@@ -536,11 +1021,15 @@ module Burl
           elsif base_obj && base_v == theirs_v
             # mine's edit stands, theirs never moved this field
           else
-            scalar_conflict = true
+            colliding << field
           end
         end
-        if scalar_conflict
-          queue(sid, sid, base_obj.try(&.hash), mine_obj.hash, theirs_obj.hash)
+        unless colliding.empty?
+          # The preview names the fields rather than quoting a value: a
+          # note object is not one string, which is the same reason
+          # `Conflicts` *renders* a scalar row instead of storing text.
+          queue(sid, sid, base_obj.try(&.hash), mine_obj.hash, theirs_obj.hash,
+            colliding.join(", "))
         end
 
         theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
@@ -654,12 +1143,18 @@ module Burl
         queue(note_sid, block_sid,
           base.try(&.hash),
           Merkle.digest(Merkle.serialize_block(block_sid, mine.text, mine.rich_spans)),
-          Merkle.digest(Merkle.serialize_block(block_sid, theirs.text, theirs.rich_spans)))
+          Merkle.digest(Merkle.serialize_block(block_sid, theirs.text, theirs.rich_spans)),
+          # Theirs', not mine's: mine is what stays in the note and can
+          # be read there, and the queued row exists to carry the side
+          # that did *not* land.
+          theirs.text)
       end
 
       private def queue(note_sid : String, key_sid : String, base_hash : String?,
-                        mine_hash : String?, theirs_hash : String) : Nil
-        conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash, theirs_hash)
+                        mine_hash : String?, theirs_hash : String,
+                        preview : String) : Nil
+        conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
+          theirs_hash, preview)
       end
 
       # ----------------------------------------------------------------
@@ -728,7 +1223,7 @@ module Burl
               # other scalar collision does; theirs' root stands in for
               # the note object hash no diff change carries on this
               # path.
-              queue(sid, sid, nil, @store.hash_of(id), @source.theirs_root)
+              queue(sid, sid, nil, @store.hash_of(id), @source.theirs_root, "parent")
             else
               @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
             end
