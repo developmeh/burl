@@ -1,0 +1,464 @@
+require "./spec_helper"
+require "../src/burl/cli"
+
+# `burl-backend`'s command surface (#149) — the display-less end of
+# reintegration.
+#
+# Nothing here spawns a process, for `mcp_spec.cr`'s reason and one more.
+# The reason: `Burl::CLI.run` is deliberately a function of `argv` and two
+# `IO`s, so a spec can be the shell without there being a shell, and every
+# example below is an assertion about the three things a script actually
+# consumes — the status code, stdout, and stderr, kept apart. The extra
+# reason: `crystal spec` in this repo runs from a checkout whose binary may
+# not be built, and a suite that shelled out to `bin/burl-backend` would be
+# green-because-absent exactly when somebody had not built it.
+#
+# What is therefore *not* covered here, and is covered nowhere: that
+# `src/backend.cr` passes `ARGV` in and `exit`s with what comes out. That
+# file is three statements long precisely so the untested part is a size a
+# reader can check by looking.
+#
+# Fixtures go through the real verbs — `Notes`, `Blocks#set_text`,
+# `publish_copy_to` — for the reason `import_spec.cr` gives at its head:
+# the merge tiers are defined over block identity, and a forged fixture
+# would prove nothing about the app.
+
+private record Run, status : Int32, stdout : String, stderr : String
+
+# One `burl-backend` invocation. Both streams are captured separately
+# because keeping them apart is itself one of the things under test.
+private def cli(*argv : String) : Run
+  captured_out, captured_err = IO::Memory.new, IO::Memory.new
+  status = Burl::CLI.run(argv.to_a, captured_out, captured_err)
+  Run.new(status, captured_out.to_s, captured_err.to_s)
+end
+
+# A published fork with **nothing open**: two files at rest, which is the
+# state a CLI always finds and never the state a library spec starts from.
+# That difference is load-bearing — `Import` refuses a source whose WAL is
+# not empty — and it is why this helper closes rather than yielding
+# handles the way `import_spec.cr`'s `with_fork` does.
+private def with_fork(&)
+  with_scratch_path do |home_path|
+    with_scratch_path do |copy_path|
+      home = Burl::Database.create(home_path)
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      notes.create(nil, "Beta", body: "(A) task")
+      home.save
+      copy_id = home.publish_copy_to(copy_path)
+      home.close
+      yield home_path, copy_path, copy_id
+    end
+  end
+end
+
+# Mutate a `.burl` and leave it at rest again, the way a second device
+# would before handing the file back.
+private def editing(path : String, &)
+  db = Burl::Database.open(path)
+  begin
+    yield db, Burl::Notes.new(db.db), Burl::Blocks.new(db.db)
+  ensure
+    db.save
+    db.close
+  end
+end
+
+private def reading(path : String, &)
+  db = Burl::Database.open(path)
+  begin
+    yield db
+  ensure
+    db.close
+  end
+end
+
+private def note_titled(db : Burl::Database, title : String) : Burl::Note
+  Burl::Notes.new(db.db).all.find { |note| note.title == title } ||
+    raise "no note titled #{title.inspect}"
+end
+
+private def block_sid(db : Burl::Database, title : String, index : Int32) : String
+  Burl::Blocks.new(db.db).of(note_titled(db, title).id)[index].stable_id
+end
+
+# A fork already drained through the CLI, leaving exactly one block
+# conflict on the queue: both sides rewrote the same line in ways no
+# character-region merge can compose.
+private def with_queued_conflict(&)
+  with_fork do |home_path, copy_path, copy_id|
+    sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+    editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS on the train") }
+    editing(home_path) { |_, _, blocks| blocks.set_text(sid, "MINE at the desk") }
+
+    run = cli("merge", home_path, copy_path)
+    run.status.should eq(Burl::CLI::CONFLICTS)
+    yield home_path, copy_path, copy_id
+  end
+end
+
+describe Burl::CLI do
+  describe "the argument surface" do
+    it "refuses an unknown verb with the usage on stderr and nothing on stdout" do
+      run = cli("frobnicate", "x.burl")
+      run.status.should eq(Burl::CLI::REFUSED)
+      run.stderr.should contain("usage: burl-backend")
+      run.stdout.should be_empty
+    end
+
+    it "refuses no arguments at all rather than indexing past the end" do
+      Burl::CLI.run([] of String, IO::Memory.new, IO::Memory.new)
+        .should eq(Burl::CLI::REFUSED)
+    end
+
+    # Each verb's arity is its own `unless`, so each one can be wrong on
+    # its own. Both directions, because a surface that only checks "too
+    # few" silently ignores a third argument somebody meant to matter.
+    it "refuses the wrong number of arguments, per verb, in both directions" do
+      [
+        {"open"}, {"open", "a", "b"},
+        {"report", "a"}, {"report", "a", "b", "c"},
+        {"merge", "a"}, {"merge", "a", "b", "c"},
+        {"conflicts"}, {"conflicts", "a", "b"},
+        {"resolve", "a", "1"}, {"resolve", "a", "1", "mine", "extra"},
+      ].each do |argv|
+        buffer = IO::Memory.new
+        Burl::CLI.run(argv.to_a, buffer, IO::Memory.new).should eq(Burl::CLI::REFUSED)
+        buffer.to_s.should be_empty
+      end
+    end
+
+    it "still creates and counts, which is what this binary did before #149" do
+      with_scratch_path do |path|
+        create = cli("create", path)
+        create.status.should eq(Burl::CLI::OK)
+        create.stdout.should contain("0 note(s)")
+
+        editing(path) { |_, notes, _| notes.create(nil, "One") }
+        cli("open", path).stdout.should contain("1 note(s)")
+      end
+    end
+  end
+
+  describe "refusals" do
+    # The one property that matters about every gate in `Burl::Import`:
+    # the message reaches a person and the backtrace does not. A refusal
+    # that stack-traced would still exit non-zero, so the status code
+    # alone cannot tell these apart.
+    it "prints the engine's own message, not a backtrace, and writes no stdout" do
+      with_fork do |home_path, _, _|
+        with_scratch_path do |stranger_path|
+          Burl::Database.create(stranger_path).close
+          run = cli("merge", home_path, stranger_path)
+          run.status.should eq(Burl::CLI::REFUSED)
+          run.stdout.should be_empty
+          run.stderr.should start_with("burl-backend: ")
+          run.stderr.lines.size.should eq(1)
+        end
+      end
+    end
+
+    it "refuses a database that is not there" do
+      cli("open", "/nonexistent/nowhere.burl").status.should eq(Burl::CLI::REFUSED)
+      cli("conflicts", "/nonexistent/nowhere.burl").status.should eq(Burl::CLI::REFUSED)
+    end
+
+    it "refuses to drain a database into itself" do
+      with_fork do |home_path, _, _|
+        run = cli("merge", home_path, home_path)
+        run.status.should eq(Burl::CLI::REFUSED)
+        run.stderr.should contain("this database")
+      end
+    end
+  end
+
+  describe "merge" do
+    it "drains a clean copy, reports it, and leaves the file self-contained" do
+      with_fork do |home_path, copy_path, copy_id|
+        editing(copy_path) do |_, notes, _|
+          notes.create(nil, "Written on the road", body: "only the copy has this")
+        end
+
+        run = cli("merge", home_path, copy_path)
+        run.status.should eq(Burl::CLI::OK)
+        run.stderr.should be_empty
+        run.stdout.should contain("merged #{copy_path} into #{home_path}")
+        run.stdout.should contain("no conflicts")
+
+        reading(home_path) do |home|
+          note_titled(home, "Written on the road").body.should eq("only the copy has this")
+          home.db.scalar(
+            "SELECT consumed_root FROM published_copies WHERE copy_id = :id", copy_id)
+            .should_not be_nil
+        end
+
+        # The save the CLI owes the file: with no autosave cycle behind
+        # it, a `.burl` whose committed pages were still in the `-wal`
+        # sidecar would be a file you could not mail. `Database.open`
+        # would fold the WAL in on the next open and hide this, so the
+        # sidecar is asked about directly.
+        File.exists?("#{home_path}-wal").should be_false
+      end
+    end
+
+    it "exits 2 when it queued conflicts, and says where to find them" do
+      with_fork do |home_path, copy_path, _|
+        sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+        editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS on the train") }
+        editing(home_path) { |_, _, blocks| blocks.set_text(sid, "MINE at the desk") }
+
+        run = cli("merge", home_path, copy_path)
+        run.status.should eq(Burl::CLI::CONFLICTS)
+        run.stdout.should contain("1 conflict(s) queued")
+        run.stdout.should contain("burl-backend conflicts #{home_path}")
+        # The engine keeps mine and parks theirs; the exit code says a
+        # person is needed, not that anything failed.
+        reading(home_path) { |home| note_titled(home, "Alpha").body.should eq("one\nMINE at the desk\nthree") }
+      end
+    end
+
+    it "treats an unmoved copy as the friendly non-event, not a refusal" do
+      with_fork do |home_path, copy_path, _|
+        editing(copy_path) { |_, notes, _| notes.create(nil, "Road") }
+        cli("merge", home_path, copy_path).status.should eq(Burl::CLI::OK)
+
+        again = cli("merge", home_path, copy_path)
+        again.status.should eq(Burl::CLI::OK)
+        again.stdout.should contain("nothing to do:")
+        again.stderr.should be_empty
+      end
+    end
+  end
+
+  describe "conflicts" do
+    it "says so, and exits 0, when the queue is empty" do
+      with_fork do |home_path, _, _|
+        run = cli("conflicts", home_path)
+        run.status.should eq(Burl::CLI::OK)
+        run.stdout.should eq("no conflicts\n")
+      end
+    end
+
+    it "lists all three sides on stdout and exits 2" do
+      with_queued_conflict do |home_path, _, _|
+        run = cli("conflicts", home_path)
+        run.status.should eq(Burl::CLI::CONFLICTS)
+        run.stderr.should be_empty
+        run.stdout.should contain(%(note "Alpha"))
+        run.stdout.should contain("base   | two")
+        run.stdout.should contain("mine   | MINE at the desk")
+        run.stdout.should contain("theirs | THEIRS on the train")
+      end
+    end
+
+    # The `id` in the header is the argument `resolve` takes, so it has to
+    # be readable back out of the listing by a script rather than only by
+    # a person. This is the round trip, made without a database in between.
+    it "prints an id the resolve verb accepts" do
+      with_queued_conflict do |home_path, _, _|
+        id = cli("conflicts", home_path).stdout.lines.first.split[1]
+        cli("resolve", home_path, id, "mine").status.should eq(Burl::CLI::OK)
+      end
+    end
+
+    it "gives a multi-line side one gutter per line" do
+      with_fork do |home_path, copy_path, _|
+        sid = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+        editing(copy_path) { |_, _, blocks| blocks.set_text(sid, "THEIRS on the train") }
+        # `set_text` keeps the block's identity, so one block now holds
+        # two lines of text — the shape the listing has to lay out, and
+        # one a body-level edit would never produce (`set_body` splits on
+        # newlines and mints a block per line).
+        editing(home_path) { |_, _, blocks| blocks.set_text(sid, "MINE at the desk\nand a second line") }
+        cli("merge", home_path, copy_path).status.should eq(Burl::CLI::CONFLICTS)
+
+        listing = cli("conflicts", home_path).stdout
+        listing.should contain("  mine   | MINE at the desk\n         | and a second line\n")
+      end
+    end
+  end
+
+  describe "resolve" do
+    it "keeps mine, retires the row, and exits 0 once the queue is drained" do
+      with_queued_conflict do |home_path, _, _|
+        id = reading(home_path) { |home| home.pending_conflicts.first.id }
+
+        run = cli("resolve", home_path, id.to_s, "mine")
+        run.status.should eq(Burl::CLI::OK)
+        run.stdout.should contain("resolved conflict #{id} as mine")
+        run.stdout.should contain("no conflicts")
+
+        reading(home_path) do |home|
+          home.pending_conflict_count.should eq(0)
+          note_titled(home, "Alpha").body.should eq("one\nMINE at the desk\nthree")
+        end
+      end
+    end
+
+    it "takes theirs, writing the incoming text over the block" do
+      with_queued_conflict do |home_path, _, _|
+        id = reading(home_path) { |home| home.pending_conflicts.first.id }
+        cli("resolve", home_path, id.to_s, "theirs").status.should eq(Burl::CLI::OK)
+        reading(home_path) do |home|
+          note_titled(home, "Alpha").body.should eq("one\nTHEIRS on the train\nthree")
+        end
+        File.exists?("#{home_path}-wal").should be_false
+      end
+    end
+
+    it "exits 2 while rows are still queued, so a loop knows to come back" do
+      with_fork do |home_path, copy_path, _|
+        second = reading(home_path) { |db| block_sid(db, "Alpha", 1) }
+        third = reading(home_path) { |db| block_sid(db, "Alpha", 2) }
+        editing(copy_path) do |_, _, blocks|
+          blocks.set_text(second, "THEIRS on the train (2)")
+          blocks.set_text(third, "THEIRS on the train (3)")
+        end
+        editing(home_path) do |_, _, blocks|
+          blocks.set_text(second, "MINE at the desk (2)")
+          blocks.set_text(third, "MINE at the desk (3)")
+        end
+        cli("merge", home_path, copy_path).stdout.should contain("2 conflict(s) queued")
+
+        ids = reading(home_path) { |home| home.pending_conflicts.map(&.id) }
+        first = cli("resolve", home_path, ids[0].to_s, "mine")
+        first.status.should eq(Burl::CLI::CONFLICTS)
+        first.stdout.should contain("1 conflict(s) still queued")
+        cli("resolve", home_path, ids[1].to_s, "mine").status.should eq(Burl::CLI::OK)
+      end
+    end
+
+    # Both of these are shell typos, and neither should cost a file open —
+    # which is why they are checked against a path that does not exist:
+    # if the order ever inverted, `Database.open` would refuse first and
+    # the message would name the wrong mistake.
+    it "refuses a non-numeric id before touching the database" do
+      run = cli("resolve", "/nonexistent/nowhere.burl", "seventeen", "mine")
+      run.status.should eq(Burl::CLI::REFUSED)
+      run.stderr.should contain("is not a conflict id")
+    end
+
+    it "refuses a side that is neither mine nor theirs" do
+      run = cli("resolve", "/nonexistent/nowhere.burl", "1", "both")
+      run.status.should eq(Burl::CLI::REFUSED)
+      run.stderr.should contain("use mine or theirs")
+    end
+
+    it "refuses an id that names no unresolved row" do
+      with_fork do |home_path, _, _|
+        run = cli("resolve", home_path, "999", "mine")
+        run.status.should eq(Burl::CLI::REFUSED)
+        run.stderr.should contain("999")
+        run.stdout.should be_empty
+      end
+    end
+  end
+
+  # The dry run. Split in two deliberately: the rendering is a pure
+  # function of a `Report` and is specced by handing it ones built here —
+  # including the shapes a fixture pair is tedious to manoeuvre into — and
+  # the end-to-end example asserts the one property the verb exists to
+  # keep, which is that it changes nothing.
+  describe "report" do
+    it "renders the changes, the counts, and says nothing was written" do
+      report = Burl::Import::Report.new(
+        copy_id: "8f2c1d34", base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [Burl::Import::NoteChange.new("n1" + "0" * 30, "Written on the road", "created")],
+        blocks: [
+          Burl::Import::BlockChange.new("n2" + "0" * 30, "Old idea", "b1" + "0" * 30,
+            "merged", "(A) task +tag"),
+          Burl::Import::BlockChange.new("n2" + "0" * 30, "Old idea", "b2" + "0" * 30,
+            "conflict", "the incoming line"),
+        ],
+        conflict_count: 1)
+
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "home.burl", "copy.burl", buffer).should eq(Burl::CLI::CONFLICTS)
+      text = buffer.to_s
+      text.should contain("copy.burl -> home.burl")
+      text.should contain("copy 8f2c1d34")
+      text.should contain("created   Written on the road")
+      text.should contain("conflict  Old idea / ")
+      text.should contain("1 note change(s), 2 block change(s), 1 conflict(s)")
+      text.should end_with("nothing was written\n")
+    end
+
+    it "exits 0 when nothing it found would conflict" do
+      report = Burl::Import::Report.new(
+        copy_id: "c", base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [Burl::Import::NoteChange.new("n1", "Road", "created")],
+        blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0)
+      Burl::CLI.render_report(report, "h", "c", IO::Memory.new).should eq(Burl::CLI::OK)
+    end
+
+    # A preview whose block text ran to two lines would otherwise emit two
+    # rows for one change, which is the one thing a `while read` loop over
+    # this listing cannot survive.
+    it "flattens a multi-line preview onto the change's own line" do
+      report = Burl::Import::Report.new(
+        copy_id: "c", base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [] of Burl::Import::NoteChange,
+        blocks: [Burl::Import::BlockChange.new("n", "Note", "b", "added", "first\nsecond")],
+        conflict_count: 0)
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "h", "c", buffer)
+      buffer.to_s.should contain("first second")
+      buffer.to_s.lines.count { |line| line.starts_with?("  added") }.should eq(1)
+    end
+
+    it "names the import that consumed an unmoved copy" do
+      report = Burl::Import::Report.new(
+        copy_id: "c", base_root: "a" * 64, theirs_root: "a" * 64,
+        nothing_to_do: true, detail: "import 8f2c consumed it at 2026-08-23",
+        notes: [] of Burl::Import::NoteChange,
+        blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0)
+      buffer = IO::Memory.new
+      Burl::CLI.render_report(report, "h", "c", buffer).should eq(Burl::CLI::OK)
+      buffer.to_s.should eq("nothing to do: import 8f2c consumed it at 2026-08-23\n")
+    end
+
+    it "writes to neither database" do
+      with_fork do |home_path, copy_path, copy_id|
+        editing(copy_path) do |_, notes, _|
+          notes.create(nil, "Written on the road", body: "only the copy has this")
+        end
+
+        before_copy = Digest::SHA256.hexdigest(File.read(copy_path))
+        before = reading(home_path) do |home|
+          {home.merkle.root_hash, home.pending_conflict_count,
+           home.db.scalar("SELECT COUNT(*) FROM imports").as(Int64),
+           home.db.scalar(
+             "SELECT COUNT(*) FROM published_copies WHERE copy_id = :id AND consumed_at IS NOT NULL",
+             copy_id).as(Int64)}
+        end
+
+        run = cli("report", home_path, copy_path)
+        run.stderr.should be_empty
+        run.stdout.should_not be_empty
+        [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(run.status)
+
+        # The copy is checked byte-for-byte and home semantically: a
+        # `merge` writes a `consumed_at` back onto the copy
+        # (`Import.record_consumption_on_copy`), so the copy's own bytes
+        # are the sharpest available statement that this verb is not that
+        # one. Home cannot be hashed the same way — opening a `.burl` at
+        # all can rewrite its lean tail — so what is asserted there is
+        # every trace an import leaves.
+        Digest::SHA256.hexdigest(File.read(copy_path)).should eq(before_copy)
+        reading(home_path) do |home|
+          {home.merkle.root_hash, home.pending_conflict_count,
+           home.db.scalar("SELECT COUNT(*) FROM imports").as(Int64),
+           home.db.scalar(
+             "SELECT COUNT(*) FROM published_copies WHERE copy_id = :id AND consumed_at IS NOT NULL",
+             copy_id).as(Int64)}.should eq(before)
+        end
+      end
+    end
+  end
+end
