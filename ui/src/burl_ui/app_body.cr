@@ -1184,7 +1184,13 @@ module Burl
           # `#handle_click` -> `#handle_context_click` ->
           # `#handle_reflow_click` -> `@actions[name]`, the identical
           # path a scripted step takes.
-          if in_reflow_controls?(mx, my) || in_extension_controls?(mx, my)
+          # #178's TODO section joins the same exception, and needs it
+          # more than either: its subject is the caret's *line*, so
+          # leaving `EditBody` first would take the line away, and its
+          # three raygui dropdowns act on the draw -- which never
+          # happens for a frame whose update changed the mode.
+          if in_reflow_controls?(mx, my) || in_extension_controls?(mx, my) ||
+             in_todo_controls?(mx, my)
             handle_click(mx, my)
             return
           end

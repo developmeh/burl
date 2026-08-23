@@ -441,6 +441,13 @@ module Burl
         # band REFLOW does and can never be visible at the same time --
         # so asking both in turn is one question, not an ordering.
         return if handle_extension_click(px, py)
+        # #178's TODO controls (`app_todo_context.cr`), in the same band
+        # again and mutually exclusive with both by format -- so asking
+        # all three in turn is one question, not an ordering. This one
+        # also swallows a click while its calendar or one of its
+        # dropdowns is open, which is why it is asked before the row
+        # grids below: an open list is over them.
+        return if handle_todo_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return
