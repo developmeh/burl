@@ -87,13 +87,13 @@ module Burl
       #
       # 300 is load-bearing here in a way it is not for the settings
       # panel, which is why the two did not end up with different
-      # answers: the swatch grid measures 278 and raygui's colour picker
+      # answers: the swatch grid measures 277 and raygui's colour picker
       # 266, both against the 284 this width leaves between the padding
       # (see `THEME_SWATCH_W` and `THEME_PICKER_W`). A panel clamped to a
-      # 200px tree pane could not draw sixteen swatches in two rows of
-      # eight, and a palette judged one swatch at a time is the one shape
-      # this feature cannot be -- the same argument the file-level
-      # comment makes about why this is a mode and not a settings row.
+      # 200px tree pane could not draw the grid at all, and a palette
+      # judged one swatch at a time is the one shape this feature cannot
+      # be -- the same argument the file-level comment makes about why
+      # this is a mode and not a settings row.
       #
       # What it costs, stated rather than discovered: at the splitter's
       # minimum this panel covers x=40..340 while the body pane starts at
@@ -116,25 +116,46 @@ module Burl
       # inside of it.
       THEME_PAD = 8
 
-      # A swatch, and the grid of sixteen. Two rows of eight rather than
-      # four of four: base16's slots are a **ramp** (`base00`-`base07`)
-      # and eight **accents** (`base08`-`base0F`), so one row per half is
-      # the structure the format actually has -- `theme.cr` opens with
-      # exactly that distinction, and a 4x4 grid would draw a shape the
-      # scheme does not have.
+      # A swatch, and the grid of seventeen. **Two rows, and the second
+      # is one longer than the first** -- which is the shape the format
+      # actually has and the reason this is not a rectangle.
       #
-      # 8 * 33 + 7 * 2 = 278, inside the 284 the panel has between its
-      # padding.
-      THEME_SWATCH_W   = 33
+      # base16's slots are a **ramp** (`base00`-`base07`) and eight
+      # **accents** (`base08`-`base0F`), so one row per half was the
+      # right structure from #166 onward: `theme.cr` opens with exactly
+      # that distinction, and a 4x4 grid would draw a shape the scheme
+      # does not have. #173 added `burl00`, which is neither ramp nor
+      # accent -- it is base16's sixteen and then one more ink. Drawing
+      # it as a ninth cell on the accent row says that: the row of
+      # colour keeps going past where base16 stops. A third row of one
+      # would say it is a category, and a ninth ramp cell would say it
+      # is a background.
+      #
+      # **A third row was also impossible, which is worth recording so
+      # nobody re-derives it.** Another swatch row costs 22px, and
+      # `THEME_PANEL_Y + THEME_PANEL_H` is already 274 against the 280
+      # of content `ui.cr`'s minimum 500x300 window has above the
+      # footer. The panel could not grow, so the swatches shrank: `33`
+      # became `29` and nine now fit where eight did.
+      #
+      # 9 * 29 + 8 * 2 = 277, inside the 284 the panel has between its
+      # padding; the ramp row is the same pitch and simply stops after
+      # eight, at 246.
+      THEME_SWATCH_W   = 29
       THEME_SWATCH_H   = 20
       THEME_SWATCH_GAP = 2
+
+      # How many swatches each row holds. The ramp is base16's eight;
+      # the second row is base16's eight accents plus `burl00`, and
+      # `theme_spec.cr`'s slot count is what says the two add up.
+      THEME_SWATCH_ROW = 8
 
       # The rows, as offsets from the panel's top edge. Named for the
       # same reason `SETTINGS_ROW_*` are: drawing, hit-testing and the
       # panel's own bounds have to agree about where each thing is.
       THEME_ROW_NAME     =   6 # the scheme's name
       THEME_ROW_CREDIT   =  26 # who to credit, and under what licence
-      THEME_ROW_SWATCH   =  44 # ramp; accents follow one swatch below
+      THEME_ROW_SWATCH   =  44 # ramp; accents (and burl00) one swatch below
       THEME_ROW_CAPTION  =  90 # the selected slot, and what draws with it
       THEME_ROW_CONTRAST = 110 # ...and whether it can be read
       THEME_ROW_FIELD    = 132 # the hex field and the two reset buttons
@@ -242,7 +263,7 @@ module Burl
       # still holding the last slot's hex would apply it to this one on
       # the next keystroke.
       def select_theme_slot!(index : Int32) : Nil
-        @theme_slot = index.clamp(0, 15)
+        @theme_slot = index.clamp(0, Theme::SLOT_COUNT - 1)
         @theme_hex = Palette.current.slot(@theme_slot).to_hex
       end
 
@@ -467,20 +488,47 @@ module Burl
         {THEME_PANEL_X, THEME_PANEL_Y, THEME_PANEL_W, THEME_PANEL_H}
       end
 
+      # Which row swatch `index` sits on, and which column. The grid's
+      # whole geometry, in one place, because three things read it: the
+      # drawing, the hit test, and the up/down keys.
+      #
+      # Not `index // 8`, which is what it was until #173 and which
+      # would put `burl00` alone on a third row. The ramp is the first
+      # eight and everything after it -- the eight accents *and* the
+      # burl slot -- is the second row, so the second row is nine wide.
+      # See `THEME_SWATCH_W` for why the rows are uneven rather than the
+      # panel being taller.
+      def self.theme_swatch_cell(index : Int32) : Tuple(Int32, Int32)
+        index < THEME_SWATCH_ROW ? {0, index} : {1, index - THEME_SWATCH_ROW}
+      end
+
       # Where swatch `index` is drawn. The single source of truth for
       # it, read by the drawing and by the hit test.
       def theme_swatch_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
-        row, col = index // 8, index % 8
+        row, col = App.theme_swatch_cell(index)
         {THEME_PANEL_X + THEME_PAD + col * (THEME_SWATCH_W + THEME_SWATCH_GAP),
          THEME_PANEL_Y + THEME_ROW_SWATCH + row * (THEME_SWATCH_H + THEME_SWATCH_GAP),
          THEME_SWATCH_W, THEME_SWATCH_H}
       end
 
       private def theme_swatch_at(px : Int32, py : Int32) : Int32?
-        (0...16).find do |i|
+        (0...Theme::SLOT_COUNT).find do |i|
           x, y, w, h = theme_swatch_bounds(i)
           px >= x && px < x + w && py >= y && py < y + h
         end
+      end
+
+      # The slot the same column of the other row holds -- what Up and
+      # Down both resolve to, since the grid has exactly two rows.
+      #
+      # The ramp row is one short, so column 8 of the accent row
+      # (`burl00`) has nothing above it and lands on the end of the ramp
+      # instead of nowhere. Clamping rather than refusing to move: a key
+      # that silently does nothing on one swatch out of seventeen reads
+      # as a broken keyboard, and `base07` is where the eye already is.
+      def self.theme_swatch_other_row(index : Int32) : Int32
+        row, col = theme_swatch_cell(index)
+        row.zero? ? index + THEME_SWATCH_ROW : col.clamp(0, THEME_SWATCH_ROW - 1)
       end
 
       private def theme_button_bounds(slot : Bool) : Raylib::Rectangle
@@ -598,17 +646,17 @@ module Burl
         Raygui.unlock if swallow
       end
 
-      # Sixteen swatches, each filled with its slot and outlined; the
+      # Seventeen swatches, each filled with its slot and outlined; the
       # selected one gets a heavier frame.
       #
       # A slot burl reads nothing from is drawn with a diagonal through
-      # it rather than left looking like the fifteen that do something.
+      # it rather than left looking like the twelve that do something.
       # `Theme::SLOT_ROLES`' own comment says why that is worth a line
-      # of drawing: five of the sixteen cannot appear on screen at all,
-      # and a swatch that does not say so is ten minutes of somebody's
-      # afternoon.
+      # of drawing: five of the seventeen cannot appear on screen at
+      # all, and a swatch that does not say so is ten minutes of
+      # somebody's afternoon.
       private def draw_theme_swatches(theme : Theme) : Nil
-        16.times do |i|
+        Theme::SLOT_COUNT.times do |i|
           x, y, w, h = theme_swatch_bounds(i)
           c = theme.slot(i)
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))

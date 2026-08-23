@@ -97,7 +97,7 @@ module Burl
       # **`"custom"` is the fourth entry, and it is not the inert
       # control `app_settings.cr` refuses to ship** (see the note beside
       # `SETTINGS_ROW_ATTACH_THRESHOLD` for that standard). It is a
-      # complete sixteen-colour scheme that always exists: `custom_theme`
+      # complete scheme that always exists: `custom_theme`
       # below holds it once #166's editor has been used, and until then
       # it resolves to a copy of whichever scheme it was derived from.
       # Selecting it is also the only way back to your own colours after
@@ -117,6 +117,26 @@ module Burl
       # text field to decide whether what has been typed is finished.
       # Anchored at both ends: `#1d2021 nonsense` is not a colour.
       HEX_COLOUR = /\A#[0-9a-fA-F]{6}\z/
+
+      # How many slots a stored `custom_theme` may hold, and it is two
+      # numbers rather than one (#173).
+      #
+      # `CUSTOM_THEME_SLOTS` is what this burl writes: base16's sixteen
+      # plus `burl00`. `CUSTOM_THEME_SLOTS_BASE16` is what every
+      # `settings.json` written before #173 holds, and it is still
+      # accepted -- `Theme.derive` fills the seventeenth from `base09`
+      # by the format's own compatibility rule, so a scheme somebody
+      # spent an afternoon on survives the upgrade instead of being
+      # discarded for being the wrong length. Anything else is a
+      # hand-edit that got away; see `#custom_theme_hexes`.
+      #
+      # Spelled out here rather than read from `Theme::SLOT_COUNT`,
+      # exactly as `THEME_OPTIONS` spells out `Theme::ALL`'s ids and for
+      # the same reason: this file has no dependencies past `json` and
+      # keeps it that way. `theme_spec.cr` asserts the two agree, which
+      # is the guard that pair already has.
+      CUSTOM_THEME_SLOTS        = 17
+      CUSTOM_THEME_SLOTS_BASE16 = 16
 
       # Where `Reflow.fill` hard-wraps the *source* (ticket #158), and
       # emphatically **not** `wrap_at`.
@@ -266,7 +286,8 @@ module Burl
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property spellcheck : Bool = DEFAULT_SPELLCHECK
-      # The sixteen `#rrggbb` values the `"custom"` scheme draws, and
+      # The `#rrggbb` values the `"custom"` scheme draws (seventeen
+      # since #173, sixteen in a file written before it), and
       # the id of the scheme they were forked from (ticket #166).
       #
       # **Hex strings rather than packed integers or decimal triples,
@@ -422,7 +443,7 @@ module Burl
         THEME_OPTIONS.index(@theme) || 0
       end
 
-      # The stored custom scheme's sixteen, or `nil` if there is not a
+      # The stored custom scheme's slots, or `nil` if there is not a
       # usable one on disk (ticket #166).
       #
       # All-or-nothing rather than per-slot repair, and that is the
@@ -433,19 +454,27 @@ module Burl
       # `nil` puts them back on the parent scheme, which is visibly a
       # different thing and has a cause they can go and look at.
       #
+      # **A sixteen-long array is a length, not a hand-edit** (#173).
+      # It is what this app itself wrote until the seventeenth slot
+      # existed, so rejecting it would throw away every custom scheme on
+      # disk to enforce a rule about a slot the user never saw. See
+      # `CUSTOM_THEME_SLOTS` for the pair, and `Theme.derive` for what
+      # fills the missing one. Fifteen is still nothing.
+      #
       # The same tolerance `#wrap_columns` and `#theme_index` extend to
       # a value they cannot use, for the same reason: this file is
       # hand-editable, and a typo should cost the setting rather than
       # the app.
       def custom_theme_hexes : Array(String)?
-        return nil unless @custom_theme.size == 16
+        size = @custom_theme.size
+        return nil unless size == CUSTOM_THEME_SLOTS || size == CUSTOM_THEME_SLOTS_BASE16
         return nil unless @custom_theme.all? { |h| HEX_COLOUR.matches?(h) }
         @custom_theme
       end
 
       # Store `hexes` as the custom scheme, forked from `parent`.
       #
-      # Both halves in one call because they are one fact: sixteen
+      # Both halves in one call because they are one fact: a scheme's
       # colours whose attribution nobody recorded is exactly the failure
       # `Theme#author` exists to prevent, and two setters would be two
       # chances to write half of it.

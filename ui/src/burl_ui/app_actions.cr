@@ -342,25 +342,29 @@ module Burl
           # `set_*!` methods.
           "theme-editor" => ->{ open_theme_editor! },
           # Moving the selection around the swatch grid, in the grid's
-          # own geometry: left/right along a row of eight, up/down
-          # between the ramp (`base00`-`base07`) and the accents
-          # (`base08`-`base0F`). Wrapping at both ends, like every other
-          # stepping verb in this table -- `theme-next` above wraps
+          # own geometry: left/right along a row, up/down between the
+          # ramp (`base00`-`base07`) and the accents (`base08`-`base0F`,
+          # plus `burl00` since #173). Wrapping at both ends, like every
+          # other stepping verb in this table -- `theme-next` above wraps
           # through `Settings#set_theme_index!` for the same reason, and
-          # a keyboard that stops dead at slot 15 would make the last
-          # swatch reachable only by mouse.
-          "theme-slot-next" => ->{ select_theme_slot!((@theme_slot + 1) % 16) },
-          "theme-slot-prev" => ->{ select_theme_slot!((@theme_slot + 15) % 16) },
-          # Up and down are the same arithmetic, and that is the grid
-          # rather than a copy-paste: it has exactly two rows, so "the
-          # other row" is the only place either key can go. Two names
-          # anyway, because the *keys* are two and a scenario naming
-          # `theme-slot-down` should not have to know that this
-          # particular grid makes them agree -- the day a scheme format
-          # with a third row exists, one of these changes and the other
-          # does not.
-          "theme-slot-up"   => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
-          "theme-slot-down" => ->{ select_theme_slot!((@theme_slot + 8) % 16) },
+          # a keyboard that stops dead at the last slot would make it
+          # reachable only by mouse.
+          "theme-slot-next" => ->{ select_theme_slot!((@theme_slot + 1) % Theme::SLOT_COUNT) },
+          "theme-slot-prev" => ->{ select_theme_slot!((@theme_slot + Theme::SLOT_COUNT - 1) % Theme::SLOT_COUNT) },
+          # Up and down are still the same call, and that is still the
+          # grid rather than a copy-paste: it has exactly two rows, so
+          # "the other row" is the only place either key can go. Two
+          # names anyway, because the *keys* are two and a scenario
+          # naming `theme-slot-down` should not have to know that this
+          # particular grid makes them agree.
+          #
+          # What #173 changed is that "the other row" stopped being
+          # `+8 % 16`. The rows are uneven now -- eight and nine -- so
+          # the arithmetic lives in `App.theme_swatch_other_row` beside
+          # the geometry it is about, which is where the drawing and the
+          # hit test already read it from.
+          "theme-slot-up"   => ->{ select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          "theme-slot-down" => ->{ select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
           "theme-slot-reset" => ->{ reset_theme_slot! },
           "theme-reset-all"  => ->{ reset_theme! },
 
@@ -700,15 +704,21 @@ module Burl
           actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
         end
 
-        # #166's sixteen swatches, on the same pattern and bounded by
-        # the format itself rather than by a `MAX_*` somebody chose:
-        # base16 has sixteen slots, and the day it has seventeen it is a
-        # different format. A clicked swatch resolves its name here
+        # #166's swatches, on the same pattern and bounded by the format
+        # itself rather than by a `MAX_*` somebody chose. This used to
+        # read "base16 has sixteen slots, and the day it has seventeen
+        # it is a different format" -- which was right, and #173 is that
+        # day: burl's format is base16's sixteen plus `burl00`, and the
+        # bound is `Theme::SLOT_COUNT` rather than a literal precisely
+        # so that the next such day is a one-line change in `theme.cr`
+        # and not a hunt.
+        #
+        # A clicked swatch resolves its name here
         # (`app_theme_editor.cr#update_theme_editor`), so a scripted
         # `theme-slot:13` and a mouse press on the fourteenth swatch are
         # the identical code path -- which is what lets a golden
         # photograph a slot being selected at all.
-        16.times do |i|
+        Theme::SLOT_COUNT.times do |i|
           actions[App.theme_slot_action(i)] = ->{ select_theme_slot!(i); nil }
         end
 
