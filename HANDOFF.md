@@ -1,3 +1,86 @@
+# Handoff — 2026-08-23 (later still: #195's discovery half, #196–#200)
+
+`master` is **`746962e`, pushed**, working tree otherwise clean. Version
+is still **1.14.0, deliberately not bumped** — everything in this entry
+landed after the #149/#153 bump (`197a3b8`) and before any release names
+it. `nix flake check` was green on the merged tree before the push:
+**1714 examples, 0 failures, 172 render scenarios**, read out of each
+check's own `nix log` rather than remembered.
+
+## What landed
+
+- **#196 — every copy-out stamps a fork point, not only
+  `publish_copy_to`.** `Database#stamp_fork!` runs on every copy-out: a
+  `published_copies` row, a `fork:<id>` pin, the id written into the
+  file. *Save a copy...* is gone from the File menu; *Save as...* is now
+  the single copy-out verb and the session follows the new file. Menu is
+  13 rows.
+- **#195's discovery half — `Import.discover_base` works without a
+  stamp.** Gating purely on a `copy_id` this database issued meant a
+  plain `cp`, a file-manager copy, or a synced folder could never import
+  — only a copy burl itself had written. Discovery now intersects both
+  files' *named* `merkle_roots` hashes and takes the newest; ADR-0026
+  gained an amendment explaining why *named* beats *present* (a store
+  holds a root for every state it ever passed through, not just the
+  states it stood at — the ADR has the measured four-note fixture where
+  "present" would have picked the wrong base in silence).
+- **#197/#200 — the browser hint wraps instead of clipping a refusal.**
+  A discovery refusal's reason used to be cut mid-sentence in the import
+  browser; it now wraps inside its frame (`import-refusal-wrapped` is a
+  golden), and #200 adds the render rule that fails any frame whose hint
+  is drawn truncated, rather than passing one silently.
+- **#198 — refusal text stays in glyphs the render harness can draw.**
+  Found by two parallel agents colliding on disjoint files: one added
+  em-dash refusal text the same day the other discovered em dashes
+  render as tofu in this font. Integration caught it; neither agent
+  could have alone.
+- **#199 — the runbook is a justfile, not prose that can't fail.**
+  `./justfile` gives `check`/`spec`/`ui`/`render`/`goldens`/`play`/
+  `shots` as recipes that fail loudly instead of paragraphs a reader has
+  to remember and apply by hand: `just check` refuses on untracked files
+  rather than leaving them invisible to `nix flake check`, the Xvfb
+  strip is unconditional, `.rules` are checked before goldens, exit
+  codes come from a file never a pipe. `CLAUDE.md`'s "The runbook is a
+  justfile" section has the trap each recipe closes.
+
+## Still open
+
+**#195 itself is not closed** — every commit above references it, none
+closes it. Discovery still needs *both* files to still name the tree
+they parted at; a divergence of pure edits and creates (no copy-out, no
+destructive write) names nothing new on either side, and the drain
+refuses even though both stores still hold the fork object as garbage.
+What rescues this in practice, per #196, is that a database that has
+ever produced a copy carries a named tree for good, and every `cp`
+inherits that name — so the gap is real but narrow. Closing it properly
+is a retention-policy decision ADR-0026 owns and does not take; not
+filed as its own ticket, per that ADR's amendment.
+
+New tickets out of this wave, none started: **#201** golden contact
+sheet, **#202** a trailer verifier (sourcehut has silently dropped
+trailers three times this month), **#203** this file is 5,000+ lines
+with unchecked ordering, **#204** this file's render-harness gotchas
+are stale (the `SKIP`-vs-pipe-exit-0 distinction, since fixed here and
+in `CLAUDE.md`), **#205** seventeen render scenarios have no `.rules`
+file and `render-rules` reports `ok` forever rather than flagging the
+gap — `just render`/`goldens` now name those scenarios first instead of
+passing silently. Older and still open: #191 (File menu vs. the 500x300
+minimum), #60 (attachments do not travel).
+
+**ADR-0026 moved from `Proposed` to `Accepted`**, in this entry's
+commit. Flagged three times across two sessions and never decided; the
+code has shipped and both of its amendments (fork-pin retirement,
+base-discovery-by-named-root) held under #195/#196's real use, so there
+was no open question left for `Proposed` to be waiting on.
+
+## Untouched by this session
+
+`~/repos/burl-shaders` (`adr-0023-shaders-local`, `23e9768`) — unpushed,
+not looked at. `backup/history-153-pre-rebase` still holds two commits
+that exist nowhere else and needs a force-delete nobody has authorised.
+`origin/history-153` is fully reachable from master and can go:
+`git push origin --delete history-153`.
+
 # Handoff — 2026-08-23 (evening: `history-153` lands on master)
 
 **`master` carries #153 and #149.** `history-153` merged as `d7306b4` —

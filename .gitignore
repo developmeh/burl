@@ -43,3 +43,14 @@ build/
 /playground-travel.burl
 /playground-travel.burl-shm
 /playground-travel.burl-wal
+
+# `cog` semantic-search index artifacts (git.sr.ht/~ninjapanzer/cog).
+# Written into whatever directory you index from, ~10 MB for this repo,
+# and derived from the tree they sit in -- so they are output, and a
+# `just check` that refuses on untracked files should not be refusing on
+# somebody's search index.
+/.cog.toml
+/.cog_index.chunks.json
+/.cog_index.hashes.json
+/.cog_index.meta.json
+/.cog_index.usearch

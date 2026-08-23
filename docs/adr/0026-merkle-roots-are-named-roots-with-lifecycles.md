@@ -2,11 +2,11 @@
 
 ## Status
 
-Proposed — 2026-08-22. Written before either #153 (history retention)
-or #149 (reintegration) lands code, because both are queued to write
-rows into the same table and the same schema bump, and the expensive
-mistake here is two features assigning that table different meanings in
-one migration nobody can undo.
+Accepted — 2026-08-23. Written before #153 and #149 landed code;
+both have since shipped against this schema, and the two amendments
+below (fork-pin retirement, base-discovery-by-named-root) are the
+decision holding under two rounds of real use rather than a proposal
+still waiting on one.
 
 ## Context
 
