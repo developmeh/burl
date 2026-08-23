@@ -168,10 +168,19 @@ module Burl
       FILE_BROWSER_BUTTON_H   = 28
       FILE_BROWSER_BUTTON_GAP =  8
       # How many lines a hint may take before it starts truncating again.
-      # Two, because the refusals worth reading are two lines and a hint
-      # that can grow without limit is a message that eats the list it is
-      # telling you to pick from (#197).
-      HINT_MAX_LINES = 2
+      # A hint that can grow without limit is a message that eats the
+      # list it is telling you to pick from, so there is a cap (#197).
+      #
+      # **Three, not two.** Two was sized against the refusals that
+      # existed when this was written, and #195's replaced them with
+      # longer ones that hit the cap and lost their second half —
+      # exactly the failure this wrap was built to end, caught by the
+      # `import-refusal-wrapped` frame. Those refusals are short enough
+      # again now, and the third line is the headroom that keeps the
+      # next one from re-opening the bug: every refusal is prefixed with
+      # `could not use <basename>: `, and a basename is as long as
+      # somebody's filename.
+      HINT_MAX_LINES = 3
 
       # Title bar + the button row + the hint, i.e. everything in the
       # panel that is not the scrolling list, used to be the constant

@@ -1085,15 +1085,26 @@ module Burl
       if base = shared.find { |hash| !store.root_children(hash).empty? }
         return base
       end
+      # **Both of these are written to a length budget**, which is not
+      # fussiness. They are drawn in the file browser's hint line; that
+      # line wraps to `HINT_MAX_LINES` and then truncates; and a refusal
+      # cut mid-sentence loses exactly the half that says what to do
+      # instead, which is the bug #197 exists for. The frame
+      # `import-refusal-wraps-to-cap` caught the first drafts of these
+      # doing it again -- 218 characters, ending "agreed on t..".
+      #
+      # Two lines hold about 140 characters at the panel's inner width,
+      # and `.apply!` prefixes "could not use <basename>: " before
+      # anyone reads it. So keep these near 100 and let a long filename
+      # spend the rest.
       unless shared.empty?
         raise Refused.new(
-          "no common root: the only tree both files name is the empty one, which every " \
-          "database passes through -- that is a coincidence, not a shared history")
+          "no common root: the only tree in common is the empty one, " \
+          "which every database passes through")
       end
       raise Refused.new(
-        "no common root: this database names no tree the source also names, so there is " \
-        "nothing both sides agreed on to merge from -- either it is not a copy of this " \
-        "database, or neither side still keeps the tree they parted at")
+        "no common root: this database names no tree that file also " \
+        "names, so there is nothing to merge from")
     end
 
     # The copy-side consumed record, strictly best-effort and strictly

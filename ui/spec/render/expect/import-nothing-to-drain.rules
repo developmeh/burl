@@ -29,7 +29,7 @@ conflicts_queued 0
 conflict_index -1
 
 # The panel is the one `import-browser-open` photographs, to the pixel:
-# a one-line hint changes no geometry. `import-refusal-wraps-to-cap` is
+# a one-line hint changes no geometry. `import-refusal-wrapped` is
 # where the same numbers matter, because there the hint is two lines and
 # these still have to hold.
 region file_browser 159 64 482 302

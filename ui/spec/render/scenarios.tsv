@@ -2079,7 +2079,7 @@ todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-al
 # returned result rather than a raised `Refused` -- `#import_copy!`
 # assigns `result.detail` straight to `@browse_error`. And it is one
 # line: this is the `#browse_hint_lines` common case, the panel unchanged
-# from `import-browser-open` beside it. `import-refusal-wraps-to-cap`
+# from `import-browser-open` beside it. `import-refusal-wrapped`
 # below is the frame for the other case.
 import-nothing-to-drain	save-as,browse-confirm,import-copy,browse-down,browse-down,browse-open
 
@@ -2098,23 +2098,24 @@ import-nothing-to-drain	save-as,browse-confirm,import-copy,browse-down,browse-do
 # a destructive write retains no old root, so neither file names the
 # empty tree and that arm is unreachable from this harness at all.
 #
-# **The message does not fit, and the frame says so.** It is 247
-# characters with the `could not use scenario.burl: ` prefix;
-# `HINT_MAX_LINES` is 2, two lines hold about 140 of them, and the last
-# line ends `agreed on t..`. That is `#browse_hint_lines`' cap and its
-# `Footer.truncate` tail -- the branch nothing else here exercises -- and
-# it is an honest picture of what a user sees today rather than of what
-# #197 set out to deliver. #197 sized a two-line budget against a
-# 125-character refusal; #195 replaced that refusal with ones of 175 and
-# 247, and the half now falling off the end ("either it is not a copy of
-# this database, or neither side still keeps the tree they parted at") is
-# exactly the actionable half #197 was filed to stop losing. Raising the
-# cap or shortening the strings is a behaviour change and belongs in a
-# ticket; what this scenario owes is that the next such change cannot
-# happen silently.
+# **This frame caught the bug it was built to catch, before a user
+# did.** Recorded first against #195's original refusals -- 247
+# characters with the `could not use scenario.burl: ` prefix, against a
+# two-line budget of about 140 -- it photographed a message ending
+# `agreed on t..`, with the actionable half ("either it is not a copy of
+# this database...") gone. That is the #197 failure exactly, put back by
+# a change made in another file for another ticket, three commits after
+# #197 was called fixed. A unit test over `#browse_hint_lines` would have
+# passed throughout: it was the *strings* that outgrew the panel.
+#
+# Both ends moved in answer. `.discover_base`'s two refusals are near 100
+# characters now and carry a comment saying why they have to stay there,
+# and `HINT_MAX_LINES` went to 3 for the headroom a long *filename*
+# needs. What this frame owes from here is that neither can quietly stop
+# being true.
 #
 # What it does verify outright: two lines are drawn where every other
 # browser frame draws one, `#file_browser_chrome_h` gave the second line
 # up out of the *list* rather than by growing the panel (the region rule
 # in the expectations pins that), and the buttons did not move.
-import-refusal-wraps-to-cap	new-database,browse-confirm,create-sibling,escape,import-copy,browse-down,browse-open
+import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-copy,browse-down,browse-open

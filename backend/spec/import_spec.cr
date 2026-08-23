@@ -527,7 +527,7 @@ describe Burl::Import do
           other.save
 
           before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
-          expect_raises(Burl::Import::Refused, /only tree both files name is the empty one/) do
+          expect_raises(Burl::Import::Refused, /only tree in common is the empty one/) do
             home.import_from!(other.path)
           end
           home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
