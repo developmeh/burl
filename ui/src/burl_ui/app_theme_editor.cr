@@ -277,13 +277,33 @@ module Burl
       # reach this field with a `type:` step -- see this file's header
       # for why that ruled out `Raygui.text_box`.
       #
-      # Filtered to what a colour can contain, `#` included so a pasted
-      # `#1d2021` types straight in: a field that accepted `z` would
-      # have to explain itself later, and there is nothing else a
+      # Filtered to what a colour can contain: a field that accepted `z`
+      # would have to explain itself later, and there is nothing else a
       # keystroke here could mean. Capped at seven characters for the
       # same reason -- `#rrggbb` is the whole grammar.
+      #
+      # **`#` restarts the field rather than appending to it**, and that
+      # is not a nicety -- without it the field is unusable. It arrives
+      # pre-filled with the selected slot's value (`#select_theme_slot!`
+      # loads it, so the field and the swatch cannot disagree), which
+      # means it is already at its seven-character cap the moment you
+      # look at it, and every subsequent keystroke would be dropped. A
+      # hex colour always begins with `#`, so the character that can
+      # only ever start one is the one that clears what was there. It
+      # also makes transcribing a scheme from a `.yaml` work the way
+      # somebody would expect: select a slot, type the seven characters,
+      # done, with no Backspace ritual first.
+      #
+      # (The alternative -- clearing the field on select -- was worse:
+      # an empty box beside a coloured swatch says nothing about what
+      # the slot currently is, and reading a value out is half of what
+      # this field is for.)
       def theme_type_char(ch : Char) : Nil
-        return unless ch == '#' || ch.ascii_number? || "abcdefABCDEF".includes?(ch)
+        if ch == '#'
+          @theme_hex = "#"
+          return
+        end
+        return unless ch.ascii_number? || "abcdefABCDEF".includes?(ch)
         return if @theme_hex.size >= 7
         @theme_hex += ch
         apply_theme_hex!
