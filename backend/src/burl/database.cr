@@ -924,12 +924,21 @@ module Burl
     #
     # ## What forgetting costs
     #
-    # It is not reversible and it is not meant to be: the copy can never
-    # be drained again, because the fork pin *is* the agreed common
-    # ancestor and a merge with a guessed base is the thing this whole
-    # feature refuses to do. Draining a forgotten copy fails the same way
-    # a stranger's file does — "not published from this database" — which
-    # is the honest message, since after this it wasn't.
+    # It is not reversible and it is not meant to be: the stamp is gone,
+    # so a later drain of that copy is judged as a stranger's file would
+    # be, and once home has moved off the tree they forked at nothing
+    # names it any more and the drain refuses with "no common root".
+    #
+    # **What it stopped promising, since #195.** It used to say *never
+    # drained again*, full stop, and that was true while a resolving
+    # `copy_id` was the only route to a base. `Import` discovers one from
+    # the two stores' shared roots now, and this verb cannot un-share a
+    # tree something else still names — most obviously home's own live
+    # root, when home has not written since the copy went out. That
+    # residue is a fast-forward of the copy's work onto an unchanged
+    # home, not the accident the warning is about; the accident is a
+    # stale stick landing on a database that moved on, and moving on is
+    # exactly what takes the last name off the fork tree.
     #
     # The objects the pin was holding are not deleted here, only
     # unrooted. They become ordinary garbage, `garbage_bytes` starts
