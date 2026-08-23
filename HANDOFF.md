@@ -1,3 +1,323 @@
+# Handoff — 2026-08-23 (v1.12.0: colour gets names, and the schema decides)
+
+**`master` is v1.12.0 and pushed.** Seven tickets on top of v1.11.0,
+queued and run as agents in parallel worktrees over one sitting.
+
+`nix flake check` green before the push: **seven checks, exit 0**,
+nix's own exit code captured into a file rather than a pipe's, and the
+render check's derivation built — which *is* the pixel assertion, since
+`MAX_DIFF_PIXELS=0` fails the build on one differing pixel.
+
+**146 golden renders now**, up from 133. Thirteen were added by new
+scenarios, and of the original 133 exactly **seven moved — every one of
+them a `settings-*` frame**. The panel gained a THEME row (#164), and
+then that row moved from position 4 to 2 (#166, once `"custom"` made a
+fourth entry and four items at row 4 opened past the 280px
+minimum-window budget).
+
+**No frame that draws a note body moved anywhere in this release**, and
+that is the assertion to check first if any of this needs re-deriving.
+It is what says the default palette did not change: burl's own ten
+colours became a scheme named for what they are and stayed selected.
+
+## The two that change how future work is written
+
+### #162 — a migration step is guarded by the schema, not by a number
+
+**No step in `Migrate.run` reads `version` any more.** The number
+survives only as the forward-only `PRAGMA user_version` stamp at the
+bottom. This generalises the single guard #160 landed, and it is now
+**ADR-0025**.
+
+The failure it closes was never hypothetical: `version < N && !probe`
+short-circuits on the number, so a file another lineage stamped *above*
+N arrives missing the thing and is skipped in silence. Four real files
+on disk carry three different lineages' numbers.
+
+Two steps could not be probed structurally, and they were resolved
+differently on purpose:
+
+- **v2** (wikilink id binding) changes no table, column or index. The
+  exact answer is computed *inside* the step — `to_v2` returns false
+  when no bindings are missing — and the guard beside it,
+  `!table?(conn, "blocks")`, is a **precondition rather than a
+  has-it-run claim**. v2 writes `UPDATE notes SET body`, and from v5
+  that column is derived from `blocks.text`; running it on a blocks-era
+  file would leave column and rows disagreeing and the binding destroyed
+  by the next re-materialisation, silently. A blocks-era file with an
+  unbound link is repaired by `Notes#bind_link_ids!` on save instead.
+- **The v3 rehash** (#169, shipped in v1.11.0) reads the serialisation
+  tag off the live tree, because that version *is* recorded — in the
+  first field of every note object.
+
+**`invalidate_live_tree` is the interlock nobody briefed.** Once steps
+can run on files that already have a tree, a `blocks` reseed produces
+fresh block stable_ids and ordinals — both hashed — leaving a tree that
+#169's `live_tree_current?` still reads as current, because that guard
+only asks which *serialisation* the live root is in. Deleting the
+`'live'` row makes the same guard answer "no live root", which it
+already defines as rebuild. `to_v3` also purges
+`object_edges`/`note_hashes`/`merkle_roots` when `objects` itself was
+missing, or `check_foreign_keys` refuses the whole migration.
+
+The specs were proved by **running them against the pre-change
+`migrate.cr`: 11 of 13 fail there.** The two that do not are explained
+in the file rather than left to be noticed.
+
+### #163 — the text palette becomes ten named roles
+
+`ui/src/burl_ui/palette.cr`. `BACKGROUND`, `TEXT`, `HEADING`, `STRONG`,
+`EMPHASIS`, `MARKER`, `LINK`, `CODE`, `CODE_KEYWORD`, `CODE_STRING`,
+`CODE_COMMENT`. The `MD_*` constants are gone; `TOKEN_COLORS` keeps its
+shape but every entry is now a `Palette::` *reference* rather than a
+copied value, which is how #155's drift happened in the first place.
+
+**The judgement the ticket existed for: both coincidental pairs are
+coincidence.** `MARKER`/`CODE_KEYWORD` (both `DARKBLUE`) and
+`STRONG`/`CODE_STRING` (both `MAROON`) get two names holding one value,
+with a comment at each end. A list bullet and the word `def` share no
+view, were never chosen against each other, and base16 has separate
+roles for punctuation and keyword — so a theme mapping them apart is
+expected, not a regression.
+
+The scope line is **ink that forms a glyph in a note's own content**.
+Sixteen other files still name a stock `Raylib::` colour and that is
+deliberate; three borderline cases say why in place. `app_todotxt.cr`'s
+six colours all collide with a `Palette` value and none of the
+collisions is meant — recorded rather than renamed, because calling
+`TODO_CONTEXT` "`MARKER`" because both are `DARKBLUE` asserts exactly
+the relationship #163 exists to stop fabricating.
+
+## The rest
+
+### #170 — `notes.format` gets one canonical list
+
+`Burl::Note::FORMATS`. schema.sql's `CHECK` remains the **authority** —
+it is SQL applied before any Crystal runs — and the constant is an
+asserted mirror. The MCP `FORMATS` set *is* the constant; both JSON
+tool-schema enums are now interpolated from it rather than hand-typed;
+`CONTEXT_MENU_FORMATS` is computed as an *order* applied to the
+canonical list, so a new format can be unordered but cannot be missing.
+
+Four sites stay **snapshots, not duplicates**, each saying so at the
+line: `migrate.cr`'s `#to_v1` and `#to_v9` CHECKs and two frozen
+fixtures. Widening `#to_v1`'s would silently change what a v0 file
+migrates into.
+
+`backend/spec/formats_spec.cr` is the half that makes it stay true, and
+it defends its own failure mode: it asserts the CHECK regex matched
+**exactly one** constraint, since a regex matching nothing would make
+every example pass vacuously, and it strips SQL comments first because
+schema.sql's own prose about the constraint contains the words
+`CHECK (format IN (...))`. The tool-schema example finds every
+definition carrying a `format` property **by looking rather than by
+name**, so a third tool added later with a hand-typed enum is caught.
+
+It also found real drift: `notes_spec.cr` still listed four formats, so
+`code` had never been exercised there since #160.
+
+### #165 — a block comment can outlive the line it opened on
+
+`tokenize_code` returns a `CodeResult` (tokens plus the `Delimiter`
+still open). It is deliberately **not** a fourth field on `Result`:
+`Result` describes the markdown *around* a fence, `CodeResult` the
+language *in* one, and folding them makes each function carry fields it
+cannot compute. `BodyTokens.for_lines` clears the open delimiter **at
+each opening fence** — an unterminated `/*` must not bleed into the next
+block, and there is no closing event to clear it on.
+
+Five profiles became twelve, each named for the line `SHARED` gets
+*wrong* rather than merely leaves plain: `#include <stdio.h>` grey from
+column zero; `start, end := 0, len(s)` with `end` shouting in keyword
+blue; `fn f<'a>(x: &'a str)` pairing two lifetimes into a nine-character
+string; `#[derive(Debug)]` read as a comment. JSON, YAML, TOML and Ruby
+were considered and **rejected in the code** with reasons.
+
+`SHARED.blocks` is empty with a spec saying so: it is the one field a
+fallback must not guess at, because every other field's failure is one
+token and this one's is the rest of the block.
+
+### #161 — the lexer learns CommonMark's other code block
+
+The third instance of #157's shape, and the last. An indented
+(four-space) block was `Palette::CODE` green while reading and
+uncoloured prose while editing.
+
+Option 2 — decide the unambiguous case, stay silent otherwise — with
+one improvement on the ticket: "the previous line is blank" became
+**"may not interrupt a paragraph"**, CommonMark's actual rule, already
+threaded as `Result#paragraph` since #157. A heading, a thematic break
+and a closing fence also end a paragraph, and four spaces after any of
+them opens a block, so reading existing state got three cases free.
+
+State went on **`Result`**, by #165's own test: an indented block is
+markdown, decided by indentation and by what encloses the line — things
+`#tokenize` sees and `#tokenize_code` cannot. *A language has no opinion
+about whether four spaces open a block.*
+
+**The new branch runs before `#fence?`,** which matters more than one
+line's colour: `    ```crystal` at top level is a code block, and
+letting `#fence?` see it would flip `in_code_block` on a fence that
+never opened and colour the rest of the buffer.
+
+`Container` is `None`/`Open`/`AfterBlank` — a one-field
+over-approximation that can only ever *refuse*, never decide. It carries
+no marker column, no content column and no nesting depth, so it cannot
+say where a container's indent baseline is; that is what a block parser
+is for, and the module's header still argues against becoming one.
+
+**`    ---` became decidable** where the lexer can prove it — the case
+#157 explicitly gave up on. Under a paragraph or inside a container it
+is still left alone.
+
+
+### #164 — base16 as the palette format, and the palette becomes runtime
+
+`ui/src/burl_ui/theme.cr`. A `Theme` is sixteen `RGB` values plus id,
+name, author, licence and licence source, with `#luminance` and
+`#contrast` on `RGB` because a scheme can be unreadable and somebody has
+to be able to say so.
+
+**The mapping is a bijection, and that it fits exactly is luck.** base16
+is a ramp (`base00`–`base07`) plus eight accents (`base08`–`base0F`).
+Burl has the page, the body text, the comment grey — three the ramp
+names directly — and eight others, which is exactly the number of
+accents. Nothing spare, nothing doubled.
+
+Two slots are genuinely contested and the tie-break is recorded where it
+was made: base08 names *both* Markup Lists and Markup Link Text, base0B
+names *both* Strings and Markup Code. Only two whole assignments are
+consistent. The one taken puts **base16's least agreed-upon slot
+(base0F) behind the least ink** — `marker` draws sparse punctuation,
+while `code` since #160 can be an entire note. `emphasis` could not have
+base0E, base16's named italic slot, because that is also its keyword
+slot and burl needs the two apart; keywords kept it.
+
+`Theme::BURL` puts #163's two coincidences in **separate slots**, which
+is the payoff for #163 having refused to collapse them: a scheme moves
+one without the other, and `theme_spec.cr` asserts both the shared value
+under `BURL` and the split under Solarized.
+
+**The palette had to stop being constants.** `App::BACKGROUND` could not
+survive as an alias — no alias to a constant stays right under a theme.
+`TOKEN_COLORS` became `Palette.token_colors`, rebuilt inside
+`Palette.current=`, which makes that the single mutation site *by
+construction rather than by discipline*. `StructuredKey` names the theme
+id, or a themed body keeps stale memoised colours.
+
+`Theme` holds `Theme::RGB` rather than `Raylib::Color`, which is what
+lets `theme_spec.cr` run in `burl-ui-spec` (it vendors no raylib-cr)
+instead of relying on goldens alone — and it is the shape #145 needs to
+carry a theme through `burl-mcp`.
+
+**Licences were checked against each scheme's own repository.**
+Solarized Light and One Light ship, both MIT, both licence files read
+and SPDX-confirmed, attribution carried in
+`THIRD-PARTY-LICENSES.md`. **Gruvbox Light was rejected** and the
+rejection recorded: `morhetz/gruvbox` has no LICENSE file at all — the
+licence API 404s and the only claim is a `package.json` string — and
+independently its `base03` on `base00` is **1.9:1**, which is where
+`code_comment` maps.
+
+Seven settings goldens moved because the panel gained a THEME row, at
+row **4** rather than appended: at row 6 the open dropdown reaches
+y=314, against 280px above the footer at the minimum window size. **No
+frame that draws a note body moved**, which is the constraint the ticket
+set — burl's own ten colours became a scheme named for what they are and
+stayed the default.
+
+### #166 — a theme is editable, and `Mode::ThemeEditor` is where
+
+`ui/src/burl_ui/app_theme_editor.cr`, a panel in the **tree** pane at
+the settings panel's own geometry. A Settings *section* was measured and
+rejected rather than assumed: #164 argued about six pixels to fit one
+dropdown into that panel, and the editor is 250px on its own. The shape
+that would have fitted — one slot at a time, no grid — is the one shape
+it cannot be, because a palette is judged as a set. It sits in the tree
+pane specifically so the note keeps drawing beside it: **that note is
+the live preview**, so the editor's only obligations are to not cover it
+and to recolour immediately.
+
+The `Mode::SpellMenu` wiring took the **`Settings` shape rather than the
+`SpellMenu` one** — opened from the settings panel with the keyboard in
+the tree, so `#editing_body?` correctly gets no arm and the footer chip
+correctly falls to `nav`. Both are stated in place, or they read as
+omissions.
+
+`Raygui.color_picker` fits at 800x450 (240px square plus raygui's own
+8px padding and 16px hue bar, read out of `GuiLoadStyleDefault` rather
+than guessed), plus a **hand-drawn hex field** — the call
+`draw_find_field` and `draw_rename_field` already made twice, because
+raygui's text box reads the keyboard inside its own draw call and
+`BURL_UI_SCRIPT` can never reach it. Typing routes through
+`App#type_char`, so `type:#1d2021` is a scenario step. Swatches are
+burl's own hit test dispatching `theme-slot:N`; every action resolves a
+name in `build_actions`, which is ADR-0018's bar.
+
+**Contrast has two thresholds, and the lower one is #164's.** 4.5:1 is
+WCAG SC 1.4.3. The floor is 2.0 because #164 already drew that line —
+it rejected gruvbox-light at 1.9:1 and shipped One Light at 2.5:1. A
+first attempt at 3.0 failed two shipped schemes in the spec, which is a
+warning that cries at what burl itself distributes. The verdict is drawn
+in a fixed `MAROON` so it stays readable inside the scheme it is warning
+about.
+
+An edited theme is sixteen hex strings plus a `custom_theme_parent` id
+in `settings.json`. Hex because base16 is published as hex and because
+**#145 can carry sixteen strings into the `.burl` unchanged** rather
+than reinterpret a representation. `Theme.derive` keeps licence and
+author verbatim and puts the derivation in the *name* — a fork of
+Solarized Light is still Ethan Schoonover's under MIT.
+
+**Two bugs that only a real mouse and a real keyboard could find**, both
+green in all 146 scenarios beforehand:
+
+- **The press that opened the editor was driving the panel underneath
+  it.** "Edit theme…" sits at y=252 and the picker occupies y=186–262;
+  raygui responds to a *held* button, so opening the editor dragged
+  `base00` to `#211a1a` and wrote it to disk — the app went dark on the
+  frame you asked to look at the colours. Fixed with a held-button check
+  plus `Raygui.lock`, not a frame count.
+- **The hex field was dead under a real keyboard.** Every text mode
+  drains `GetCharPressed` itself and `update_theme_editor` did not, so
+  the field worked from scripted `type:` (which calls `type_char`
+  directly) and from nothing else — the exact inverse of the failure
+  `Raygui.text_box` would have had.
+
+That is the third release running in which the xdotool pass against the
+built binary found something no scenario could. `BURL_UI_SCRIPT`
+dispatches straight into `build_actions`; it is structurally blind here.
+
+**`Palette.current.id` could no longer be the memo key.** An edited
+scheme keeps its id while all sixteen colours change, so `StructuredKey`
+would have said "same theme" and handed back stale `StyledLine`s — the
+failure `BodyMemo`'s header names, through the door #164 thought it had
+shut. It is `Palette.generation` now, one writer by construction.
+
+The THEME row moved from 4 to **2**: `"custom"` is a fourth
+`THEME_OPTIONS` entry and four items at row 4 open to y=286 against the
+280px minimum-window budget. That is what moved the eight settings
+goldens.
+
+### #167, #169 — shipped in v1.11.0, see that entry
+
+## Filed by this work, and open
+
+- **#171** — dark themes. The blocker is not `base00`: it is sixteen
+  files of chrome plus raygui's global style, and `BACKGROUND` being
+  what `rules.cr` checks "no ink outside a declared region" against.
+- **#172** — `LINK_DANGLING` does not follow `link` under a theme,
+  despite its own comment saying it must.
+- **#173** — todotxt's six colours want a ninth accent. A `@context` and
+  a `+project` are both cross-references, so both land on base08 and
+  collapse into one colour. The two real options are base24 or a burl
+  extension, which is a *format* call and therefore #166's.
+
+## Still open, unchanged
+
+- **#149** reintegration, and it is the deadline on v1.11.0's downgrade
+  hazard: once a second device holds hashes, a serialisation bump stops
+  being a local rehash.
 # Handoff — 2026-08-23 (v1.11.0: the hash learns what language a note is in)
 
 **`master` is v1.11.0 and pushed** — two tickets on top of v1.10.0,
@@ -206,7 +526,8 @@ history-153 really stamps, and at 12, which the number alone would skip
 — plus that the version is not dragged backwards, that the step is
 idempotent, and that the rebuild keeps every `updated_at`, row, cascade,
 hash and FTS entry. **#162 (a probe on every step) is still open and
-still worth doing**; this is one guard, not that refactor.
+still worth doing**; this is one guard, not that refactor. *(It landed
+in v1.12.0 as ADR-0025 — this line records what was true at v1.10.0.)*
 
 `fixtures/notes_pre_extension.sql` winds a migrated file back to
 master's `notes` so there is such a file to point at, and one example
