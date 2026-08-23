@@ -2,9 +2,12 @@ require "./spec_helper"
 
 private alias Token = RaylibWidgets::SyntaxHighlighter::Token
 
+private alias Container = RaylibWidgets::SyntaxHighlighter::Container
+
 private def tokenize(line : String, in_code_block : Bool = false,
-                     after_paragraph : Bool = false)
-  RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph)
+                     after_paragraph : Bool = false,
+                     container : Container = Container::None)
+  RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
 end
 
 # `{start_col, end_col, kind}` triples, which is what almost every
@@ -17,6 +20,13 @@ end
 # the one piece of context that changes how `---` reads (ticket #157).
 private def para_spans(line : String)
   tokenize(line, false, true).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
+end
+
+# The same triples for a line standing inside a list item or a block
+# quote (ticket #161) -- the context that stops an indent being read as
+# a code block, because inside a container it is the container's own.
+private def container_spans(line : String, container : Container = Container::Open)
+  tokenize(line, false, false, container).tokens.map { |t| {t.start_col, t.end_col, t.kind} }
 end
 
 # The same triples, for `.tokenize_code` on a line that opens inside no
@@ -49,6 +59,29 @@ private def code_block_spans(lines : Array(String), tag : String?)
     open = result.open
     result.tokens.map { |t| {t.start_col, t.end_col, t.kind} }
   end
+end
+
+# A whole markdown document, walked the way `BodyTokens.for_lines` has
+# to (ticket #161): all three of `#tokenize`'s state fields threaded
+# into the next line's call, since an indented code block is decided by
+# two of them at once. The `Result`s come back whole so an example can
+# ask for kinds or for `indented_code` without a second walker.
+private def walk(doc : Array(String))
+  in_code_block = false
+  after_paragraph = false
+  container = Container::None
+  doc.map do |line|
+    result = tokenize(line, in_code_block, after_paragraph, container)
+    in_code_block = result.in_code_block
+    after_paragraph = result.paragraph
+    container = result.container
+    result
+  end
+end
+
+# The kinds each line of a walked document came back with.
+private def walk_kinds(doc : Array(String))
+  walk(doc).map { |result| result.tokens.map(&.kind) }
 end
 
 # What is still open at the end of a walked block -- nil when it closed.
@@ -177,7 +210,11 @@ describe RaylibWidgets::SyntaxHighlighter do
     end
 
     it "finds a marker at any indent, which is what nesting looks like" do
-      spans("    - nested").should eq([{4, 5, :marker}])
+      # With a list open above it, which is the only way a line can be
+      # nested inside one (ticket #161). The identical line with nothing
+      # open above it is an indented code block in CommonMark, and is
+      # coloured as one -- see "indented code blocks" below.
+      container_spans("    - nested").should eq([{4, 5, :marker}])
     end
 
     it "requires the space, so -x and 3.14 stay prose" do
@@ -331,9 +368,17 @@ describe RaylibWidgets::SyntaxHighlighter do
 
     it "allows up to three spaces of indent and no more" do
       spans("   ---").should eq([{3, 6, :marker}])
-      # Four spaces is an indented code block in CommonMark, and this
-      # module has no block context to prove otherwise.
-      spans("    ---").should be_empty
+      # Four spaces is an indented code block in CommonMark. This
+      # assertion used to be `should be_empty` -- the rule could see
+      # that the line was not a break without being able to say what it
+      # was, so it said nothing. Ticket #161 is the other half: with
+      # nothing open above, the line is the code block it really is.
+      spans("    ---").should eq([{0, 7, :code}])
+      # And where the block cannot be proved, the old answer stands:
+      # under a paragraph the line is a lazy continuation, and inside a
+      # container the indent is the container's.
+      para_spans("    ---").should be_empty
+      container_spans("    ---").should be_empty
     end
 
     it "is not a break inside a fenced block" do
@@ -395,6 +440,179 @@ describe RaylibWidgets::SyntaxHighlighter do
         # Line 2 underlines the title and is silent; line 4 stands after
         # a blank and line 6 after a heading, and both are rules.
         kinds.should eq([[] of Symbol, [] of Symbol, [] of Symbol, [:marker], [:heading], [:marker]])
+      end
+    end
+  end
+
+  # Ticket #161. CommonMark's other code block, and the first construct
+  # here whose rule is about what *encloses* the line rather than what
+  # the line says -- so the examples come in pairs: the case the lexer
+  # can prove, and the identical line in a context where it cannot and
+  # deliberately says nothing.
+  describe "indented code blocks" do
+    it "colours four spaces standing at the top level" do
+      spans("    def greet").should eq([{0, 13, :code}])
+    end
+
+    it "takes a tab as the same four columns" do
+      spans("\tdef greet").should eq([{0, 10, :code}])
+    end
+
+    it "reports the block so a caller can colour its contents" do
+      # The field, not just the token: burl's editor hands these lines
+      # to `#tokenize_code` exactly as it hands it the lines inside a
+      # fence, and the whole-line `:code` token is only what a caller
+      # with nothing better to do with them gets.
+      tokenize("    def greet").indented_code.should be_true
+      tokenize("ordinary prose").indented_code.should be_false
+      tokenize("x = 1", in_code_block: true).indented_code.should be_false
+    end
+
+    it "will not interrupt a paragraph" do
+      # `Foo` / `    bar` is one paragraph with a hand-indented second
+      # line, which is what CommonMark says and what the reading view
+      # draws.
+      para_spans("    def greet").should be_empty
+    end
+
+    it "will not read an indent that belongs to a container" do
+      # Inside a list item four spaces is the item's own hanging indent,
+      # and inside a quote it is a lazy continuation. Neither is a block
+      # this module can measure, so neither gets a colour.
+      container_spans("    def greet").should be_empty
+      container_spans("    def greet", Container::AfterBlank).should be_empty
+    end
+
+    it "reads everything in the block as code and nothing as markup" do
+      # The reason this branch runs before the heading, break and list
+      # rules: inside the block all three are literal text, and the
+      # reading view draws them as such.
+      spans("    # not a heading").should eq([{0, 19, :code}])
+      spans("    - not a bullet").should eq([{0, 18, :code}])
+      spans("    ---").should eq([{0, 7, :code}])
+    end
+
+    it "beats a fence, and does not leave a fence open behind it" do
+      # Four spaces win over three backticks in CommonMark, and getting
+      # that order wrong would cost far more than this line's colour:
+      # `#fence?` would flip `in_code_block` on a fence that never
+      # opened and colour the rest of the buffer as its contents.
+      result = tokenize("    ```crystal")
+      result.tokens.map(&.kind).should eq([:code])
+      result.in_code_block.should be_false
+      result.indented_code.should be_true
+    end
+
+    it "is not consulted inside a fence, where the fence has already answered" do
+      result = tokenize("    indented", in_code_block: true)
+      result.in_code_block.should be_true
+      result.indented_code.should be_false
+    end
+
+    it "is never a blank line, however many spaces it has" do
+      spans("      ").should be_empty
+      tokenize("      ").indented_code.should be_false
+    end
+
+    it "runs on, and re-opens after a blank line inside it" do
+      # Threading `paragraph` is what continues the block: a code line
+      # is not paragraph text, so the line below it may be indented too.
+      # A blank line ends it here and cmark keeps it inside the block --
+      # a difference with nothing to show for it, since the next
+      # indented line opens a block again and a blank line has no ink.
+      walk_kinds([
+        "    one",
+        "    two",
+        "",
+        "    three",
+        "after",
+      ]).should eq([[:code], [:code], [] of Symbol, [:code], [] of Symbol])
+    end
+
+    it "opens after every block a paragraph is not" do
+      # A heading, a rule and a closing fence all end a paragraph, and
+      # CommonMark starts a code block at four spaces after each -- no
+      # blank line required, which is why the rule reads `paragraph`
+      # rather than "the line above was blank".
+      walk_kinds([
+        "# Title",
+        "    code",
+        "---",
+        "    code",
+        "```",
+        "fenced",
+        "```",
+        "    code",
+      ]).should eq([
+        [:heading], [:code], [:marker], [:code],
+        [:code], [:code], [:code], [:code],
+      ])
+    end
+
+    describe "the container ambiguity" do
+      it "stays quiet under a list, blank line or not" do
+        # The list is still open across the blank, so both indented
+        # lines are the item's own text in the reading view.
+        walk_kinds([
+          "- item",
+          "    still the item",
+          "",
+          "    still the item",
+        ]).should eq([[:marker], [] of Symbol, [] of Symbol, [] of Symbol])
+      end
+
+      it "opens again once an unindented line has closed the list" do
+        walk_kinds([
+          "- item",
+          "",
+          "prose closes the list",
+          "",
+          "    code",
+        ]).should eq([[:marker], [] of Symbol, [] of Symbol, [] of Symbol, [:code]])
+      end
+
+      it "does not let a lazy continuation close the list" do
+        # `- item` / `wrapped` is one item in CommonMark: an unindented
+        # line directly under an open paragraph continues it rather than
+        # closing anything. Reading that as the end of the list would
+        # colour the last line as code while the reading view drew it as
+        # the item's prose -- the one direction this module refuses.
+        walk_kinds([
+          "- item",
+          "wrapped by hand at column zero",
+          "",
+          "    still the item",
+        ]).should eq([[:marker], [] of Symbol, [] of Symbol, [] of Symbol])
+      end
+
+      it "stays quiet under a block quote" do
+        walk_kinds([
+          "> quoted",
+          "    lazy continuation of the quote",
+        ]).should eq([[] of Symbol, [] of Symbol])
+      end
+
+      it "reports the container state a caller has to thread" do
+        tokenize("- item").container.should eq(Container::Open)
+        tokenize("> quoted").container.should eq(Container::Open)
+        tokenize("ordinary prose").container.should eq(Container::None)
+        tokenize("", container: Container::Open).container.should eq(Container::AfterBlank)
+        tokenize("").container.should eq(Container::None)
+        tokenize("prose", container: Container::AfterBlank).container.should eq(Container::None)
+        tokenize("prose", container: Container::Open).container.should eq(Container::Open)
+        tokenize("  indented", container: Container::AfterBlank).container.should eq(Container::Open)
+      end
+
+      it "does not let a fenced block open a list" do
+        # A `- item` inside a fence is code in both views, so it must
+        # not silence the indented block below the fence either.
+        walk_kinds([
+          "```",
+          "- not a list",
+          "```",
+          "",
+          "    code",
+        ]).should eq([[:code], [:code], [:code], [] of Symbol, [:code]])
       end
     end
   end

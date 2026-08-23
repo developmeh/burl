@@ -249,6 +249,63 @@ describe Burl::UI::BodyTokens do
         Burl::UI::BodyTokens.for_lines(["```", "---", "```"])[1]
           .map(&.kind).should eq [:code]
       end
+
+      it "is code inside an indented block, which is what it always was" do
+        # #157 left `    ---` uncoloured because the lexer could not
+        # prove it was not inside an indented block. #161 gave it the
+        # proof, and the answer the reading view has always drawn: a
+        # code block containing three dashes.
+        Burl::UI::BodyTokens.for_lines(["above", "", "    ---"])[2]
+          .map(&.kind).should eq [:code]
+      end
+    end
+
+    # Ticket #161, and the same shape as the fenced block above it: the
+    # colour was never the question. cmark reports a four-space block as
+    # a code block, so the reading view has run the code tokenizer over
+    # one since #85 while this side had no rule for it at all.
+    describe "an indented block's contents" do
+      it "runs the code tokenizer over an indented block" do
+        lines = Burl::UI::BodyTokens.for_lines(["Above.", "", "    def greet", "", "after"])
+        # `def` blue and `greet` the block's own green -- the same runs
+        # a fenced block gets, because the reading view gives both the
+        # same treatment under the same `SHARED` profile. The indent is
+        # the extra run a fenced line does not have, and it is `:code`
+        # for the reason the tiling exists at all: it is inside the
+        # block, and body grey there would be the bug this fixes.
+        lines[2].map(&.kind).should eq [:code, :keyword, :code]
+        lines[2].map { |t| {t.start_col, t.end_col} }.should eq [{0, 4}, {4, 7}, {7, 13}]
+        lines[4].should be_empty
+      end
+
+      it "tiles the whole line, indent included" do
+        # The leading spaces are part of the block in the reading view
+        # and are `Palette::CODE` there; a gap here would be `:plain`
+        # body grey, which is the bug this ticket is about.
+        tokens = Burl::UI::BodyTokens.for_lines(["", "    foo.bar(baz)"])[1]
+        tokens.map(&.kind).should eq [:code]
+        tokens.first.start_col.should eq 0
+        tokens.last.end_col.should eq "    foo.bar(baz)".size
+      end
+
+      it "leaves an indented line inside a list item as prose" do
+        # The case the lexer refuses, asserted rather than assumed:
+        # four spaces under a bullet is the item's hanging indent and
+        # the reading view draws it as the item's text.
+        lines = Burl::UI::BodyTokens.for_lines(["- item", "", "    still the item"])
+        lines[2].should be_empty
+      end
+
+      it "does not colour the markup inside the block" do
+        lines = Burl::UI::BodyTokens.for_lines(["", "    # not a heading", "", "    - not a bullet"])
+        # `#` opens a comment in the shared profile, exactly as it does
+        # inside a bare fence; what it is not is a `:heading`.
+        lines[1].map(&.kind).should eq [:code, :comment]
+        # `not` is a keyword in the shared set; what the bullet is not
+        # is a `:marker`, and the run starting at column 0 covers it.
+        lines[3].map(&.kind).should eq [:code, :keyword, :code]
+        lines[3].first.start_col.should eq 0
+      end
     end
 
     it "returns one entry per logical line, in order" do

@@ -1255,6 +1255,35 @@ code-block-multiline-reading	expand-all,down,down,edit-body,clipboard:```c\n/* a
 # `escape`, so this is the raw source with the caret in it.
 code-block-multiline-editing	expand-all,down,down,edit-body,clipboard:```c\n/* a note\n   over lines */\n#include <x>\n```,paste
 
+# CommonMark's *other* code block: four spaces, no fence (ticket #161).
+# cmark reports one exactly as it reports a fence, so the reading view
+# has drawn `def greet` in `MD_CODE` green since #85 -- and the editing
+# view, whose lexer knew only backticks, drew the same two lines as
+# ordinary prose. Third instance of the shape #157 and #165 photographed
+# before it, and the reason this is a *pair*: neither frame alone can
+# show two views disagreeing about one buffer.
+#
+# The last two lines are the other half of the ticket and the more
+# interesting half. `    hanging indent` is indented exactly as far as
+# the block above it and is *not* a code block: it sits under a bullet,
+# where four spaces is the item's own indent and the text is the item's
+# prose. cmark draws it as part of the item, so the editing view must
+# leave it uncoloured -- the lexer can prove the first block and cannot
+# prove this one, and the frame is what says it declined rather than
+# guessed.
+#
+# Short lines for the reason `code-block-languages` gives: a code block
+# is drawn line for line and the pane's right edge clips it.
+#
+# `Examples` (row 2 after expand-all) for the reason
+# `code-block-highlighted` gives: the one seeded note with an empty
+# body.
+code-block-indented-reading	expand-all,down,down,edit-body,clipboard:Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent,paste,escape
+
+# The editing half of the pair above: same note, same paste, no
+# `escape`, so this is the raw source with the caret in it.
+code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent,paste
+
 # Headings have weight (ticket #64). The bug this photographs was that
 # `###` and deeper drew at *exactly* body-text size, leaving
 # `Palette::HEADING`'s black-against-darkgray as the only difference -- which

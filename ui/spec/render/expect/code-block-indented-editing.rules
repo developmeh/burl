@@ -1,0 +1,30 @@
+# The editing half of ticket #161's pair: the same body as
+# `code-block-indented-reading`, same note, same paste -- and no
+# `escape`, so the caret is in the body and this is the raw source view.
+#
+# `mode EditBody` is why the scenario exists. Until #161 this frame drew
+# `    def greet` in body grey while the frame next door drew it in
+# `MD_CODE` green, because the lexer that colours source knew only
+# fenced blocks and cmark reports both kinds.
+#
+# What must be true of this frame and not of the reading one: the four
+# leading spaces are *inside* the block and carry its colour, since the
+# indent is part of the source here and is layout there. `def` and `end`
+# are keywords in both, through the shared profile both views resolve an
+# untagged block to.
+#
+# `    hanging indent` is the line this pair exists to keep honest. It is
+# indented exactly as far as the block above and must stay uncoloured:
+# the bullet above it means the indent is the item's, and the reading
+# view draws the text as the item's prose. A frame that coloured it
+# would be this view asserting a block cmark never parsed.
+#
+# `selected 2` and the row rules are identical to the reading half on
+# purpose: the note, the tree and the buffer are the same, and the only
+# thing that differs is which renderer drew them.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+row 2 depth 1
+body_text Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent
