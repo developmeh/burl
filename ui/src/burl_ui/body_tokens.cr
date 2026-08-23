@@ -52,6 +52,18 @@ module Burl
       # #in_code_block`, threaded for the reason the paragraph above
       # gives.
       #
+      # **So is a line inside an *indented* block** (ticket #161), and
+      # for the same reason one construct over: cmark reports a
+      # four-space block as a code block exactly as it reports a fence,
+      # so the reading view has been running `tokenize_code` over both
+      # since #85 while this side had no rule for the second one at all.
+      # `Result#indented_code` is the lexer's answer to where those
+      # blocks are, and the arm below treats it as the fence arm treats
+      # its own. What it deliberately does not do is colour every
+      # indented line: the lexer only claims the ones it can prove, so
+      # an indented line inside a list item stays prose here because the
+      # reading view draws it as prose.
+      #
       # **Every fence is highlighted, tagged or not, and its tag picks
       # the rules — both halves read off the reading view rather than
       # chosen here.**
@@ -136,6 +148,13 @@ module Burl
         # the same loop; `SyntaxHighlighter::Result` documents which
         # lines set it.
         after_paragraph = false
+        # #161's half, and the third flag threaded for the third reason:
+        # four spaces is an indented code block at the top level and the
+        # hanging indent of a list item inside one, so the lexer needs
+        # to be told whether a container is still open above the line.
+        # `SyntaxHighlighter::Container` documents how much of that it
+        # is willing to know and what it therefore refuses to decide.
+        container = RaylibWidgets::SyntaxHighlighter::Container::None
         # The profile the *open* fence's tag resolved to (ticket #160).
         # Threaded like the two flags above and for the same reason: the
         # tag is on a line the tokenizer has already walked past by the
@@ -153,9 +172,10 @@ module Burl
         open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
         lines.map do |line|
           was_inside = in_code_block
-          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph)
+          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
           in_code_block = result.in_code_block
           after_paragraph = result.paragraph
+          container = result.container
           # An opening fence -- not inside a block before, inside one
           # after. A *closing* fence takes the other arm and leaves the
           # profile alone; nothing reads it again until the next opener
@@ -178,6 +198,32 @@ module Burl
                      code = code_tokens(line, language, open)
                      open = code.open
                      code.tokens
+                   elsif result.indented_code
+                     # An indented code block (ticket #161), through the
+                     # same `#code_tokens` a fence's contents go through
+                     # and for the same reason: the reading view runs
+                     # `tokenize_code` over *every* cmark code block,
+                     # fenced or not, so a block coloured flat green
+                     # here would be #157's bug again one construct
+                     # over.
+                     #
+                     # `SHARED` because an indented block has no tag to
+                     # read — which is exactly what the reading view
+                     # does with it: `Markdown.code_language` answers
+                     # nil for a block with no fence info, and
+                     # `#language` turns that into `SHARED`. One table,
+                     # one normalisation, two views.
+                     #
+                     # No delimiter threaded, and that is a claim about
+                     # `SHARED` rather than an omission: it declares no
+                     # `blocks`, so `tokenize_code` cannot leave one
+                     # open and there is nothing for the next line to
+                     # carry. A `blocks` entry on `SHARED` would need
+                     # this arm to thread `open` the way the fence arm
+                     # above does — and would need it *per block*, since
+                     # cmark keeps an interior blank line inside an
+                     # indented block while the lexer restarts at one.
+                     code_tokens(line, RaylibWidgets::SyntaxHighlighter::SHARED, nil).tokens
                    else
                      result.tokens
                    end
