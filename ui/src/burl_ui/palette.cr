@@ -1,11 +1,13 @@
 require "raylib-cr"
+require "./theme"
 
 module Burl
   module UI
     # Every colour burl draws *text* in, named for the role it plays
-    # rather than for the pigment it happens to be (ticket #163).
+    # rather than for the pigment it happens to be (ticket #163), and
+    # taken from the sixteen slots of a base16 `Theme` (ticket #164).
     #
-    # Before this module the ten colours below were ten stock `Raylib::`
+    # Before #163 the eleven roles below were eleven stock `Raylib::`
     # names picked one at a time -- `MD_MARKER = Raylib::DARKBLUE` in
     # `app_markdown.cr`, `:keyword => Raylib::DARKBLUE` in
     # `app_body.cr`'s `TOKEN_COLORS` -- and the interesting thing about
@@ -14,27 +16,31 @@ module Burl
     # deliberate relationship, so nobody could change a list bullet
     # without first working out whether they were also changing every
     # keyword in every fenced block. That question is what this file
-    # answers, and answering it is most of the value here; the rename is
-    # the easy half.
+    # answers, and answering it is most of the value here; the rename
+    # was the easy half and the format is the second half.
     #
-    # **The rule the constants below encode:** one name where two views
-    # draw the same *role*, two names where two roles merely landed on
-    # the same *value*. So `STRONG` is a single name used by markdown's
+    # **The rule the roles below encode:** one name where two views draw
+    # the same *role*, two names where two roles merely landed on the
+    # same *value*. So `strong` is a single name used by markdown's
     # `**bold**`, the editing view's `:strong` token and the richtext
     # toolbar's B button, because those three are one idea; while
-    # `STRONG` and `CODE_STRING` are two names holding one `MAROON`,
-    # because emphasis in prose and a quoted literal in code have
-    # nothing to do with each other and the day one of them moves the
-    # other must not follow. Same for `MARKER` and `CODE_KEYWORD`,
-    # both `DARKBLUE` and both coincidence.
+    # `strong` and `code_string` are two names, because emphasis in
+    # prose and a quoted literal in code have nothing to do with each
+    # other and the day one of them moves the other must not follow.
+    # Same for `marker` and `code_keyword`.
+    #
+    # Under #164 that stopped being a promise and became a mechanism:
+    # the two pairs take **different base16 slots**, so a scheme moves
+    # one without the other by construction. `Theme::BURL` holds one
+    # `MAROON` in `base09` and another in `base0A`; Solarized Light
+    # holds `#cb4b16` and `#b58900`. The coincidence survived contact
+    # with a theme, which is exactly what #163 named them apart for.
     #
     # That is not a hypothetical worry. `TOKEN_COLORS` used to hold
     # *copies* of these values rather than references, and the two
     # palettes drifted until pressing Enter on a markdown note
     # recoloured nearly every run on screen (#155). A copied colour is
-    # how these things come apart; a name shared on purpose is how they
-    # stay together, and a second name with an equal value is how a
-    # coincidence survives contact with a theme.
+    # how these things come apart.
     #
     # ## Scope: this is the text palette, not the whole app's colours
     #
@@ -46,61 +52,139 @@ module Burl
     # user's words, and stay beside the widget that draws them, where
     # their reasoning already lives.
     #
+    # That line is also why v1 ships light schemes only: the furniture
+    # is drawn in fixed light-scheme colours, so a dark `base00` would
+    # put grey-on-grey chrome around perfectly themed text. See
+    # `theme.cr`.
+    #
     # Three cases sit close enough to the line to say so where they
     # live, because the omission would otherwise read as an oversight:
     # `MD_TABLE_RULE`/`MD_TABLE_COLUMN` in `app_markdown.cr`;
-    # `LINK_DANGLING` in `app_body.cr`, which is `LINK` desaturated and
+    # `LINK_DANGLING` in `app_body.cr`, which is `link` desaturated and
     # so is a rule about another colour rather than a role (`MISSPELLED`
     # beside it draws a squiggle *under* glyphs, not the glyphs); and
-    # `app_todotxt.cr`'s six, a fourth token palette whose relationship
-    # to this one nobody has decided yet.
+    # `app_todotxt.cr`'s six, which #164 decided about rather than
+    # deferring again -- see that file.
     #
-    # A theme (#164, #166) will eventually want more of that surface
-    # than this module covers. Growing it is fine; what must not happen
-    # is a constant arriving here because its value matched one already
-    # present. That is precisely the mistake this file exists to stop
-    # recording.
+    # ## Roles, not constants, and why the change was forced
     #
-    # ## Two constraints any theme inherits
+    # #163 left these as `CONSTANT`s. They are methods now, and not for
+    # tidiness: a constant is fixed at compile time, so a theme picked
+    # from the settings panel could not reach it. Everything that reads
+    # a colour reads it through here, every frame, from `@@current` --
+    # which has exactly one writer (`.current=`, called from
+    # `App#set_theme_index!`). One writer is the whole safety argument;
+    # see `#token_colors` for the one derived value and why it is
+    # rebuilt there rather than invalidated by its readers.
     #
-    # * **There is no italic atlas.** `Fonts.load` bakes regular and
-    #   bold over ~95 ASCII glyphs and raylib does no synthetic
-    #   slanting, which is *why* `EMPHASIS` is a colour and not a slant.
-    #   A scheme that expects italic comments loses that half silently.
-    # * **`BACKGROUND` is a test invariant, not just a colour.**
-    #   `app_manifest.cr` publishes it and `ui/spec/render/rules.cr`
-    #   fails any frame with a pixel outside a declared region that is
-    #   not exactly it. A dark scheme therefore re-records all 133
-    #   goldens; a light one costs nothing.
+    # **Anything that *caches* a colour has to name the theme in its
+    # key.** `BodyMemo`'s header states the general rule ("anything a
+    # memoised value reads and this key does not name is a bug"), and
+    # `App#structured_body_lines` names `Palette.current.id` in
+    # `StructuredKey` for exactly this reason: a themed `StyledLine`
+    # array computed under one scheme is wrong under the next one, and
+    # the buffer's characters did not change to say so.
+    #
+    # ## The mapping
+    #
+    # base16's sixteen slots are a ramp (`base00`-`base07`) plus eight
+    # accents (`base08`-`base0F`), and burl's eleven roles are the page,
+    # the body text, the comment grey, and **eight** others. So the
+    # ramp takes three roles by name and the accents take the other
+    # eight as a bijection -- no accent unused, none doing two jobs.
+    # That the counts match exactly is luck, and it is what makes this a
+    # mapping rather than a set of compromises.
+    #
+    # Each role below says which slot it took and why, quoting base16's
+    # own words for that slot (`theme.cr` carries all sixteen verbatim).
+    # Two slots are genuinely contested and the tie-break is recorded
+    # where it was made -- `marker`/`link` over `base08`, and
+    # `code`/`code_string` over `base0B`.
     module Palette
-      # The page. Named here so a theme has one place to find it, but
-      # still reached through `App::BACKGROUND` by everything that
-      # already used that name -- `ui.cr`'s `clear_background`, the
-      # popup panels, the manifest. See the note on that alias.
-      BACKGROUND = Raylib::RAYWHITE
+      @@current : Theme = Theme.default
 
-      # --- prose roles ------------------------------------------------
+      # The scheme every role below reads. Set once at startup from
+      # `Settings#theme` and thereafter only by `App#set_theme_index!`.
+      def self.current : Theme
+        @@current
+      end
+
+      def self.current=(theme : Theme) : Theme
+        @@current = theme
+        # Rebuilt here, not invalidated by its readers -- see
+        # `#token_colors` for why one mutation site is the whole
+        # safety argument.
+        @@token_colors = build_token_colors
+        theme
+      end
+
+      # --- the ramp ----------------------------------------------------
+
+      # The page. `base00`, "Default Background", which is the one slot
+      # in base16 that needs no argument.
+      #
+      # Reached through here by `ui.cr`'s `clear_background`, every
+      # popup panel that fills itself so the text underneath cannot show
+      # through, and `app_manifest.cr`, which publishes it so
+      # `ui/spec/render/rules.cr` can fail any frame with a pixel
+      # outside a declared region that is not exactly it. That last one
+      # is why the manifest emits the *live* value rather than a
+      # hardcoded `RAYWHITE`: a theme must not quietly turn every colour
+      # assertion in the render suite into a lie.
+      def self.background : Raylib::Color
+        @@current.base00
+      end
+
+      # Body prose. `base05`, "Default Foreground, Caret, Delimiters,
+      # Operators" -- the other slot that argues for itself.
+      #
+      # Also what the *plain* (unformatted) path draws in, deliberately:
+      # a markdown note that is one paragraph of prose should render
+      # identically whether it went through the markdown producer or
+      # not, so the only visible difference is real structure.
+      def self.text : Raylib::Color
+        @@current.base05
+      end
+
+      # A comment inside a fence. `base03`, "Comments, Invisibles, Line
+      # Highlighting" -- named, and the third and last role the ramp
+      # takes.
+      #
+      # The one code role that is meant to recede, which is also
+      # `base03`'s job in every scheme. Worth knowing that light-variant
+      # schemes vary wildly in how far they take that: One Light's
+      # `base03` is 2.5:1 against its page, and base16-gruvbox-light's
+      # is 1.9:1, which is a large part of why gruvbox is not one of the
+      # three (`theme.cr`). Mapping to `base04` ("Dark Foreground")
+      # instead would read better in the worst schemes and would be
+      # wrong -- `base03` is the comment slot, and a scheme whose
+      # comments are too faint is a scheme to fix in #166, not a mapping
+      # to bend.
+      def self.code_comment : Raylib::Color
+        @@current.base03
+      end
+
+      # --- prose roles --------------------------------------------------
       #
       # Shared by all three text views on purpose: the structural
       # markdown renderer (`app_markdown.cr`), the editing view's
-      # tokenizer (`app_body.cr#TOKEN_COLORS`) and the richtext toolbar
+      # tokenizer (`#token_colors` below) and the richtext toolbar
       # (`app_rich_text.cr`). A reader who has learnt one of burl's
       # formats has learnt the others, and a caret appearing is not
       # supposed to look like the document being swapped out.
-
-      # Body prose. Also what the *plain* (unformatted) path draws in,
-      # deliberately: a markdown note that is one paragraph of prose
-      # should render identically whether it went through the markdown
-      # producer or not, so the only visible difference is real
-      # structure.
-      TEXT = Raylib::DARKGRAY
 
       # Headings, at every level. Also drawn in the bold atlas. Colour
       # rather than size does most of the work at `MAX_FONT_SIZE`, where
       # `HEADING_BUMP` has run out of atlas to magnify (see
       # `app_markdown.cr`), and *all* of it in the editing view, which
       # draws on a fixed row grid and cannot make a line taller.
-      HEADING = Raylib::BLACK
+      #
+      # **`base0D`**, "Functions, Methods, Attribute IDs, **Headings**".
+      # base16 names headings in exactly one slot and this is it; no
+      # other role wants it. Uncontested.
+      def self.heading : Raylib::Color
+        @@current.base0D
+      end
 
       # `**strong**`, the editing view's `:strong`, the richtext B
       # button. Drawn in the bold atlas too since #64 -- the colour
@@ -108,69 +192,232 @@ module Burl
       # 2x-reduced atlas the weight is a stem one pixel wider and the
       # colour is what a reader actually sees.
       #
-      # **Equal to `CODE_STRING` by coincidence.** See that constant.
-      STRONG = Raylib::MAROON
+      # **`base0A`**, "Classes, **Markup Bold**, Search Text
+      # Background". Named, and uncontested. It is also the slot most
+      # light schemes make yellow, which is the weakest accent a light
+      # page has -- see `Theme::SOLARIZED_LIGHT`. Following the slot
+      # name anyway is deliberate: the whole reason base16 is worth
+      # adopting is that hundreds of schemes agree about what a slot
+      # means, and a mapping that chases hue instead of role would work
+      # for the three schemes somebody eyeballed and fail for the rest.
+      def self.strong : Raylib::Color
+        @@current.base0A
+      end
 
       # `*emphasis*`, the editing view's `:emphasis`, the richtext I
       # button. A colour and nothing else, because there is no oblique
-      # atlas to switch to -- the constraint noted above.
-      EMPHASIS = Raylib::DARKPURPLE
+      # atlas to switch to.
+      #
+      # **`base0C`**, "Support, Regular Expressions, Escape Characters,
+      # **Markup Quotes**" -- and this is the one role whose slot is a
+      # second choice rather than a first.
+      #
+      # base16's named italic slot is `base0E`, "Keywords, Storage,
+      # Selector, **Markup Italic**, Diff Changed". Burl cannot have
+      # both: `code_keyword` needs `base0E` too, and under
+      # `Theme::BURL` emphasis is `DARKPURPLE` while a keyword is
+      # `DARKBLUE`, so collapsing them onto one slot would change what
+      # burl looks like today. Keywords keep `base0E` because it is
+      # `base0E`'s first-listed job and because every scheme tunes that
+      # slot for code; emphasis moves. `base0C`'s "Markup Quotes" is the
+      # only markup role left, and it is the right family -- a span set
+      # apart from the prose around it, which is exactly what emphasis
+      # is once it cannot be a slant.
+      #
+      # The lost slant is not silent here even though it is silent on
+      # screen: `theme.cr` says so, and this is the role it costs.
+      def self.emphasis : Raylib::Color
+        @@current.base0C
+      end
 
       # Markdown's own punctuation: list bullets, the `- - - - -` a
       # horizontal rule is drawn as, the fence lines around a code
       # block. The ink that says "this is markup" rather than "this is
       # what you wrote".
       #
-      # **Equal to `CODE_KEYWORD` by coincidence, and the two must stay
-      # free to move apart.** A list bullet and the word `def` are not
-      # the same idea, share no view (one is only ever outside a fence,
-      # the other only ever inside one) and were never chosen with
-      # reference to each other -- they are two independent reaches for
-      # raylib's only dark blue. A base16-style scheme has separate
-      # roles for punctuation and for keywords and will map these to
-      # different slots; that is expected, not a regression.
-      MARKER = Raylib::DARKBLUE
+      # **`base0F`**, "Deprecated, **Opening/Closing Embedded Language
+      # Tags**" -- and this is the contested half of a two-way tie, so
+      # the argument is worth having in full.
+      #
+      # `base08` names "**Markup Lists**" and a bullet is literally a
+      # markup list. `base08` also names "**Markup Link Text**", and
+      # `link` below is literally markup link text. Both roles have a
+      # spec sentence in the same slot, so the spec does not break the
+      # tie; only two whole assignments are consistent, and the choice
+      # is between them:
+      #
+      #   (A) marker=base08, link=base09, code_string=base0B, code=base0F
+      #   (B) link=base08, code_string=base09, code=base0B, marker=base0F
+      #
+      # (B), this one, on two grounds. First, **`base0F` is base16's
+      # least agreed-upon slot** -- "Deprecated" is a job many schemes
+      # express as something near-strikethrough or near-background, and
+      # schemes differ about it more than about any other accent. Of the
+      # four roles above, `marker` is the one that draws the least ink:
+      # bullets, rules and fence lines are sparse punctuation, while
+      # `code` is now the entire body of a `format = 'code'` note
+      # (#160). Putting the least predictable slot behind the least ink
+      # is the safer half of the trade. Second, `base0F`'s own words are
+      # a better fit for `marker` than they look: a fence line *is* the
+      # opening and closing tag of an embedded language, and burl draws
+      # it with this role.
+      #
+      # **Equal to `code_keyword` under `Theme::BURL` by coincidence,
+      # and the two are now free to move apart because they are two
+      # slots.** A list bullet and the word `def` are not the same idea,
+      # share no view (one is only ever outside a fence, the other only
+      # ever inside one) and were never chosen with reference to each
+      # other. Solarized Light separates them; burl's own scheme does
+      # not, because that is what burl looks like.
+      def self.marker : Raylib::Color
+        @@current.base0F
+      end
 
-      # Links, both real markdown links and `[[wiki links]]`. Blue
-      # because a century of ink and thirty years of browsers say so.
+      # Links, both real markdown links and `[[wiki links]]`.
       # `app_body.cr`'s `LINK_DANGLING` is this colour desaturated for a
       # link that points at nothing yet.
-      LINK = Raylib::BLUE
+      #
+      # **`base08`**, "Variables, XML Tags, **Markup Link Text**, Markup
+      # Lists, Diff Deleted" -- the other half of the tie decided above.
+      # Burl colours the link *text* rather than a URL, which is not a
+      # detail: a `[[wiki link]]` has no separate URL to colour at all,
+      # so "Markup Link Url" (`base09`) would be naming a thing burl
+      # never draws.
+      #
+      # Under `Theme::BURL` this is still `BLUE`, because a century of
+      # ink and thirty years of browsers say so. Under a base16 scheme
+      # it usually is not -- `base08` is red in most schemes and the
+      # blue slot is `base0D`, which headings have by name. That is the
+      # trade base16 asks for and it is worth stating plainly: the
+      # scheme decides the hue, the mapping decides the role, and a
+      # mapping that reassigned roles to keep links blue would be
+      # picking colours by eye again with extra steps.
+      def self.link : Raylib::Color
+        @@current.base08
+      end
 
-      # --- code roles -------------------------------------------------
+      # --- code roles ---------------------------------------------------
       #
       # The four kinds `body_tokens.cr` emits inside a fenced block, and
       # the base the rest of the fence is drawn in. These are picked to
-      # be legible *against each other* inside a block of `CODE` green,
-      # which is the background they actually have -- not against
-      # `TEXT`. #160 is about to make them far more visible than the
-      # occasional fence does today.
+      # be legible *against each other* inside a block of `code`, which
+      # is the background they actually have -- not against `text`.
 
       # Inline `code`, and the base colour of a fenced block: everything
       # the tokenizer did not claim as one of the three kinds below.
       # Both views use it as the fallback for a token kind they have
       # never heard of, so an unrecognised kind degrades to "this is
       # still code" rather than to "this is prose".
-      CODE = Raylib::DARKGREEN
+      #
+      # **`base0B`**, "Strings, Inherited Class, **Markup Code**, Diff
+      # Inserted" -- the second contested slot, and the same shape as
+      # the first: `base0B` names both "Markup Code" (this role,
+      # exactly: inline `` `code` `` is a markdown code span) and
+      # "Strings" (`code_string` below).
+      #
+      # This role wins `base0B` for the reason `marker` did not win
+      # `base08`: traffic. Since #160 a whole note can be one fenced
+      # block, so `code` is the highest-volume accent burl has, and
+      # `base0B` is the slot schemes tune to be comfortable in long runs
+      # -- strings are the longest runs in most code, which is why it is
+      # tuned that way at all. `code_string` takes `base09` instead,
+      # which is base16's literals slot and a real home rather than a
+      # leftover; see there.
+      def self.code : Raylib::Color
+        @@current.base0B
+      end
 
       # A language keyword inside a fence.
       #
-      # **Equal to `MARKER` by coincidence** -- see `MARKER` for why
-      # that is a statement and not an oversight.
-      CODE_KEYWORD = Raylib::DARKBLUE
+      # **`base0E`**, "**Keywords**, Storage, Selector, Markup Italic,
+      # Diff Changed". First-listed, uncontested for that half, and the
+      # reason `emphasis` had to move -- see there.
+      #
+      # **Equal to `marker` under `Theme::BURL` by coincidence**; see
+      # `marker` for why that is a statement and not an oversight, and
+      # why they are two slots.
+      def self.code_keyword : Raylib::Color
+        @@current.base0E
+      end
 
       # A string literal inside a fence.
       #
-      # **Equal to `STRONG` by coincidence.** Bold prose and a quoted
-      # literal are unrelated roles that both landed on raylib's only
-      # maroon. They share a value, never a name, and either may move
-      # without the other.
-      CODE_STRING = Raylib::MAROON
+      # **`base09`**, "Integers, Boolean, Constants, XML Attributes,
+      # Markup Link Url". base16 gives strings their own slot (`base0B`)
+      # and burl spent it on `code` above, so this is the displaced
+      # half of that tie -- but `base09` is not a leftover. It is
+      # base16's **literals** slot: integers, booleans and constants are
+      # the other three literal kinds a tokenizer emits, and a string is
+      # the fourth. `body_tokens.cr` emits exactly one literal kind, so
+      # in burl this slot holds the whole family rather than part of it.
+      #
+      # **Equal to `strong` under `Theme::BURL` by coincidence.** Bold
+      # prose and a quoted literal are unrelated roles that both landed
+      # on raylib's only maroon. They share a value under one scheme,
+      # never a name and never a slot, and either may move without the
+      # other -- Solarized Light moves both.
+      def self.code_string : Raylib::Color
+        @@current.base09
+      end
 
-      # A comment inside a fence. The one code role that is meant to
-      # recede: grey against the block's green, dimmer than the code it
-      # annotates.
-      CODE_COMMENT = Raylib::GRAY
+      # --- the editing view's vocabulary ---------------------------------
+
+      # The token kinds `body_tokens.cr` emits, each pointing at the
+      # role above that draws it.
+      #
+      # ## Why this table lives here rather than in `app_body.cr`
+      #
+      # It was `App::TOKEN_COLORS` until #164, and moving it is not
+      # tidying. A `Hash` built from constants was fine while the
+      # palette *was* constants; once a role is a method the table has
+      # to be rebuilt whenever the theme changes, and rebuilding it per
+      # call would allocate a `Hash` for every coloured run of every
+      # visible row of every frame.
+      #
+      # So it is derived state with exactly one invalidation point:
+      # `.current=` above rebuilds it, and `.current=` is the only way
+      # the theme can change. That is deliberately not the shape
+      # `BodyMemo`'s header warns about -- "an invariant spread across
+      # every mutation site fails silently the first time one call site
+      # forgets it" -- because there is one mutation site by
+      # construction, not one by discipline. A reader of this table
+      # cannot forget anything; there is nothing for a reader to do.
+      #
+      # The kinds themselves are still the editing view's vocabulary,
+      # and `app_body.cr` keeps the note about *why* it draws each kind
+      # the way it does. What moved is only the lookup.
+      def self.token_colors : Hash(Symbol, Raylib::Color)
+        @@token_colors ||= build_token_colors
+      end
+
+      # Mapping the editing view's ten kinds onto the roles above: the
+      # eight prose/code roles plus `text` for `:plain` -- there is no
+      # `:background` kind, because a kind is ink.
+      #
+      # Written against the **role methods** rather than against
+      # `theme.base0D` and friends, on purpose. The role-to-slot
+      # decisions above are the deliverable of #164 and there must be
+      # exactly one copy of them; a second table spelling out the same
+      # eleven slot names is precisely the drift `palette.cr` exists to
+      # prevent, one level up.
+      private def self.build_token_colors : Hash(Symbol, Raylib::Color)
+        {
+          :heading  => heading,
+          :strong   => strong,
+          :emphasis => emphasis,
+          :marker   => marker,
+          :code     => code,
+          :link     => link,
+          :plain    => text,
+          :keyword  => code_keyword,
+          :string   => code_string,
+          :comment  => code_comment,
+        }
+      end
+
+      # Nil until first asked for, so this file carries no dependency on
+      # the order Crystal happens to initialise two class variables in.
+      @@token_colors : Hash(Symbol, Raylib::Color)? = nil
     end
   end
 end
