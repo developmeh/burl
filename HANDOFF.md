@@ -77,6 +77,16 @@ outside nix. **Engine only**: the UI surface (`Import >` menu, visual
 resolver) is still open, which is why the commit says `References:` and
 the ticket must not close on this work.
 
+> **Correction, appended the same evening.** The UI surface landed in
+> `b5af8d3`, the last three pieces in `bcf9196`/`be1e5ec`/`bf22645`, and
+> **#149 closed** — `ce9870b` says so and the tracker agrees. The menu
+> row is spelled `Import from a copy...`; `Import >` was rejected,
+> because `>` in that menu means "a list of its own" and one row is not
+> a list. The paragraph above is left as written: this entry records the
+> moment the engine landed, and the two sections below it are what
+> overtook it. It is only misleading where it sits, which is at the top
+> of the file, so the correction sits there too.
+
 **What the rebase cost.** It crossed 121 commits and three releases.
 Four things moved, and only one of them was mechanical:
 
