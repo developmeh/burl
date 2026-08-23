@@ -16,7 +16,7 @@ module Burl
   # one portable file you can mail to somebody). So the schema changes and
   # the data comes with it.
   #
-  # ## What decides whether a step runs (ADR-0023, ticket #162)
+  # ## What decides whether a step runs (ADR-0025, ticket #162)
   #
   # **The schema, and never the version number.** Every step below asks
   # for the thing it creates -- a column, a table, an index, a CHECK, the
@@ -143,7 +143,7 @@ module Burl
             # `version` is read for one purpose only, and it is worth
             # saying which now that no step branches on it: the stamp at
             # the bottom. Every guard below asks the *schema* what it is
-            # missing (ADR-0023, ticket #162). See the module comment for
+            # missing (ADR-0025, ticket #162). See the module comment for
             # why the number stopped being control flow.
             version = conn.scalar("PRAGMA user_version").as(Int64)
             if !stable_id_column?(conn)

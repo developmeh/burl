@@ -1,4 +1,4 @@
-# 0023. A migration step is guarded by the schema, not by the version number
+# 0025. A migration step is guarded by the schema, not by the version number
 
 ## Status
 
