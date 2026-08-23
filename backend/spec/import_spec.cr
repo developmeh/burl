@@ -550,6 +550,48 @@ describe Burl::Import do
       end
     end
 
+    # #198. Every one of these is drawn in `burl-ui`'s file browser hint
+    # line, and that line has raylib's 95 default glyphs and nothing
+    # else -- so an em dash in a refusal is a box on screen, in the one
+    # sentence whose whole job is telling somebody what to do instead.
+    # Six of them carried one until this spec existed. Asserted over the
+    # message rather than promised in a comment, because the next
+    # refusal will be written by somebody who has not read the comment.
+    it "says every refusal in glyphs the UI can draw" do
+      messages = [] of String
+      collect = ->(attempt : Proc(Nil)) do
+        begin
+          attempt.call
+        rescue ex : Burl::Import::Refused
+          messages << ex.message.to_s
+        end
+      end
+
+      with_fork do |home, copy_path, _|
+        collect.call(->{ home.import_from!(home.path); nil })
+        with_scratch_path do |raw_path|
+          File.copy(home.path, raw_path)
+          collect.call(->{ home.import_from!(raw_path); nil })
+        end
+        with_scratch_path { |gone| collect.call(->{ home.import_from!(gone); nil }) }
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "PRAGMA user_version = 99"
+        end
+        collect.call(->{ home.import_from!(copy_path); nil })
+      end
+
+      # Three, not four: the raw `cp` in the middle is no longer a
+      # refusal at all now that discovery finds the tree both files name
+      # (#195). It stays in the list because it is the case most likely
+      # to start refusing again, and a vacuous version of this spec --
+      # nothing raised, nothing checked -- would pass silently.
+      messages.size.should be >= 3
+      messages.each do |message|
+        offenders = message.chars.select { |c| c.ord > 127 }
+        offenders.should eq([] of Char), "#{message.inspect} cannot be drawn: #{offenders}"
+      end
+    end
+
     it "still consumes on the home side when the source is read-only" do
       with_fork do |home, copy_path, copy_id|
         with_copy(copy_path) do |copy, _, blocks|

@@ -603,7 +603,7 @@ module Burl
       # that WAL holds.
       wal = "#{source_path}-wal"
       if File.exists?(wal) && !File.size(wal).zero?
-        raise Refused.new("#{source_path} is not at rest (its WAL is not empty) — close it and retry")
+        raise Refused.new("#{source_path} is not at rest (its WAL is not empty) -- close it and retry")
       end
     end
 
@@ -692,10 +692,10 @@ module Burl
 
       home_pin = db.merkle.root_hash_named("fork:#{copy_id}")
       raise Refused.new("the fork pin fork:#{copy_id} is missing here") unless home_pin
-      raise Refused.new("the copy carries no fork pin — not a published copy of this lineage") unless source.pin
+      raise Refused.new("the copy carries no fork pin -- not a published copy of this lineage") unless source.pin
       unless home_pin == base
         raise Refused.new(
-          "the fork pin here names #{home_pin[0, 12]}…, not the recorded base #{base[0, 12]}…")
+          "the fork pin here names #{home_pin[0, 12]}..., not the recorded base #{base[0, 12]}...")
       end
       if consumed_root.nil? && source.pin != base
         # First drain: the verbatim requirement — the fork pin, present
@@ -705,7 +705,7 @@ module Burl
         # holds the consumed root — `read_source` adopted theirs' store,
         # and the base-presence check inside the transaction covers it.
         raise Refused.new(
-          "fork pins disagree: here #{base[0, 12]}…, in the copy #{source.pin.not_nil![0, 12]}… — no common root")
+          "fork pins disagree: here #{base[0, 12]}..., in the copy #{source.pin.not_nil![0, 12]}... -- no common root")
       end
       base
     end
@@ -715,7 +715,7 @@ module Burl
     # a gate to skip.
     private def self.require_base!(conn : DB::Connection, base : String) : Nil
       unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
-        raise Refused.new("the base #{base[0, 12]}… is not in this store — no common root to merge from")
+        raise Refused.new("the base #{base[0, 12]}... is not in this store -- no common root to merge from")
       end
     end
 
@@ -861,7 +861,7 @@ module Burl
     private def self.excerpt(text : String) : String
       flat = text.gsub(/\s+/, " ").strip
       return flat if flat.size <= EXCERPT_LIMIT
-      "#{flat[0, EXCERPT_LIMIT - 1].rstrip}…"
+      "#{flat[0, EXCERPT_LIMIT - 1].rstrip}..."
     end
 
     # Attach a scratch copy of the source, refuse or migrate its schema,
@@ -879,7 +879,7 @@ module Burl
       end
       if version > Migrate::CURRENT_VERSION
         raise Refused.new(
-          "the source is schema v#{version}, newer than this binary's v#{Migrate::CURRENT_VERSION} — " \
+          "the source is schema v#{version}, newer than this binary's v#{Migrate::CURRENT_VERSION} -- " \
           "there is no downgrade path; upgrade burl instead")
       end
       if version < Migrate::CURRENT_VERSION
@@ -1088,11 +1088,11 @@ module Burl
       unless shared.empty?
         raise Refused.new(
           "no common root: the only tree both files name is the empty one, which every " \
-          "database passes through — that is a coincidence, not a shared history")
+          "database passes through -- that is a coincidence, not a shared history")
       end
       raise Refused.new(
         "no common root: this database names no tree the source also names, so there is " \
-        "nothing both sides agreed on to merge from — either it is not a copy of this " \
+        "nothing both sides agreed on to merge from -- either it is not a copy of this " \
         "database, or neither side still keeps the tree they parted at")
     end
 
