@@ -47,8 +47,9 @@ module Burl
     # `PRAGMA user_version` cannot tell apart, and a file already reading
     # 7 or 8 would skip a `version < 7` step in silence.
     #
-    # Which is why step 9 below reads a *probe* alongside the number.
-    # See its comment, and #162, which proposes the same for the rest.
+    # Which is why step 9 below is guarded on a *probe* and not on this
+    # number at all. See its comment -- and #162, which is about the
+    # steps that still are.
     CURRENT_VERSION = 9
 
     V1_INSERT = <<-SQL
@@ -126,25 +127,50 @@ module Burl
             if version < 6 && to_v6(conn)
               migrated = true
             end
-            # v9, and **the probe here is the guard rather than a
-            # belt-and-braces second opinion.** Two unpushed lineages have
-            # already allocated 7 and 8 and stamped them into files in
-            # daily use, so `version < 9` alone would run this step on a
-            # file reading 6 and skip it on a file reading 8 -- leaving
-            # that file without the column and nothing raising anywhere.
-            # `#column?` asks the schema instead of the header, which
-            # makes the step idempotent and order-independent: it runs
-            # when `notes` lacks `extension`, whatever number the file
-            # arrives carrying, and does nothing when it does not.
+            # v9 (ticket #160), and **the probe is the whole guard here
+            # -- there is deliberately no `version < 9` beside it.**
             #
-            # Two steps above arrived at the same shape independently
-            # (`version < 3 && !table?` here, `version < 8 && !column?` on
-            # history-153). Generalising it to *every* step is ticket #162
-            # and is deliberately not done here: widening one guard is a
-            # change that can be reasoned about, and doing it to six steps
-            # at once on a migration that rewrites somebody's notes is
-            # not.
-            if version < 9 && !column?(conn, "notes", "extension")
+            # That is a difference from the two steps above and from what
+            # #160 was specified as, and it is worth being explicit about
+            # because the difference is the entire point of the step.
+            # The shape those two use --
+            #
+            #     if version < 3 && !table?(conn, "objects")
+            #     if version < 8 && !column?(conn, "merkle_roots", "kind")
+            #
+            # -- reads as "probe-guarded", but the `&&` means the *number*
+            # still decides. The probe only narrows: it stops a step
+            # running on a file whose schema already has the thing under
+            # a version that says otherwise, which is what a
+            # `Burl::SqlExport` restore produces (current schema, no
+            # `user_version`, because a `sqlite_schema` dump carries no
+            # header pragma). It does nothing at all for the opposite
+            # disagreement.
+            #
+            # And the opposite disagreement is this ticket's whole
+            # subject. Two unpushed lineages have allocated numbers off
+            # master's line and stamped them into `.burl` files in daily
+            # use -- 7 by the shader branch, 8 by history-153. Taking 9
+            # happens to clear both, since 7 and 8 are still below it. It
+            # does not clear the *next* one: a branch cut from here reads
+            # `CURRENT_VERSION = 9` and takes 10, and a file it stamps
+            # would arrive at this line with `version < 9` false and no
+            # `extension` column, and be skipped in silence. Nothing
+            # errors; the column simply never appears, on somebody's
+            # notes.
+            #
+            # Asking the schema and only the schema costs one
+            # `pragma_table_info` per open and removes the ordering
+            # question entirely: the step runs when `notes` lacks
+            # `extension`, whatever number the file carries, and does
+            # nothing when it does not. `migrate_spec.cr` asserts both
+            # directions, at 8 and at 12.
+            #
+            # Generalising this to *every* step is ticket #162 and is
+            # deliberately not done here -- widening one guard is a change
+            # that can be reasoned about; doing it to six steps at once,
+            # on a migration that rewrites somebody's notes, is not.
+            if !column?(conn, "notes", "extension")
               to_v9(conn)
               migrated = true
             end

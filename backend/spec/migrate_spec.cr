@@ -6,6 +6,11 @@ require "./spec_helper"
 # pass or fail depending on where it was run from.
 SCHEMA_V0_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v0.sql") }}
 
+# `notes` as it stood before ticket #160, for the examples about a file
+# another lineage has already stamped. Read the same way and for the same
+# reason as `SCHEMA_V0_SQL` above.
+NOTES_PRE_160_SQL = {{ read_file("#{__DIR__}/fixtures/notes_pre_extension.sql") }}
+
 # A `.burl` on the old schema with something of every kind in it: notes in
 # a tree, both directions of `links`, a small `sqlar` attachment, a large
 # chunked one across `files`/`file_chunks`/`note_files`, and a `shortcut`.
@@ -96,6 +101,56 @@ end
 # back the other way.
 private def top_id(notes : Burl::Notes, stable_id : String) : Int64
   notes.resolve_stable_id(stable_id).not_nil!
+end
+
+# The `notes` DDL as SQLite stored it, normalised the way `schema_of`
+# normalises everything else. One object rather than the whole schema,
+# because the #160 examples are about this table and a whole-schema diff
+# would report the same fact less legibly.
+private def notes_ddl(path : String) : String
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    normalize_sql(raw.scalar("SELECT sql FROM sqlite_schema WHERE name = 'notes'").as(String)).not_nil!
+  ensure
+    raw.close
+  end
+end
+
+private def user_version(path : String) : Int64
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    raw.scalar("PRAGMA user_version").as(Int64)
+  ensure
+    raw.close
+  end
+end
+
+# A current `.burl` wound back to master's `notes` -- four formats, no
+# `extension` -- and stamped with a `user_version` some other lineage
+# allocated.
+#
+# This is the file the whole schema analysis behind #160 is about, and
+# building it by *downgrading* a migrated database rather than by
+# hand-writing a whole second fixture is deliberate: everything except
+# `notes` stays exactly what the current migration produces, so an
+# example that fails afterwards has failed about `notes` and nothing
+# else.
+private def with_foreign_lineage_db(version : Int32, &)
+  with_v0_db do |path|
+    # Forward first, so the file is complete and current in every other
+    # respect -- blocks, the Merkle tree, the FTS index, the ZIP tail.
+    Burl::Database.open(path).close
+
+    replay_sql_script(NOTES_PRE_160_SQL, into: path)
+    raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+    begin
+      raw.exec "PRAGMA user_version = #{version}"
+    ensure
+      raw.close
+    end
+
+    yield path
+  end
 end
 
 describe Burl::Migrate do
@@ -503,6 +558,170 @@ describe Burl::Migrate do
       ensure
         migrated.close
       end
+    end
+  end
+
+  # --- ticket #160: the step whose guard is a probe ---------------------
+  #
+  # These are the examples the schema analysis behind #160 exists for, and
+  # the regression they stand against is a user quietly losing a column.
+  # `Migrate.run` keys on `PRAGMA user_version`, two unpushed lineages
+  # have already allocated numbers off master's line and stamped them into
+  # `.burl` files in daily use, and a step guarded on the number alone
+  # skips such a file in silence -- nothing errors, the column simply
+  # never appears, and the probe that would have caught it usually lives
+  # *inside* the step, behind the guard that skipped it.
+
+  it "sets up the foreign-lineage fixture as a file genuinely missing the column" do
+    # The negative half, asserted rather than assumed. Without this the
+    # examples below could pass against a fixture that already had
+    # `extension`, which is exactly how a migration spec rots into
+    # proving nothing.
+    with_foreign_lineage_db(8) do |path|
+      notes_ddl(path).should_not contain("extension")
+      notes_ddl(path).should_not contain("code")
+      user_version(path).should eq(8)
+    end
+  end
+
+  it "migrates a file another lineage stamped to 8 (v9)" do
+    # 8 is not hypothetical: it is what history-153's `merkle_roots.kind`
+    # step writes, into the two playground databases. Such a file is
+    # below 9 and so would be caught by the number as well -- this is the
+    # realistic case rather than the strict one, and it is here because
+    # realistic is what reaches users first.
+    with_foreign_lineage_db(8) do |path|
+      db = Burl::Database.open(path)
+      begin
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            schema_of(db.db).should eq(schema_of(fresh.db))
+          ensure
+            fresh.close
+          end
+        end
+        Burl::Notes.new(db.db).find(1_i64).not_nil!.extension.should be_nil
+      ensure
+        db.close
+      end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "migrates a file another lineage stamped past 9, which the number alone would skip (v9)" do
+    # **The one this ticket's design exists for.** At 12 the header says
+    # "already done" and the schema says otherwise, which is precisely the
+    # disagreement a parallel lineage produces. Guarded on `version < 9`
+    # alone this example fails by leaving the file exactly as it was --
+    # no column, no fifth format, and nothing raising anywhere.
+    with_foreign_lineage_db(12) do |path|
+      before = notes_ddl(path)
+
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+
+        # Both halves of the step, since both ride the one rebuild.
+        notes.find(1_i64).not_nil!.extension.should be_nil
+        coded = notes.create(nil, "main.cr", body: "def greet\n  puts 1\nend",
+          format: "code", extension: ".cr")
+        coded.format.should eq("code")
+        coded.extension.should eq(".cr")
+
+        # And the table is the current one, not merely one with a column
+        # bolted on: the CHECK, the column order and the triggers all
+        # have to match what a fresh database has.
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            schema_of(db.db).should eq(schema_of(fresh.db))
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        db.close
+      end
+
+      notes_ddl(path).should_not eq(before)
+      # The version is **not** dragged back to 9. `Migrate.run` stamps
+      # only when it is moving forward, so a file another lineage carried
+      # to 12 keeps 12 -- the step ran because the schema needed it, and
+      # the number was never what decided.
+      user_version(path).should eq(12)
+    end
+  end
+
+  it "runs the v9 step once, on a file that then reports nothing to do" do
+    with_foreign_lineage_db(12) do |path|
+      Burl::Database.open(path).close
+      second = Burl::Database.open(path)
+      begin
+        # The probe answers "already there" on the second pass exactly as
+        # the number would have, which is what makes it safe to lead
+        # with: a probe-guarded step is idempotent, not merely
+        # order-independent.
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "keeps every note's updated_at, rows and index across the v9 rebuild" do
+    # The rebuild copies rows into a table with no triggers on it yet, so
+    # nothing fires `notes_set_updated_at`. Same assertion v1 and v5
+    # carry, and for the same reason: a migration that made every note in
+    # somebody's file report itself as modified today would be a visible
+    # change made by an invisible one.
+    with_foreign_lineage_db(12) do |path|
+      before = {} of Int64 => String
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.query("SELECT id, updated_at FROM notes") do |rs|
+          rs.each { before[rs.read(Int64)] = rs.read(String) }
+        end
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        notes.all.each { |note| note.updated_at.should eq(before[note.id]), "note #{note.id}" }
+        # And every row is still there, with its links and attachments --
+        # `notes` is the target of five cascades and this step drops it.
+        notes.all.size.should eq(6)
+        scalar_i(db.db, "SELECT COUNT(*) FROM links").should eq(2)
+        scalar_i(db.db, "SELECT COUNT(*) FROM sqlar").should eq(1)
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_files").should eq(1)
+        scalar_i(db.db, "SELECT COUNT(*) FROM shortcuts").should eq(1)
+        # The tree still describes the rows: the rebuild preserved every
+        # value `Merkle.serialize_note` reads.
+        notes.merkle.consistent?.should be_true
+        # And the search index survived being pointed at a table that was
+        # dropped and recreated underneath it.
+        notes.search("pelicans").map(&.id).should eq([3_i64])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "moves updated_at when an extension is set, the way a format change does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "main.cr", body: "puts 1", format: "code")
+      before = note.updated_at
+      # `notes_set_updated_at` gained `extension` in its UPDATE OF list
+      # with this step. Giving a note a language is a change to the note,
+      # exactly as changing its format is.
+      sleep 5.milliseconds
+      notes.set_extension(note.id, ".cr")
+      after = notes.find(note.id).not_nil!
+      after.extension.should eq(".cr")
+      after.updated_at.should_not eq(before)
     end
   end
 end
