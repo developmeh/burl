@@ -718,10 +718,11 @@ module Burl
           # said where the link starts and ends, so the span that gets
           # drawn blue and the span a click can follow are one span,
           # decided once. Ticket #42 adds the colour to that list: a
-          # link pointing at nothing is drawn in `LINK_DANGLING`, from
-          # the list `#refresh_dangling_links!` keeps, so this stays a
-          # layout pass with no database in it.
-          link_color = dangling_link?(ref) ? LINK_DANGLING : Palette.link
+          # link pointing at nothing is drawn in
+          # `Palette.link_dangling`, from the list
+          # `#refresh_dangling_links!` keeps, so this stays a layout
+          # pass with no database in it.
+          link_color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
           spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
             bold: bold, strike: strike)
           at = ref.end_index
