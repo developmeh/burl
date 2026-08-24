@@ -183,6 +183,10 @@ gates, each refusing loudly rather than guessing:
 3. **The source is at rest and provably a published copy** (its
    `published_copies` row marked `is_copy`) for copy imports; git
    imports substitute git's own guarantee that a blob does not move.
+   *"Its row", singular, is corrected by the last amendment below: a
+   file can hold several such rows and every one of them can be true,
+   and which of them home may act on is a question about home's rows,
+   not theirs.*
 
 ### A second front-end the engine must not preclude: git
 
@@ -590,12 +594,88 @@ used to refuse with "no common root" now drains successfully, which is
 own guarantee (which was always "stop tracking this copy as consumed,"
 never "make the two files strangers").
 
+## Amendment, 2026-08-24: `is_copy` is a side, not a flag on the file
+
+Precondition 3 above says a copy import needs "its `published_copies`
+row marked `is_copy`". The singular is the bug, and it produced two
+(#218, #219).
+
+A `.burl` copy is a `VACUUM INTO` of its source, so it inherits the
+source's whole `published_copies` table, and `Database.mark_as_copy`
+flips only the newly-minted id to `is_copy = 1`. A copy of a copy
+therefore holds **two** `is_copy = 1` rows — its grandparent's,
+inherited, and its parent's, flipped on the way out — and both are
+true. It really is the copy in both lineages. `Import.read_source` read
+one row, saw two, and refused `ambiguous source: 2 rows claim to be the
+copy`, so a child could never drain a grandchild back (#218).
+
+The frame was wrong, not just the count. Nothing about the file is
+ambiguous, and the file was never the one being asked. **`is_copy` is
+not a property of a file; it names a side of a lineage** — `0` is "I
+published this copy", `1` is "I am this copy" — and a row is only
+meaningful next to the database it is sitting in. So the question a
+drain asks is home's, and home can answer it from its own rows alone:
+*which of the lineages you claim did I publish?* That is theirs'
+`is_copy = 1` rows joined against home's `is_copy = 0` ones. Whatever
+is left over is a sibling or a stranger and goes to `discover_base`,
+which since the amendment above is the general mechanism and not a
+fallback of last resort. The `ambiguous source` refusal is gone
+entirely.
+
+The same correction has teeth on the other side, and that half is
+worse (#219). Home's row for a lineage can be its own `is_copy = 1`
+row — home's record of being somebody *else's* copy. `stamped_base`
+and the `consumed_at`/`consumed_root` update in `apply!` keyed on
+`copy_id` alone, so a drain from a plain `cp` sibling resolved home's
+copy-side row, stamped it consumed and advanced `fork:<copy_id>` — the
+pin that is home's only link back to the database that published it.
+Nothing refused. Measured, P → publish → C, then `cp C G`:
+
+    G -> C   ok      -- C's own fork:<id> pin advances to G's root
+    C -> P   REFUSED -- fork pins disagree, no common root
+
+One sibling drain permanently severed the child from its real parent,
+and the refusal arrived at a different file, later, naming nothing that
+caused it. **Every `published_copies` lookup and update in the import
+path now scopes to the side it means**: `is_copy = 0` for the three
+home-side ones, `is_copy = 1` for the copy-side write
+`record_consumption_on_copy` makes into theirs' file.
+
+Two consequences worth stating rather than leaving to be rediscovered.
+
+**Selection is total, and never refuses.** At most one row can match
+the join — a file's `is_copy = 1` set is one id per generation of its
+own copy chain, so two of them being ids *home* minted would put home
+on two branches at once — but the query orders and takes one rather
+than resting on that argument, on home's own
+`COALESCE(consumed_at, created_at)`: the clock beside the state that
+becomes the base (`consumed_root || fork_root`), and home's clock in
+both halves, for the same reason `discover_base` orders on home's
+`created_at`. There is no ancestry to order by instead; `merkle_roots`
+is a set of named trees with no parent links, so "whose fork root is
+further along" is not a question this schema can answer.
+
+**A copy also inherits `is_copy = 0` rows, and that is left alone.** A
+copy made after its source published something carries the source's
+home-side row and so claims to have published a copy it did not.
+`Database#published_copies` and `#forget_copy!` already filter on
+`is_copy = 0` and behave correctly on it (forgetting drops a row and a
+pin that are genuinely that file's own). The one reachable effect is
+that such a file can resolve a lineage its *source* published when
+draining a cousin — and the base it gets is the tree the two really did
+part at, correct if not always the tightest. Documented rather than
+fixed; narrowing it would mean recording which database minted a row,
+which is a schema change to buy a base that is already sound.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
   revert), [#149](https://todo.sr.ht/~ninjapanzer/burl/149)
   (reintegration), [#60](https://todo.sr.ht/~ninjapanzer/burl/60)
-  (attachments, still excluded from the hash and from all of this).
+  (attachments, still excluded from the hash and from all of this),
+  [#218](https://todo.sr.ht/~ninjapanzer/burl/218) and
+  [#219](https://todo.sr.ht/~ninjapanzer/burl/219) (`is_copy` is a
+  side, not a flag — the last amendment).
 - ADR-0016 §6 and its addendum are the substrate; ADR-0014 owns
   `compact!`; ADR-0017 owns `publish_copy_to` and is why reintegration
   reads only published copies.
