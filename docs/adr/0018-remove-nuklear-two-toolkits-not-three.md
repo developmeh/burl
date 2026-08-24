@@ -141,6 +141,23 @@ which Crystal cannot bind without cimgui, which is not packaged;
 scriptability bar above, besides dragging GTK/portal in and blocking the
 loop.
 
+**Amended 2026-08-23 — this survey line was too coarse about Clay.**
+[0028](0028-clay-lays-out-every-surface-and-the-goldens-are-re-recorded.md)
+adopts Clay as burl's layout engine, and the sentence above is the
+reason that reads like a reversal when it is not. It groups clay with
+microui and cimgui under "no nixpkgs attribute" and treats the bar's
+first criterion as an `and`. It is an `or` — and the clause Clay passes
+on is the one written two paragraphs above, which names clay itself as
+its example: *a command-list library that emits draw commands burl
+executes cannot mismatch the app's font or palette by construction.*
+Clay also passes the other two vacuously, which is the strongest form:
+it detects no input at all, so there is no second input path for
+`BURL_UI_SCRIPT` to be blind to, and it needs no display to compute a
+rectangle. **Two toolkits, not three, still holds** — Clay brings no
+renderer, so it is not a third one. What it costs instead is a
+from-scratch derivation, which is the packaging half this line was right
+about ([#207](https://todo.sr.ht/~ninjapanzer/burl/207)).
+
 ## Consequences
 
 **Good.**
