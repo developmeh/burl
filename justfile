@@ -569,6 +569,14 @@ _scenario-census:
 # obvious thing to do with the pair afterwards is drain it. A drained
 # pair still opens, still renders, and is silently the wrong picture. The
 # only way to know which one you have is to have just made it.
+#
+# Since #221 that last sentence is no longer the only way. `play.cr --
+# fork` now *asserts* the state it just built -- not already drained, the
+# copy unconsumed, one conflict left for the resolver to show -- through
+# `Import.report`, which is the question the app's own merge dialog asks
+# and which writes to neither file. The paragraph above was true and
+# unenforceable for as long as it has existed; the recipe fails now
+# instead of leaving a pair that photographs wrong.
 
 # Seed the playground pair, published and diverged but not yet drained.
 play:
@@ -578,6 +586,39 @@ play:
     "{{ just_executable() }}" _vendored backend || exit 1
     nix develop .#backend -c crystal run seed_playground.cr || exit 1
     nix develop .#backend -c crystal run play.cr -- fork
+
+# The named scenarios (#221), by hand, with their files left behind.
+#
+# A sibling of `play` rather than an argument to it, on the same
+# reasoning that keeps `render` and `goldens` apart: `play`'s
+# postcondition is load-bearing for `shots`, and a recipe whose
+# postcondition depends on which argument you passed is not one `shots`
+# can depend on at all. The two also share no work -- `play` builds the
+# documentation's pair in the repo root, this builds a world per scenario
+# under `playground-scenarios/` -- so one name would only share the
+# typing.
+#
+# Not a substitute for `just check`, which runs the identical scenario
+# bodies inside the sandbox through `backend/spec/playground_spec.cr`.
+# This is the loop between edits, plus the one thing the checked suite
+# cannot hand you: whole `.burl` files still on disk afterwards, which
+# you can then open.
+#
+#     just scenarios              # all of them
+#     just scenarios gen2-up      # one
+#     just scenarios --list       # what there is
+#
+# The exit code comes straight off `crystal run` -- no pipe, same rule as
+# everywhere else in this file. A failed scenario prints the claim, what
+# it expected and what it got, and leaves its files where they are.
+
+# Run the named playground scenarios; leaves their .burl files behind.
+scenarios *ARGS:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    "{{ just_executable() }}" _vendored backend || exit 1
+    nix develop .#backend -c crystal run play.cr -- scenarios {{ ARGS }}
 
 # The mechanics live in docs/how-to/regenerate-screenshots.sh, which is
 # the right place for them; what it does not have is any of the context

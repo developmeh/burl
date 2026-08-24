@@ -1,5 +1,8 @@
-# Poke the #153 retention/revert and #149 reintegration machinery in
-# playground.burl.
+# The playground: poke at the #153 retention/revert and #149
+# reintegration machinery by hand, and run the named scenarios (#221)
+# that assert what poking at it used to only print.
+#
+# By hand, against playground.burl (run seed_playground.cr first):
 #
 #   crystal run play.cr -- list             what is named, what exists
 #   crystal run play.cr -- revert <name>    whole-tree checkout to that root
@@ -8,9 +11,68 @@
 #   crystal run play.cr -- fork             publish playground-travel.burl, diverge both sides
 #   crystal run play.cr -- merge [path]     drain the copy back (default playground-travel.burl)
 #
+# Asserted, against files it builds itself:
+#
+#   crystal run play.cr -- scenarios         run them all
+#   crystal run play.cr -- scenarios <name>  run one
+#   crystal run play.cr -- scenarios --list  what there is
+#
+# The scenarios build whole `.burl` files under `playground-scenarios/`
+# and leave them there, which is the half a spec cannot give you:
+#
+#   ./result-ui/bin/burl-ui playground-scenarios/gen2-up/child.burl
+#
+# Their bodies live in `backend/spec/playground/scenarios.cr` and are the
+# same ones `nix flake check` runs, through
+# `backend/spec/playground_spec.cr`. `backend/spec/playground/harness.cr`
+# explains the arrangement; the short version is that what must not rot
+# is the assertion and what must stay hand-runnable is the world, and
+# there is no reason those have to be the same file.
+#
 # Safe to run while burl has the file open -- same two-writer discipline
 # the MCP server uses; the app picks the write up within a frame.
 require "./backend/src/burl"
+require "./backend/spec/playground/scenarios"
+
+# Dispatched before the abort below rather than inside the `case` after
+# it, because the scenarios build their own worlds and need no
+# playground.burl: a fresh checkout runs them without seeding anything.
+if (ARGV[0]? || "") == "scenarios"
+  root = "#{__DIR__}/playground-scenarios"
+
+  if ARGV[1]? == "--list"
+    Burl::Playground.scenarios.each { |s| puts "  #{s.name.ljust(16)} #{s.summary}" }
+    exit 0
+  end
+
+  chosen =
+    if name = ARGV[1]?
+      found = Burl::Playground.named(name)
+      abort "no scenario #{name.inspect} -- try: crystal run play.cr -- scenarios --list" unless found
+      [found]
+    else
+      Burl::Playground.scenarios
+    end
+
+  failures = 0
+  chosen.each do |scenario|
+    begin
+      run = Burl::Playground.perform(scenario, root)
+      puts "#{scenario.name}: ok, #{run.assertions} assertions"
+      run.log.each { |line| puts line }
+    rescue ex : Burl::Playground::Failed
+      failures += 1
+      puts "#{scenario.name}: FAILED"
+      puts ex.message
+    end
+    puts
+  end
+
+  puts "#{chosen.size} scenario(s), #{failures} failed"
+  puts "files left in #{root}/ -- open one:"
+  puts "  ./result-ui/bin/burl-ui #{root}/#{chosen.first.name}/parent.burl"
+  exit(failures.zero? ? 0 : 1)
+end
 
 path = "#{__DIR__}/playground.burl"
 abort "no playground.burl -- run seed_playground.cr first" unless File.exists?(path)
@@ -92,6 +154,26 @@ begin
       puts "now: crystal run play.cr -- merge"
     ensure
       travel.close
+    end
+
+    # The postcondition, asserted rather than assumed (#221).
+    #
+    # `just shots` and docs/how-to/regenerate-screenshots.sh photograph
+    # this pair in one specific state -- diverged, and not yet drained --
+    # and until now nothing could tell that state from a drained one. A
+    # drained pair still opens, still renders, and is silently the wrong
+    # picture; the justfile says exactly that in prose, and prose cannot
+    # fail a build.
+    #
+    # `Import.report` rather than a query about rows, because it is the
+    # question the app's own merge dialog asks and the dialog is what the
+    # screenshots are of. It writes to neither file.
+    Burl::Playground.check("fork") do |run|
+      report = db.import_report(travel_path)
+      run.not "the pair is not already drained", report.nothing_to_do
+      run.is "the copy is unconsumed", db.published_copies.none?(&.consumed?)
+      run.is "and there is a conflict for the resolver to show", report.conflict_count > 0
+      run.log.each { |line| puts line }
     end
   when "merge"
     source = ARGV[1]? || "#{__DIR__}/playground-travel.burl"
