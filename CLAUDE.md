@@ -104,6 +104,7 @@ no longer be is something you have to have read to get a green run.
     just goldens    # re-record them (destructive), then say what moved
     just play       # seed the playground pair, diverged and not yet drained
     just scenarios  # the named reintegration scenarios, files left behind
+    just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
     just shots      # regenerate docs/how-to/img/
 
 The traps each one closes, every one of them written down somewhere

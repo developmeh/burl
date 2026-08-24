@@ -1,0 +1,65 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="burl-conflict-resolution" name="Conflict resolution">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1240" pageHeight="900" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="&lt;b&gt;Conflict resolution&lt;/b&gt; — every queued row keeps all three sides reachable" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="700" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="queue" value="&lt;b&gt;merge_conflicts&lt;/b&gt; — the queue&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;UNIQUE (import_id, block_stable_id)&lt;/font&gt;&lt;br&gt;stores hashes, not text — mine stays live in the note, still editable while queued" style="rounded=1;whiteSpace=wrap;html=1;spacing=8;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="400" y="60" width="440" height="80" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="mine" value="&lt;b&gt;mine&lt;/b&gt;&lt;br&gt;reachable via a &lt;font face=&quot;monospace&quot;&gt;history&lt;/font&gt; root, retained &lt;i&gt;before&lt;/i&gt; the apply touches a row&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;— also what makes the whole import revertible via Checkout&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;spacing=8;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="190" width="330" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="base" value="&lt;b&gt;base&lt;/b&gt;&lt;br&gt;pin &lt;font face=&quot;monospace&quot;&gt;import:&amp;lt;id&amp;gt;:base&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;spacing=8;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="460" y="190" width="240" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="theirs" value="&lt;b&gt;theirs&lt;/b&gt;&lt;br&gt;pin &lt;font face=&quot;monospace&quot;&gt;import:&amp;lt;id&amp;gt;:theirs&lt;/font&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;both pins written only when the import queued something&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;spacing=8;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="750" y="190" width="330" height="90" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e-q-mine" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.15;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="queue" target="mine"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-q-base" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="queue" target="base"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-q-theirs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.85;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="queue" target="theirs"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="roots" value="&lt;font face=&quot;monospace&quot;&gt;merkle_roots&lt;/font&gt; rows are &lt;b&gt;named snapshots with lifecycles&lt;/b&gt; — kinds: &lt;font face=&quot;monospace&quot;&gt;live&lt;/font&gt;, &lt;font face=&quot;monospace&quot;&gt;history&lt;/font&gt;, &lt;font face=&quot;monospace&quot;&gt;pin&lt;/font&gt;, &lt;font face=&quot;monospace&quot;&gt;checkpoint&lt;/font&gt; — and carry &lt;b&gt;no parent edges&lt;/b&gt;. There is no commit DAG. (ADR-0026)" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="310" width="1000" height="52" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="resolver" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;verticalAlign=top;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="80" y="400" width="1000" height="250" as="geometry"/>
+        </mxCell>
+        <mxCell id="resolvertitle" value="&lt;b&gt;The resolver — an editable three-way diff&lt;/b&gt; (ADR-0027)" style="text;html=1;align=left;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="100" y="410" width="500" height="24" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="pane-mine" value="&lt;b&gt;Mine&lt;/b&gt;&lt;br&gt;read-only&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;colored by provenance against base&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;spacing=8;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="110" y="450" width="290" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="pane-res" value="&lt;b&gt;Resolution&lt;/b&gt;&lt;br&gt;editable&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;pre-seeded with the safe auto-merge; a genuinely conflicting hunk is left as mine — and highlighted&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;spacing=8;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="435" y="450" width="290" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="pane-theirs" value="&lt;b&gt;Theirs&lt;/b&gt;&lt;br&gt;read-only&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;colored by provenance against base&lt;/font&gt;" style="rounded=0;whiteSpace=wrap;html=1;spacing=8;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="760" y="450" width="290" height="110" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="outcomes" value="&lt;b&gt;Three resolutions:&lt;/b&gt; take &lt;b&gt;mine&lt;/b&gt; · take &lt;b&gt;theirs&lt;/b&gt; · &lt;b&gt;Edited&lt;/b&gt; — a person, looking at both sides, types the answer" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="110" y="586" width="940" height="44" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="noenter" value="&lt;b&gt;Neither answer is bound to Enter.&lt;/b&gt; Both discard something somebody wrote, so that decision stays with the person at the screen." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="80" y="680" width="490" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="mcp" value="&lt;b&gt;Over MCP, reintegration is read-only&lt;/b&gt; (#149): &lt;font face=&quot;monospace&quot;&gt;burl_merge_report&lt;/font&gt; and &lt;font face=&quot;monospace&quot;&gt;burl_conflict_list&lt;/font&gt; only say — &lt;font face=&quot;monospace&quot;&gt;mcp_spec.cr&lt;/font&gt; asserts no tool name matches &lt;font face=&quot;monospace&quot;&gt;resolve|import|drain&lt;/font&gt;." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="590" y="680" width="490" height="60" as="geometry"/>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
