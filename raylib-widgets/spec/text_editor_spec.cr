@@ -104,6 +104,48 @@ describe RaylibWidgets::TextEditor do
       ed.selected_text.should eq("lo wo")
     end
 
+    # The three below are what Shift+click is, once the pixel has become
+    # a `Pos` (burl #232). Asserted here rather than at the App level
+    # because this is where the behaviour actually lives and where it
+    # can be read without a window -- and because "the anchor is kept"
+    # was an assumption about `#set_cursor` before it was a test.
+    it "move_to with extending: true keeps the anchor an existing selection already had" do
+      # Shift+click after a double-click. `#select_word_at_primary`
+      # leaves the caret at the word's *end* and the anchor at its
+      # start, so re-anchoring at the caret here would silently drop the
+      # word from the result -- the difference between extending a
+      # selection and starting a new one from its far edge.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 8))
+      ed.select_word_at_primary
+      ed.selected_text.should eq("beta")
+      ed.move_to(Pos.new(0, 16), extending: true)
+      ed.selected_text.should eq("beta gamma")
+    end
+
+    it "move_to with extending: true can extend back across its own anchor" do
+      # Shift+click *before* the selection rather than after it. The
+      # anchor does not move, so the range simply flips sides -- there
+      # is no separate "extend backwards" rule to get wrong.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 8))
+      ed.select_word_at_primary
+      ed.move_to(Pos.new(0, 0), extending: true)
+      ed.selected_text.should eq("alpha ")
+    end
+
+    it "move_to with extending: false drops the anchor a previous extend left" do
+      # The other half of the same decision: an *unmodified* click after
+      # a Shift+click must land a bare caret, not keep growing the
+      # selection the Shift+click started.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 6))
+      ed.move_to(Pos.new(0, 10), extending: true)
+      ed.selected_text.should eq("beta")
+      ed.move_to(Pos.new(0, 2))
+      ed.selection_range.should be_nil
+    end
+
     it "moves up/down across wrapped visual lines, not just logical ones" do
       # "one two three" wrapped at width 8 -> "one two " / "three" (see
       # the wrapping spec below for the exact split); moving down from

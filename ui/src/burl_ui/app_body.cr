@@ -1454,8 +1454,40 @@ module Burl
           # (first press) and completes it here (second press);
           # already-in-`EditBody` -> double-click does both here. The
           # token is the word, not the pixel, so either pairing matches.
+          #
+          # Shift+click is the third press gesture (#232), and it is
+          # `extending` -- the same `@shift_down` the arrow keys twenty
+          # lines up already read for the same word. Until this, Shift
+          # was consulted in no click path at all: the plain arm asked
+          # `extending: dragging`, so holding Shift and clicking landed
+          # a bare caret and threw away whatever was selected. Every
+          # editor burl is competing with treats that as "extend to
+          # here", and burl already had the mechanism -- a mouse extend
+          # and a Shift+arrow extend are one `move_to(extending: true)`
+          # as far as `TextEditor` is concerned.
+          #
+          # The anchor rule is `TextEditor#set_cursor`'s and is now
+          # asserted there rather than assumed here (three specs in
+          # `text_editor_spec.cr`): an extend keeps the anchor a
+          # selection already had, so Shift+click after a double-click
+          # grows *from the word's start* rather than from the caret the
+          # double-click parked at the word's end.
+          #
+          # Shift+click deliberately does **not** word-select, and this
+          # arm sits above the double-click one to say so: the two
+          # gestures want opposite things from the same second press --
+          # one preserves a selection and reaches out from it, the other
+          # replaces it with a word -- and a Shift+double-click that did
+          # both would end up doing whichever ran last. So Shift wins
+          # while it is held, `#double_click?`'s token slot is left
+          # untouched, and the hold that follows keeps extending
+          # (`@body_word_selected` was cleared by the press above).
+          # Shift+Ctrl+click stays Ctrl's, unchanged: the `@accel_down`
+          # branch is still asked first.
           if @accel_down.call
             add_body_cursor(mx, my) if clicking
+          elsif clicking && extending
+            position_body_cursor(mx, my, extending: true)
           elsif clicking
             position_body_cursor(mx, my, extending: false)
             @body_word_selected = select_word_on_double_click!
