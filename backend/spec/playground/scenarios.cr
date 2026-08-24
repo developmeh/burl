@@ -86,6 +86,22 @@ module Burl::Playground
       "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = :name", name, as: Int64).nil?
   end
 
+  # `#save_copy_to` answers `nil` for a `.in_memory` session and only
+  # then (#220): a session with no home cannot keep the other half of a
+  # lineage — `App#open_database!` closes it moments later — so it
+  # writes a plain unstamped `.burl` rather than stamping one nothing
+  # could ever be the far end of.
+  #
+  # Every database in these scenarios is opened from a file on disk, so
+  # a `nil` here is a broken premise rather than a case to handle. It
+  # says so by name and once, which a `.not_nil!` at each call site
+  # would not: the failure a reader has to recognise is "the source was
+  # never file-backed", and `Nil assertion failed` names nothing.
+  def self.stamped(copy_id : String?) : String
+    copy_id || raise Failed.new(
+      "save_copy_to stamped no lineage -- its source was an in-memory session")
+  end
+
   # Home, published once. Returns the copy id, with both files at rest.
   def self.publish(from : String, to : String) : String
     copy_id = ""
@@ -118,7 +134,7 @@ module Burl::Playground
     seed_world(parent)
     child_id = publish(parent, child)
     grand_id = ""
-    run.with_file(child) { |db, _, _| grand_id = db.save_copy_to(grand) }
+    run.with_file(child) { |db, _, _| grand_id = stamped(db.save_copy_to(grand)) }
     run.say "parent -> child (#{child_id[0, 8]}) -> grandchild (#{grand_id[0, 8]})"
 
     # The premise the rest stands on, asserted from the files rather than
@@ -239,7 +255,7 @@ module Burl::Playground
     seed_world(parent)
     child_id = publish(parent, child)
     grand_id = ""
-    run.with_file(child) { |db, _, _| grand_id = db.save_copy_to(grand) }
+    run.with_file(child) { |db, _, _| grand_id = stamped(db.save_copy_to(grand)) }
 
     run.with_file(grand) do |db, notes, blocks|
       blocks.set_text(first_block(db, "Old idea"), "the grandchild went straight home")
