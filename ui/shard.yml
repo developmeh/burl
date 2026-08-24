@@ -40,6 +40,26 @@ dependencies:
   # dependency name (cmark-gfm)".
   cmark:
     github: amauryt/cr-cmark-gfm
+  # Clay, the layout engine burl moves onto in #206. Crystal bindings,
+  # themselves pinned to Clay v0.14; nothing here lays anything out yet
+  # -- #207 is the vendoring alone.
+  #
+  # `git:` with a full URL rather than a `github:` shorthand, because this
+  # one lives on git.sr.ht beside burl itself. `commit:` for the same
+  # reason raylib-cr carries one, and with more force: clay-cr has cut no
+  # tag, and an unpinned shard that binds a C library fails as
+  # struct-layout corruption at runtime rather than as a build error.
+  #
+  # Requiring it reads as `require "clay-cr/clay_cr"`, which looks wrong
+  # and is not. shards installs a dependency under the shard's own
+  # `name:` (`clay-cr`) while its entry file is `src/clay_cr.cr`, and
+  # Crystal resolves a bare `require "x"` against `x.cr`, `x/x.cr` and
+  # `x/src/x.cr` only -- so neither `require "clay-cr"` nor
+  # `require "clay_cr"` resolves. Checked by compiling all four
+  # spellings; see ui/flake-module.nix's `vendorShards`.
+  clay-cr:
+    git: https://git.sr.ht/~ninjapanzer/clay-cr
+    commit: 167f3086b54d99b339b67debe86a2f8a4a2f1f66
 
 crystal: ">= 1.14.0"
 

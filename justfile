@@ -276,15 +276,18 @@ spec *ARGS:
     done
     exit "$rc"
 
-# Two separate things have to be true before a shard can compile in a
-# checkout, and neither of them announces itself well.
+# Three separate things have to be true before a shard can compile in a
+# checkout, and none of them announces itself well.
 # The shard needs a `lib/`, which here is a symlink into the one checkout
 # `shards install` has ever populated (see the long note in
 # `.gitignore` -- an *absolute* one of these reached master once, which
 # is why this only ever writes a relative link). And `lib/cmark/ext/`
 # needs the two static archives that the shard's postinstall would have
 # built if this machine had cmake, which is the hand-vendoring step
-# CLAUDE.md describes and which nothing automates.
+# CLAUDE.md describes and which nothing automates. And, since #207,
+# `lib/clay-cr/ext/` needs `libclay.a` -- same class of problem arriving
+# by a much easier road, because Clay needs no cmake and no network, only
+# `make`.
 #
 # The link is repaired silently because it is derived, gitignored, and
 # has exactly one correct value. The archives are not, because copying
@@ -317,6 +320,37 @@ _vendored shard:
       echo >&2
       echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
       exit 1
+    fi
+
+    # clay-cr, and only for `ui` -- backend does not depend on it.
+    #
+    # Built rather than refused, which is the opposite call to the cmark
+    # block above and the difference is real: that one asks you to copy a
+    # prebuilt binary out of nixpkgs into your source tree, and this one
+    # compiles one vendored C file that is already sitting there. It is
+    # derived, gitignored, has exactly one correct value, and is the same
+    # `make` clay-cr's own postinstall and devShell shellHook run -- the
+    # `lib` symlink above is repaired on that same reasoning.
+    #
+    # `make` is not on a bare NixOS PATH, so nix supplies it when the host
+    # cannot; that is also the failure clay-cr's flake carries a note
+    # about, because `make: command not found` reads as a broken Makefile.
+    if [ "{{ shard }}" = ui ] && [ ! -f lib/clay-cr/ext/libclay.a ]; then
+      if [ ! -f lib/clay-cr/ext/Makefile ]; then
+        echo "ui: lib/clay-cr/ is not installed, so this will fail at" >&2
+        echo "  require \"clay-cr/clay_cr\" rather than at a spec:" >&2
+        echo >&2
+        echo "    ( cd ui && shards install --skip-postinstall )" >&2
+        echo >&2
+        echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
+        exit 1
+      fi
+      echo "  (building lib/clay-cr/ext/libclay.a -- Clay is header-only, so nothing ships one)"
+      if command -v make >/dev/null; then
+        make -C lib/clay-cr/ext >/dev/null || exit 1
+      else
+        nix shell nixpkgs#gnumake -c make -C lib/clay-cr/ext >/dev/null || exit 1
+      fi
     fi
 
 # ---------------------------------------------------------------------
