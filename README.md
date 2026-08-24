@@ -74,6 +74,53 @@ in IA/interaction-design literature with a companion
 [HTML mockup](docs/design/mockups.html) drawn only in what raygui can
 actually render, and [the schema](docs/design/0002-schema.md).
 
+## How reintegration works
+
+A `.burl` leaves the machine it was made on — published as a copy, or
+just `cp`'d somewhere — and comes back changed. Draining those changes
+back in is the merge engine's job, and these four diagrams are the map
+of it. Each is exported from a `.drawio` source sitting next to it in
+[`docs/diagrams/`](docs/diagrams/); edit the source and re-export with
+`just diagrams` rather than touching the SVG.
+
+Everything merges over a content-addressed tree
+([0016](docs/adr/0016-sync-stable-ids-and-content-blocks.md)): notes
+and their one-line blocks hash into a merkle forest, with rowids and
+timestamps deliberately excluded — so two files whose root hashes match
+are known equal after one string comparison, and everything below is
+keyed by stable ids rather than by position.
+
+![The content-addressed tree](docs/diagrams/tree.svg)
+
+A drain diffs two such trees and descends **only where hashes differ**
+— a subtree whose hash appears on both sides is skipped whole, never
+read. What the descent finds is merged in three tiers, and the spine of
+the design is that **a conflict never blocks the drain**: where neither
+side can win automatically, mine stays in place, theirs is queued, and
+the drain completes.
+
+![The merge reduction](docs/diagrams/merge-reduction.svg)
+
+What the drain could not decide lands in the `merge_conflicts` queue
+with all three sides of every row still reachable
+([0026](docs/adr/0026-merkle-roots-are-named-roots-with-lifecycles.md)),
+and the resolver is an editable three-way diff
+([0027](docs/adr/0027-the-resolver-becomes-an-editable-three-way-diff.md)).
+Neither ready-made answer is bound to Enter — both discard something
+somebody wrote — and over MCP reintegration stays read-only.
+
+![Conflict resolution](docs/diagrams/conflict-resolution.svg)
+
+None of that is safe if the drain guesses which snapshot to diff
+against, so it never guesses: a stamped copy's first drain starts from
+the fork pin, later drains from where the last one left off, and
+unstamped bytes get the newest tree both files actually name.
+
+![Base selection](docs/diagrams/base-selection.svg)
+
+The prose version, with the commands to run:
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
+
 ## Installing
 
 The version lives in one place — the root [`VERSION`](VERSION) file, read
@@ -229,6 +276,7 @@ default dev shell, and every recipe works without taking that shell:
     just goldens    # re-record them (destructive), then say what moved
     just play       # seed the playground pair, diverged and not yet drained
     just scenarios  # the named reintegration scenarios, files left behind
+    just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
     just shots      # regenerate docs/how-to/img/
 
 Underneath, for when you want one of them on its own:

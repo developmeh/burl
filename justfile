@@ -620,6 +620,83 @@ scenarios *ARGS:
     "{{ just_executable() }}" _vendored backend || exit 1
     nix develop .#backend -c crystal run play.cr -- scenarios {{ ARGS }}
 
+# The four merge-engine diagrams in the README are SVGs exported from
+# the .drawio sources sitting next to them in docs/diagrams/ (#225). The
+# .drawio file is the thing you edit -- in the draw.io desktop app, the
+# VS Code extension, or app.diagrams.net -- and the SVG is derived
+# output, which is exactly the pair that drifts silently the first time
+# somebody edits the source and forgets the export. This recipe is the
+# export, so "re-run just diagrams" is the whole instruction.
+#
+# Three things about the invocation that look optional and are not:
+#
+#   - `NIXPKGS_ALLOW_UNFREE` + `--impure`, because nixpkgs marks drawio
+#     unfree (it bundles Electron against draw.io's trademarked build);
+#     without both, nix refuses the package and the error suggests
+#     editing your global config, which nobody should do for one export.
+#   - The environment strip. drawio-headless is literally "an xvfb
+#     wrapper around drawio", so it is subject to the same
+#     DISPLAY-plus-host-GL trap as every other recipe here that starts
+#     an Xvfb; see `strip`.
+#   - `--svg-theme light`. The default `auto` emits light-dark() CSS
+#     that flips the *default* text color to white in a dark viewer
+#     while leaving our explicit pastel fills alone -- white text on
+#     pale yellow. Fixed light colors on the fixed white page background
+#     read everywhere.
+#
+# The sed afterwards is the one genuinely opinionated step. drawio
+# exports every HTML label twice: as a foreignObject (real, selectable,
+# crisp text) and as an embedded ~35KB PNG fallback for renderers with
+# no foreignObject support. Eighteen labels made each file ~650KB, of
+# which ~97% was fallback PNGs re-rasterized on every export -- pure
+# churn in git. Every browser (which is where a README renders) takes
+# the foreignObject branch, so the fallbacks are stripped, and the grep
+# is the gate that says so loudly: if a future drawio changes its output
+# shape and the strip stops matching, this fails rather than quietly
+# committing half a megabyte per diagram. If a diagram ever embeds a
+# real bitmap on purpose, that grep is the line to revisit.
+
+# Re-export docs/diagrams/*.svg from their .drawio sources.
+diagrams:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}/docs/diagrams"
+
+    rc=0
+    for src in *.drawio; do
+      out="${src%.drawio}.svg"
+      log="$(mktemp -t burl-diagrams-XXXXXXXX.log)"
+      # No pipe; status off the command itself, same rule as everywhere
+      # else in this file.
+      {{ strip }} env NIXPKGS_ALLOW_UNFREE=1 \
+        nix shell --impure nixpkgs#drawio-headless -c \
+        drawio -x -f svg --svg-theme light -o "$out" "$src" >"$log" 2>&1
+      if [ $? -ne 0 ]; then
+        echo "FAIL $src -- log: $log" >&2
+        rc=1
+        continue
+      fi
+      sed -i 's|</foreignObject><image [^>]*>|</foreignObject>|g' "$out"
+      if grep -q 'data:image/png' "$out"; then
+        echo "FAIL $out: embedded PNGs survived the fallback strip -- drawio's" >&2
+        echo "  output shape changed, or a diagram embeds a real bitmap; see the" >&2
+        echo "  note above this recipe" >&2
+        rc=1
+        continue
+      fi
+      echo "$src -> $out ($(du -h "$out" | cut -f1))"
+    done
+
+    echo
+    echo "what moved in docs/diagrams:"
+    git status --short . | sed 's/^/  /'
+    if [ -z "$(git status --porcelain .)" ]; then
+      echo "  (nothing -- every export byte-identical)"
+    fi
+    exit "$rc"
+
+# ---------------------------------------------------------------------
+
 # The mechanics live in docs/how-to/regenerate-screenshots.sh, which is
 # the right place for them; what it does not have is any of the context
 # that makes it run. This adds three things:
