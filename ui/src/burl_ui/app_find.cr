@@ -407,7 +407,13 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
         wheel = Raylib.get_mouse_wheel_move
-        @find_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx < @tree_pane_width
+        # `@panes.tree.contains?`, not `mx < @tree_pane_width` alone
+        # (#217): the old test had no y bound at all, so a wheel over the
+        # footer's left strip -- same x, below `content_h` -- scrolled
+        # the Find results underneath it. The pane's height already ends
+        # at `content_h`, which is `footer_y`, so asking the rectangle
+        # closes that for free.
+        @find_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.tree.contains?(mx, my)
       end
 
       # A click inside the outline column while Find is up: a chip, or a
