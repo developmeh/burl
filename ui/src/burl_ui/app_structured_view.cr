@@ -426,10 +426,18 @@ module Burl
       # break on whitespace, measure every candidate word with
       # `#measure_text` against the font and size it will actually be
       # drawn at. Deliberately the *same* measurement primitive the plain
-      # path's cursor math uses rather than a second approach -- the
-      # column-count estimate `body_wrap_columns` holds is an average
-      # glyph width, which is the right tool for a monostyled buffer and
-      # the wrong one here, where one line can mix two font sizes.
+      # path's cursor math uses rather than a second approach.
+      #
+      # This view measured its wrap from the day it was written and the
+      # plain path did not, which is why the two disagreed about where a
+      # paragraph ends for as long as they did: Escape out of an edit
+      # moved every line break, and the editing view was the one wearing
+      # the fat right margin. Ticket #209 fixed that from the other end
+      # -- `App#body_wrap` is now pixels too, against the same
+      # `@body_pane_width` this method uses -- so the remaining
+      # difference between the two wrappers is only the one this file
+      # exists for: a line here can mix two font sizes and two faces,
+      # and is measured run by run rather than segment by segment.
       #
       # A single word wider than the pane is left to overflow rather than
       # broken mid-word: it runs off the right edge and is clipped by the

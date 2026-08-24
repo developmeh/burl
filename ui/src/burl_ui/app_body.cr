@@ -166,7 +166,8 @@ module Burl
       # `HEADING_BUMP` works in the structural view because that view
       # lays out its own `StyledLine`s and can give a taller line a
       # taller row. This one draws on the fixed `ROW_HEIGHT` grid and
-      # wraps on `@body_wrap_columns`: `#body_position_at` divides a
+      # wraps on `@body_wrap`, whose measurement assumes one size for
+      # the whole segment: `#body_position_at` divides a
       # click's y by `ROW_HEIGHT`, `#draw_body_pane` multiplies a row
       # index by it, and the caret is placed by the same arithmetic. A
       # heading drawn two pixels taller would put the caret somewhere
@@ -1323,28 +1324,28 @@ module Burl
         # single unchanged call they have always been -- `#body_move_visual`
         # answers false and the `unless` falls through to it.
         if key_repeated?(Raylib::KeyboardKey::Up)
-          unless body_move_visual(extending, &.move_up(@body_wrap_columns, extending))
-            @body_editor.move_up(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_up(@body_wrap, extending))
+            @body_editor.move_up(@body_wrap, extending)
           end
         end
         if key_repeated?(Raylib::KeyboardKey::Down)
-          unless body_move_visual(extending, &.move_down(@body_wrap_columns, extending))
-            @body_editor.move_down(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_down(@body_wrap, extending))
+            @body_editor.move_down(@body_wrap, extending)
           end
         end
         # Home/End are wrap-aware (ticket #9) and so take the same
-        # `@body_wrap_columns` the vertical pair above does: in a
+        # `@body_wrap` the vertical pair above does: in a
         # wrapped body the visual row is the row the user sees the
         # caret on, and the logical line's ends are somewhere else
         # entirely.
         if Raylib::KeyboardKey::Home.pressed?
-          unless body_move_visual(extending, &.move_home(@body_wrap_columns, extending))
-            @body_editor.move_home(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_home(@body_wrap, extending))
+            @body_editor.move_home(@body_wrap, extending)
           end
         end
         if Raylib::KeyboardKey::End.pressed?
-          unless body_move_visual(extending, &.move_end(@body_wrap_columns, extending))
-            @body_editor.move_end(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_end(@body_wrap, extending))
+            @body_editor.move_end(@body_wrap, extending)
           end
         end
         # `!@accel_down.call`, because Ctrl+Enter is D7's follow-the-link
@@ -1578,7 +1579,7 @@ module Burl
         # ...and the answer comes back in buffer columns, because that
         # is what every caller of this counts in. The conversion is the
         # boundary, and it is the only one.
-        buffer_pos(body_layout.position_at(@body_wrap_columns, visual_row, visual_col))
+        buffer_pos(body_layout.position_at(@body_wrap, visual_row, visual_col))
       end
 
       # Which columns of each logical line are hidden, memoised -- see
@@ -1624,8 +1625,18 @@ module Burl
         display_editor || @body_editor
       end
 
+      # The body's visual rows, at the width `#recompute_layout!`
+      # decided.
+      #
+      # Not memoised here, and that is not an oversight: since ticket
+      # #209 `TextEditor#wrapped_lines` keeps the last wrap and
+      # validates it against its own line objects, so every caller of
+      # this -- the draw pass, the click hit-test, the spell menu, the
+      # link picker -- shares one computation per changed buffer rather
+      # than one per call. A memo here would be a second cache in front
+      # of that one, keyed on strictly less.
       private def body_wrapped_lines : Array(RaylibWidgets::TextEditor::WrappedLine)
-        body_layout.wrapped_lines(@body_wrap_columns)
+        body_layout.wrapped_lines(@body_wrap)
       end
 
       private def display_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
@@ -1860,7 +1871,7 @@ module Burl
         # be two answers -- the rule this pane already keeps for the two
         # renderers, applied to the two buffers.
         layout = body_layout
-        wrapped = layout.wrapped_lines(@body_wrap_columns)
+        wrapped = layout.wrapped_lines(@body_wrap)
         @body_lines = wrapped.size
         # One visual row per caret. The *primary* (index 0) is what the
         # viewport follows: with several carets there is no single
@@ -2316,6 +2327,14 @@ module Burl
       # allocate nothing per frame.
       private NO_MISSPELLINGS = [] of Array(Spell::Word)
       private NO_TOKENS       = [] of RaylibWidgets::SyntaxHighlighter::Token
+      # The same shared empty, one level up: "this buffer has no tokens
+      # at all", which is what a richtext body is (`#segment_bold_ranges`
+      # returns early for it, and `#recompute_layout!` skips asking).
+      # Shared so that the wrap key's identity test -- see
+      # `App#body_wrap_key` -- sees the *same* array on every frame a
+      # richtext note is open, rather than a fresh empty one that would
+      # invalidate the wrap cache sixty times a second.
+      private NO_LINE_TOKENS  = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
 
       # `{from, to, kind}` runs covering one wrapped segment completely,
       # in segment-local columns, with the gaps between tokens filled in

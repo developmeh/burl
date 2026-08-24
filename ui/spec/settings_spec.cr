@@ -197,9 +197,12 @@ describe Burl::UI::Settings do
     settings.font_size.should eq(Burl::UI::Settings::MIN_FONT_SIZE)
   end
 
-  # `wrap_columns` is what `App#update` reads to decide
-  # `body_wrap_columns`: `nil` keeps the measure-the-pane estimate burl
-  # has always used, an integer replaces it outright.
+  # `wrap_columns` is what `App#recompute_layout!` reads to decide
+  # `App#body_wrap`: `nil` wraps on the pane's measured pixel width
+  # (ticket #209), an integer replaces that with a column count
+  # outright. "80 columns" means 80 columns and deliberately does not
+  # follow the window, which is the whole reason this short-circuit
+  # exists.
   it "reads wrap_at as a column count, or nil for the window" do
     Burl::UI::Settings.new(wrap_at: "window").wrap_columns.should be_nil
     Burl::UI::Settings.new(wrap_at: "80").wrap_columns.should eq(80)

@@ -49,6 +49,43 @@ require "../src/burl_ui/markdown"
 # this: the body pane is one of several things a frame has to do.
 FRAME_BUDGET_MS = 1000.0 / 60.0
 
+# A proportional font, in the only sense the measured-wrap arm below
+# needs one: a width per character, summed left to right.
+#
+# The numbers are DejaVu Sans' rough proportions at 14px -- the face
+# `Fonts.load` bakes -- rounded to whole pixels, because what is being
+# timed is the wrap algorithm's shape and not raylib's glyph lookup. The
+# real thing goes through `App#measure_text`; see the arm itself for why
+# these numbers make its answer a floor rather than an estimate.
+GLYPH_PX = begin
+  w = Hash(Char, Int32).new(8)
+  "iljI|!.,:;'`".each_char { |c| w[c] = 4 }
+  "ftr()[]{}-\\/".each_char { |c| w[c] = 5 }
+  " ".each_char { |c| w[c] = 4 }
+  "mwMW@".each_char { |c| w[c] = 13 }
+  "ABCDEFGHKLNOPQRSTUVXYZ".each_char { |c| w[c] = 10 }
+  w
+end
+
+# How many times the measured-wrap arm asked. Counted because it is the
+# bridge to the *other* bench: `bench/measure_text_bench.cr` prices one
+# real `App#measure_text` call against the real font, and this number
+# times that price is what the measured wrap actually costs in the app.
+# On the machine this landed on, that bench put a `Fonts::MeasureCache`
+# hit at ~11ns and a miss at ~0.9us, i.e. an 80x spread -- which is why
+# the number that matters for a wrap is not the call count alone but how
+# much of it the cache absorbs. Nearly all of it, in the steady state:
+# the wrap measures whole logical lines and their prefixes, the same
+# strings frame after frame, and only the edited line's are new.
+GLYPH_CALLS = [0]
+
+def glyph_width(text : String) : Int32
+  GLYPH_CALLS[0] += 1
+  total = 0
+  text.each_char { |c| total += GLYPH_PX[c] }
+  total
+end
+
 # This file used to hold every document it parsed in a global array, as a
 # workaround for ticket #37 -- without it, this program died with
 # "Invalid memory access (signal 11)" inside `GC_invoke_finalizers`, and
@@ -194,19 +231,66 @@ SIZES.each do |label, target|
   end
   puts "  a frame that typed a character:   #{fmt(edit_ms)}"
 
-  # --- what these caches do NOT remove --------------------------------
+  # --- the third whole-buffer pass, which was somebody's ticket -------
   #
-  # Measured and printed because the live pass raises the question and a
-  # reader deserves the answer rather than a guess: with the caches in,
-  # a 60 KB note in *edit* mode costs almost exactly what it cost
-  # before, and this is why. `TextEditor#wrapped_lines` is a third
-  # whole-buffer pass per frame -- `#draw_body_pane` runs it to lay the
-  # pane out and `#body_position_at` runs it again to resolve a click --
-  # and it is neither #33 nor #34. It is left alone here deliberately:
-  # it is somebody's ticket, not a third thing to smuggle into these
-  # two.
-  wrap_ms = bench(50) { editor.wrapped_lines(48) }
-  puts "  not cached: TextEditor#wrapped_lines x1 #{fmt(wrap_ms)}"
+  # This block used to end with one line and a shrug: `wrapped_lines` is
+  # a third whole-buffer pass per frame -- `#draw_body_pane` runs it to
+  # lay the pane out and `#body_position_at` runs it again to resolve a
+  # click -- it is neither #33 nor #34, and it was left alone as
+  # somebody's ticket. That ticket was #209, and it changed both halves
+  # of what there is to measure here, so all four numbers are printed
+  # rather than the one.
+  #
+  # **What #209 did.** The pane used to divide its width by an average
+  # glyph width and wrap on the quotient as a column count, which is
+  # wrong for a proportional font in two ways no column count can fix
+  # (see `App#recompute_layout!`). It now wraps on the measured pixel
+  # width of each candidate segment. Measuring is strictly more work per
+  # wrap, so the wrap is now cached against the buffer's line objects --
+  # `BodyMemo`'s argument, applied inside `TextEditor`.
+  #
+  # **What this arm can and cannot see.** Everything in this file is
+  # raylib-free, and the measure function below is a plain per-character
+  # width table, not `App#measure_text`. So the *shape* of the cost is
+  # right (one left-to-right pass over each candidate prefix, binary
+  # search for the break) and the constant is optimistic: the real one
+  # calls `Fonts::MeasureCache`, which is a hash lookup on a hit and
+  # `Raylib::MeasureTextEx` -- a linear scan of the font's glyph array
+  # per character -- on a miss. Read the measured numbers below as a
+  # floor, the same way the structural numbers at the top of this file
+  # are a floor for the same reason.
+  #
+  # The pixel budget is chosen to produce roughly the row count 48
+  # columns did, so the two arms are laying out the same document into
+  # the same shape and the row counts are printed to show it.
+  wrap_px = 48 * 8
+  measured = RaylibWidgets::TextEditor::WrapWidth.pixels(wrap_px, 1,
+    ->(wl : RaylibWidgets::TextEditor::WrappedLine) { glyph_width(wl.text) })
+
+  # `#forget_wrap!` inside the timed block on the two "cold" arms: three
+  # nil assignments against a whole-buffer wrap. Without it every
+  # iteration after the first would be measuring the cache, which is the
+  # next two lines' job.
+  cold_cols_ms = bench(50) { editor.forget_wrap!; editor.wrapped_lines(48) }
+  warm_cols_ms = bench(2000) { editor.wrapped_lines(48) }
+  cold_px_ms = bench(50) { editor.forget_wrap!; editor.wrapped_lines(measured) }
+  warm_px_ms = bench(2000) { editor.wrapped_lines(measured) }
+
+  editor.forget_wrap!
+  col_rows = editor.wrapped_lines(48).size
+  editor.forget_wrap!
+  GLYPH_CALLS[0] = 0
+  px_rows = editor.wrapped_lines(measured).size
+  px_calls = GLYPH_CALLS[0]
+
+  puts
+  puts "  TextEditor#wrapped_lines (#209), per whole-buffer wrap:"
+  puts "    by columns, cold  x1  #{fmt(cold_cols_ms)}   (#{col_rows} visual rows)"
+  puts "    by pixels,  cold  x1  #{fmt(cold_px_ms)}   (#{px_rows} visual rows, floor: no raylib)"
+  puts "      ...asking #{px_calls} measurements, #{"%.1f" % (px_calls / px_rows.to_f)} per visual row"
+  puts "  ...and per *frame*, which is what the pane actually asks for:"
+  puts "    by columns, cached    #{fmt(warm_cols_ms)}"
+  puts "    by pixels,  cached    #{fmt(warm_px_ms)}"
 end
 
 # --- ticket #157: what running the code tokenizer inside a fence costs -

@@ -8,10 +8,21 @@
 # scenario clicked is inside a box the body pane says it drew this very
 # link into, so this frame is the rule holding rather than the hit test
 # failing to find anything.
+#
+# **Two `body_links` entries for one link, since ticket #209.** The
+# manifest records one entry per *visual row* a link occupies, and at
+# this pane width (210px) the measured wrap now breaks
+# `[[Getting started]]` across two of them -- `[[Getting` at the end of
+# one row and `started]]` at the start of the next. That split used to
+# happen in `richtext-bound-link-hidden` and not here; the wider wrap
+# swapped which of the two scenarios covers it, so the coverage moved
+# rather than disappeared. Both go through `#rich_link_pieces`, which
+# is the thing a second copy of the run-splitting logic would get wrong
+# on one side and right on the other.
 rows 6
 selected 3
 mode EditBody
 row 3 title A nested note
 format markdown
-body_links Getting started
-body_link_covers 465 175 Getting started
+body_links Getting started, Getting started
+body_link_covers 540 131 Getting started

@@ -15,7 +15,7 @@ module Burl
     # ## This is not `Settings#wrap_at`, and the distinction is the point
     #
     # `wrap_at` (`"window"`/`"60"`/`"80"`/`"100"` -> `#wrap_columns` ->
-    # `App#body_wrap_columns`) is a **view** preference: it decides where
+    # `App#body_wrap`) is a **view** preference: it decides where
     # the pane soft-wraps what it draws and never touches a character of
     # the buffer. Nothing in this file is reachable from it. Changing the
     # display wrap must never rewrite anybody's text, and the way that

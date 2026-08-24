@@ -25,16 +25,22 @@ row 4 title Another one
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"bold":false,"italic":true},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
 
-# The *editing* view records the link too now (ticket #77). Twice,
-# because the link wraps: `body_links` records one entry per row a link
-# occupies, so the pair here is `[[Getting` on one row and `started]]`
-# on the next -- which is precisely the case a second copy of the
-# run-splitting logic would have got wrong on one side and right on the
-# other. Both views go through `#rich_link_pieces`.
+# The *editing* view records the link too now (ticket #77). `body_links`
+# records one entry per visual row a link occupies, and this one now
+# fits on a single row: ticket #209 gave the editing view the pane's
+# measured pixel width instead of a column count derived from an
+# average glyph, and `see [[Getting started]]` -- 22 drawn characters --
+# stopped straddling a break. It was two entries before that, and the
+# comment here said so; the split is worth keeping a photograph of and
+# `link-click-in-editor-places-caret` is where it went, because the
+# same change moved *that* link onto two rows. Both views go through
+# `#rich_link_pieces`, which is the thing a second copy of the
+# run-splitting logic would get wrong on one side and right on the
+# other.
 #
 # `mode EditBody` above is what makes this the editing half rather than
 # a second photograph of the structural one. Before #77 this was empty:
 # a richtext body skipped the tokeniser entirely, so no `:link` run
 # existed to record, and the pane reported having drawn no links while
 # LINKS OUT listed one.
-body_links Getting started, Getting started
+body_links Getting started

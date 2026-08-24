@@ -1,23 +1,35 @@
 # A span applied across a bound link, through the toolbar's own B.
 #
-# `rich_spans` is the whole of this file. The bold run is `[0, 70)` --
-# 70 buffer characters ending at *drawn* column 36, because the run
-# contains the 34 the reader never sees. A stored span in display
-# coordinates would read `[0, 36)` here and would render identically in
-# this one frame, then style the wrong 34 characters the next time
-# anything was typed near it.
+# `rich_spans` is the whole of this file. The bold run ends at buffer
+# character 88, which is *drawn* column 54, because the run contains
+# the 34 characters of the link's id that the reader never sees. A
+# stored span in display coordinates would read `[0, 54)` here and
+# would render identically in this one frame, then style the wrong 34
+# characters the next time anything was typed near it.
 #
-# It used to end at 71 (drawn 37), and that extra character was ticket
-# #18: the drag's second point is past the right end of the second
-# visual row, whose drawn columns are `[14, 37)`, and 37 is also the
-# *third* row's first column. So the selection ran one character into
-# the next row, and the caret -- which `#visual_index_of` places from
-# exactly that column -- was drawn at the start of the row below the one
-# the pointer was released on. The golden this file's scenario compares
-# against was photographing that. `TextEditor#position_at` now clamps
-# with `#visual_end_col`, so the run stops after the last glyph on the
-# row it was dragged across, and the trailing space the word wrap
-# absorbed is no longer styled.
+# **Where 88 comes from, and why it used to be 70.** The drag's second
+# point (`900:62`) is off the right-hand end of the second visual row,
+# so what it selects is "everything up to where that row ends" -- and
+# ticket #209 moved where that row ends. The editing view used to wrap
+# on a column count got by dividing the pane width by an average glyph
+# width, which for lowercase prose stopped it a sixth of the pane short
+# of the right edge; it now wraps on the measured width of the real
+# glyphs, so the row carries eighteen more characters and the bold run
+# reaches eighteen further. Nothing about the *rule* moved: it is still
+# "the toolbar bolds exactly what the pointer dragged across", and the
+# maroon `coloured` run inside the new reach comes out bold-and-maroon
+# for the same `RichText.apply` reason `italic` did before it.
+#
+# The run also once ended one character further still (71, drawn 37),
+# and that character was ticket #18: the drag's second point is past
+# the right end of a visual row, and the column one past a row's last
+# character is also the *next* row's first, which `#visual_index_of`
+# resolves to the row below. So the selection ran one character into
+# the next row and the caret was drawn a row low.
+# `TextEditor#position_at` clamps with `#visual_end_col`, so the run
+# stops after the last glyph on the row it was dragged across, and the
+# trailing space the word wrap absorbed is no longer styled. That is
+# still true at the new width, and is why 88 is not 89.
 #
 # The picture is the other direction of the same fact: the maroon run
 # crosses `[[Getting started]]` without a gap in it and stops where the
@@ -32,13 +44,15 @@ mode EditBody
 format richtext
 row 4 title Another one
 # The selection is visible now (ticket #82), which is why this golden
-# moved -- and this is the frame that proves the band goes through the
-# same display mapping the caret does. The 34 hidden characters of the
-# id are inside the selected range and occupy no pixels, so a band
-# drawn from buffer columns would run a third of a row past where the
-# drag stopped. Two bands, and the second ends after `italic,`.
+# moved once before -- and this is the frame that proves the band goes
+# through the same display mapping the caret does. The 34 hidden
+# characters of the id are inside the selected range and occupy no
+# pixels, so a band drawn from buffer columns would run a third of a
+# row past where the drag stopped. Two bands, and both of these two
+# pixels are still inside them at #209's wider wrap: the bands got
+# longer, not shorter, which is the whole direction of that change.
 body_selection 2
 body_selection_covers 410 36
 body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
-rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":70,"bold":true,"italic":false},{"from":75,"to":83,"bold":false,"italic":false,"color":[230,41,55]},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
+rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":75,"bold":true,"italic":false},{"from":75,"to":83,"bold":true,"italic":false,"color":[230,41,55]},{"from":83,"to":88,"bold":true,"italic":false},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]

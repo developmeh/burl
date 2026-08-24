@@ -96,6 +96,28 @@ class Frame
   # Zero means nothing was drawn there; near one means the region is
   # solid something-else (a filled block, or every glyph rendered as
   # tofu).
+  # The right-most x in the rectangle that has any non-background pixel,
+  # or nil when the whole rectangle is background.
+  #
+  # Written for `body_right_margin` (burl ticket #209), which is a
+  # question about a *margin* and so is a question about where ink stops
+  # rather than how much of it there is. The scan runs right-to-left per
+  # row and stops at the first hit, so the common case -- a row whose
+  # text ends well before the edge -- costs the width of the gutter and
+  # not the width of the pane.
+  def rightmost_ink(x, y, w, h, background : RGB) : Int32?
+    right = nil
+    (y...(y + h)).each do |py|
+      (x + w - 1).downto(x) do |px|
+        next unless in_bounds?(px, py)
+        next if at(px, py) == background
+        right = px if right.nil? || px > right.not_nil!
+        break
+      end
+    end
+    right
+  end
+
   def ink_ratio(x, y, w, h, background : RGB) : Float64
     total = 0
     inked = 0
@@ -962,6 +984,44 @@ class Rules
           end
         else
           check "pane_gap_clear needs both the tree and body regions" { false }
+        end
+      when "body_right_margin"
+        # `body_right_margin <max_gap>` -- **the body's text reaches its
+        # pane's right edge**, to within `max_gap` pixels.
+        #
+        # Burl ticket #209's acceptance criterion, as a measurement of
+        # the frame rather than a claim about the code. What it catches
+        # is the bug that ticket was filed for: the editing view divided
+        # the pane width by an *average* glyph width and wrapped on the
+        # quotient as a column count, so a paragraph of ordinary
+        # lowercase prose -- narrower per character than that average --
+        # ran out of columns while its pixels were still a sixth of the
+        # pane short of the edge. The result was a right margin several
+        # times the left one, with nothing in the manifest to say so:
+        # every line break was where the layout said it should be, and
+        # the layout was wrong.
+        #
+        # The measurement is the right-most inked pixel anywhere in the
+        # `body` region, i.e. the *longest* row rather than every row.
+        # That is the only form the assertion can honestly take. Greedy
+        # word wrap always leaves the width of the next word unused at
+        # the end of a row, so no individual row is obliged to reach the
+        # edge -- but across a paragraph of short words at least one
+        # will get close, and under the old estimate none of them could.
+        # Choose the scenario's text accordingly, and choose `max_gap`
+        # from the longest word in it.
+        body = @manifest.regions.find { |r| r.name == "body" }
+        if body
+          bx, by, bw, bh = body.bbox
+          max_gap = parts[1].to_i
+          right = @frame.rightmost_ink(bx, by, bw, bh, @manifest.background)
+          gap = right ? (bx + bw - 1 - right) : bw
+          check "body ink should stop within #{max_gap}px of the pane's right edge " \
+                "(x=#{bx + bw - 1}), stopped #{gap}px short" do
+            gap <= max_gap
+          end
+        else
+          check "body_right_margin needs the body region" { false }
         end
       when "rename_text"
         # Rest of line unquoted, and "none" for the empty field, the same
