@@ -265,8 +265,169 @@ module RaylibWidgets
 
     # ---------------------------------------------------------- wrap
 
-    def wrapped_lines(wrap_width : Int32) : Array(WrappedLine)
-      width = {wrap_width, 1}.max
+    # How wide a visual row may be, in whichever unit the owner can
+    # actually measure: a **column count**, or a **pixel width plus the
+    # function that measures a segment against it** (burl ticket #209).
+    #
+    # ## Why this type exists at all
+    #
+    # `#wrapped_lines` took a bare `Int32` column count for its whole
+    # life, and every wrap-aware method here still does -- the overload
+    # is kept, it is what every spec in this shard calls, and it is the
+    # right answer for a fixed-width font or a "wrap at 80 columns"
+    # setting that deliberately does *not* follow the window.
+    #
+    # It is the wrong answer for a proportional font in a resizable
+    # pane, and wrong in two separate ways that a bigger or smaller
+    # column count cannot fix:
+    #
+    #   - **A column is not a width.** Whatever average glyph width the
+    #     owner divides its pane by, a row of `MMMM` and a row of `illi`
+    #     are nowhere near the same number of pixels. Tuning the average
+    #     so wide rows fit makes narrow rows stop short of the edge by a
+    #     visible gutter; tuning it the other way runs wide rows off the
+    #     pane. burl shipped the first of those and it was reported as
+    #     "the right margin is much greater than the nav margin".
+    #   - **A column count is a step function of the pane width.**
+    #     Dragging a splitter one pixel either changes nothing at all or
+    #     re-wraps every paragraph in the document at once. Wrapping on
+    #     the measured width instead moves each break point when, and
+    #     only when, that break point's own pixels stop fitting.
+    #
+    # ## The measure function, and what `key` is for
+    #
+    # `Measure` is handed a candidate `WrappedLine` -- the row it would
+    # be on, where in that row it starts, and its text -- rather than a
+    # bare `String`, because the owner's width for a run of characters
+    # can depend on more than the characters. burl draws a markdown
+    # heading's source in a bold atlas while it is being edited, so the
+    # same eight characters are two different widths depending on which
+    # logical row they sit on. Handing the segment over lets the owner
+    # answer with *the width that segment will actually be drawn at*,
+    # which is the only definition under which the wrap and the caret
+    # can agree by construction.
+    #
+    # A `Proc` cannot be usefully compared, so the cache below cannot
+    # tell two measure functions apart -- and it has to, because a font
+    # size change alters every answer without altering this struct. That
+    # is what `key` is: an owner-supplied integer standing for
+    # "everything my measure function reads that is not the segment I
+    # hand it". Get it wrong and the cache serves a stale wrap; the
+    # owner is the only code that knows what belongs in it, which is why
+    # it is a required argument rather than something guessed here.
+    struct WrapWidth
+      alias Measure = Proc(WrappedLine, Int32)
+
+      # Columns or pixels -- whichever unit `#width_of` answers in.
+      getter limit : Int32
+
+      # See the note above: the owner's digest of everything else its
+      # measure function depends on. Always 0 for a column wrap, which
+      # depends on nothing but the characters.
+      getter key : Int32
+
+      @measure : Measure?
+
+      # Wrap at a character count, exactly as this class always has.
+      def self.columns(count : Int32) : WrapWidth
+        new({count, 1}.max, 0, nil)
+      end
+
+      # Wrap at `width` of whatever unit `measure` answers in.
+      def self.pixels(width : Int32, key : Int32, measure : Measure) : WrapWidth
+        new({width, 1}.max, key, measure)
+      end
+
+      protected def initialize(@limit : Int32, @key : Int32, @measure : Measure?)
+      end
+
+      def measured? : Bool
+        !@measure.nil?
+      end
+
+      # How wide `segment` is, in this width's own unit.
+      def width_of(segment : WrappedLine) : Int32
+        m = @measure
+        m ? m.call(segment) : segment.text.size
+      end
+
+      # Deliberately *not* including the proc: see `key`.
+      def_equals_and_hash limit, key, measured?
+    end
+
+    # Every wrap-aware method takes either, and a bare `Int32` means
+    # columns -- so no caller written before #209 has to say so.
+    alias WrapSpec = WrapWidth | Int32
+
+    # The last wrap, and the buffer it was computed from.
+    #
+    # ## Why there is a cache here now, and why it is keyed on content
+    #
+    # A column wrap is string slicing and `#rindex`; burl's benchmark
+    # put a whole 60 KB buffer at 0.077 ms, which is cheap enough that
+    # `#draw` and the click hit-test could each simply ask for one every
+    # frame, and did. A *measured* wrap calls back into the owner's font
+    # machinery once per candidate break, which is one to two orders of
+    # magnitude more expensive and is not affordable sixty times a
+    # second. So the wrap that used to be recomputed is now remembered.
+    #
+    # The validity test is the one `BodyMemo` in this shard already
+    # argues for at length, for the same reason: `@lines` is replaced
+    # string-by-string by exactly three methods, Crystal strings are
+    # immutable, so *same object at the same index* means *same
+    # characters* with no exceptions and no allocation. A revision
+    # counter would be an invariant spread across every mutation site,
+    # which is the failure this codebase keeps finding by hand. What a
+    # stale wrap looks like, if you are wondering whether it is worth
+    # the pointer comparisons: text drawn at yesterday's line breaks
+    # with a caret placed at today's.
+    #
+    # One slot, not a map. Within a frame the wrap width does not
+    # change, and the two widths that alternate across a *resize* both
+    # miss anyway.
+    @wrap_spec : WrapWidth? = nil
+    @wrap_snapshot : Array(String)? = nil
+    @wrap_rows : Array(WrappedLine)? = nil
+
+    # The buffer laid out at `wrap_width`, one `WrappedLine` per visual
+    # row.
+    #
+    # **The returned array is the cache's own and must not be mutated.**
+    # Every caller in this shard and in burl reads it; that is the same
+    # latitude `BodyMemo` already takes with the token and misspelling
+    # lists it hands out.
+    def wrapped_lines(wrap_width : WrapSpec) : Array(WrappedLine)
+      spec = wrap_width.is_a?(WrapWidth) ? wrap_width : WrapWidth.columns(wrap_width)
+      snapshot = @wrap_snapshot
+      rows = @wrap_rows
+      if rows && snapshot && @wrap_spec == spec && lines_same?(snapshot)
+        return rows
+      end
+      rows = spec.measured? ? wrap_measured(spec) : wrap_by_columns(spec.limit)
+      @wrap_spec = spec
+      @wrap_snapshot = @lines.dup
+      @wrap_rows = rows
+      rows
+    end
+
+    private def lines_same?(snapshot : Array(String)) : Bool
+      return false unless snapshot.size == @lines.size
+      snapshot.each_with_index do |line, i|
+        return false unless line.same?(@lines[i])
+      end
+      true
+    end
+
+    # Drops the wrap cache. Nothing in the app needs this -- keying on
+    # content is what makes that true -- and it is here for a spec that
+    # wants to prove the cache is what answered.
+    def forget_wrap! : Nil
+      @wrap_spec = nil
+      @wrap_snapshot = nil
+      @wrap_rows = nil
+    end
+
+    private def wrap_by_columns(width : Int32) : Array(WrappedLine)
       result = [] of WrappedLine
       @lines.each_with_index do |line, row|
         if line.size <= width
@@ -288,6 +449,79 @@ module RaylibWidgets
           start += len
         end
         result << WrappedLine.new(row, start, line[start..])
+      end
+      result
+    end
+
+    # The same greedy rule as `#wrap_by_columns`, with "the width limit"
+    # read as pixels and found by measurement rather than by counting.
+    #
+    # Structurally identical on purpose: break after the last space at
+    # or before the limit, hard-break a single over-long word, and let
+    # the segments tile the logical row exactly. Only the definition of
+    # "at or before the limit" moves, so every downstream invariant
+    # (`#visual_end_col`, `#visual_index_of`, the caret arithmetic that
+    # depends on tiling) holds unchanged.
+    #
+    # ## The measurement budget
+    #
+    # The obvious loop -- measure the prefix after every candidate break
+    # -- is O(words) measurements per segment, each one scanning the
+    # whole prefix. Two things cut that down:
+    #
+    #   - **Whole lines that fit are one measurement.** Most logical
+    #     lines in real prose are shorter than the pane, and those cost
+    #     exactly one call and produce exactly one segment, which is the
+    #     same shape the column path's `line.size <= width` fast path
+    #     has always had.
+    #   - **Binary search, not a scan, for the ones that don't.** Prefix
+    #     width is monotonic in prefix length for any left-to-right
+    #     layout, so the last character that fits can be found in
+    #     `log2(len)` measurements instead of `len`.
+    #
+    # Monotonicity is an assumption about the owner's measure function
+    # and it is worth saying out loud rather than leaving implied: an
+    # owner that rounds each of several style runs to whole pixels can
+    # in principle report one more character as one pixel *narrower*.
+    # The cost of that is a break point one character away from ideal on
+    # a styled row -- not a lost character, not a broken tiling, because
+    # nothing below depends on where the search lands beyond "at least
+    # one character of progress".
+    private def wrap_measured(spec : WrapWidth) : Array(WrappedLine)
+      limit = spec.limit
+      result = [] of WrappedLine
+      @lines.each_with_index do |line, row|
+        if line.empty? || spec.width_of(WrappedLine.new(row, 0, line)) <= limit
+          result << WrappedLine.new(row, 0, line)
+          next
+        end
+        start = 0
+        while start < line.size
+          remaining = line[start..]
+          if spec.width_of(WrappedLine.new(row, start, remaining)) <= limit
+            result << WrappedLine.new(row, start, remaining)
+            break
+          end
+          # The most characters of `remaining` that fit. At least one,
+          # always: a single glyph wider than the whole pane still has
+          # to go somewhere, and returning zero here would loop forever.
+          fits = 1
+          lo = 1
+          hi = remaining.size - 1
+          while lo <= hi
+            mid = (lo + hi) // 2
+            if spec.width_of(WrappedLine.new(row, start, remaining[0, mid])) <= limit
+              fits = mid
+              lo = mid + 1
+            else
+              hi = mid - 1
+            end
+          end
+          break_at = remaining[0, fits].rindex(' ')
+          len = break_at ? break_at + 1 : fits
+          result << WrappedLine.new(row, start, remaining[0, len])
+          start += len
+        end
       end
       result
     end
@@ -316,7 +550,7 @@ module RaylibWidgets
     # end of a soft-wrapped, non-final segment asks for the column that
     # is also the next segment's first, and the renderer draws a caret
     # there one row further down than the pixel the user clicked.
-    def position_at(wrap_width : Int32, visual_row : Int32, visual_col : Int32) : Pos
+    def position_at(wrap_width : WrapSpec, visual_row : Int32, visual_col : Int32) : Pos
       wrapped = wrapped_lines(wrap_width)
       return Pos.new(0, 0) if wrapped.empty?
       idx = visual_row.clamp(0, wrapped.size - 1)
@@ -341,11 +575,11 @@ module RaylibWidgets
       each_cursor { move_right_at_active(extending) }
     end
 
-    def move_up(wrap_width : Int32, extending : Bool = false) : Nil
+    def move_up(wrap_width : WrapSpec, extending : Bool = false) : Nil
       each_cursor { move_visual(wrap_width, -1, extending) }
     end
 
-    def move_down(wrap_width : Int32, extending : Bool = false) : Nil
+    def move_down(wrap_width : WrapSpec, extending : Bool = false) : Nil
       each_cursor { move_visual(wrap_width, 1, extending) }
     end
 
@@ -363,11 +597,11 @@ module RaylibWidgets
     # Home/End are a deliberate horizontal move -- a Down straight
     # after Home means "column 0 of the next row", not "back to
     # wherever the last vertical run started".
-    def move_home(wrap_width : Int32, extending : Bool = false) : Nil
+    def move_home(wrap_width : WrapSpec, extending : Bool = false) : Nil
       each_cursor { move_home_at_active(wrap_width, extending) }
     end
 
-    def move_end(wrap_width : Int32, extending : Bool = false) : Nil
+    def move_end(wrap_width : WrapSpec, extending : Bool = false) : Nil
       each_cursor { move_end_at_active(wrap_width, extending) }
     end
 
@@ -461,7 +695,7 @@ module RaylibWidgets
       set_cursor(new_pos, extending)
     end
 
-    private def move_visual(wrap_width : Int32, direction : Int32, extending : Bool) : Nil
+    private def move_visual(wrap_width : WrapSpec, direction : Int32, extending : Bool) : Nil
       wrapped = wrapped_lines(wrap_width)
       state = active
       idx = visual_index_of(state.cursor, wrapped)
@@ -483,7 +717,7 @@ module RaylibWidgets
       set_cursor(Pos.new(target.logical_row, new_col), extending, desired_col: col_in_seg)
     end
 
-    private def move_home_at_active(wrap_width : Int32, extending : Bool) : Nil
+    private def move_home_at_active(wrap_width : WrapSpec, extending : Bool) : Nil
       wrapped = wrapped_lines(wrap_width)
       idx = visual_index_of(active.cursor, wrapped)
       return unless idx
@@ -491,7 +725,7 @@ module RaylibWidgets
       set_cursor(Pos.new(wl.logical_row, wl.start_col), extending)
     end
 
-    private def move_end_at_active(wrap_width : Int32, extending : Bool) : Nil
+    private def move_end_at_active(wrap_width : WrapSpec, extending : Bool) : Nil
       wrapped = wrapped_lines(wrap_width)
       idx = visual_index_of(active.cursor, wrapped)
       return unless idx
@@ -552,16 +786,16 @@ module RaylibWidgets
     # bottom-most existing one, in the same column. Visual rather than
     # logical so that repeatedly pressing it down a soft-wrapped
     # paragraph walks the screen the way it looks like it should.
-    def add_cursor_below(wrap_width : Int32) : Nil
+    def add_cursor_below(wrap_width : WrapSpec) : Nil
       add_cursor_visual(wrap_width, 1)
     end
 
     # Ctrl+Alt+Up: the same, above the top-most existing caret.
-    def add_cursor_above(wrap_width : Int32) : Nil
+    def add_cursor_above(wrap_width : WrapSpec) : Nil
       add_cursor_visual(wrap_width, -1)
     end
 
-    private def add_cursor_visual(wrap_width : Int32, direction : Int32) : Nil
+    private def add_cursor_visual(wrap_width : WrapSpec, direction : Int32) : Nil
       wrapped = wrapped_lines(wrap_width)
       # Grow from the far end in the direction of travel, so pressing
       # the key N times gives N new carets marching away rather than N

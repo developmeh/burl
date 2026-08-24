@@ -239,12 +239,6 @@ module Burl
       FILE_MENU_ROW_H  = ROW_HEIGHT
       FILE_MENU_WIDTH  = 160
 
-      # A mixed-case-plus-digits sample for `#update`'s body-wrap-column
-      # estimate -- long enough that per-glyph rounding averages out, and
-      # representative of real note text rather than e.g. an all-narrow
-      # "iiii" that would under-estimate every other line's width.
-      BODY_WRAP_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-
       # Pixels the pointer must move from its mouse-down point before a
       # press on a tree row becomes a drag rather than a click -- without
       # this, every ordinary click (which never lands at the exact same
@@ -361,7 +355,25 @@ module Burl
       getter panel_h : Int32 = 0
       getter body_pane_x : Int32
       getter body_pane_width : Int32 = 0
-      getter body_wrap_columns : Int32 = 48
+      # How wide a visual row of the body pane may be (ticket #209).
+      #
+      # A `WrapWidth`, not the column count this was for its whole life,
+      # and the difference is the whole ticket: the default carries the
+      # pane's width **in pixels** plus the function that measures a
+      # segment against it, so a row of `WWWW` and a row of `iiii` break
+      # at the same place on screen instead of at the same character
+      # count. `Settings#wrap_columns` still produces a column wrap, and
+      # `RaylibWidgets::TextEditor` still implements both -- see
+      # `#recompute_layout!` for which is chosen when, and `WrapWidth`
+      # itself for why a column count is the wrong unit for a
+      # proportional font.
+      #
+      # The 48 columns here are only ever read before the first
+      # `#recompute_layout!`, which is the first line of the first
+      # frame; they are the same placeholder the column count was.
+      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth =
+        RaylibWidgets::TextEditor::WrapWidth.columns(48)
+
       getter visible_rows : Int32 = 0
       # The CONTEXT column (`app_context_pane.cr`): a fixed width off the
       # right edge, which the body pane above now stops short of. Ivars
@@ -1952,8 +1964,8 @@ module Burl
       # everything downstream is concerned -- and a hit test resolved
       # against numbers no frame ever had is a scripted gesture that
       # cannot reach what a real one reaches. That was live, not
-      # theoretical: `@visible_rows` and `@body_wrap_columns` sat at
-      # their declaration defaults (0 and 48) until the first `#update`,
+      # theoretical: `@visible_rows` and `@body_wrap` sat at
+      # their declaration defaults (0 and 48 columns) until the first `#update`,
       # so a scripted `click:x:y` into the body pane resolved against a
       # one-row-tall pane wrapped at 48 columns while the frame it was
       # photographing drew nineteen rows wrapped at twenty-seven.
@@ -1991,31 +2003,137 @@ module Burl
         @context_pane_x = context_pane_left
         @context_pane_width = @window_w - @context_pane_x
         @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
-        # A real font metric at last (HANDOFF.md's last-remaining flat
-        # guess): the average glyph width of a representative sample,
-        # measured with `#measure_text` against the actual font and font
-        # size settings now control, the same "measure the real glyphs"
-        # fix `App#visual_column_for_pixel`/`app_draw.cr`'s cursor math
-        # already made for click/cursor positioning. Still an average,
-        # not a real line-wrap layout pass -- the font is proportional,
-        # so no single column count is exactly right for every line --
-        # but it now tracks the pane width *and* the font size instead
-        # of being blind to either.
+        # A real line-wrap layout pass at last (ticket #209), and the
+        # end of HANDOFF.md's last-remaining flat guess.
         #
-        # `Settings#wrap_at` is the one new axis here: a fixed column
-        # count short-circuits the measurement entirely (the whole point
+        # What stood here divided the pane width by the average glyph
+        # width of a representative sample and handed the quotient to
+        # `TextEditor#wrapped_lines` as a **column count**. Its own
+        # comment was honest that no single column count is exactly
+        # right for a proportional font, and understated what that
+        # costs, twice over:
+        #
+        #   - A row of wide glyphs reached the column count while its
+        #     pixels were still well short of the pane's right edge, so
+        #     the body sat inside a gutter nobody chose and that the
+        #     *reading* view -- which has measured its own wrap since
+        #     #33 (`app_structured_view.cr#wrap_rows`) -- never had. The
+        #     report that opened this ticket is exactly that asymmetry:
+        #     "the edit view's right margin is much greater than the nav
+        #     margin".
+        #   - The column count was a step function of `@body_pane_width`,
+        #     so dragging the splitter one pixel either changed nothing
+        #     or re-wrapped every paragraph in the note at once. That is
+        #     the other half of the same report, "which makes the text
+        #     reflow aggressively".
+        #
+        # So the budget handed down is the pane's width in pixels, and
+        # `#body_measure_with` measures a candidate segment against it.
+        # The
+        # full `@body_pane_width` and not some inset of it, because the
+        # body's text starts at `@body_pane_x` exactly: the air either
+        # side of this pane is `DIVIDER_GAP`, subtracted above, and the
+        # margins are equal precisely when the wrap may use everything
+        # between them. It is also, by construction, the same budget
+        # `#wrapped_spans` gives the reading view, which is what makes
+        # Escape out of an edit stop moving the line breaks.
+        #
+        # `Settings#wrap_at` is unchanged and still short-circuits: a
+        # fixed column count is a column count, because the whole point
         # of asking for 80 columns is that it does *not* follow the
-        # window), and "window" -- the default, and everything burl did
-        # before this -- keeps the estimate below. Nothing downstream
-        # changes either way: `TextEditor#wrapped_lines` has always taken
-        # a column count, and this is still the only place that number is
-        # decided.
-        @body_wrap_columns = if columns = @settings.wrap_columns
-                               columns
-                             else
-                               avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
-                               {(@body_pane_width / avg_char_px).to_i, 1}.max
-                             end
+        # window. That path now short-circuits the *measurement* rather
+        # than an estimate, which is the same sentence with the middle
+        # term removed.
+        @body_wrap = if columns = @settings.wrap_columns
+                       RaylibWidgets::TextEditor::WrapWidth.columns(columns)
+                     else
+                       # The tokens are fetched *here*, once, and closed
+                       # over -- see `#body_measure_with` for why that is
+                       # not an optimisation but the difference between
+                       # affordable and not.
+                       tokens = @body_format == "richtext" ? NO_LINE_TOKENS : body_line_tokens(body_layout)
+                       RaylibWidgets::TextEditor::WrapWidth.pixels(
+                         @body_pane_width, body_wrap_key(tokens), body_measure_with(tokens))
+                     end
+      end
+
+      # How wide a candidate segment will be **as drawn**, which is the
+      # only definition of width under which the wrap and the caret
+      # cannot disagree.
+      #
+      # It goes through `#prefix_width`, the one place in this app that
+      # converts a column to an x: the caret, the selection band, every
+      # coloured run's origin, the misspelling squiggles and the click
+      # hit-test all come through it, so they agree about where a column
+      # is by construction. Wrapping through anything else would be a
+      # second opinion about that, which is the exact bug this pane's
+      # comments record being found by hand.
+      #
+      # The bold ranges are why a `WrappedLine` is the argument rather
+      # than a `String`: while a markdown note is being *edited*, a
+      # heading's source is drawn in the bold atlas (`TOKEN_BOLD`), so
+      # the same eight characters are two different widths depending on
+      # which logical row they sit on.
+      #
+      # ## Why `tokens` is a parameter and not `#segment_bold_ranges`
+      #
+      # `#segment_bold_ranges` is the same three lines and asks
+      # `#body_line_tokens` for the array itself. That is right for a
+      # click -- one call, and the memo is already warm -- and wrong
+      # here by two orders of magnitude, because `BodyMemo` validates by
+      # comparing *every* line object in the buffer and this function is
+      # called several times per line per wrap. On a 60 KB note that is
+      # a few thousand O(lines) validations to avoid a re-tokenise that
+      # would have been one.
+      #
+      # So the caller fetches the array once and this closes over it,
+      # and `#body_wrap_key` carries the array's identity so that a
+      # re-tokenise invalidates the wrap cache. Identity and not
+      # contents: `BodyMemo` returns the very same array while the
+      # buffer is unchanged, and hands back a new one when it is not.
+      private def body_measure_with(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : RaylibWidgets::TextEditor::WrapWidth::Measure
+        ->(wl : RaylibWidgets::TextEditor::WrappedLine) do
+          line_tokens = tokens[wl.logical_row]? || NO_TOKENS
+          prefix_width(wl.text, bold_ranges(token_runs(wl, line_tokens)), wl.text.size)
+        end
+      end
+
+      # Everything `#body_measure_with`'s closure reads that is not the
+      # segment it is handed, as one integer -- see `WrapWidth#key`, which exists
+      # because a `Proc` cannot be compared and the wrap cache has to
+      # know when the same pane width means a different answer.
+      #
+      # Each term is here because the measurement genuinely moves with
+      # it, and the list is the checkable half of that claim:
+      #
+      #   - `font_size` scales every glyph.
+      #   - the two font atlases: `ui.cr` assigns the real faces after
+      #     the GL context exists, so the very first frames measure
+      #     against raylib's default bitmap font and every later one
+      #     does not. `MeasureCache` guards itself with the same three
+      #     fields, for the same reason and against the same trap --
+      #     raylib recycles GL texture names, so the id alone is not an
+      #     identity.
+      #   - the token array's identity: the tokens decide which runs are
+      #     drawn bold, `BodyMemo` hands back the same array for as long
+      #     as they have not changed, and a fresh one the moment they
+      #     have. That covers the note's `extension` and every other
+      #     input to tokenising without naming any of them, which is the
+      #     point of using the array rather than its inputs.
+      #   - the format: `#recompute_layout!` branches on it before the
+      #     tokens are asked for at all (a richtext body has no token
+      #     bold), so it is an input to the measurement that the token
+      #     array cannot speak for.
+      #
+      # What is deliberately *absent* is the buffer. `TextEditor`
+      # validates its wrap cache against its own line objects, which is
+      # a stronger test than anything this could carry and is already
+      # paid for.
+      private def body_wrap_key(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : Int32
+        {@settings.font_size,
+         @font.texture.id, @font.base_size, @font.glyph_count,
+         @bold_font.texture.id, @bold_font.base_size, @bold_font.glyph_count,
+         @body_format, tokens.object_id}.hash.to_i32!
       end
 
       # The rest of one frame: the selection/body sync, the CONTEXT

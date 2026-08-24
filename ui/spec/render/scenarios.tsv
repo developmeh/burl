@@ -332,6 +332,37 @@ settings-wrap-dropdown-open	settings,wrap-dropdown-toggle
 # is where the line breaks -- which is exactly the claim.
 body-wrapped-at-fixed-columns	expand-all,edit-body,type:the quick brown fox jumps over the lazy dog and then keeps going,wrap-at-next
 
+# Ticket #209, and the pair is the ticket: **the same right margin for
+# the narrowest glyphs in the font and for the widest**.
+#
+# Both scenarios replace the body with a paragraph of three-letter
+# words and both are checked with the same `body_right_margin 20` --
+# "the longest row's ink stops within 20px of the pane's right edge".
+# Three-letter words because greedy word wrap always leaves the next
+# word's width unused at the end of a row, so the tightest honest
+# threshold is set by the longest word in the text, not by the wrap.
+#
+# What the pair asserts is the *absence of a difference*. Measured on
+# this tree, at this 210px-wide pane, with only `App#recompute_layout!`
+# changed:
+#
+#   |                     | average-glyph estimate | measured width |
+#   |---------------------|-----------------------:|---------------:|
+#   | lowercase prose     |                   48px |           11px |
+#   | uppercase, W and M  |                   11px |           11px |
+#
+# The old estimate divided the pane by the average glyph width of a
+# mixed-case sample, so a paragraph of lowercase -- narrower than that
+# average, and what almost every note is made of -- ran out of columns
+# with a quarter of the pane still empty, while a paragraph of capitals
+# used the whole of it. That gap is the bug as it was reported: "the
+# edit view's right margin is much greater than the nav margin". The
+# capitals row is the control, and it is why this is two scenarios and
+# not one: a threshold only one of them has ever been able to meet
+# would prove nothing about *why* the other one now can.
+body-wrap-fills-the-pane	edit-body,select-all,type:one two six ten the and but for you all can had her was our out day get has him his how man new now old see two way who did its let put say she too use
+body-wrap-wide-glyphs	edit-body,select-all,type:WOW MOM WAX MAX WHO HOW MEW WEB MOB WAR MAP WAY MAN WIN MIX MUD WAD MOP HEM
+
 # The body pane stopped being a mode you had to know about (this
 # session). Selecting a note shows its body; clicking into the body
 # starts editing it; clicking away or moving the selection saves it
@@ -1106,7 +1137,17 @@ link-clicked-in-view	expand-all,down,down,down,click:465:131
 # Same rule, other renderer: this one hit-tests through the caret
 # arithmetic the editor already had, and the note it lands on is the
 # same one.
-link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
+#
+# The pixel moved with ticket #209 and is worth understanding rather
+# than re-derived next time. It used to be `465:175`, five rows below
+# the reading view's click, because the source view wrapped on an
+# average glyph width and reached this paragraph's `[[Getting
+# started]]` much further down the pane than the reading view did.
+# Wrapping on the measured width put the two renderers back within a
+# row of each other: this is now the same row of the same paragraph as
+# `link-clicked-in-view` above, one renderer over, which is what the
+# pair was always trying to say.
+link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:540:131
 
 # ...and the other half of the rule, which is the half that makes it a
 # rule rather than a special case: the identical pixel, clicked while
@@ -1114,7 +1155,7 @@ link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
 # `body_link_covers` is what makes this frame an assertion instead of an
 # absence -- it says the click really was on the link, so "nothing
 # happened" is the rule holding rather than the click missing.
-link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175
+link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:540:131
 
 # The wikilink dropdown (ticket #41). Typing `[[` in the body opens a
 # filtered list of notes at the caret; this photographs it mid-word, with

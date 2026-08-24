@@ -532,7 +532,7 @@ module Burl
       # regular face's width would sit several pixels to the left of the
       # caret it belongs to.
       private def link_picker_caret_pixel : Tuple(Int32, Int32)?
-        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        wrapped = @body_editor.wrapped_lines(@body_wrap)
         cursor = @body_editor.cursor
         return nil unless visual = @body_editor.visual_index_of(cursor, wrapped)
         return nil unless wl = wrapped[visual]?

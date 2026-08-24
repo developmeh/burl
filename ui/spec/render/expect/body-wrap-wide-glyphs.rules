@@ -1,0 +1,25 @@
+# The wide half of ticket #209's pair (see scenarios.tsv).
+#
+# `W` and `M` are the widest glyphs DejaVu Sans has, and this paragraph
+# is nothing else. Under the old average-glyph estimate this text
+# already reached the pane's edge -- capitals are *wider* than the
+# sample the estimate averaged, so the column count under-counted the
+# pixels each one would take and the rows overran toward the edge
+# rather than stopping short of it. That is why it is the control: the
+# same `body_right_margin 20` held here before this change and did not
+# hold for lowercase, and it is the pair of results, not either one,
+# that says the margin no longer depends on which glyphs are in the
+# line.
+#
+# It is also the direction a measured wrap could get newly wrong. An
+# implementation that measured the wrong string, or measured with the
+# wrong face, would show up here first: these rows have the least slack
+# of any text in the suite, so an over-estimate wastes a visible strip
+# and an under-estimate pushes ink out of the `body` region entirely --
+# which the harness's own "nothing is drawn outside the declared
+# regions" invariant fails on, without needing a rule in this file.
+rows 2
+selected 0
+mode EditBody
+body_text WOW MOM WAX MAX WHO HOW MEW WEB MOB WAR MAP WAY MAN WIN MIX MUD WAD MOP HEM
+body_right_margin 20
