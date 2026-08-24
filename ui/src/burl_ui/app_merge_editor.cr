@@ -374,7 +374,7 @@ module Burl
                                      editor_field : RaylibWidgets::TextEditor,
                                      scroll : RaylibWidgets::Scrollbar,
                                      row_runs : Array(Array({Int32, Int32, Symbol})),
-                                     wrap_cols : Int32, row_h : Int32) : Nil
+                                     wrap_cols : RaylibWidgets::TextEditor::WrapSpec, row_h : Int32) : Nil
         ClayCR.element(id: id, width: width, height: height, direction: :top_to_bottom,
           background: clay_color(MERGE_PANE_BG),
           clip: LibClay::ClipElementConfig.new(vertical: true, horizontal: false,
@@ -430,14 +430,24 @@ module Burl
         runs
       end
 
-      # `App#measure_text`/`App#recompute_layout!` already solved "how
-      # wide is a character in this font" for the body pane
-      # (`BODY_WRAP_SAMPLE`'s own comment); this reuses exactly that
-      # measurement rather than a second guess, applied to whatever pixel
-      # width one merge-editor pane currently has.
-      private def merge_wrap_columns(pane_width_px : Int32) : Int32
-        avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
-        {(pane_width_px / avg_char_px).to_i, 1}.max
+      # A real pixel-measured wrap, the same shape #209 moved the body
+      # pane onto and for the same reason: an average-glyph-width divide
+      # is measurably wrong for a proportional font (a row of wide
+      # glyphs reaches the column count while its pixels are still short
+      # of the pane edge) and is a step function of pane width, so
+      # dragging a splitter either changes nothing or re-wraps every row
+      # at once. Both bugs apply here exactly as they did to the body
+      # pane -- these panes are splitter-resizable too.
+      #
+      # Simpler than `App#body_measure_with`: this pane's text carries no
+      # bold ranges or markdown tokens (diff coloring only), so the
+      # measure proc is `#measure_text` directly rather than a
+      # token-aware closure. `@settings.font_size` alone is the cache
+      # key because it is the only thing outside the segment itself that
+      # `#measure_text` reads here.
+      private def merge_wrap_columns(pane_width_px : Int32) : RaylibWidgets::TextEditor::WrapWidth
+        RaylibWidgets::TextEditor::WrapWidth.pixels(pane_width_px, @settings.font_size,
+          ->(wl : RaylibWidgets::TextEditor::WrappedLine) { measure_text(wl.text, @settings.font_size) })
       end
 
       private def merge_row_height : Int32
