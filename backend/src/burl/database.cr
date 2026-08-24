@@ -722,8 +722,9 @@ module Burl
       Conflicts.pending_count(self)
     end
 
-    def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution) : Nil
-      Conflicts.resolve!(self, id, resolution)
+    def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution,
+                           edited_text : String? = nil) : Nil
+      Conflicts.resolve!(self, id, resolution, edited_text)
     end
 
     # Writes the whole database out to a second path, leaving this one

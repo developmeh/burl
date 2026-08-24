@@ -114,4 +114,107 @@ describe Burl::Diff3 do
       (found[0].stop - found[0].start).should eq(4)
     end
   end
+
+  # `#compose_partial` is `#compose`'s walk with the bail-to-nil replaced
+  # by "collect and keep going" — same hunk-interleaving, same overlap
+  # rule (`#overlapping?`), so these examples mirror `.merge`'s cases
+  # above one-for-one wherever there is a matching case, plus the shapes
+  # only `#compose_partial` can show (a non-nil `Overlap` list). Exact
+  # hunk/overlap shapes are pinned for `.hunks`' reason: a spec that only
+  # looked at the merged string would pass with the wrong span recorded
+  # as the collision, so long as the text came out the same.
+  describe ".compose_partial" do
+    it "merges non-overlapping hunks identically to #compose, with no overlaps" do
+      base = "abcdef".chars
+      mine_hunks = Burl::Diff3.hunks(base, "XYZdef".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "abcUVW".chars).not_nil!
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("XYZUVW")
+      overlaps.should eq([] of Burl::Diff3::Overlap)
+    end
+
+    it "keeps mine's text across a genuine overlap, and names both hunks" do
+      # "slow" and "zebra" share no letters with "quick" or with each
+      # other, so each side's diff against "quick" reduces to exactly
+      # one hunk — a clean single colliding pair, not the fragmented
+      # case the next example pins.
+      base = "the quick fox".chars
+      mine_hunks = Burl::Diff3.hunks(base, "the slow fox".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "the zebra fox".chars).not_nil!
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("the slow fox")
+      overlaps.size.should eq(1)
+      overlaps[0].mine.should eq(mine_hunks[0])
+      overlaps[0].theirs.should eq(theirs_hunks[0])
+    end
+
+    # A first pass at this method paired exactly one mine hunk against
+    # exactly one theirs hunk per collision, then moved on to the next
+    # pair — and leaked a stray fragment straight into the merged text.
+    # "quick" and "rapid" share the letter 'i', which the LCS backtrack
+    # matches, splitting theirs' side of this one-word edit into *two*
+    # hunks around it; mine's side ("slow", sharing nothing with
+    # "quick") is a single hunk spanning the whole word. A one-to-one
+    # pairing consumes mine's hunk against the first theirs fragment and
+    # leaves the second dangling to be spliced in verbatim — text
+    # neither author wrote, exactly what this module exists to prevent.
+    # `#compose_partial` instead grows the whole colliding region into
+    # one cluster and rebuilds it from mine's hunks alone.
+    it "merges a whole colliding cluster from mine's side, even when the other side fragments" do
+      base = "the quick fox".chars
+      mine_hunks = Burl::Diff3.hunks(base, "the slow fox".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "the rapid fox".chars).not_nil!
+      theirs_hunks.size.should eq(2) # pins the fragmentation this guards against
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("the slow fox")
+      # Mine's one hunk collides with both of theirs' fragments.
+      overlaps.size.should eq(2)
+      overlaps.map(&.mine).uniq.should eq(mine_hunks)
+      overlaps.map(&.theirs).sort_by(&.start).should eq(theirs_hunks)
+    end
+
+    it "catches two different zero-width insertions at the same offset as an overlap" do
+      base = "ab".chars
+      mine_hunks = Burl::Diff3.hunks(base, "aXb".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "aYb".chars).not_nil!
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      # Mine's insertion wins the text, same default as a range overlap.
+      text.should eq("aXb")
+      overlaps.size.should eq(1)
+      overlaps[0].mine.should eq(mine_hunks[0])
+      overlaps[0].theirs.should eq(theirs_hunks[0])
+    end
+
+    it "does not flag the identical edit made twice as an overlap" do
+      base = "ab".chars
+      mine_hunks = Burl::Diff3.hunks(base, "aXb".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "aXb".chars).not_nil!
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("aXb")
+      overlaps.should eq([] of Burl::Diff3::Overlap)
+    end
+
+    it "collects every independent overlap, not just the first" do
+      # Two disjoint colliding spans, one at each end, with an untouched
+      # common middle between them so each produces its own single hunk
+      # on both sides rather than one wide one — and "AAA"/"XXX" and
+      # "BBB"/"YYY" share no letters with "one"/"five" or each other, so
+      # neither position fragments the way the cluster example above
+      # does.
+      base = "one two three four five".chars
+      mine_hunks = Burl::Diff3.hunks(base, "AAA two three four BBB".chars).not_nil!
+      theirs_hunks = Burl::Diff3.hunks(base, "XXX two three four YYY".chars).not_nil!
+
+      text, overlaps = Burl::Diff3.compose_partial(base, mine_hunks, theirs_hunks)
+      text.should eq("AAA two three four BBB")
+      overlaps.size.should eq(2)
+      overlaps.map(&.mine).should eq(mine_hunks)
+      overlaps.map(&.theirs).should eq(theirs_hunks)
+    end
+  end
 end

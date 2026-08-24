@@ -45,14 +45,21 @@ module Burl
     class Error < Exception
     end
 
-    # Which side wins. Deliberately two members and not three: "keep
-    # both" is a text merge somebody has to author, and every shape of it
-    # this engine could offer (concatenate, interleave, mine-then-theirs)
-    # is a guess at an ordering the person is better placed to make by
-    # taking one side and editing it. The body editor is right there.
+    # Which side wins, or — since #215 — the text the person actually
+    # wrote. `Mine` and `Theirs` are what the original two-member version
+    # of this enum argued for: "keep both" is a text merge somebody has
+    # to author, and every shape of it this engine could offer
+    # (concatenate, interleave, mine-then-theirs) is a guess at an
+    # ordering the person is better placed to make by taking one side and
+    # editing it. `Edited` is not that guess reintroduced — it carries a
+    # string a person actually typed (ADR-0027's Resolution pane), never
+    # one the engine authored. It only applies to a block conflict: a
+    # note-scalar row (differing title/icon/format/parent) has no single
+    # span of text to have edited, and `#resolve!` refuses it.
     enum Resolution
       Mine
       Theirs
+      Edited
 
       # What lands in `merge_conflicts.resolution`. Lowercase and stable:
       # the column is read back by `#pending`'s sibling queries and by
@@ -60,8 +67,9 @@ module Burl
       # a display string.
       def to_column : String
         case self
-        in Mine   then "mine"
-        in Theirs then "theirs"
+        in Mine    then "mine"
+        in Theirs  then "theirs"
+        in Edited  then "edited"
         end
       end
     end
@@ -157,9 +165,25 @@ module Burl
     # it would if it had been typed. Ordering matches `Checkout` and
     # `Import`: the row write first, `#sync_links!` after, so titles are
     # all in place before any link resolves against them.
-    def self.resolve!(db : Database, id : Int64, resolution : Resolution) : Nil
+    #
+    # `Edited` is the same write, aimed at `edited_text` — a caller-
+    # supplied string — instead of `theirs_text`. It never touches a
+    # scalar row: those differ by field, not by a span of text, so there
+    # is nothing for a person to have edited, and a bad call is refused
+    # loudly rather than silently doing nothing.
+    def self.resolve!(db : Database, id : Int64, resolution : Resolution,
+                       edited_text : String? = nil) : Nil
       row = pending(db).find { |p| p.id == id }
       raise Error.new("no unresolved conflict #{id}") unless row
+
+      if resolution.edited?
+        raise Error.new("Edited resolution for conflict #{id} needs edited_text") unless edited_text
+        if row.scalar?
+          raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
+                           "it differs by field (title/icon/format/parent), not by a " \
+                           "single span of text; resolve with Mine or Theirs instead")
+        end
+      end
 
       if resolution.theirs?
         if row.scalar?
@@ -167,12 +191,10 @@ module Burl
         else
           Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text)
         end
-        notes = Notes.new(db.db)
-        if note_id = notes.resolve_stable_id(row.note_stable_id)
-          if note = notes.find(note_id)
-            notes.sync_links!(note.id, note.body)
-          end
-        end
+        sync_incoming_links!(db, row)
+      elsif resolution.edited?
+        Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!)
+        sync_incoming_links!(db, row)
       end
 
       db.db.exec(<<-SQL, resolution.to_column, id)
@@ -182,6 +204,19 @@ module Burl
         SQL
 
       retire_pins_if_drained(db, row.import_id)
+    end
+
+    # The link re-sync `Theirs` and `Edited` share: either one writes new
+    # text into the block, so an incoming `[[Wiki link]]` — brought in by
+    # theirs, or typed by the person editing — has to become a real edge
+    # the same way it would if it had been typed straight into the note.
+    private def self.sync_incoming_links!(db : Database, row : Pending) : Nil
+      notes = Notes.new(db.db)
+      if note_id = notes.resolve_stable_id(row.note_stable_id)
+        if note = notes.find(note_id)
+          notes.sync_links!(note.id, note.body)
+        end
+      end
     end
 
     # The two pins an import writes only when it queued something
