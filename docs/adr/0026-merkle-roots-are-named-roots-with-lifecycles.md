@@ -186,7 +186,9 @@ gates, each refusing loudly rather than guessing:
    *"Its row", singular, is corrected by the last amendment below: a
    file can hold several such rows and every one of them can be true,
    and which of them home may act on is a question about home's rows,
-   not theirs.*
+   not theirs.* *And a file holding a true row need not be the
+   copy home published — see the final amendment: which trees it names,
+   not which rows it carries, is what home can check.*
 
 ### A second front-end the engine must not preclude: git
 
@@ -667,6 +669,111 @@ part at, correct if not always the tightest. Documented rather than
 fixed; narrowing it would mean recording which database minted a row,
 which is a schema change to buy a base that is already sound.
 
+## Amendment, 2026-08-24: the stamp is a claim about trees, checked against the file presenting it
+
+The amendment above corrected precondition 3's singular — "its
+`published_copies` row" — by saying `is_copy` names a *side of a
+lineage* rather than a property of a file, and that which lineage home
+may act on is a question about home's rows. That is right and it is not
+the whole of it. It settles a **lineage**; the stamped fast path rests
+on a **file**, and #224 is the gap between them.
+
+A lineage is a set of files. `publish_copy_to` writes one row into one
+copy, and from then on every `VACUUM INTO` of that copy and every `cp`
+of it carries the same row, the same `fork:<copy_id>` pin, and — after a
+drain — the same `consumed_root` home wrote back through
+`record_consumption_on_copy`. **Whatever home stamps into a file is
+copied along with the file.** So the obvious repair, giving a copy an
+identity of its own, is not a repair: the identity would be inherited
+too. Two byte-identical `.burl` files are the same file, and `cp` makes
+two of them.
+
+**Home therefore cannot prove which file it published, and this ADR
+should stop implying that it can.** What home can prove is which trees a
+file holds — and that is sufficient, because the stamp was only ever a
+claim about trees. `consumed_root` says "this lineage stands here"; the
+fork pin keeps that tree reachable; the base is that tree. None of it
+needs to know which file is at the door, as long as the file at the door
+can be placed on the tree the record names.
+
+Measured, both shapes on 847d684, seeded tree, an edit and a new note on
+the file that drained first:
+
+    P -publish-> C, C -save_copy_to-> G:  G->P ok, then C->P ok, G's work GONE
+    P -publish-> C, cp C S:               S->P ok, then C->P ok, S's work GONE
+
+No refusal, no conflict queued, nothing in the UI to notice. The second
+drain diffed against a root the file presenting it had never held, so
+everything the first one contributed read as a theirs-side deletion and
+was reverted.
+
+**Decision: `Import.read_source` gates the resolved `copy_id` on two
+proofs, and failing either drops to `discover_base` rather than
+refusing.**
+
+1. **Theirs must not be provably a descendant of the copy.** Only a
+   copy-out mints a `published_copies` row, and `Database.mark_as_copy`
+   flips exactly the newly-minted id inside the bytes it just wrote. A
+   file claiming `is_copy = 1` for a lineage home holds *no* row for was
+   therefore written by a copy-out downstream of home: it is a
+   grandchild, not the child. `NOT EXISTS` over all of home's rows and
+   not just its `is_copy = 0` ones — a copy inherits its source's whole
+   table, so the real copy of a home that is itself somebody's copy
+   carries home's own `is_copy = 1` rows and must not trip this.
+2. **Theirs must name the tree home recorded this lineage standing at**
+   (`consumed_root || fork_root`). This is `discover_base`'s test with a
+   single candidate, sound for the same reason and **named, not present
+   in `objects`**, for the reason `discover_base` measures at length.
+
+Neither gate is redundant, and the division of labour is the honest part
+of the decision. Gate 1 is a proof in one direction only: it catches the
+generation-2 copy *before* home's record is ever falsified, so the child
+keeps the cheap stamped path afterwards. It catches a `cp` never, because
+a `cp` mints nothing and leaves nothing to find. Gate 2 is what carries
+that case — the sibling's drain is not detectable and is allowed to
+advance the record, and gate 2 stops the *next* drain from reading it.
+
+**Why not refuse, and why not stop advancing the record.** Refusing the
+imposter would break #195: a `cp` sibling draining in is a supported
+path, the content merge is correct (the base is the fork point, which is
+honest), and the bug was never that it drains. Refusing on the far side
+— the real copy's next drain — would be worse than the ADR's own bar, a
+person told "no" about a file that is exactly what it says it is.
+Declining to advance `consumed_root` on the sibling's drain was
+considered and rejected as unimplementable rather than undesirable: home
+cannot tell that drain from the copy's own, and an advance that only
+fires when home can prove identity never fires at all.
+
+So the record keeps its meaning — *the last state of this lineage home
+consumed* — and gains a reader's obligation: **check it against the file
+presenting the lineage before using it.** A record the file cannot stand
+behind is not wrong, it is about somebody else, and home already has a
+mechanism for a file it cannot place, which is discovery. That is also
+what keeps the fix from collapsing into "always discover": when the file
+*is* the one home last agreed with, it names the recorded root and the
+fast path holds, which `import_spec.cr` asserts in both directions
+rather than trusting.
+
+**Consequences.**
+
+- A lineage's stamped slot is now held by whichever file last matched
+  it, and every other file in the lineage drains through discovery and
+  keys its re-drains on `import:<id>:theirs` (#195). Costs a bigger diff
+  and more conflicts, never a wrong merge — this ADR's existing
+  "ordering is a quality choice, not a correctness one", one level up.
+- `published_copies.consumed_root` can name a root the copy never held,
+  and that is now a stale record rather than a trap. `forget_copy!` is
+  unaffected: the row and the pin it drops are still genuinely home's.
+- The advance still takes the fork tree's name off `fork:<copy_id>`, so
+  a sibling that later needs the fork point relies on the checkpoint
+  tier naming it — which, since v11 checkpoints every save, it does.
+  Worth knowing rather than fixing here: the failure mode is a refusal
+  with "no common root", not a silent merge.
+- **Shipped, 2026-08-24.** 667 backend examples, 0 failures; 7 playground
+  scenarios, 0 failed. `gen2-skip` asserts its aftermath — the comment
+  that used to stop at "this is #224" is gone — and a seventh scenario,
+  `cp-imposter`, covers the sibling shape from the publisher's end.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
@@ -675,7 +782,10 @@ which is a schema change to buy a base that is already sound.
   (attachments, still excluded from the hash and from all of this),
   [#218](https://todo.sr.ht/~ninjapanzer/burl/218) and
   [#219](https://todo.sr.ht/~ninjapanzer/burl/219) (`is_copy` is a
-  side, not a flag — the last amendment).
+  side, not a flag),
+  [#224](https://todo.sr.ht/~ninjapanzer/burl/224) (the stamp is a
+  claim about trees, checked against the file presenting it — the last
+  amendment).
 - ADR-0016 §6 and its addendum are the substrate; ADR-0014 owns
   `compact!`; ADR-0017 owns `publish_copy_to` and is why reintegration
   reads only published copies.

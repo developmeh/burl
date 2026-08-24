@@ -247,7 +247,7 @@ module Burl::Playground
   end
 
   scenario "gen2-skip",
-    "a copy of a copy drains straight into the grandparent that never saw it" do |run|
+    "a copy of a copy drains into the grandparent, and the child still lands after it" do |run|
     parent = run.path("parent.burl")
     child = run.path("child.burl")
     grand = run.path("grandchild.burl")
@@ -262,17 +262,23 @@ module Burl::Playground
       notes.create(nil, "Skipped a generation", body: "never touched the child on the way")
     end
 
-    # The grandparent published the *child*, not this file. Its own
-    # `is_copy = 0` rows name one lineage, the grandchild claims two, and
-    # the join finds the one they share: home resolves lineage `child_id`
-    # and drains a file it has never seen before as that lineage's newest
-    # state.
+    # The grandparent published the *child*, not this file. It drains --
+    # that was never the wrong part, and the content arriving two hops
+    # up is what this scenario is named for -- but it drains as a
+    # **discovery** (#224). The grandchild says `is_copy = 1` about its
+    # own lineage, and the grandparent holds no row for that lineage at
+    # all; only a copy-out downstream of home could have minted one, so
+    # the file in front of it is a descendant of the child rather than
+    # the child. Home has nothing to stamp, and the base it discovers is
+    # the fork point either way.
+    fork_pin = ""
     run.with_file(parent) do |db, _, _|
+      fork_pin = db.merkle.root_hash_named("fork:#{child_id}").not_nil!
       result = db.import_from!(grand)
       run.not "the grandchild drains straight into the grandparent", result.nothing_to_do
       run.eq "and it queued nothing", result.conflict_count, 0
-      run.eq "the lineage it resolved is the one the grandparent published",
-        db.db.scalar("SELECT count(*) FROM published_copies WHERE copy_id = :id AND is_copy = 0", child_id), 1
+      run.eq "it took the discovered path, not the stamp it could not prove",
+        db.db.scalar("SELECT count(*) FROM imports WHERE copy_id IS NULL"), 1
       # A drain adopts objects, notes and blocks. It must not adopt
       # *bookkeeping*: home has no business holding a row for a lineage
       # it never published, and a row it did not mint would let it think
@@ -290,16 +296,44 @@ module Burl::Playground
     run.tail_names "the grandparent's polyglot tail names it",
       parent, "Skipped a generation"
 
-    # This scenario stops here on purpose, and the line it stops at is
-    # #224. Draining the grandchild advanced the grandparent's
-    # `fork:<child_id>` pin and `consumed_root` to the *grandchild's*
-    # root -- a root the child has never held -- so the child's next
-    # drain diffs against a base it has never seen and silently reverts
-    # everything the grandchild contributed, with no conflict and no
-    # refusal. Measured here, both ways round, before the ticket was
-    # filed. Asserting today's answer would bless the data loss, and
-    # asserting tomorrow's would fail a suite that is otherwise green,
-    # so what this covers is the part that is right: the drain itself.
+    # The aftermath, which is #224 and which this scenario used to stop
+    # short of. Before the fix, the grandchild's drain advanced the
+    # grandparent's `fork:<child_id>` pin and `consumed_root` to the
+    # *grandchild's* root -- a root the child has never held -- so the
+    # child's own drain then diffed against a base it had never seen,
+    # read everything the grandchild contributed as a theirs-side
+    # deletion, and reverted it. No conflict, no refusal, nothing in the
+    # UI to notice. Measured here both ways round before the ticket was
+    # filed, and the two lines that would have failed are the two note
+    # assertions at the bottom.
+    run.with_file(parent) do |db, _, _|
+      run.eq "the grandparent's record of the child still names the fork point",
+        db.merkle.root_hash_named("fork:#{child_id}"), fork_pin
+      run.is "and the child is not recorded as consumed anywhere it never stood",
+        db.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id AND is_copy = 0",
+          child_id).nil?
+    end
+
+    run.with_file(child) do |db, notes, _|
+      notes.create(nil, "Written on the child after all", body: "the middle generation, later")
+    end
+    run.with_file(parent) do |db, _, _|
+      result = db.import_from!(child)
+      run.not "the child still drains into the grandparent afterwards", result.nothing_to_do
+      run.eq "and this one is the stamped path, because the child really is the copy",
+        db.db.scalar("SELECT count(*) FROM imports WHERE copy_id = :id", child_id), 1
+      run.coherent(db)
+    end
+
+    run.with_file(parent) do |db, _, _|
+      run.is "the child's own note arrived", has_note?(db, "Written on the child after all")
+      # The two that were silently destroyed.
+      run.eq "and the grandchild's edit was not reverted under it",
+        body_of(db, "Old idea"), "the grandchild went straight home"
+      run.is "nor was its note deleted", has_note?(db, "Skipped a generation")
+    end
+    run.tail_names "and the tail still names the grandchild's note",
+      parent, "Skipped a generation"
   end
 
   # ------------------------------------------------------------------
@@ -389,6 +423,89 @@ module Burl::Playground
       run.coherent(db)
     end
     run.tail_names "and the sibling's tail names it", sibling, "Written at home"
+  end
+
+  # ------------------------------------------------------------------
+  # The `cp` sibling seen from the other end: #224.
+  #
+  # `cp-sibling` above is home *being* the copy. This is home being the
+  # database that published it, which is where the sibling's claim has
+  # teeth -- home really did publish that lineage, so the row resolves,
+  # the fork pins match, and the sibling takes the stamped path. It is
+  # not detectable and it is not wrong: a `cp` mints nothing, so the
+  # sibling and the copy are the same file as far as anything written
+  # in either of them goes, and #195 says the sibling has to keep
+  # draining.
+  #
+  # What is wrong is the next drain. Home has now recorded the lineage
+  # as standing at the sibling's root, and the copy has never held that
+  # tree -- so diffing from it reads everything the sibling contributed
+  # as a deletion on the copy's side and takes it back out. The fix is
+  # not to refuse either drain but to stop *reading* a record the file
+  # in front of you cannot stand behind: theirs has to name the tree, or
+  # there is no stamped answer and the base is discovered instead.
+  # ------------------------------------------------------------------
+
+  scenario "cp-imposter",
+    "a cp sibling drains home, and the copy's own drain does not revert it (#224)" do |run|
+    parent = run.path("parent.burl")
+    child = run.path("child.burl")
+    sibling = run.path("sibling.burl")
+
+    seed_world(parent)
+    child_id = publish(parent, child)
+    FileUtils.cp(child, sibling)
+
+    run.with_file(sibling) do |db, notes, blocks|
+      blocks.set_text(first_block(db, "Old idea"), "the sibling rewrote this")
+      notes.create(nil, "From the sibling", body: "only the cp has this")
+    end
+
+    consumed = ""
+    run.with_file(parent) do |db, _, _|
+      result = db.import_from!(sibling)
+      run.not "the cp sibling drains into the database that published its source",
+        result.nothing_to_do
+      consumed = db.db.scalar(
+        "SELECT consumed_root FROM published_copies WHERE copy_id = :id AND is_copy = 0",
+        child_id).as(String)
+      run.coherent(db)
+    end
+
+    # The whole of what home can see, and it is enough: the copy does
+    # not name the tree home recorded the lineage standing at.
+    run.with_file(child) do |db, notes, _|
+      run.eq "the copy names no such tree, because it never held one",
+        db.db.scalar("SELECT count(*) FROM merkle_roots WHERE hash = :hash", consumed), 0
+      notes.create(nil, "Written on the copy", body: "the published one, later")
+    end
+
+    run.with_file(parent) do |db, _, _|
+      result = db.import_from!(child)
+      run.not "the copy still drains too", result.nothing_to_do
+      run.eq "and it did not read the record it could not stand behind",
+        db.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id AND is_copy = 0",
+          child_id), consumed
+      run.coherent(db)
+    end
+
+    run.with_file(parent) do |db, _, _|
+      run.is "the copy's own note arrived", has_note?(db, "Written on the copy")
+      # The two that were silently destroyed before the fix, with no
+      # conflict queued and nothing refused.
+      run.eq "and the sibling's edit was not reverted under it",
+        body_of(db, "Old idea"), "the sibling rewrote this"
+      run.is "nor was its note deleted", has_note?(db, "From the sibling")
+    end
+    run.tail_names "and the parent's tail still names the sibling's note",
+      parent, "From the sibling"
+
+    # A discovered re-drain keys on the pinned tree, so the same bytes
+    # a second time find nothing rather than replaying the merge.
+    run.with_file(parent) do |db, _, _|
+      run.is "draining the copy again finds nothing to do",
+        db.import_from!(child).nothing_to_do
+    end
   end
 
   # ------------------------------------------------------------------

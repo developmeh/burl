@@ -624,6 +624,101 @@ describe Burl::Import do
       end
     end
 
+    # ------------------------------------------------------------------
+    # #224: a file that inherited the lineage's row is not necessarily
+    # the copy home published. Both shapes below were measured losing
+    # somebody's writing with no conflict and no refusal, and the two
+    # gates that stop them are different gates -- so each spec asserts
+    # which one fired as well as that nothing was lost. A spec that only
+    # checked the note text would go on passing if the fix decayed into
+    # "always discover", which would work and would throw away the fast
+    # path the stamp exists to be.
+    # ------------------------------------------------------------------
+
+    # Gate one, the provable half. The grandchild claims to *be* the
+    # copy in its own lineage, and home holds no row for that lineage at
+    # all -- only a copy-out downstream of home could have minted it, so
+    # this file is a descendant of the child rather than the child. It
+    # drains (that part was never wrong, and `gen2-skip` covers it), but
+    # as a discovery: home's record of where lineage `child_id` stands
+    # is left alone, so the child's own drain afterwards is still the
+    # cheap stamped one and still diffs from the fork point.
+    it "224: a grandchild drains as a discovery, and the child's own drain is unharmed" do
+      with_grandchild do |home, child_path, child_id, grand_path, _|
+        fork_pin = home.merkle.root_hash_named("fork:#{child_id}")
+        with_copy(grand_path) do |grand, notes, blocks|
+          blocks.set_text(block_sid(grand, "Alpha", 0), "GRANDCHILD rewrote this")
+          notes.create(nil, "From the grandchild", body: "only the second copy has this")
+        end
+        home.import_from!(grand_path).nothing_to_do.should be_false
+
+        # The bookkeeping half: home has not recorded lineage `child_id`
+        # as standing anywhere the child has never stood.
+        home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          .should be_nil
+        home.merkle.root_hash_named("fork:#{child_id}").should eq(fork_pin)
+        home.db.scalar("SELECT count(*) FROM imports WHERE copy_id IS NULL").should eq(1)
+
+        with_copy(child_path) do |child, _, blocks|
+          blocks.set_text(block_sid(child, "Beta", 0), "(A) the child's own task")
+        end
+        home.import_from!(child_path).nothing_to_do.should be_false
+
+        # Measured before the fix: `Alpha` came back as "one" and
+        # `From the grandchild` was deleted outright, silently.
+        note_titled(home, "Alpha").body.lines.first.should eq("GRANDCHILD rewrote this")
+        note_titled(home, "From the grandchild").body.should eq("only the second copy has this")
+        note_titled(home, "Beta").body.should eq("(A) the child's own task")
+        # ...and the child *was* stamped, because it really is the copy.
+        home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          .should_not be_nil
+        expect_coherent(home)
+      end
+    end
+
+    # Gate two, the half that has to carry the cases gate one cannot
+    # see. A `cp` mints nothing and inherits everything, so the sibling
+    # and the copy are indistinguishable *as files* -- home cannot tell
+    # which of them it published, and the sibling's drain is therefore
+    # allowed to take the stamped path and advance the record. What must
+    # not happen is the copy's next drain reading that record: it names
+    # a tree the copy has never held, and diffing from it reverts
+    # everything the sibling contributed. Theirs has to *name* the
+    # recorded base or there is no stamped answer to use.
+    it "224: a cp sibling advances the record, and the copy's next drain does not read it" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          File.copy(child_path, sibling_path)
+          with_copy(sibling_path) do |_, notes, _|
+            notes.create(nil, "From the sibling", body: "only the cp has this")
+          end
+          home.import_from!(sibling_path).nothing_to_do.should be_false
+          consumed = home.db.scalar(
+            "SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          consumed.should_not be_nil
+
+          with_copy(child_path) do |child, _, blocks|
+            blocks.set_text(block_sid(child, "Beta", 0), "(A) the copy's own task")
+            # The copy never held the tree the sibling drained from, and
+            # that -- not any stamp -- is what home can see.
+            child.db.scalar(
+              "SELECT count(*) FROM merkle_roots WHERE hash = :hash", consumed).should eq(0)
+          end
+          home.import_from!(child_path).nothing_to_do.should be_false
+
+          # Measured before the fix: gone, with no conflict queued.
+          note_titled(home, "From the sibling").body.should eq("only the cp has this")
+          note_titled(home, "Beta").body.should eq("(A) the copy's own task")
+          # The drain that could not use the record did not rewrite it
+          # either: a discovery keys its re-drain on the tree it pinned.
+          home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(consumed)
+          home.import_from!(child_path).nothing_to_do.should be_true
+          expect_coherent(home)
+        end
+      end
+    end
+
     # #220, end to end, and the whole reported symptom in one spec:
     # *"I opened my main burl, saved it as, and it didn't wanna absorb
     # the child."*
