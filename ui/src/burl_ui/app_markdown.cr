@@ -3,6 +3,7 @@ require "./app"
 require "./app_structured_view"
 require "./body_display"
 require "./markdown"
+require "./table_source"
 
 module Burl
   module UI
@@ -122,6 +123,21 @@ module Burl
         # impossible by construction rather than by a line somebody has to
         # remember not to delete.
         document = Markdown.parse(source)
+        # #213's two counters and the source they are counted against,
+        # armed for exactly this pass. `#append_block` recurses -- a
+        # table inside a list item or a block quote is a table on screen
+        # -- so nothing here is a loop that could carry an index, and
+        # `#append_table` advances them as it reaches each table. The
+        # order that produces is depth-first document order, which is
+        # `Markdown.tables`' order, which is what makes a cell's ordinal
+        # mean the same thing to the renderer and to the click.
+        #
+        # `split('\n')` rather than `#lines`, because the coordinate
+        # system is `TextEditor`'s: its rows are exactly this split, and
+        # `#lines` would chomp differently at the end of the body.
+        @md_table_index = 0
+        @md_table_cell_ordinal = 0
+        @md_source_lines = source.split('\n')
         Markdown.blocks(document).each_with_index do |block, i|
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero?
           append_block(lines, block, 0)
@@ -360,15 +376,54 @@ module Burl
         rows = table.children.select { |row| Markdown.table_row?(row) }
         return if rows.empty?
 
-        # `max` of the two, because GFM tolerates a ragged body row: a
-        # row with more cells than the delimiter row declared keeps
-        # them, and cmark hands them over. Alignment is still only
+        # `max` of the delimiter row's declaration and the widest body
+        # row, because GFM tolerates a ragged body row. That `max` moved
+        # to `Markdown.table_grid_columns` for #213 and is move-only:
+        # the click that focuses a cell has to count columns the same
+        # way this does, and two copies of one `max` is exactly the kind
+        # of agreement that stops being one. Alignment is still only
         # declared for the columns cmark counted, so the extras fall
         # back to `None` below.
-        widest_row = rows.max_of { |row| row.children.count { |cell| Markdown.table_cell?(cell) } }
-        columns = {Markdown.table_columns(table), widest_row}.max
+        columns = Markdown.table_grid_columns(table)
         return if columns.zero?
         alignments = Markdown.table_alignments(table)
+
+        # --- #213: which table is this, and which of its cells are
+        # editable -------------------------------------------------------
+        #
+        # The counters are advanced *here*, before any early return
+        # below could skip them -- there is none after this point, and
+        # there must not be one: a table that laid no lines out but did
+        # not consume its ordinals would renumber every cell after it.
+        table_index = @md_table_index
+        base_ordinal = @md_table_cell_ordinal
+        @md_table_index = table_index + 1
+        @md_table_cell_ordinal = base_ordinal + rows.size * columns
+
+        # The focused cell, expressed in this table's own coordinates,
+        # or nil when the caret is in some other table or in none.
+        focus_row = nil.as(Int32?)
+        focus_col = nil.as(Int32?)
+        if focus = @table_cell
+          local = focus - base_ordinal
+          if local >= 0 && local < rows.size * columns
+            focus_row = local // columns
+            focus_col = local % columns
+          end
+        end
+
+        # How many cells each row has **as source**, which is not how
+        # many it has on screen: cmark pads a short body row out to the
+        # declared column count, so `| 1 |` under a three-column header
+        # renders three cells and can only be written back into one.
+        # Read off the line the row was parsed from
+        # (`Node#table_row_line`, #213) rather than out of the tree,
+        # because the tree is where the padding is.
+        source_cells = rows.map do |row|
+          line = Markdown.table_row_line(row)
+          text = line ? @md_source_lines[line - 1]? : nil
+          text ? TableSource.cell_count(text) : 0
+        end
 
         # Cell contents laid out once, before any width is decided --
         # measuring a cell means measuring its spans, and its spans are
@@ -391,6 +446,33 @@ module Burl
           color = header ? Palette.heading : Palette.text
           row.children.select { |cell| Markdown.table_cell?(cell) }
             .map { |cell| inline_spans(cell, color, size, bold: header) }
+        end
+
+        # #213: the focused cell shows its **source**, and it is
+        # substituted here -- before the widths are measured -- so that
+        # the column is measured against the string that is going to be
+        # drawn in it. `**bold**` is nine characters and draws as one
+        # bold word; a column measured against the word and drawn with
+        # the markup is the measure-what-you-draw rule broken in the one
+        # place a caret is standing.
+        #
+        # Plain `Palette.text` and never the header's bold, even in the
+        # header row: what is on screen is markdown source now, and
+        # drawing source in the face its render would have had is the
+        # kind of half-state that reads as a bug.
+        if (fr = focus_row) && (fc = focus_col)
+          raw = @table_cell_editor.try(&.text) || ""
+          row_cells = cells[fr].dup
+          # A padded column has no entry to replace. It cannot be
+          # focused (`#table_cell_source` refuses one), so this only
+          # ever runs for a column the source really has -- the grow is
+          # here so that a disagreement would draw a cell in the wrong
+          # place rather than raise on somebody's note.
+          while row_cells.size <= fc
+            row_cells << ([] of StyledSpan)
+          end
+          row_cells[fc] = [StyledSpan.new(raw, Palette.text, size)]
+          cells[fr] = row_cells
         end
 
         # Two widths per column, which is what stops a squeezed table
@@ -449,6 +531,33 @@ module Burl
             minimum.map { |w| {(w.to_i64 * avail // {total_minimum, 1}.max).to_i, TABLE_MIN_COL_PX}.max }
           end
 
+        # #213: the focused table's columns stop moving for the duration
+        # of the edit.
+        #
+        # Everything above measures a column from its content, so
+        # without this every keystroke re-lays the whole table and the
+        # text under the caret slides sideways as it is typed -- and not
+        # by a little: one character added to the widest cell of a
+        # column that is squeezed redistributes the surplus across
+        # *every* column. Frozen at the first layout after focus, which
+        # is a layout the person has seen (the cell is already showing
+        # its source by then), rather than at the render before it.
+        #
+        # Re-measured if the pane width or the font size changes, since
+        # both feed `avail` -- widths that no longer add up to the pane
+        # would let a table run off the edge for the rest of an edit.
+        if focus_row
+          frozen = @table_cell_widths
+          if frozen && frozen.size == columns &&
+             @table_cell_widths_pane == @body_pane_width && @table_cell_widths_size == size
+            widths = frozen
+          else
+            @table_cell_widths = widths
+            @table_cell_widths_pane = @body_pane_width
+            @table_cell_widths_size = size
+          end
+        end
+
         col_x = Array.new(columns, 0)
         pen = 0
         columns.times do |k|
@@ -472,9 +581,25 @@ module Burl
 
         rows.each_with_index do |row, r|
           row_cells = cells[r]
+          # #213: the focused cell wraps by character offset rather than
+          # through `#wrap_rows`, because the caret has to be placed at
+          # a *character* and `#wrap_rows` hands back spans it has
+          # already coalesced and re-spaced. Same greedy rule, same
+          # `#measure_text`, one extra fact kept: which characters ended
+          # up on which grid row. See `#wrap_source_rows`.
+          caret_rows = nil.as(Array({Int32, Int32})?)
+          caret_text = ""
+          if focus_row == r && (fc = focus_col)
+            caret_text = @table_cell_editor.try(&.text) || ""
+            caret_rows = wrap_source_rows(caret_text, widths[fc], size)
+          end
           wrapped = Array.new(columns) do |k|
-            spans = row_cells[k]?
-            spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+            if focus_row == r && focus_col == k && (ranges = caret_rows)
+              ranges.map { |(a, b)| [StyledSpan.new(caret_text[a...b], Palette.text, size)] }
+            else
+              spans = row_cells[k]?
+              spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+            end
           end
           height = {wrapped.max_of(&.size), 1}.max
           header = Markdown.table_header_row?(row)
@@ -483,7 +608,38 @@ module Burl
             spans = [] of StyledSpan
             spans.concat(column_rules)
             columns.times do |k|
+              # #213's focused cell paints its own band first, so the
+              # glyphs land on top of it -- and it is emitted whether or
+              # not the cell has any text, which is the whole reason it
+              # is here rather than folded in below: an empty cell being
+              # edited has nothing to draw and still has to look
+              # focused.
+              if focus_row == r && focus_col == k && (ranges = caret_rows)
+                if j < ranges.size
+                  spans << StyledSpan.new("", HIGHLIGHT, size,
+                    x: col_x[k] - TABLE_GUTTER_PX // 2,
+                    box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT))
+                end
+              end
               cell_row = wrapped[k][j]?
+              if focus_row == r && focus_col == k && (ranges = caret_rows)
+                # Text, then caret, in that order and both pinned to the
+                # column's left edge: a cell showing source is never
+                # centred or right-aligned, because the caret's x is
+                # measured from that edge and an alignment that moved
+                # with the text would move the caret out from under it
+                # every keystroke.
+                if cell_row && !cell_row.empty?
+                  head = cell_row.first
+                  spans << StyledSpan.new(head.text, head.color, head.size, head.link,
+                    x: col_x[k], box: head.box, bold: head.bold, strike: head.strike)
+                  spans.concat(cell_row[1..])
+                end
+                if caret = table_caret_span(caret_text, ranges, j, col_x[k], size)
+                  spans << caret
+                end
+                next
+              end
               next if cell_row.nil? || cell_row.empty?
               # The alignment marker, honoured: `:---:` and `---:` are
               # in the AST (`Markdown::Alignment`, read off the table
@@ -510,6 +666,38 @@ module Burl
                 x: col_x[k] + dx, box: head.box, bold: head.bold, strike: head.strike)
               spans.concat(cell_row[1..])
             end
+            # #213's hit targets, **after every cell's text and before
+            # the header rule**, and the order is the whole of the
+            # gesture rule.
+            #
+            # `#structured_hit_at` returns the *first* interactive span
+            # under the pixel, so a wikilink drawn inside a cell is
+            # found before the cell that contains it and a click on
+            # `[[Getting started]]` still follows it (ticket #17's rule,
+            # which #213 must not quietly repeal). Everything else in
+            # the cell -- plain words, empty space, the padding either
+            # side of the text -- falls through to this rectangle and
+            # takes the caret.
+            #
+            # One per *source* cell, tiling the column with no overlap
+            # (`col_x[k] - gutter/2` for `widths[k] + gutter`, and the
+            # next column starts exactly where this one ends), on every
+            # grid row of the table row -- so the second line of a
+            # wrapped cell is as clickable as the first, which is the
+            # opposite of the checkbox's answer in #176 and right for
+            # the opposite reason: there *is* something drawn there.
+            columns.times do |k|
+              next if k >= source_cells[r]
+              ordinal = base_ordinal + r * columns + k
+              # Past the cap a cell is drawn, wraps and measures exactly
+              # as it did, and simply carries no name -- so nothing is
+              # ever looked up and missed. See `MAX_TABLE_CELLS`.
+              next if ordinal >= MAX_TABLE_CELLS
+              spans << StyledSpan.new("", TABLE_CELL_HIT, size,
+                x: col_x[k] - TABLE_GUTTER_PX // 2,
+                box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT),
+                action: App.table_cell_action(ordinal))
+            end
             # The header separator, on the header's *last* grid row and
             # at the bottom of that row's band -- so it costs no row of
             # its own and lands between the header text and the first
@@ -518,9 +706,110 @@ module Burl
               spans << StyledSpan.new("", MD_TABLE_RULE, size,
                 x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
             end
+            # Where the focused cell ended up on the grid, recorded at
+            # the moment it is laid out so `#reveal_table_cell!` can
+            # scroll to it. `lines.size` is this line's index because it
+            # is about to become it -- the same record-what-you-did
+            # contract `DrawnLink` is written under, one pass earlier.
+            @table_cell_line = lines.size if focus_row == r && j.zero?
             lines << StyledLine.new(spans, indent)
           end
         end
+      end
+
+      # Greedy word wrap over a *plain string*, reported as character
+      # ranges rather than as spans (#213).
+      #
+      # `#wrap_rows` is the wrapper everything else in this file uses
+      # and it cannot answer this question: it takes styled runs,
+      # coalesces them, and gives a separating space to the following
+      # run, so the string it hands back is not sliceable back into the
+      # string it was given. A caret is a character offset, so the
+      # focused cell needs the offsets kept.
+      #
+      # Same rules otherwise, deliberately: break on whitespace, measure
+      # every candidate with `#measure_text` at the size it will be
+      # drawn at, and leave a single over-wide word to overflow rather
+      # than breaking it mid-word -- which is `#wrap_rows`' documented
+      # answer and the right one for a URL.
+      #
+      # **That overflow is visible while editing, and it is a known
+      # limitation rather than a surprise.** Typing one long unbroken
+      # word into a narrow cell runs it into the next column, because
+      # the column is frozen for the duration of the edit
+      # (`@table_cell_widths`) and an unbreakable word is not squeezed.
+      # Seen for real with xdotool, not reasoned about. It is the same
+      # overflow `#append_table`'s own header describes for a read-only
+      # cell holding a long URL -- the one case a table is knowingly
+      # allowed to spill -- and the two alternatives are both worse
+      # here: unfreezing the column slides the text out from under the
+      # caret on every keystroke, which is the bug the freeze exists
+      # for, and clipping needs a per-span scissor this path does not
+      # have. Ordinary prose wraps and grows the row downward, which is
+      # the case this is actually for.
+      #
+      # Always at least one range, so an empty cell still has a row to
+      # put a caret on.
+      private def wrap_source_rows(text : String, width : Int32, size : Int32) : Array({Int32, Int32})
+        rows = [] of {Int32, Int32}
+        width = {width, 1}.max
+        n = text.size
+        start = 0   # the first character of the row being built
+        row_end = 0 # one past the last word already placed on it
+        i = 0
+        while i < n
+          ws = i
+          while ws < n && text[ws].whitespace?
+            ws += 1
+          end
+          break if ws >= n
+          we = ws + 1
+          while we < n && !text[we].whitespace?
+            we += 1
+          end
+          # Only ever break *before* a word, and only when the row
+          # already has one on it: that second condition is what leaves
+          # an over-wide word to overflow instead of being cut in half.
+          if row_end > start && measure_text(text[start...we], size) > width
+            rows << {start, row_end}
+            start = ws
+          end
+          row_end = we
+          i = we
+        end
+        # To `n` rather than to `row_end`, so trailing whitespace stays
+        # on the last row and the caret can stand after it.
+        rows << {start, n}
+        rows
+      end
+
+      # The caret rectangle for the focused cell on grid row `j`, or nil
+      # when the caret is on some other row of it (#213).
+      #
+      # Two pixels wide and the full `ROW_HEIGHT` band, in
+      # `Raylib::BLACK` -- the same caret the body editor draws
+      # (`#draw_body_pane`), because a second caret that looked
+      # different would be saying there are two kinds of caret.
+      #
+      # Measured as the width of the *prefix*, never as a sum of slice
+      # widths: `#measure_text` adds inter-character spacing, so
+      # `measure(a) + measure(b)` is a different and slightly wrong
+      # number from `measure(a + b)`. That is the rule the plain path's
+      # selection bands already state, and the two paths disagreeing
+      # about a column would put the caret between the wrong glyphs.
+      private def table_caret_span(text : String, rows : Array({Int32, Int32}),
+                                   j : Int32, x : Int32, size : Int32) : StyledSpan?
+        editor = @table_cell_editor
+        return nil unless editor
+        caret = editor.cursor.col.clamp(0, text.size)
+        # The last row that could hold it, so a caret at the very end of
+        # the text lands on the final row rather than nowhere.
+        row = rows.index { |(a, b)| caret >= a && caret <= b } || rows.size - 1
+        return nil unless row == j
+        a, _ = rows[row]
+        dx = caret > a ? measure_text(text[a...caret], size) : 0
+        StyledSpan.new("", Raylib::BLACK, size,
+          x: x + dx, box: SpanBox.new(dy: 0, w: 2, h: ROW_HEIGHT))
       end
 
       # The inline content of `node`, flattened into styled runs.

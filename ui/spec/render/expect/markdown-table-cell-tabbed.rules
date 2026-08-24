@@ -1,0 +1,37 @@
+# #213: Tab walks cells, and a focused cell shows its **source**.
+#
+# Two `table-cell-next` steps from the header's first cell land on the
+# body row's first cell -- across a row end, which the ordinal scheme
+# wraps for free because it is row-major. That cell holds
+# `[[Getting started]]`, and the golden shows it as its markup, in body
+# text rather than link blue, while the cell beside it stays rendered.
+# That is the decision the ticket asked to have made written as an
+# image: editing what is *drawn* would mean re-deriving markup from
+# styling on commit, which has no correct answer for a link whose target
+# was renamed.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# Nothing written -- Tab commits the cell it leaves, and the cell it
+# left had not been typed into.
+body_text | Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n
+
+# **One `Getting started` here, not the two `markdown-table-wikilink`
+# records**, and the difference is the point of this frame. That
+# scenario's cell wraps its link across two grid rows and reports one
+# `DrawnLink` per row; here the same cell is focused, so it is drawing
+# raw source with no link on it at all, and the only surviving entry is
+# the `[[Getting started]]` the *tree pane* is not drawing -- see
+# below.
+body_links none
+
+# The link is still in the graph even while its cell is showing source:
+# `LINKS OUT` is populated from the database (`Notes#links_out`), not
+# from the draw, so this says focusing a cell changed the render and
+# nothing else. A write-back that had committed on focus would have had
+# to leave this alone too, which is why `body_text` above is the line
+# that catches that and this one is not.
+links_out Getting started

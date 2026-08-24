@@ -1,0 +1,20 @@
+# #213: typing into the focused cell, with the columns held still.
+#
+# The frame's real assertion is a comparison a rule cannot make: put
+# this beside `markdown-table-cell-focused.png` and the two column rules
+# are at the same x, even though column 0's content grew by five
+# characters. `#append_table` measures columns from content, so without
+# the freeze in `@table_cell_widths` every keystroke would re-lay the
+# whole table and slide the text out from under the caret.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# **Still untouched**, five keystrokes in. The typing lives in the
+# cell's own `TextEditor` and reaches the note's buffer only on commit,
+# which is what makes Escape able to abandon it at all -- and is why
+# this line is identical to the one in `markdown-table-cell-focused`.
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n
+body_links none

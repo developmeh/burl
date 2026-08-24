@@ -649,6 +649,77 @@ markdown-table-aligned	expand-all,down,down,edit-body,clipboard:| Left | Centre 
 # a wrapped row is still one grid row tall.
 markdown-table-wikilink	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape
 
+# --- #213: a rendered cell is an editable cell -------------------------
+#
+# Five frames, and each is a separate claim about a feature whose whole
+# risk is that the caret and the source drift apart. Read them in order;
+# together they are click -> type -> commit, plus the two exits.
+#
+# The fixture is the `markdown-table` paste above, re-pasted rather than
+# shared: a scenario is one script, and these need the table to be there
+# *before* the click that focuses a cell in it.
+#
+# The pixels. The body pane starts at x 400 (`INITIAL_TREE_PANE_WIDTH`
+# 380 + `DIVIDER_GAP` 20) and rows band on the 22px `ROW_HEIGHT` grid
+# from `TEXT_TOP` 10 -- so grid row 0 is y 10..32 (the header), row 1 is
+# 32..54 (`first`), row 2 is 54..76 (`second`, which wraps its third
+# cell onto a fourth grid row). x 410 is inside column 0 everywhere.
+# Read off the recorded `markdown-table` golden, not estimated.
+#
+# Deliberately a `click:` rather than a `table-cell:3` step, on #176's
+# reasoning exactly: the named action is reachable either way, and only
+# the click passes through `#handle_click`'s arm and
+# `#structured_hit_at`, which is the half of this that could be wrong.
+# (Neither passes through raylib's real mouse and keyboard polling,
+# which is why this landed with an xdotool pass as well -- see HANDOFF.)
+
+# The caret, arrived. `first` is plain text, so what this frame is
+# really photographing is the two things #213 invents: the focus band
+# filling the cell's column for the height of its grid row, and a caret
+# at the end of the cell's source. The rest of the table is still
+# rendered, which is the decision the ticket asked to have made -- only
+# the focused cell swaps to source.
+markdown-table-cell-focused	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40
+
+# ...and typing into it. Two claims in one frame, and the second is the
+# one worth the golden: the columns have **not** moved. `#append_table`
+# measures a column from its content, so without the width freeze this
+# frame would have wider column 0 and narrower everything else than the
+# frame above, and the text under the caret would slide sideways per
+# keystroke. Compare it against `markdown-table-cell-focused`: the two
+# column rules are at the same x.
+markdown-table-cell-typed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe
+
+# Enter. The band and the caret are gone, the cell is rendered again,
+# and `body_text` in the expectations is the actual assertion -- the
+# note's markdown, with one field of one line rewritten and the
+# delimiter row untouched. A golden cannot say that; it can only say the
+# pane went back to looking like a table.
+markdown-table-cell-committed	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe,table-cell-commit
+
+# Escape, then a click into a different cell. One frame rather than two
+# because a frame of "the table, unchanged" would be the
+# `markdown-table` golden again under another name, which
+# `todotxt-view`'s own comment argues against. What this shows is the
+# caret in `second` while row 1 still reads `first` -- the abandoned
+# edit left nothing behind, which `body_text` then says outright.
+markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n,paste,escape,click:410:40,type: ripe,table-cell-cancel,click:410:62
+
+# Tab, on the wikilink fixture, and this is the frame that says what
+# "the caret edits the source" means. Two `table-cell-next` steps from
+# the header cell land on the cell holding `[[Getting started]]`, which
+# is drawn as its **markup** -- brackets and all, in body text rather
+# than link blue -- while the cell beside it is still rendered.
+#
+# Tab is also the only *scripted* way to get there, and that is a real
+# property rather than a limitation of the harness: a click on the
+# link's glyphs follows the link (ticket #17's rule, which #213
+# deliberately does not repeal -- the cell's hit target is emitted
+# after every text span, so a link inside a cell still wins). A real
+# person clicks the padding either side of it; a scenario has no pixel
+# it can name for that which would survive a font change.
+markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:410:20,table-cell-next,table-cell-next
+
 # "Second root note" (row 5 after expand-all) is the todo.txt fixture,
 # and this pair does the same job for it. `click-selects-second-root`
 # further up also shows it now, from the collapsed tree -- a different

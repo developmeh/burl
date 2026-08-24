@@ -878,6 +878,37 @@ module Burl
           actions[App.todo_toggle_action(i)] = ->{ toggle_todo!(i); nil }
         end
 
+        # #213's table cells, on exactly the pattern above and bounded
+        # the same way -- see `App::MAX_TABLE_CELLS` (app_table_cell.cr)
+        # for the bound, and for why a cell's name is one number rather
+        # than the `(table, row, column)` triple it stands for. A
+        # clicked cell resolves its name here, so a scripted
+        # `table-cell:2` and a mouse press on the third cell of the
+        # body's first table are the identical code path -- which is
+        # what lets a golden photograph a caret in a table at all.
+        MAX_TABLE_CELLS.times do |i|
+          actions[App.table_cell_action(i)] = ->{ focus_table_cell!(i); nil }
+        end
+
+        # The four verbs a focused cell answers, as names and not only
+        # as keys. Tab, Shift-Tab, Enter and Escape reach these from
+        # `#update_table_cell_keys`, and a render scenario needs them
+        # for the reason `#commit_rename!` was given one: a script can
+        # focus a cell and type into it (`type:` reaches
+        # `#table_cell_type_char` through `#type_char`) and would
+        # otherwise have no way to finish, leaving the write half of
+        # this feature unphotographable.
+        #
+        # `"escape"` is deliberately *not* overloaded to mean cancel.
+        # That action already carries five modes' worth of cleanup, and
+        # a sixth arm firing only in `Tree` and only when a cell happens
+        # to be focused would put a table's business inside the one
+        # action every mode leaves by.
+        actions["table-cell-commit"] = ->{ commit_table_cell!; nil }
+        actions["table-cell-cancel"] = ->{ cancel_table_cell!; nil }
+        actions["table-cell-next"] = ->{ step_table_cell!(1); nil }
+        actions["table-cell-prev"] = ->{ step_table_cell!(-1); nil }
+
         actions
       end
     end

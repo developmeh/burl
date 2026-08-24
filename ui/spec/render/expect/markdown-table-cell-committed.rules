@@ -1,0 +1,20 @@
+# #213: Enter, and the note's markdown is correct afterwards.
+#
+# **This file is the ticket's headline assertion**, and it is one line:
+# `body_text`. A golden of this frame can only say the pane went back to
+# looking like a table -- it cannot say which characters are in it, and
+# a write-back that put `ripe` in the wrong cell, or that ate the
+# delimiter row, would photograph as a perfectly good table either way.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# One field of one line rewritten and nothing else moved: the header
+# row, the delimiter row and the second body row are character-for-
+# character what was pasted. The cell is respelled with one space either
+# side (`TableSource.replace`), which is a deliberate loss of the
+# author's own padding and is #214's ticket rather than this one's.
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first ripe | 1 | a plain cell |\n| second | 22 | another one |\n
+body_links none
