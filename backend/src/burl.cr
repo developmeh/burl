@@ -1,3 +1,4 @@
+require "./burl/version"
 require "./burl/zip_writer"
 require "./burl/sort_key"
 require "./burl/device_id"

@@ -137,6 +137,11 @@
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           ${vendorShards}
+          # Read by `{{ env("BURL_VERSION") }}` in burl/version.cr, the
+          # same compile-time arrangement `ui/flake-module.nix` uses --
+          # so `initialize`'s `serverInfo.version` reports the build that
+          # produced it rather than the hardcoded "0.1.0" it used to.
+          export BURL_VERSION=${burlVersion}
           crystal build src/mcp.cr -o burl-mcp --release
         '';
         installPhase = ''
