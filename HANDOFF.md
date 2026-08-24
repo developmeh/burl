@@ -1,3 +1,159 @@
+# Handoff — 2026-08-24 (later: the gestures that only ever worked in scripts)
+
+`master` is `32ede47` plus this entry and the bump, pushed. Version
+1.18.0. **1878 examples, 0 failures; 180 render scenarios** — read out
+of each check's own `nix log` on the merged tree, not from the five
+branches that made it.
+
+Five tickets across five worktrees, merged one at a time and checked
+together before anything was called green. The session opened as a
+review — Paul asked for a read of the Clay work before any more of it —
+and the review is what found the bug that mattered.
+
+## The one that matters
+
+**A double-click in the body has never selected a word under a real
+mouse** (#231). #99 built the gesture, its scenarios passed, and every
+subsequent reader — including the handoff that briefed this session,
+which listed it under "WORKS" — confirmed it by reading
+`select_word_on_double_click!` and finding it wired. It is wired to
+`App#handle_click`, which a real double-click's second press cannot
+reach: the *first* press moves the mode to `EditBody`, and from there
+every in-pane press is answered in `#update_edit_body` and never
+routed. `BURL_UI_SCRIPT`'s `click:x:y` goes through `#handle_click` in
+**every** mode, so the scripted gesture exercised a path the mouse
+cannot take.
+
+That is HANDOFF's standing warning about scripted scenarios arriving
+for the third time, and the first time it has invalidated something a
+previous handoff asserted as working. **The rule that caught it: verify
+a gesture by driving the binary, never by reading its wiring.** Two
+presses through xdotool against the real 1.17.0 build left the word
+unselected, while the identical gesture on a *tree* row opened a rename
+— which is what proved the app was seeing the double-click and the body
+was dropping it. Reading harder would not have produced that.
+
+## What landed
+
+- **#231** the double-click reaches the word check from inside the
+  editor. The latch that stops the following hold-frames from dragging
+  the fresh selection away is the Ctrl branch's answer, arrived at from
+  the other direction. Word-wise drag stays unbuilt rather than
+  half-built.
+- **#232** Shift+click extends from the standing anchor — the half of
+  "extend to here" burl had only for the keyboard. The anchor rule is
+  asserted at the `TextEditor` level (three specs) rather than assumed
+  at the call site, so Shift+click after a double-click grows from the
+  word's *start*.
+- **#217** ten more pane hit-tests ask the rectangle instead of an
+  ivar. Filed as tidiness; **contained one live bug** — the `EditBody`
+  wheel guard was an open x-band with no y bound, so a wheel over the
+  CONTEXT column scrolled the note underneath it. #211 fixed exactly
+  that in `Tree` mode; the editor's copy of the line was in another
+  file and stayed broken. The Find and Tasks wheels over the footer
+  came out in the same pass.
+- **#216** `Burl::UI::ClayRender` owns the command walk, out of
+  `app_merge_editor.cr`. The scissor bracket is now a **stack** that
+  intersects going in and restores coming out; the private version
+  mapped clip to raylib 1:1, which is correct for the three sibling
+  panes and would have disabled scissoring mid-subtree for the first
+  nested caller. Twelve headless specs, every layout a real Clay frame.
+- **#227** ADR-0027 says Accepted, and the comments claiming its
+  dependencies had not landed are gone. Two more of the same shape
+  fixed while there: `docs/adr/README.md` had 0026 listed as Proposed
+  too.
+- **#228** a hash manifest verifies the `docs/diagrams` pairs inside
+  `nix flake check`, with no drawio, no display and nothing unfree.
+  Both sides hashed, so a hand-edited SVG is caught as well as a
+  forgotten export.
+- **#229** a failed export unmakes itself — and the two *directory*
+  exports deliberately not the way #223 did it. `VACUUM INTO` refuses
+  an existing path kernel-side, which is what makes #223's
+  delete-what-you-made safe; `Dir.mkdir_p` refuses nothing, so those
+  two build into a hidden temp sibling and rename into place.
+
+## Two things believed and found false, both by measuring
+
+- **"Double-click and Ctrl+click both work; only Shift+click is
+  missing."** The briefing's read, from the code, and reasonable. The
+  Ctrl+click half was right. The double-click half was wrong, and no
+  amount of further reading would have said so.
+- **"#217 is tidiness plus an open question about y bounds. Nothing is
+  broken today."** The ticket's own words. An audit of all twelve sites
+  found the wheel guard: live, reproducible with a mouse, and the same
+  bug class the epic was filed to kill.
+
+## Traps that cost real time
+
+- **A session limit killed all five agents mid-flight**, before any had
+  written a line. Worktrees were clean so nothing was lost — but on
+  resume their completion notifications never arrived: three finished
+  their implementation, started a background `just check`, and stalled
+  holding results that had been ready for half an hour. **A wave needs
+  a poke, not a wait**; check the worktrees rather than trusting the
+  absence of a notification.
+- **`hut todo ticket show` returns only the first line of a ticket
+  body.** Two agents reported the tickets as one-liners and worked from
+  the briefing instead. Anything an agent must know goes in its
+  briefing; the tracker is not a channel to it.
+- **A stray line at the top of a `hut todo ticket create --stdin`
+  body** lands in the ticket and cannot be fixed with `hut` — the
+  porcelain has no description edit. `updateTicket` over
+  `hut graphql todo` does it (`-v "body=$(cat file)"`).
+
+## Not verified, and worth knowing
+
+- **#229's rename-into-place is atomic because the temp sibling shares
+  the destination's parent.** That is what the code arranges and it is
+  true on one filesystem; it has not been exercised across a mount
+  boundary.
+- **`ClayRender`'s bold-atlas path is unexercised, not covered.** No
+  Clay-declared surface asks for bold text yet, and the module says so
+  rather than claiming the case.
+- **The gesture fixes rest on one manual xdotool pass**, by
+  construction — see #235. Each commit says so rather than pointing at
+  a scripted step.
+
+## New this session, not started
+
+**#233** `burl-ui-render` failed a clean tree once on
+`import-refusal-wrapped` (11 pixels) and passed the identical
+derivation on the next run — a hard FAIL, distinct from the known
+`--rebuild` complaint, and the thing that teaches people to re-run a
+check that means something. **#234** nothing checks
+`docs/adr/README.md`'s status column against the ADRs it links; two of
+eleven rows were wrong. **#235** there are no App-level specs, which is
+why #231/#232/#217 could only be verified by hand.
+
+## Still open
+
+- **#206** the epic — Clay is under the panes and the merge editor, not
+  yet under the settings panel, the CONTEXT column or the body blocks.
+  #216 and #217 both close underneath it.
+- **#230** a queued conflict is unreachable once the importing session
+  ends. Touches the file menu, and so belongs with the file-browser
+  work below.
+- **#205** 17 render scenarios have no expectations and report ok
+  forever.
+- **#214** the table source formatter, deferred by design.
+
+## What Paul asked for that is not done
+
+The **file browser** — a path view and a typed filename — is the third
+of his three asks and the only one still entirely ahead. The hole is
+confirmed rather than suspected: `app_file_menu.cr:129` says "there is
+no filename field anywhere in this" outright, and a second *Save as...*
+from `untitled.burl` silently produces `untitled-2.burl` with no way to
+have said otherwise (verified on the real 1.17.0 binary). Both halves —
+no filename entry, no path view — are real. The design questions are
+recorded and undecided: whether the field belongs in
+`RaylibWidgets::FileBrowser` (reusable) or in burl's `app_file_menu`
+(where the naming policy lives), what a typed name does about a
+collision now that `save_copy_to` refuses to overwrite, and that the
+`BrowsePurpose` members do not all want the same thing — two of the
+exports write a whole directory tree. #230 lands in the same file and
+should be weighed with it.
+
 # Handoff — 2026-08-24 (Clay lands, and four tickets that rode with it)
 
 `master` is `2cb4d02` plus this entry, pushed. Version 1.15.0.
