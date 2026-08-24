@@ -152,6 +152,13 @@ module Burl
         # the theme editor purely to keep this list in the order the
         # modes were added; the two can never be open at once.
         draw_conflicts if @mode == Mode::Conflicts
+        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
+        # "Edit..." opens. Drawn after `#draw_conflicts` for the same
+        # "list order matches when each mode was added" reason as
+        # everything above it -- the two are mutually exclusive (this
+        # mode leaves back to `Conflicts`, never overlaps it), so ordering
+        # between them is arbitrary and this just picks one.
+        draw_merge_editor if @mode == Mode::MergeEditor
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
 
@@ -348,6 +355,9 @@ module Burl
           # editor and unlike the settings panel it needs no open-list
           # arithmetic.
           conflict_panel_bounds
+        when Mode::MergeEditor
+          # :ditto: -- ADR-0027 (#215).
+          merge_editor_panel_bounds
         when Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above

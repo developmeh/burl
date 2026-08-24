@@ -150,9 +150,17 @@ module Burl
       # the next one into *i*, so staying put is what "advance to the
       # next" means here; clamping is only for the case where the one
       # removed was last.
-      def resolve_current!(resolution : Burl::Conflicts::Resolution) : Nil
+      # `edited_text` is only ever non-nil for `Resolution::Edited`
+      # (ADR-0027, #215) -- `app_merge_editor.cr`'s "Confirm" is the one
+      # caller that passes it, with the Resolution pane's own buffer
+      # text. `Burl::Conflicts.resolve!` is what actually raises if the
+      # two disagree (`edited?` true with no text, or vice versa); this
+      # method does not re-check that, the same "the backend is the one
+      # source of truth for its own invariant" restraint every other
+      # `@db` call here already has.
+      def resolve_current!(resolution : Burl::Conflicts::Resolution, edited_text : String? = nil) : Nil
         conflict = current_conflict || return
-        @db.resolve_conflict!(conflict.id, resolution)
+        @db.resolve_conflict!(conflict.id, resolution, edited_text)
         @conflicts.delete_at(@conflict_index)
         if @conflicts.empty?
           @mode = Mode::Tree
@@ -185,12 +193,17 @@ module Burl
         {(@window_w - w) // 2, (content_h - h) // 2, w, h}
       end
 
-      # Button `index` (0 = keep mine, 1 = take theirs), sharing the
-      # panel's bottom strip the way the file browser's pair does.
-      def conflict_button_bounds(index : Int32) : Raylib::Rectangle
+      # Button `index` out of `count` (0 = keep mine, 1 = take theirs,
+      # and -- for a block conflict, ADR-0027/#215 -- 2 = "Edit..."),
+      # sharing the panel's bottom strip the way the file browser's pair
+      # does. `count` varies with `conflict.scalar?`: a note-scalar row
+      # has no block to open a three-way diff on (ADR-0027 says so
+      # explicitly), so it keeps the original two-button strip rather
+      # than showing a third button that does nothing.
+      def conflict_button_bounds(index : Int32, count : Int32 = 2) : Raylib::Rectangle
         x, y, w, h = conflict_panel_bounds
         inner = w - 2 * CONFLICT_PAD
-        bw = (inner - CONFLICT_BUTTON_GAP) // 2
+        bw = (inner - (count - 1) * CONFLICT_BUTTON_GAP) // count
         Raylib::Rectangle.new(
           x: (x + CONFLICT_PAD + index * (bw + CONFLICT_BUTTON_GAP)).to_f32,
           y: (y + h - CONFLICT_PAD - CONFLICT_BUTTON_H).to_f32,
@@ -212,6 +225,13 @@ module Burl
         # is the shape of affordance that gets pressed on the way past.
         @actions["conflict-keep-mine"].call if Raylib::KeyboardKey::M.pressed?
         @actions["conflict-take-theirs"].call if Raylib::KeyboardKey::T.pressed?
+        # `E` for "Edit..." (ADR-0027, #215), gated to a block conflict
+        # the same way the button below is -- a note-scalar row has no
+        # three-way diff to open, so the key does nothing rather than
+        # opening a mode with nothing in it.
+        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar?
+          @actions["conflict-edit"].call
+        end
       end
 
       private def draw_conflicts : Nil
@@ -239,8 +259,17 @@ module Burl
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
-        @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0), "Keep mine") != 0
-        @actions["conflict-take-theirs"].call if Raygui.button(conflict_button_bounds(1), "Take theirs") != 0
+        # Three buttons for a block conflict, two for a note-scalar one
+        # (ADR-0027/#215's "Note-scalar conflicts stay outside this
+        # view" -- there is no three-way diff to open on one). The fast
+        # path stays reachable either way: this ADR is additive to
+        # `Keep mine`/`Take theirs`, not a replacement of them.
+        count = conflict.scalar? ? 2 : 3
+        @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), "Keep mine") != 0
+        @actions["conflict-take-theirs"].call if Raygui.button(conflict_button_bounds(1, count), "Take theirs") != 0
+        if count == 3
+          @actions["conflict-edit"].call if Raygui.button(conflict_button_bounds(2, count), "Edit...") != 0
+        end
       end
 
       # One labelled side. Returns the y the next side starts at, so the

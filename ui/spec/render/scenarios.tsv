@@ -2165,3 +2165,31 @@ import-nothing-to-drain	save-as,browse-confirm,import-copy,browse-down,browse-do
 # up out of the *list* rather than by growing the panel (the region rule
 # in the expectations pins that), and the buttons did not move.
 import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-copy,browse-down,browse-open
+
+# ADR-0027 (#215): the "Edit..." button's editable three-way diff,
+# opened on a genuine conflict this scenario constructs from scratch --
+# a one-line note is the whole fixture, so a full-body `select-all` +
+# retype is exactly `Blocks#set_text` on the one block that exists
+# (no second line whose `TextEditor` line-identity a retype could
+# scramble; see `text_editor.cr`'s own "editing a line's text keeps its
+# id, deleting one drops it" rules for why that distinction matters).
+# `save-as` forks a second file at "hello"; each side then fully
+# rewrites that single line differently ("THEIRS on the train" /
+# "MINE at the desk") -- the same shape `backend/spec/conflicts_spec.cr`'s
+# `with_queued_conflict` fixture proves is exactly what `Diff3` cannot
+# compose (two unrelated whole-line rewrites, not a disjoint-region
+# edit), through real UI verbs rather than a forged row.
+#
+# **Never run.** This branch cannot compile standalone --
+# `Burl::Diff3.compose_partial` and `Burl::Conflicts::Resolution::Edited`
+# are the other half of #215, landing on a parallel branch (see
+# `app_merge_editor.cr`'s header comment) -- so nothing below has been
+# through the harness even once. The two `browse-down` counts are the
+# likeliest thing to be wrong: they assume the file browser always lists
+# `scenario-2.burl` before `scenario.burl` regardless of which is
+# currently open (alphabetical, `-` sorting before `.`) -- true for one
+# direction because `import-nothing-to-drain`'s own comment confirms it,
+# assumed rather than confirmed for the other. Once the backend branch
+# merges: `just render` this by name, fix whatever step is wrong, then
+# `just goldens` -- there is no golden for this scenario yet.
+merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,conflict-edit
