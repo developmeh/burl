@@ -113,8 +113,11 @@ somebody wrote — and over MCP reintegration stays read-only.
 
 None of that is safe if the drain guesses which snapshot to diff
 against, so it never guesses: a stamped copy's first drain starts from
-the fork pin, later drains from where the last one left off, and
-unstamped bytes get the newest tree both files actually name.
+the fork point, later drains from where the last one left off — and a
+stamp is a *claim about trees*, checked against the file presenting it
+(#224). Bytes that fail that check — a plain `cp` alongside the copy, a
+copy of a copy — fall back to the newest tree both files actually name,
+rather than being refused.
 
 ![Base selection](docs/diagrams/base-selection.svg)
 

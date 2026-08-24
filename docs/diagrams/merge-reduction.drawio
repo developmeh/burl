@@ -5,7 +5,7 @@
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
 
-        <mxCell id="title" value="&lt;b&gt;The merge reduction&lt;/b&gt; — &lt;font face=&quot;monospace&quot;&gt;Merkle::Diff.between(base, theirs)&lt;/font&gt; descends only where hashes differ" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
+        <mxCell id="title" value="&lt;b&gt;The merge reduction&lt;/b&gt; — &lt;font face=&quot;monospace&quot;&gt;Merkle::Diff.between_roots&lt;/font&gt; descends only where hashes differ" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
           <mxGeometry x="40" y="16" width="800" height="30" as="geometry"/>
         </mxCell>
 
@@ -59,8 +59,8 @@
         <mxCell id="tier1" value="&lt;b&gt;Tier 1 — the tree, note by note (by stable_id)&lt;/b&gt;&lt;br&gt;&lt;br&gt;changed on one side → take that side&lt;br&gt;changed on both → merge per field&lt;br&gt;a scalar (title, parent, format, icon, note-level rich spans, sort key) changed &lt;i&gt;differently&lt;/i&gt; on both →&lt;br&gt;&lt;b&gt;keep mine, queue theirs&lt;/b&gt; — the note&#39;s stable id standing in &lt;font face=&quot;monospace&quot;&gt;block_stable_id&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
           <mxGeometry x="700" y="70" width="580" height="130" as="geometry"/>
         </mxCell>
-        <mxCell id="tier2" value="&lt;b&gt;Tier 2 — deletion loses to edit&lt;/b&gt;&lt;br&gt;&lt;br&gt;in both directions, at both the tree level and the block level" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
-          <mxGeometry x="700" y="230" width="580" height="76" as="geometry"/>
+        <mxCell id="tier2" value="&lt;b&gt;Tier 2 — deletion loses to edit&lt;/b&gt;&lt;br&gt;&lt;br&gt;in both directions, at both the tree level and the block level&lt;br&gt;&lt;i&gt;not a stage between the other two — a rule that fires inside both&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="700" y="230" width="580" height="90" as="geometry"/>
         </mxCell>
         <mxCell id="tier3" value="&lt;b&gt;Tier 3 — bodies, block by block&lt;/b&gt;&lt;br&gt;&lt;br&gt;changed on one side → take that side&lt;br&gt;changed on both → &lt;font face=&quot;monospace&quot;&gt;Diff3&lt;/font&gt; merges character regions &lt;i&gt;within the line&lt;/i&gt;&lt;br&gt;an overlap — or a rich-spans carve-out where formatting cannot be repositioned →&lt;br&gt;&lt;b&gt;queue the block, mine kept in place&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
           <mxGeometry x="700" y="336" width="580" height="120" as="geometry"/>
@@ -73,6 +73,10 @@
         </mxCell>
         <mxCell id="e-t1-q" value="queue theirs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;fontSize=10;fontColor=#b85450;exitX=1;exitY=0.5;entryX=1;entryY=0.25;" edge="1" parent="1" source="tier1" target="queue"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1320" y="135"/><mxPoint x="1320" y="515"/></Array></mxGeometry></mxCell>
         <mxCell id="e-t3-q" value="queue the block" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;fontSize=10;fontColor=#b85450;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="tier3" target="queue"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="twodiffs" value="&lt;b&gt;This picture is one of two diffs.&lt;/b&gt; The drain runs &lt;font face=&quot;monospace&quot;&gt;between_roots&lt;/font&gt; twice from the &lt;i&gt;same&lt;/i&gt; base — base→mine and base→theirs — and then plans every theirs-side change against what mine did to the same note. That second diff is what makes &quot;changed on one side&quot; and &quot;changed on both&quot;, over on the right, answerable at all." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="496" width="560" height="86" as="geometry"/>
+        </mxCell>
 
         <mxCell id="spine" value="&lt;b&gt;A conflict never blocks the drain.&lt;/b&gt; Every queued row is the residue of a drain that completed — with mine kept in place, and theirs waiting in the queue." style="rounded=1;whiteSpace=wrap;html=1;spacing=10;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;fontSize=13;" vertex="1" parent="1">
           <mxGeometry x="60" y="600" width="1220" height="56" as="geometry"/>
