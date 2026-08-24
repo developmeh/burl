@@ -45,6 +45,38 @@ private def with_queued_conflict(&)
   end
 end
 
+private def with_queued_scalar_conflict(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      copy_id = home.publish_copy_to(copy_path)
+
+      # Both sides change the same scalar field differently — no block
+      # to diff, so this queues the note-scalar shape of a row rather
+      # than the block shape `with_queued_conflict` sets up.
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_note = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_notes.set_extension(copy_note.id, "cr")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      home_note = notes.all.find { |n| n.title == "Alpha" }.not_nil!
+      notes.set_extension(home_note.id, "py")
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, copy_id, home_note.id
+    end
+  end
+end
+
 describe Burl::Conflicts do
   it "reads all three sides back out of the object store" do
     with_queued_conflict do |home, _, _|
@@ -121,6 +153,81 @@ describe Burl::Conflicts do
     with_queued_conflict do |home, _, _|
       home.pending_conflict_count.should eq(1)
       home.pending_conflicts.size.should eq(home.pending_conflict_count)
+    end
+  end
+
+  # `Edited` (#215): the Resolution pane's own text, written through the
+  # same real path `Theirs` uses — asserted against the block's text
+  # after resolving, not just that `resolve!` did not raise, for
+  # `with_queued_conflict`'s own reason: a resolver that wrote the wrong
+  # side and one that raised for the wrong reason both look like "it
+  # didn't raise" unless something reads the text back.
+  it "writes the edited text to the block when Edited is taken" do
+    with_queued_conflict do |home, _, note_id|
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Edited,
+        "MINE at the desk, but with the train's tag too")
+
+      Burl::Blocks.new(home.db).of(note_id)[0].text
+        .should eq("MINE at the desk, but with the train's tag too")
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  it "syncs links when the edited text brings a wiki link in" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        notes = Burl::Notes.new(home.db)
+        notes.create(nil, "Target", body: "the target")
+        source = notes.create(nil, "Source", body: "plain line")
+        home.save
+        home.publish_copy_to(copy_path)
+
+        copy = Burl::Database.open(copy_path)
+        begin
+          cb = Burl::Blocks.new(copy.db)
+          cn = Burl::Notes.new(copy.db).all.find { |n| n.title == "Source" }.not_nil!
+          cb.set_text(cb.of(cn.id)[0].stable_id, "see [[Target]] over there")
+        ensure
+          copy.save
+          copy.close
+        end
+
+        hb = Burl::Blocks.new(home.db)
+        hb.set_text(hb.of(source.id)[0].stable_id, "a different line entirely")
+        home.save
+
+        home.import_from!(copy_path).conflict_count.should eq(1)
+        row = home.pending_conflicts.first
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Edited,
+          "see [[Target]] as edited")
+
+        target = notes.all.find { |n| n.title == "Target" }.not_nil!
+        notes.backlinks(target.id).map(&.title).should contain("Source")
+      end
+    end
+  end
+
+  it "refuses Edited with no edited_text" do
+    with_queued_conflict do |home, _, _|
+      row = home.pending_conflicts.first
+      expect_raises(Burl::Conflicts::Error) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Edited)
+      end
+      # The refusal must not have half-resolved the row.
+      home.pending_conflict_count.should eq(1)
+    end
+  end
+
+  it "refuses Edited on a note-scalar conflict" do
+    with_queued_scalar_conflict do |home, _, _|
+      row = home.pending_conflicts.first
+      row.scalar?.should be_true
+      expect_raises(Burl::Conflicts::Error) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Edited, "cr")
+      end
+      home.pending_conflict_count.should eq(1)
     end
   end
 
