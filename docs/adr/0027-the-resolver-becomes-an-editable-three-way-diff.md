@@ -146,6 +146,28 @@ the side least relevant to deciding anything.
   to diff — differing title/icon/format/parent fields are rendered as
   `field: value` lines, not text a three-way diff has anything to say
   about — and keep the existing Mine/Theirs choice.
+- **Reintegration stays read-only over MCP.** `Resolution::Edited` is a
+  UI-driven verb only; nothing about this ADR argues for or should
+  drift into exposing conflict resolution to an assistant.
+  `mcp_spec.cr` already asserts no tool name matches
+  `resolve|import|drain` (ADR-0015), and that assertion is what should
+  keep stopping this, not an assumption nobody re-checks.
+
+### This overturns a stated position, not an oversight
+
+`Conflicts::Resolution` having exactly two members was a decision, made
+in `conflicts.cr` before this ADR existed, with a stated reason: "keep
+both" is a guess at an ordering the person is better placed to make.
+Adding `Edited` is this ADR choosing to overturn that, not extend
+around it, and it deserves saying plainly rather than being implied by
+a diff. The distinction that makes it the right call anyway is in
+*who* authors the ordering: the rejected shape was the **engine**
+guessing (concatenate, interleave, mine-then-theirs, with no basis to
+prefer one); `Edited` is a **person**, looking at both sides and the
+safe auto-merge, typing the answer themselves. The two-member enum was
+right about engines. It was never an argument about people, because
+the resolver at the time gave a person nothing to look at while
+deciding.
 
 ## Consequences
 
