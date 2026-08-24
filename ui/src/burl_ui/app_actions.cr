@@ -623,6 +623,34 @@ module Burl
             resolve_current!(Burl::Conflicts::Resolution::Theirs)
             nil
           },
+          # ADR-0027 (#215): the third outcome, alongside the two above
+          # rather than instead of them -- "allow me to editorialize the
+          # merge," not "replace the fast path." Opens the three-way diff
+          # on whatever `current_conflict` is right now; a no-op on a
+          # note-scalar row or an empty queue, both of which
+          # `#open_merge_editor!` checks itself so this entry does not
+          # have to duplicate the guard the button/key already made.
+          "conflict-edit" => ->{
+            open_merge_editor!
+            nil
+          },
+          # The Resolution pane's own two verbs. Named rather than folded
+          # into `"escape"`/`"conflict-*"`, because `BURL_UI_SCRIPT` needs
+          # to reach "commit this edit" and "commit is a resolution, not
+          # a mode change" is exactly the distinction `"escape"`'s single
+          # meaning (leave, discard nothing in particular) cannot make.
+          "merge-confirm" => ->{
+            merge_editor_confirm!
+            nil
+          },
+          # Back to the conflict queue with nothing written -- the
+          # editor's own Escape and its Cancel button both call this by
+          # name (see `update_merge_editor`), so a script can back out of
+          # an edit the same way a person does.
+          "merge-cancel" => ->{
+            merge_editor_cancel!
+            nil
+          },
           "export-sql" => ->{
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportSql)

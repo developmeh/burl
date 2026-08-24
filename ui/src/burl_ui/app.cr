@@ -9,6 +9,8 @@ require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
 require "raylib-widgets/file_browser"
+require "raylib-widgets/three_way_merge"
+require "clay-cr"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
@@ -158,6 +160,14 @@ module Burl
         # every day but two is an entry that teaches people to skip over
         # it. See `app_conflicts.cr`.
         Conflicts
+        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
+        # "Edit..." button opens on the one conflict currently on screen.
+        # Same modal-overlay shape as `Conflicts` itself -- `#modal_overlay_bounds`
+        # gets an arm, `#editing_body?` gets none -- but it leaves back to
+        # `Conflicts`, not to `Tree`, because confirming or cancelling an
+        # edit is answering *one row* of a queue that is still open, not
+        # leaving the resolver. See `app_merge_editor.cr`.
+        MergeEditor
       end
 
       ROW_HEIGHT = 22
@@ -2228,6 +2238,8 @@ module Burl
           update_find
         when Mode::Conflicts
           update_conflicts
+        when Mode::MergeEditor
+          update_merge_editor
         when Mode::Tasks
           update_tasks
         else
@@ -2336,6 +2348,12 @@ module Burl
         when Mode::EditBody then @body_editor.paste
         when Mode::Find     then find_paste!
         when Mode::Rename   then rename_paste!
+        # ADR-0027 (#215): the Resolution pane is the one editable buffer
+        # of the three -- `.try` rather than `.not_nil!`, matching every
+        # other `@merge_editor` read in `app_merge_editor.cr`, because a
+        # scripted `"paste"` step reaching this table entry with the mode
+        # somehow stale is a no-op instead of a crash.
+        when Mode::MergeEditor then @merge_editor.try &.resolution.paste
         end
       end
 

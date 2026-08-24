@@ -1165,6 +1165,13 @@ module Burl
           @body_editor.insert_char(ch)
         when Mode::Find     then find_type_char(ch)
         when Mode::Rename   then rename_type_char(ch)
+        # ADR-0027 (#215): the Resolution pane, and only that one of the
+        # merge editor's three -- Mine/Theirs are read-only by the same
+        # "never call a mutating method on them" convention
+        # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
+        # for the same defensiveness every other arm here has against a
+        # stale mode.
+        when Mode::MergeEditor then @merge_editor.try &.resolution.insert_char(ch)
         # #166's hex field, and it is here rather than in a
         # `Raygui.text_box` for the reason `#draw_find_field` gives:
         # raygui's box reads the keyboard itself from inside its own

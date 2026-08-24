@@ -191,6 +191,12 @@ module Burl
                   cx, cy, cw, ch = conflict_panel_bounds
                   emit_region.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
                 end
+                # ADR-0027 (#215): same "bounds from the method that
+                # actually draws it" reasoning as every arm above.
+                if @mode == Mode::MergeEditor
+                  mx, my, mw, mh = merge_editor_panel_bounds
+                  emit_region.call("merge_editor_panel", mx - 1, my - 1, mw + 2, mh + 2)
+                end
               end
             end
             j.field "mode", @mode.to_s
