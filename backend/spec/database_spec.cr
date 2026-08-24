@@ -20,6 +20,70 @@ def incompressible_bytes(size : Int32) : Bytes
   Random.new(1337).random_bytes(size)
 end
 
+# `setrlimit(2)`, which Crystal's `LibC` does not bind although it binds
+# `getrlimit` immediately next to it. Used by exactly one spec below; see
+# `#with_file_size_limit` for why the failure it injects is a kernel
+# limit rather than a stub.
+lib LibC
+  RLIMIT_FSIZE = 1
+
+  fun setrlimit(resource : Int, rlim : Rlimit*) : Int
+end
+
+# Run the block with any write past `bytes` failing as `EFBIG`, then put
+# the limit back.
+#
+# This is how #223's spec produces a `.burl` write that fails *after* the
+# `VACUUM INTO` has already created the file. Both alternatives were
+# worse. Filling a real filesystem needs a mount and therefore root. And
+# stubbing the three statements between the vacuum and the return would
+# assert that the rescue runs while assuming the thing the ticket was
+# actually unsure of -- that a failure there is reachable at all.
+# `RLIMIT_FSIZE` is the errno a full disk and an exceeded quota both
+# deliver, from the kernel, to the unmodified code path.
+#
+# `SIGXFSZ` has to be ignored for the duration or the process is killed
+# instead of the write failing, and both the signal and the limit are
+# restored on the way out -- a spec that leaked either would take the
+# rest of the suite with it.
+def with_file_size_limit(bytes : Int, &)
+  saved = LibC::Rlimit.new
+  raise "getrlimit failed" unless LibC.getrlimit(LibC::RLIMIT_FSIZE, pointerof(saved)) == 0
+
+  limited = LibC::Rlimit.new
+  limited.rlim_cur = bytes.to_u64
+  limited.rlim_max = saved.rlim_max
+  raise "setrlimit failed" unless LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(limited)) == 0
+
+  Signal::XFSZ.ignore
+  begin
+    yield
+  ensure
+    LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(saved))
+    Signal::XFSZ.reset
+  end
+end
+
+# Where the SQLite half of a `.burl` ends, read out of the file's own
+# 32-byte header -- page size at offset 16, page count at 28, both
+# big-endian -- rather than by opening it.
+#
+# The header rather than `PRAGMA page_count`, because opening a database
+# to ask it writes to it, and this number is being used to aim a byte
+# offset at the file exactly as it stands.
+def sqlite_image_bytes(path : String) : Int64
+  header = File.open(path) do |file|
+    bytes = Bytes.new(32)
+    file.read_fully(bytes)
+    bytes
+  end
+  # 1 is SQLite's spelling of 65536, the one page size that does not fit
+  # in the two bytes it is written in.
+  page_size = IO::ByteFormat::BigEndian.decode(UInt16, header[16, 2]).to_i64
+  page_size = 65_536_i64 if page_size == 1
+  page_size * IO::ByteFormat::BigEndian.decode(UInt32, header[28, 4]).to_i64
+end
+
 describe Burl::Database do
   describe ".in_memory" do
     it "applies the schema and takes real notes, with nothing on disk" do
@@ -419,6 +483,71 @@ describe Burl::Database do
           File.write(copy_path, "not a database")
           expect_raises(Burl::Database::AlreadyExistsError) { db.save_copy_to(copy_path) }
           File.read(copy_path).should eq("not a database")
+        end
+      end
+    end
+
+    # #223. The refusal above is the reason this one matters: a failed
+    # copy that leaves its wreckage at the destination turns the *next*
+    # attempt at the same path into an `AlreadyExistsError`, and the file
+    # standing in the way is one burl wrote itself. Reproduced here, and
+    # then asserted away.
+    #
+    # The limit lands halfway into the ZIP tail, so the `VACUUM INTO`
+    # completes and the lean-tail append does not. That is deliberate
+    # rather than convenient: it is the only window in which the file at
+    # `path` is a whole SQLite database -- one that `Database.open` will
+    # happily open, and that `unzip` rejects with "cannot find zipfile
+    # directory" -- so nothing downstream would have told the user it was
+    # broken. Below the image the vacuum itself fails, and SQLite deletes
+    # its own partial output; that half needs no help from us.
+    #
+    # The body is one large incompressible note so the tail is tens of
+    # kilobytes: the database image quantises to 4096-byte pages, and a
+    # tail smaller than a page or two would make "halfway into the tail"
+    # a coin toss between the two failure sites.
+    it "leaves nothing behind when the copy cannot be finished" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Big",
+          body: incompressible_bytes(30_000).hexstring)
+        db.save
+
+        with_scratch_path do |probe|
+          # A complete copy first, purely to measure where the tail
+          # starts and how long it is.
+          db.save_copy_to(probe)
+          image = sqlite_image_bytes(probe)
+          tail = File.size(probe) - image
+          tail.should be > 8192
+
+          with_scratch_path do |copy_path|
+            stamps = db.published_copies.size
+
+            expect_raises(IO::Error) do
+              with_file_size_limit(image + tail // 2) { db.save_copy_to(copy_path) }
+            end
+
+            File.exists?(copy_path).should be_false
+            {"-wal", "-shm", "-journal"}.each do |sidecar|
+              File.exists?(copy_path + sidecar).should be_false
+            end
+            # `#stamp_fork!`'s half of the same rollback, which already
+            # worked -- asserted here so the two halves are one fact.
+            db.published_copies.size.should eq(stamps)
+
+            # The point of all of it: the retry the user makes at the
+            # path they actually chose.
+            db.save_copy_to(copy_path).should_not be_nil
+            copy = Burl::Database.open(copy_path)
+            begin
+              Burl::Notes.new(copy.db).all.map(&.title).should eq(["Big"])
+            ensure
+              copy.close
+            end
+            # ...and a whole one, tail included -- the half the truncated
+            # attempt was missing, and the half no SQLite reader checks.
+            File.read(copy_path).should contain("README.txt")
+          end
         end
       end
     end
