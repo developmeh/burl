@@ -1409,6 +1409,13 @@ module Burl
         # -- a drag has no selection logic of its own beyond that.
         clicking = Raylib::MouseButton::Left.pressed?
         dragging = Raylib::MouseButton::Left.down? && !clicking
+        # Every press starts a fresh gesture, so the word-select latch
+        # below is answered by *this* press or not at all. Cleared out
+        # here rather than inside the `in_body_pane?` block, and on a
+        # press anywhere: a press that misses the pane is still a new
+        # gesture, and leaving a stale `true` behind is precisely how a
+        # latch turns into a mode.
+        @body_word_selected = false if clicking
         if (clicking || dragging) && in_body_pane?(mx, my)
           # Ctrl+click adds a caret instead of moving the one there --
           # the gesture every multi-cursor editor uses, and the one
@@ -1424,10 +1431,53 @@ module Burl
           # two were asked for; the scripted `"add-cursor:"` step
           # cannot see it, because a script step is a single frame and
           # this bug needs the second one.
+          #
+          # The double-click arm below is here for the same reason and
+          # was missing for the mirror of it (#231). `#handle_click`'s
+          # body arm calls `#select_word_on_double_click!` and is the
+          # only place that ever did -- but it only runs while the caret
+          # is somewhere else, because a real double-click's *first*
+          # press already moved the mode to `EditBody`, and from there
+          # every in-pane press is answered right here and never reaches
+          # that router. So the second press could not possibly complete
+          # the gesture, and a real double-click in the body selected
+          # nothing while the identical gesture on a tree row opened a
+          # rename. `BURL_UI_SCRIPT`'s `click:x:y` goes through
+          # `#handle_click` in *every* mode, so #99's scenarios passed
+          # throughout -- HANDOFF.md's standing warning about scripted
+          # scenarios, in its exact shape, for the third time.
+          #
+          # `App#double_click?`'s one token slot is shared with the tree
+          # and the file browser, and the two call sites for the body do
+          # not fight over it because they are never both the *same*
+          # press. Tree -> double-click arms the token in `#handle_click`
+          # (first press) and completes it here (second press);
+          # already-in-`EditBody` -> double-click does both here. The
+          # token is the word, not the pixel, so either pairing matches.
           if @accel_down.call
             add_body_cursor(mx, my) if clicking
-          else
-            position_body_cursor(mx, my, extending: dragging)
+          elsif clicking
+            position_body_cursor(mx, my, extending: false)
+            @body_word_selected = select_word_on_double_click!
+          elsif !@body_word_selected
+            # The drag path, and the latch is what keeps it off the
+            # word a double-click has just selected. A real click holds
+            # the button down for several frames after the press, and
+            # every one of them lands here with `extending: true` at the
+            # pointer's own position -- which would collapse the fresh
+            # selection back to the point under the mouse before the
+            # user's finger had left the button. Exactly the trap the
+            # Ctrl branch above swallows the hold for, arrived at from
+            # the other direction.
+            #
+            # Swallowed rather than promoted to a word-wise drag (the
+            # double-click-and-sweep that selects whole words at a time
+            # in some editors). That is a real gesture and burl may want
+            # it, but it is a feature with its own decisions -- which
+            # end anchors, what happens when the sweep crosses back over
+            # the origin word -- and not the fix for a double-click that
+            # selects nothing. It stays unbuilt rather than half-built.
+            position_body_cursor(mx, my, extending: true)
           end
         end
         # Mouse wheel scrolls the body pane directly -- independent of
@@ -2356,11 +2406,19 @@ module Burl
       # Asked with `#word_range_at` rather than by selecting and looking:
       # a single click must not leave a selection behind, and this runs
       # on every click.
-      private def select_word_on_double_click! : Nil
+      # Answers whether it selected, which #231 made load-bearing: the
+      # editor's own click path has to know not to let the frames that
+      # follow the press drag that selection away again (see the latch
+      # in `#update_edit_body`). A bare `Nil` would have made the caller
+      # ask the editor whether a selection appeared, which is the same
+      # question one layer further from the decision -- and answers yes
+      # for a selection somebody else made.
+      private def select_word_on_double_click! : Bool
         pos = @body_editor.cursor
-        return unless range = @body_editor.word_range_at(pos)
-        return unless double_click?("body-word:#{pos.row}:#{range[0]}")
+        return false unless range = @body_editor.word_range_at(pos)
+        return false unless double_click?("body-word:#{pos.row}:#{range[0]}")
         @body_editor.select_word_at_primary
+        true
       end
 
       # Shared empties, so the two "there is nothing here" paths above
