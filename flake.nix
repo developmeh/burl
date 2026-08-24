@@ -32,6 +32,7 @@
         # module's own header for why it exists at all.
         ./nix/crystalline/flake-module.nix
         ./nix/docs/flake-module.nix
+        ./nix/diagrams/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:

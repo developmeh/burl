@@ -628,6 +628,16 @@ scenarios *ARGS:
 # somebody edits the source and forgets the export. This recipe is the
 # export, so "re-run just diagrams" is the whole instruction.
 #
+# It also rewrites docs/diagrams/manifest.tsv, a sha256 of both sides of
+# every pair -- the write half of #228, the same relationship `just
+# goldens` has to `just render`. `diagrams-check` below (and
+# `checks.burl-diagrams-manifest` in `nix flake check`) is the read half:
+# it recomputes those hashes and fails if either side moved since this
+# recipe last ran, without ever starting drawio. See
+# `docs/diagrams/manifest.sh` for the shared logic and
+# `docs/diagrams/README.md` for why the SVG is committed at all rather
+# than regenerated on demand.
+#
 # Three things about the invocation that look optional and are not:
 #
 #   - `NIXPKGS_ALLOW_UNFREE` + `--impure`, because nixpkgs marks drawio
@@ -688,12 +698,43 @@ diagrams:
     done
 
     echo
+    if [ "$rc" -eq 0 ]; then
+      ./manifest.sh write
+    else
+      echo "not rewriting manifest.tsv -- at least one export above failed, and a" >&2
+      echo "manifest written over a stale or missing SVG would just move the drift" >&2
+      echo "diagrams-check exists to catch. Fix the failure(s) above and re-run." >&2
+    fi
+
+    echo
     echo "what moved in docs/diagrams:"
     git status --short . | sed 's/^/  /'
     if [ -z "$(git status --porcelain .)" ]; then
       echo "  (nothing -- every export byte-identical)"
     fi
     exit "$rc"
+
+# ---------------------------------------------------------------------
+
+# The read half of the pair above: recompute both hashes in
+# manifest.tsv and fail if either side of any pair moved since the last
+# `just diagrams`. Deliberately drawio-free -- sha256sum is all this
+# needs -- which is what makes it cheap enough to also run inside
+# `nix flake check` as `checks.burl-diagrams-manifest`; see that check's
+# module for why the two are kept in step rather than one delegating to
+# the other. This entry point exists for the same reason `just render`
+# exists next to `checks.burl-ui-render`: a local loop in seconds,
+# without waiting on a nix build.
+#
+# No pipe into the exit code, same rule as every other recipe here: the
+# script's own status is what `just diagrams-check` reports.
+
+# Verify docs/diagrams/manifest.tsv still agrees with the .drawio/.svg pairs. No drawio, no display.
+diagrams-check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}/docs/diagrams"
+    ./manifest.sh check
 
 # ---------------------------------------------------------------------
 
