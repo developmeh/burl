@@ -814,6 +814,15 @@ module Burl
     # one). `#publish_copy_to` is the sibling that *does* replace, for
     # the one case where repeatedly overwriting one path is the point.
     #
+    # A refusal to overwrite is only worth having if a failed attempt
+    # leaves nothing to refuse over, which until #223 it did not: a raise
+    # anywhere past the `VACUUM INTO` left the half-written file at the
+    # destination, and the retry the user then made at the same path was
+    # turned away by this very check, on the strength of the wreck the
+    # first attempt had left there. `#write_polyglot_copy` unmakes what
+    # it could not finish; see it for why the fix is that and not the
+    # temporary-then-rename its sibling uses.
+    #
     # **Stamps a fork point, like its sibling** (#195). It did not, and
     # that made the copy this menu entry produces the one kind of `.burl`
     # reintegration refuses: every drain needs an agreed base, only a
@@ -979,6 +988,11 @@ module Burl
           write_polyglot_copy(temp, mark_copy: copy_id)
           File.rename(temp, path)
         rescue ex
+          # Narrower than it looks since #223: `#write_polyglot_copy`
+          # removes its own partial output now, whichever path it was
+          # given, so what is left for this line is the window between a
+          # *complete* temporary and the rename that was supposed to
+          # consume it.
           File.delete(temp) if File.exists?(temp)
           raise ex
         end
@@ -1115,14 +1129,114 @@ module Burl
     #   for exactly that reason: a pool decides for itself when its
     #   connections close, and here the close has to be an event this
     #   method can order against.
+    #
+    # ## All of it, or none of it (#223)
+    #
+    # Everything after the `VACUUM INTO` can fail — a full disk, a quota,
+    # a stick pulled out of the socket — and until this rescue existed
+    # the failure left the half-written database exactly where it was
+    # being written. That is a real reachable state, not a theoretical
+    # one: under `RLIMIT_FSIZE` set between the database image and the
+    # end of the tail, the append raises `IO::Error: File too large` and
+    # leaves a file one byte short of complete. It opens as a SQLite
+    # database and as a `Burl::Database`, and `unzip` refuses it (exit 9,
+    # "cannot find zipfile directory") — a `.burl` whose two halves
+    # disagree, which is the one thing ADR-0011 asks this file not to
+    # produce. Worse, `.mark_as_copy` has already run by then, so what is
+    # left claims to be the published copy of a lineage whose home-side
+    # row `#stamp_fork!` has just rolled back: a stamp naming a home that
+    # never heard of it.
+    #
+    # So the bookkeeping half of a failed copy cleans up after itself and
+    # the file half now does too, in the same shape and for the same
+    # reason.
+    #
+    # **Delete-in-place rather than `#publish_copy_to`'s
+    # temporary-then-rename**, and the two verbs stay different verbs.
+    # Rename is the primitive for *replacing* a path, and its atomicity
+    # buys a reader nothing here, because `#save_copy_to`'s destination
+    # by contract did not exist a moment ago — there is no old version
+    # anybody could be reading. What it would cost is the refusal
+    # itself: `rename(2)` clobbers unconditionally, so a file that
+    # appeared between the `File.exists?` check and the rename would be
+    # silently destroyed by the one method whose contract is that it
+    # never overwrites anything. Writing at the destination keeps
+    # `VACUUM INTO`'s own "output file already exists" as a second,
+    # kernel-side enforcement of that contract, minted at the moment of
+    # creation rather than a check away from it. (`link(2)`, which fails
+    # with `EEXIST` and would give both properties, was considered and
+    # rejected: it is unsupported on precisely the removable filesystems
+    # — exFAT, FAT32 — that a *Save as…* is most often aimed at, so
+    # it would trade a rare orphan for a common refusal.)
+    #
+    # What that trade genuinely gives up is the crash: `SIGKILL` or a
+    # power cut in the middle of the block below still leaves a partial
+    # file at the destination, where the temporary-and-rename shape would
+    # leave a partial hidden sibling instead. No rescue clause in any
+    # language covers that, and the honest scope of this one is *raises*,
+    # not *deaths*.
+    #
+    # ## Only what this call made
+    #
+    # Deleting a file at a path the user chose is destructive, so the
+    # rescue removes only files that were not there when it started. The
+    # `VACUUM INTO` is the line that creates `path`, and it refuses to
+    # write a path that already exists — so reaching the `begin` below at
+    # all proves the file there is this call's own. The sidecars need the
+    # explicit census: SQLite derives their names from `path` and a
+    # crash long ago could have left one, and someone else's debris is
+    # not ours to tidy.
+    #
+    # A failed `VACUUM INTO` needs nothing from us. It cleans up its own
+    # partial output — measured, not assumed: with the limit set below
+    # the database image, it raises `disk I/O error` and there is no file
+    # at `path` afterwards.
     private def write_polyglot_copy(path : String, mark_copy : String? = nil) : Nil
+      strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
+
       @db.exec "VACUUM INTO :path", path
-      Database.mark_as_copy(path, mark_copy) if mark_copy
-      Database.enter_wal_mode_on_new_file(path)
-      File.open(path, "a") do |f|
-        f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
-        f.flush
-        f.fsync
+
+      begin
+        Database.mark_as_copy(path, mark_copy) if mark_copy
+        Database.enter_wal_mode_on_new_file(path)
+        File.open(path, "a") do |f|
+          f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
+          f.flush
+          f.fsync
+        end
+      rescue ex
+        discard_partial_copy(path, except: strangers)
+        raise ex
+      end
+    end
+
+    # A copy under construction, and every name it can occupy: the file
+    # itself, plus the three sidecars SQLite derives from it. All four are
+    # reachable in the seconds `#write_polyglot_copy` takes — the
+    # `VACUUM INTO` output is a rollback-journal database, so
+    # `.mark_as_copy`'s `UPDATE` opens a `-journal` beside it, and
+    # `.enter_wal_mode_on_new_file` then makes the `-wal`/`-shm` pair.
+    # Each is unlinked by the close that follows it, unless the close is
+    # what failed. `Import.report`'s throwaway mirror lists the same four
+    # names for the same reason.
+    COPY_ARTIFACTS = {"", "-wal", "-shm", "-journal"}
+
+    # Unmake a copy that could not be finished, leaving `except`
+    # untouched — see `#write_polyglot_copy` for why that list is the
+    # difference between cleaning up and deleting somebody's file.
+    #
+    # Best effort, and deliberately silent: this runs inside a rescue
+    # whose whole job is to re-raise the exception that got it here, and
+    # a directory that will not let us delete is a worse thing to report
+    # than the full disk that caused it.
+    private def discard_partial_copy(path : String, except keep : Array(String)) : Nil
+      COPY_ARTIFACTS.each do |suffix|
+        leftover = path + suffix
+        next if keep.includes?(leftover)
+        begin
+          File.delete?(leftover)
+        rescue
+        end
       end
     end
 
