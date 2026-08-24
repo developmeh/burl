@@ -487,7 +487,18 @@ module Burl
       #     `Theme` itself, for the reason the id was not: it is a
       #     struct of sixteen colours and this key is compared with `==`
       #     every frame.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64}
+      #   - **the focused table cell**, its text and its caret column
+      #     (#213). `#append_table` reads all three -- the ordinal
+      #     decides which cell shows its source and wears the focus
+      #     band, the text is what is drawn there, and the column is
+      #     where the caret goes -- and *none* of them is a change to
+      #     the buffer's lines, which is what the identity check next
+      #     door is looking at. Without them a cell would take focus
+      #     and the pane would keep serving the frame from before it
+      #     did, which is this class's headline failure mode wearing
+      #     a new feature's clothes.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
+                             Int32?, String?, Int32?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1163,8 +1174,19 @@ module Burl
           # you type is exactly the failure this ticket is about.
           @body_scroll.follow!
           @body_editor.insert_char(ch)
-        when Mode::Find     then find_type_char(ch)
-        when Mode::Rename   then rename_type_char(ch)
+        when Mode::Find   then find_type_char(ch)
+        when Mode::Rename then rename_type_char(ch)
+        # #213's table cell. The *first* arm this method has had for
+        # `Mode::Tree`, and it is not a reversal of "the tree takes no
+        # text": `#table_cell_type_char` is a no-op unless a cell holds
+        # the caret, so what this says is that the keyboard in Tree mode
+        # goes to the table when there is a caret in one and nowhere
+        # otherwise. Routed through here rather than read straight out
+        # of `GetCharPressed` in `#update_table_cell_keys`, for the
+        # reason `#theme_type_char` is: `type:foo` is a scenario step,
+        # and a field a script cannot type into is a field nothing
+        # verifies.
+        when Mode::Tree then table_cell_type_char(ch)
         # ADR-0027 (#215): the Resolution pane, and only that one of the
         # merge editor's three -- Mine/Theirs are read-only by the same
         # "never call a mutating method on them" convention
@@ -2229,8 +2251,19 @@ module Burl
       private def structured_body_lines : Array(StyledLine)?
         return nil if editing_body?
         return nil unless @body_note_id
+        # #213's three entries are the focused cell, its text and its
+        # caret column, and they are here because `BodyMemo`'s own rule
+        # is that "anything a memoised value reads and this key does not
+        # name is a bug of exactly the kind this class exists to make
+        # hard". `#append_table` reads all three: the ordinal decides
+        # which cell shows its source and wears the band, the text is
+        # what it draws there, and the column is where the caret goes.
+        # Without them a cell would take focus and the pane would keep
+        # serving the frame from before it did -- the classic memo bug,
+        # visible as a feature that simply does nothing.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
-               @rich_spans, @dangling_links, Palette.generation}
+               @rich_spans, @dangling_links, Palette.generation,
+               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col)}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has

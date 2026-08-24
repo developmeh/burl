@@ -1537,6 +1537,16 @@ module Burl
         id = @tree.selected_row.try(&.item.id)
         return if id == @body_note_id
 
+        # #213: the selection is leaving the note a table cell is being
+        # edited in, so the cell is written *now*, while the buffer it
+        # was numbered against is still the one loaded. This is the same
+        # gap the `EditBody` flush below closes, one surface further in
+        # -- and it is the reason `#commit_table_cell!` exists as
+        # something other than a keybinding. Arrowing off a note
+        # mid-edit keeps the cell, exactly as arrowing off it mid-
+        # sentence keeps the sentence.
+        commit_table_cell! if table_cell_focused?
+
         if @mode == Mode::EditBody
           flush_body!
           @mode = Mode::Tree
@@ -1687,6 +1697,15 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
+        # #213: a click anywhere that is not the cell the caret is in
+        # commits that cell first. Here rather than inside one of the
+        # arms below because *every* arm is "somewhere else" -- a tree
+        # row, a backlink, another cell, the blank space under the table
+        # -- and the one thing none of them may do is discard what
+        # somebody typed. See `#commit_table_cell_on_click!` for why
+        # commit and not cancel, and for the same-cell test that stops a
+        # second click inside the focused cell resetting its caret.
+        commit_table_cell_on_click!(px, py) if table_cell_focused?
         # The CONTEXT column, checked first because it is disjoint from
         # the other three. Before D5's interaction item there was no arm
         # for it at all and a press out here fell through to
@@ -2656,6 +2675,26 @@ module Burl
       end
 
       private def update_tree : Nil
+        # #213: a focused table cell owns this frame's keyboard, and
+        # this line is where that is *decided* rather than left to
+        # whichever handler happens to be polled first.
+        #
+        # The three bindings it takes back from the tree are the ones
+        # the tree also wants and a caret needs more: the arrows (walk
+        # the outline / move in the text), Escape (abandon a drag /
+        # abandon the edit) and the plain-key chain at the bottom, which
+        # is where **Tab** lives -- `Tab` indents the selected note here
+        # and moves to the next cell there. `#update_table_cell_keys`
+        # holds the whole Tab argument, including why #187's body Tab is
+        # not a collision with this one.
+        #
+        # Only the keyboard. The mouse blocks below run either way, so a
+        # click on a tree row, a drag, a wheel scroll and a press in the
+        # CONTEXT column all still work with a caret in a table -- and
+        # `#handle_click` commits the cell on the way through, which is
+        # what makes "click somewhere else" a way of finishing an edit
+        # rather than a way of losing it.
+        cell_keys = update_table_cell_keys
         # Every tree-mode binding dispatches through `@actions` — see
         # the note on `build_actions`. Anything reachable only by a
         # direct call here is unreachable from a render scenario, and so
@@ -2692,24 +2731,26 @@ module Burl
         # choose" -- after a wheel scroll, an arrow is the gesture that
         # means "back to where I am".
         alt = @alt_down.call
-        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
-           Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
-          @tree_scroll.follow!
+        unless cell_keys
+          if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
+             Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
+            @tree_scroll.follow!
+          end
+          @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+          @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
+          if alt
+            # The one arrow that does *not* repeat. Alt+Left is "go back
+            # through followed links", a history command rather than a
+            # motion, and there is no forward to undo it with
+            # (`#navigate_back!`) -- so a hold at 25 a second would unwind
+            # the whole bounded history past every note the person was
+            # trying to stop at, irrecoverably.
+            @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
+          else
+            @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
+          end
+          @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
         end
-        @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-        @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        if alt
-          # The one arrow that does *not* repeat. Alt+Left is "go back
-          # through followed links", a history command rather than a
-          # motion, and there is no forward to undo it with
-          # (`#navigate_back!`) -- so a hold at 25 a second would unwind
-          # the whole bounded history past every note the person was
-          # trying to stop at, irrecoverably.
-          @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
-        else
-          @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
-        end
-        @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
 
         # Click into the shown body to start editing it -- the discovery
         # path that replaces "you had to know about Ctrl+E". Handled on
@@ -2751,7 +2792,7 @@ module Burl
         # action unconditionally would still be harmless today, but it
         # would quietly make Tree mode a consumer of every side effect a
         # future `"escape"` entry grows.
-        if Raylib::KeyboardKey::Escape.pressed? && (@drag_item_id || @armed_attachment)
+        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? && (@drag_item_id || @armed_attachment)
           @actions["escape"].call
           return
         end
@@ -2770,6 +2811,12 @@ module Burl
         # column's backlink list scrolled the note underneath it.
         wheel = Raylib.get_mouse_wheel_move
         @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && @panes.body.contains?(mx, my)
+
+        # #213: the focused cell already answered this frame's keys, and
+        # this is the chain that holds `Tab` -> indent. Returning rather
+        # than wrapping it in an `unless` keeps the whole "who owns the
+        # keyboard" question to the two lines that ask it.
+        return if cell_keys
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?

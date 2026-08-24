@@ -1,0 +1,26 @@
+# #213: a click in a rendered table cell puts a caret in it.
+#
+# `click:410:40` is grid row 1, column 0 of the pasted table -- the cell
+# reading `first`. It resolves through `#structured_hit_at` against the
+# rectangle the cell was drawn in, which is the same rectangle because
+# `#place_structured` produced both; a hit target computed from the row
+# origin and the column widths at click time would be the second
+# computation that file forbids.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# **The source is untouched.** Focus is not an edit -- nothing is
+# written until Enter, Tab or a click somewhere else -- and this line is
+# the whole of that claim. It is also what says the click did not fall
+# through to `#position_body_cursor` and open the editor: `mode Tree`
+# above says the same thing from the other end.
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n
+
+# No link recorded anywhere in the frame, which matters here rather than
+# being boilerplate: #213 adds a span per cell per grid row, and a hit
+# target that had accidentally been given a `link` instead of an
+# `action` would show up as several links pointing at "".
+body_links none

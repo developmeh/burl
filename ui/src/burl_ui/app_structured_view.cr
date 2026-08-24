@@ -242,6 +242,20 @@ module Burl
             # here is clipped by hand: `#draw`'s body-pane scissor
             # (app_draw.cr) is the pane's edge, and a table wider than
             # the pane meets it there -- see `#append_table` on overflow.
+            #
+            # A box painted in nothing is skipped rather than blended
+            # (#213). `App::TABLE_CELL_HIT` is a fully transparent
+            # rectangle whose only job is to be *placed*, so that a
+            # click in a table cell resolves against the same geometry
+            # the cell was drawn with; asking raylib to alpha-blend it
+            # would be a draw call per cell per grid row for a
+            # guaranteed no-op, and one that a change in somebody's
+            # blend path could turn into a golden moving by a rounding
+            # error. Written as the general rule rather than as a test
+            # for that one constant: zero alpha means "geometry, not
+            # ink", and nothing in this app has ever meant anything else
+            # by it.
+            next if span.color.a.zero?
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
             draw_text(span.text, placed.x, placed.y, span.size, span.color, span.bold)
