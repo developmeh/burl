@@ -10,7 +10,7 @@ require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
 require "raylib-widgets/file_browser"
 require "raylib-widgets/three_way_merge"
-require "clay-cr"
+require "./layout"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
@@ -360,10 +360,29 @@ module Burl
       getter frame : Int32 = 0
       getter window_w : Int32 = 800
       getter window_h : Int32 = 450
-      getter tree_pane_width : Int32
-      getter panel_w : Int32
+      # The four pane rectangles Clay placed this frame (#211,
+      # ADR-0028). The `@tree_pane_width`/`@body_pane_x`/
+      # `@body_pane_width`/`@context_pane_x`/`@context_pane_width` below
+      # are reads of these boxes -- see `#apply_pane_row!` -- and every
+      # hit test that used to re-assert a pane boundary by hand asks one
+      # of these four `#contains?` instead.
+      #
+      # Kept beside the ivars it feeds rather than replacing them: a lot
+      # of drawing code reads those five names, and renaming them in the
+      # same change that moved where they come from would have made the
+      # diff unreadable.
+      getter panes : Layout::Panes = Layout::Panes.zero
+      # Zero until `#apply_pane_row!` runs, which is the last thing
+      # `#initialize` does with the layout and the first thing every
+      # frame does. The defaults exist so the five of them can be
+      # assigned from *one* place: Crystal wants a non-nilable ivar
+      # assigned directly inside `initialize`, and moving that assignment
+      # into a method called from there -- which is the whole point of
+      # collapsing the two copies -- means declaring them here instead.
+      getter tree_pane_width : Int32 = 0
+      getter panel_w : Int32 = 0
       getter panel_h : Int32 = 0
-      getter body_pane_x : Int32
+      getter body_pane_x : Int32 = 0
       getter body_pane_width : Int32 = 0
       # How wide a visual row of the body pane may be (ticket #209).
       #
@@ -389,8 +408,8 @@ module Burl
       # right edge, which the body pane above now stops short of. Ivars
       # rather than the methods the footer's geometry uses -- see the
       # geometry note in that file for the difference.
-      getter context_pane_x : Int32
-      getter context_pane_width : Int32
+      getter context_pane_x : Int32 = 0
+      getter context_pane_width : Int32 = 0
 
       # The database's size on disk and its note count, refreshed once
       # per frame in `#update` for the footer's file-details zone. Ivars
@@ -743,21 +762,23 @@ module Burl
         @tail_autosaver = Autosaver.new(idle_seconds: 5.0,
           max_interval_seconds: @settings.autosave_interval_seconds.to_f64)
 
-        @tree_pane_width = INITIAL_TREE_PANE_WIDTH
-        @panel_w = @tree_pane_width - 8
-        @body_pane_x = @tree_pane_width + DIVIDER_GAP
-        @context_pane_x = context_pane_left
-        @context_pane_width = @window_w - @context_pane_x
-        # Given a real value here, not left at the getter's 0 until the
-        # first `#update`, because `#in_body_pane?` now has an upper
-        # bound and `#run_script` hit-tests against it *before* any
-        # frame has run: a zero-width body pane made every scripted
-        # click into the editor land in the tree instead. Found by the
-        # render harness, which failed `body-click-to-edit` and
-        # `body-two-carets-typed` the moment the bound went in -- the
-        # pane's pre-first-frame width had simply never been able to
-        # matter before.
-        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
+        # The pane geometry, given real values here rather than left at
+        # the getters' zeros until the first `#update`, because
+        # `#in_body_pane?` has an upper bound and `#run_script`
+        # hit-tests against it *before* any frame has run: a zero-width
+        # body pane made every scripted click into the editor land in
+        # the tree instead. Found by the render harness, which failed
+        # `body-click-to-edit` and `body-two-carets-typed` the moment
+        # the bound went in.
+        #
+        # The five formulas that used to stand here -- byte-identical to
+        # the five in `#recompute_layout!` except for reading
+        # `INITIAL_TREE_PANE_WIDTH` where that one reads
+        # `@splitter.position` -- are gone (#211). The divider's starting
+        # position is still the only difference between the two calls,
+        # but it is now an *argument* to one layout rather than the first
+        # line of a second copy of it.
+        apply_pane_row!(INITIAL_TREE_PANE_WIDTH)
         @backlinks = [] of Note
         @drawn_backlinks = [] of String
         # D7's other half of the same pair. `@links_out` is the resolved
@@ -1666,14 +1687,19 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
-        # The CONTEXT column, checked first because it is the one arm
-        # that is decided by x alone and is disjoint from the other
-        # three. Before D5's interaction item there was no arm for it at
-        # all and a press out here fell through to `#handle_tree_click`,
-        # which happily resolved its y into a *tree* row -- so clicking a
-        # backlink selected an unrelated note. See
-        # `#handle_context_click` (app_attachments.cr).
-        if px >= @context_pane_x
+        # The CONTEXT column, checked first because it is disjoint from
+        # the other three. Before D5's interaction item there was no arm
+        # for it at all and a press out here fell through to
+        # `#handle_tree_click`, which happily resolved its y into a
+        # *tree* row -- so clicking a backlink selected an unrelated
+        # note. See `#handle_context_click` (app_attachments.cr).
+        #
+        # It used to say "decided by x alone", and that was the residue
+        # of the same bug rather than a property worth having (#211):
+        # the pane stops at the footer, and a press on the footer at
+        # this x is not a press in this column. It asks the rectangle
+        # Clay placed now, so the arm and the pixels cannot drift apart.
+        if @panes.context.contains?(px, py)
           handle_context_click(px, py)
           # While Find is up the outline column is the results list, not
           # the tree, so a press in that column is a chip or a result --
@@ -1681,13 +1707,13 @@ module Burl
           # user cannot even see. Only the column: a click in the body pane
           # still means "put the caret here" and still leaves Find, which
           # is the same click-into-the-body path every other mode has.
-        elsif @mode == Mode::Find && px < @tree_pane_width
+        elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
           handle_find_click(px, py)
           # ...and the same for the task list (#180), which replaces that
           # column on identical terms: a press in it is a chip, a tag
           # inside a task, or a task, and resolving it against
           # `visible_rows` would select a note that is not on screen.
-        elsif @mode == Mode::Tasks && px < @tree_pane_width
+        elsif @mode == Mode::Tasks && @panes.tree.contains?(px, py)
           handle_tasks_click(px, py)
         elsif in_body_pane?(px, py)
           # Ticket #17's gesture rule, and the one place it is decided:
@@ -1734,16 +1760,23 @@ module Burl
       # click could ever mean, and `"right-click:x:y"` called
       # `#open_context_menu_at` directly.
       #
-      # Two arms, decided by x alone: the CONTEXT column arms (or
-      # confirms) an attachment removal, and everything else opens the
-      # tree's own context menu. The tree menu keeps its own `in_tree_pane`
+      # Three arms, each of them a pane Clay placed (#211): the CONTEXT
+      # column arms (or confirms) an attachment removal, the body pane
+      # offers spelling suggestions, and everything else opens the tree's
+      # own context menu. The tree menu keeps its own `in_tree_pane`
       # guard at its call site rather than being re-guarded here, so the
-      # divider, its gap and the body pane stay exactly as unresponsive
-      # to a right-click as they were.
+      # divider and its two gaps stay exactly as unresponsive to a
+      # right-click as they were.
+      #
+      # The middle arm used to read `px >= @body_pane_x`, which claimed
+      # the gutter and the CONTEXT column as well and got away with it
+      # because the column is answered above and `#open_spell_menu_at`
+      # declines the gutter on its own. Asking the pane is the same
+      # answer arrived at once instead of twice.
       def handle_right_click(px : Int32, py : Int32) : Nil
-        if px >= @context_pane_x
+        if @panes.context.contains?(px, py)
           handle_context_right_click(px, py)
-        elsif px >= @body_pane_x
+        elsif @panes.body.contains?(px, py)
           # The body pane's arm (#115). It was the third case all along
           # and used to fall through to `#open_context_menu_at`, whose
           # own `in_tree_pane` guard then declined it -- so a right-click
@@ -1907,7 +1940,13 @@ module Burl
 
       private def handle_tree_mouse : Nil
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        in_tree_pane = mx < @tree_pane_width
+        # The pane, not its x-band (#211). Below the footer's top edge is
+        # the footer, and every one of the three gestures this guard
+        # gates -- the context menu, the press half of a drag, the wheel
+        # -- already had to decline a y down there on its own account
+        # (`#tree_item_at` and `#handle_tree_click` both open with the
+        # same `py >= footer_y` return).
+        in_tree_pane = @panes.tree.contains?(mx, my)
 
         # Right-click opens the row's context menu
         # (`burl_ui/app_context_menu.cr`) and consumes the frame -- it
@@ -1966,6 +2005,37 @@ module Burl
         update_after_layout
       end
 
+      # The pane row, laid out by Clay, and the five ivars that are now
+      # reads of what it placed (#211, ADR-0028).
+      #
+      # The one place either of the two former copies survives. Both of
+      # them wrote the same five formulas -- `@panel_w`, `@body_pane_x`,
+      # `@context_pane_x`, `@context_pane_width`, `@body_pane_width` --
+      # and differed only in where the divider was: `#initialize` passed
+      # `INITIAL_TREE_PANE_WIDTH`, `#recompute_layout!` passes
+      # `@splitter.position`. That difference is this method's only
+      # argument, which is what it always should have been.
+      #
+      # `@panel_w` stays arithmetic rather than becoming a fifth
+      # rectangle: it is the tree pane inset by `PANEL_X` either side and
+      # is drawn, not hit-tested, so nothing can drift out of step with
+      # it the way the pane boundaries could.
+      private def apply_pane_row!(tree_pane_width : Int32) : Nil
+        @panes = Layout.pane_row(
+          window_w: @window_w,
+          content_h: content_h,
+          tree_pane_width: tree_pane_width,
+          divider_gap: DIVIDER_GAP,
+          context_pane_w: CONTEXT_PANE_W,
+        )
+        @tree_pane_width = @panes.tree.w
+        @panel_w = @tree_pane_width - 2 * PANEL_X
+        @body_pane_x = @panes.body.x
+        @body_pane_width = @panes.body.w
+        @context_pane_x = @panes.context.x
+        @context_pane_width = @panes.context.w
+      end
+
       # Every layout number the rest of this class reads, recomputed
       # from the window and the divider.
       #
@@ -1993,8 +2063,6 @@ module Burl
       private def recompute_layout! : Nil
         @window_w = Raylib.get_screen_width
         @window_h = Raylib.get_screen_height
-        @tree_pane_width = @splitter.position
-        @panel_w = @tree_pane_width - 8
         # `content_h`, not `@window_h`: the footer owns the bottom
         # `FOOTER_H` pixels now, and a row count computed against the
         # whole window would draw its last row underneath it -- which the
@@ -2002,17 +2070,7 @@ module Burl
         # catches, but only after it has already looked wrong.
         @visible_rows = {(content_h - PANEL_Y) // ROW_HEIGHT, 1}.max
         @panel_h = ROW_HEIGHT * @visible_rows
-        @body_pane_x = @tree_pane_width + DIVIDER_GAP
-        # The CONTEXT column takes its fixed width off the right edge
-        # first, and the body pane gets what is left between the divider
-        # and it (`app_context_pane.cr`). The gutter subtracted here is
-        # `DIVIDER_GAP` again -- the same air the divider already leaves
-        # on the body's *other* side, so the editor sits in the middle
-        # with equal space either side rather than pressed against one
-        # of its two neighbours.
-        @context_pane_x = context_pane_left
-        @context_pane_width = @window_w - @context_pane_x
-        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
+        apply_pane_row!(@splitter.position)
         # A real line-wrap layout pass at last (ticket #209), and the
         # end of HANDOFF.md's last-remaining flat guess.
         #
@@ -2678,7 +2736,7 @@ module Burl
         # because this column is the one surface where they mean two
         # different things (open, and arm-then-remove) -- see
         # `app_attachments.cr`.
-        if mx >= @context_pane_x
+        if @panes.context.contains?(mx, my)
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
           return if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
@@ -2705,8 +2763,13 @@ module Burl
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a
         # real, readable view now, not a pane that only exists while it
         # has the caret.
+        #
+        # Over the body *pane*, which is narrower than the `mx >=
+        # @body_pane_x` this used to ask (#211): that reached everything
+        # to the right of the divider, so a wheel over the CONTEXT
+        # column's backlink list scrolled the note underneath it.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && mx >= @body_pane_x
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && @panes.body.contains?(mx, my)
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?

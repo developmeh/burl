@@ -300,13 +300,18 @@ module Burl
       # `@body_pane_width`, which they are computed alongside and must
       # agree with.
 
-      # Where the column starts. Clamped to the window so a pathologically
-      # narrow window gives the column what is left rather than a
-      # negative origin; the body pane's own `{..., 1}.max` does the
-      # matching job from the other side.
-      def context_pane_left : Int32
-        {@window_w - CONTEXT_PANE_W, 1}.max
-      end
+      # Where the column starts used to be computed here, as
+      # `{@window_w - CONTEXT_PANE_W, 1}.max`, and read by both of
+      # `App`'s two copies of the pane arithmetic. #211 moved the whole
+      # row into Clay, so `@context_pane_x` is the CONTEXT column's Clay
+      # bounding box now (`Burl::UI::Layout.pane_row`) and the clamp went
+      # with it -- expressed there as the left group's fixed width, which
+      # is the same sentence said from the other side.
+      #
+      # `CONTEXT_PANE_W` stays here, because this file is what that
+      # number is about, and is handed to the layout as an argument
+      # rather than restated inside it. One of it, in the file that owns
+      # it.
 
       # --- vertical geometry: where each section starts ------------------
       #
