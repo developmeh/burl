@@ -285,7 +285,15 @@ so, because only they know whether the stick is still in the drawer.
 The cost, stated plainly: forgetting is irreversible, and a later drain
 of a forgotten copy is refused — the same refusal a stranger's file
 gets, which is honest, because after this it is one. The amendment below
-narrows *when* that refusal arrives.
+narrows *when* that refusal arrives; the checkpoint amendment further
+below narrows it again, more than this paragraph alone would suggest —
+once every save unconditionally names a checkpoint, a forgotten copy
+that shares no destructive-write or copy-out history with home can
+still find the pre-fork state through the checkpoint tier and drain
+successfully, not just refuse honestly. `forget` still means "stop
+tracking this copy as consumed"; it has never meant "make the two files
+strangers," and after the checkpoint amendment that gap is wider than
+"home's own live root happens to be unchanged."
 
 ## Amendment, 2026-08-23: a named root is also how a base is found
 
