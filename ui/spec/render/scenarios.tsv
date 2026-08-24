@@ -2182,9 +2182,19 @@ todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-al
 # browser sorts by name and `-` precedes `.` -- land on the original. The
 # copy carries `is_copy = 1` and the *original* does not, so the stamped
 # fast path does not resolve and this goes through discovery on the root
-# hashes alone. Measured on the two files this scenario writes:
-# `scenario.burl` names one root (`live`), the copy names that same hash
-# plus its fork pin, and the intersection is the tree they parted at.
+# hashes alone.
+#
+# This used to add that `scenario.burl` "names one root (`live`)", as a
+# measurement. That was wrong and it was load-bearing wrong: #220 was
+# opened on the theory that *Save as…* loses the fork stamp out of the
+# parent, and this line was the only thing in the tree that appeared to
+# corroborate it. Re-measured on the two files this scenario actually
+# writes: the original carries its `published_copies` row (`is_copy = 0`)
+# and a `fork:<copy_id>` pin beside seven checkpoint roots and `live`,
+# the copy carries the same row flipped to `is_copy = 1` and the same
+# pin, and the intersection is the tree they parted at. What discovery
+# does here it does *in spite of* a stamp being present on both sides,
+# because the stamp resolves the other way round.
 #
 # Two things only the picture says. The hint is the error red and carries
 # **no `could not use ...:` prefix**, because `nothing_to_do` is a

@@ -428,6 +428,67 @@ describe Burl::Import do
       end
     end
 
+    # #220, end to end, and the whole reported symptom in one spec:
+    # *"I opened my main burl, saved it as, and it didn't wanna absorb
+    # the child."*
+    #
+    # The setup is the ordinary life of a `.burl` nobody thinks twice
+    # about. `burl` launched with no argument opens the in-memory
+    # empty-state session (`Database.in_memory`, `App.untitled_path`);
+    # the first *Save as…* gives it a file; that file is from then on
+    # "my main burl", and everything is saved out of it.
+    #
+    # Before the fix, that first *Save as…* stamped a fork into a home
+    # that `App#open_database!` closed moments later, so `main` was born
+    # carrying `is_copy = 1` for a lineage with no other end. `VACUUM
+    # INTO` then copied that row into `child`, `Database.mark_as_copy`
+    # added a second, and `Import.read_source` refused the drain with
+    # `ambiguous source: 2 rows claim to be the copy` — while
+    # child-imports-main still worked through `.discover_base`, which is
+    # exactly the asymmetry that was reported.
+    #
+    # The regression this guards is therefore *both* halves: one row in
+    # the child, and a drain that actually lands.
+    it "drains a copy of a database that was itself a never-saved session" do
+      with_scratch_path do |main_path|
+        session = Burl::Database.in_memory(main_path)
+        begin
+          Burl::Notes.new(session.db).create(nil, "Alpha", body: "one\ntwo\nthree")
+          session.save_copy_to(main_path) # File > Save as...
+        ensure
+          session.close # ...and App#open_database! throws the session away
+        end
+
+        main = Burl::Database.open(main_path)
+        begin
+          with_scratch_path do |child_path|
+            main.save_copy_to(child_path) # File > Save as..., again
+
+            with_copy(child_path) do |child, _, blocks|
+              blocks.set_text(block_sid(child, "Alpha", 0), "reworked on the child")
+            end
+
+            # The symptom first: this is the call that came back
+            # `ambiguous source: 2 rows claim to be the copy`.
+            result = main.import_from!(child_path)
+            result.nothing_to_do.should be_false
+            note_titled(main, "Alpha").body.lines.first.should eq("reworked on the child")
+            expect_coherent(main)
+
+            # ...and the cause, so a future regression names itself
+            # rather than only failing above.
+            Burl::Database.open(child_path).tap do |child|
+              child.db.scalar("SELECT COUNT(*) FROM published_copies WHERE is_copy = 1")
+                .should eq(1)
+              child.close
+            end
+          end
+        ensure
+          main.close
+        end
+      end
+    end
+
     # #195's other half, and this spec used to assert its opposite: that
     # bytes copied outside burl are refused for carrying no fork point.
     # They are not refused any more. How a file was copied is not

@@ -1143,6 +1143,18 @@ module Burl
       # would be missing whatever was typed just before the menu opened.
       # (`#open_database!` flushes too, but that is one flush *after* the
       # copy is written -- far too late to be in it.)
+      #
+      # The two cases this has always been are worth naming, because #220
+      # was the difference between them going unnoticed. From a
+      # file-backed session the old file stays on disk as a real parent,
+      # and the fork stamp `#save_copy_to` writes is the point: the two
+      # can be drained back together. From the never-saved session
+      # (`Database.in_memory`) there is no parent -- the session *becomes*
+      # the file, and `#open_database!` closes the in-memory database on
+      # the next line -- so there is nowhere for the home half of a
+      # lineage to live. `Database#save_copy_to` is the one that knows
+      # the difference and declines to stamp; see it for what stamping
+      # anyway cost.
       def save_as!(path : String) : Nil
         flush_body! if @body_autosaver.dirty?
         @db.save_copy_to(path)
@@ -1199,8 +1211,35 @@ module Burl
         @db.close
       end
 
+      # Is the file behind this session owed a `Database#save` before the
+      # handle goes away?
+      #
+      # Two questions, and it needed both (#220). `@tail_autosaver` knows
+      # about *body edits* — the thing the ADR-0011 lean tail is derived
+      # from — and that is all it knows about. Every other write burl
+      # makes to a `.burl` is invisible to it: the `published_copies` row
+      # and the `fork:<copy_id>` pin *Save as…* stamps into the outgoing
+      # database (`Database#save_copy_to`), the rows a drain writes
+      # (`#import_from!`), an attachment added and nothing typed since.
+      # All four leave a clean autosaver, so all four were closed without
+      # a flush by the three callers of this — `#open_database!`,
+      # `#new_database!` and `#shutdown!`, which is every way a database
+      # is put down.
+      #
+      # `Database#unflushed?` is the other half and it asks the file,
+      # not the session: is there committed state the `.burl` does not
+      # carry on its own? See it for what that costs when the answer is
+      # yes and nobody asked — the short version is that with a second
+      # writer attached (ADR-0015) SQLite's checkpoint-on-last-close does
+      # not run, and the fork stamp *Save as…* just wrote stays in the
+      # `-wal` where copying, mailing or syncing the `.burl` loses it.
+      #
+      # `db_on_disk?` still gates both, unchanged: a session with nothing
+      # at `@db.path` has nowhere to write, and `Database#save` raises
+      # rather than guess.
       def dirty_needs_save? : Bool
-        @tail_autosaver.dirty? && db_on_disk?
+        return false unless db_on_disk?
+        @tail_autosaver.dirty? || @db.unflushed?
       end
 
       # The autosave write, with ticket #15's reclaim folded into it: an
