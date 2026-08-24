@@ -1,3 +1,27 @@
+# Builds playground.burl: the world `play.cr -- fork` then publishes and
+# diverges, and the world docs/how-to/img/ is photographs of.
+#
+#   crystal run seed_playground.cr        # or: just play, which does both
+#
+# ## Why this did not fold into the scenario harness (#221)
+#
+# It was the obvious next move -- one entry point, one place worlds are
+# built -- and it is the wrong one, for a reason that only shows up when
+# you ask what each world is *for*. This one is the documentation's
+# world. Its notes are named in `docs/how-to/reintegrate-a-copy.md`, its
+# shape is what the seven screenshots frame, and `regenerate-
+# screenshots.sh` names this file by path. The scenarios' worlds are
+# fixtures: nobody reads them, and any of them is free to grow a note
+# tomorrow because a lineage question needs one.
+#
+# Sharing a builder between those two would tie a screenshot to a fixture
+# edit -- and the failure mode is not a red suite, it is seven pictures
+# that quietly stop matching the prose beside them. So they stay two
+# worlds, deliberately, and `Playground.seed_world` is not this.
+#
+# What this file does *not* have to be separate for is the assertion:
+# `play.cr -- fork` asserts the pair's state through the same harness,
+# because that postcondition belongs to whoever leaves the pair behind.
 require "./backend/src/burl"
 
 path = "#{__DIR__}/playground.burl"

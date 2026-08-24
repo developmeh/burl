@@ -228,6 +228,7 @@ default dev shell, and every recipe works without taking that shell:
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
     just play       # seed the playground pair, diverged and not yet drained
+    just scenarios  # the named reintegration scenarios, files left behind
     just shots      # regenerate docs/how-to/img/
 
 Underneath, for when you want one of them on its own:

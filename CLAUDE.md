@@ -103,6 +103,7 @@ no longer be is something you have to have read to get a green run.
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
     just play       # seed the playground pair, diverged and not yet drained
+    just scenarios  # the named reintegration scenarios, files left behind
     just shots      # regenerate docs/how-to/img/
 
 The traps each one closes, every one of them written down somewhere
@@ -147,13 +148,43 @@ first and hit anyway:
 - **The playground pair, always re-seeded.** Seventeen seconds, rather
   than reusing what is there, because the state the screenshots need is
   *diverged and not yet drained* — and a drained pair still opens, still
-  renders, and is silently the wrong picture.
+  renders, and is silently the wrong picture. Since #221 `play.cr --
+  fork` also *asserts* that state before it returns, through
+  `Import.report` — the same question the app's merge dialog asks, and a
+  read of both files rather than a write to either.
 
 One gap the recipes surface that nothing else does: `render-rules` reads
 an expectations file only `if File.exists?`, so a scenario with no
 `.rules` is checked against the built-in invariants and reports `ok`
 forever (#205). `just render` and `just goldens` name those first, and
 hard-fail on a `.rules` or a golden with no scenario behind it.
+
+## The playground is also an integration suite (#221)
+
+`play.cr`'s by-hand verbs — `list`, `revert`, `compact`, `compact-all`,
+`fork`, `merge` — are unchanged and still the point of it. What is new is
+that the reintegration paths it used to only *print* are named scenarios
+that **assert**, and they live in `backend/spec/playground/` rather than
+in `play.cr`, with two entry points over one library:
+
+    just scenarios [name|--list]  # by hand; leaves playground-scenarios/<name>/*.burl
+    just check                    # the identical bodies, via backend/spec/playground_spec.cr
+
+`backend/spec/playground/harness.cr` argues the split at length. The
+short version: what must not rot is the *assertion*, what must stay
+hand-runnable is the *world*, and there is no reason those two live in
+the same file. The scenarios reach the layer `backend/spec/import_spec.cr`
+cannot — whole files closed and reopened between every step, WAL
+checkpoints, and the polyglot lean tail, which does not exist until
+something calls `#save` — and they deliberately do not repeat what that
+suite already owns.
+
+Two rules if you add one:
+
+- **A scenario that asserts nothing fails.** #205's shape in a new
+  place, so `Playground.judge` refuses rather than warns.
+- **The spec enumerates the registry**, which is what makes "registered
+  but never run" impossible. Do not replace that with a list of names.
 
 ## The MCP server
 

@@ -44,6 +44,16 @@ build/
 /playground-travel.burl-shm
 /playground-travel.burl-wal
 
+# The worlds `crystal run play.cr -- scenarios` builds (#221): one
+# directory per named scenario, each holding the two or three whole
+# `.burl` files that scenario made and then asserted about. Left behind
+# on purpose -- being able to open one in burl afterwards is the whole
+# difference between the playground and the spec that runs the identical
+# bodies -- and every run rebuilds the directory it owns from scratch.
+# Output, like the pair above; `just check` should not be refusing on
+# them.
+/playground-scenarios/
+
 # `cog` semantic-search index artifacts (git.sr.ht/~ninjapanzer/cog).
 # Written into whatever directory you index from, ~10 MB for this repo,
 # and derived from the tree they sit in -- so they are output, and a
