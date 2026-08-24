@@ -307,6 +307,23 @@
         rev = "a1dddcf35252c82b2fe55239ab198ad8239e8a33"; # v0.1.3
         hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
       };
+      # Crystal bindings to Clay, the layout engine burl adopts in #206.
+      #
+      # `fetchgit` rather than `fetchFromGitHub`, and it is the only one
+      # here that is: clay-cr lives on git.sr.ht beside burl itself, and
+      # `fetchFromGitHub` is a thin wrapper over `fetchzip` on GitHub's
+      # tarball endpoint that sr.ht has no equivalent of. Same shape
+      # otherwise -- a rev and a hash, pinned, never a branch.
+      #
+      # The rev is clay-cr's master at the time of vendoring, not a tag:
+      # that shard has not cut one yet. Its own pin -- Clay v0.14 -- is
+      # the version that actually matters here and is asserted inside
+      # clay-cr's spec suite rather than restated in this file.
+      clay-cr-src = pkgs.fetchgit {
+        url = "https://git.sr.ht/~ninjapanzer/clay-cr";
+        rev = "167f3086b54d99b339b67debe86a2f8a4a2f1f66";
+        hash = "sha256-vTM1j6QWPBKDODTX0VL0cmBe3r/VSWz9AUBeSjSgiTw=";
+      };
       # The two static archives the binding links, taken from nixpkgs'
       # prebuilt `cmark-gfm` — the simple `crystal-sqlite3` precedent
       # (link a real library nixpkgs already ships), not the `raygui-lib`
@@ -321,13 +338,43 @@
         cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/
         cp ${pkgs.cmark-gfm}/lib/libcmark-gfm-extensions.a lib/cmark/ext/
       '';
+      # Clay's archive, compiled here rather than copied from anywhere.
+      #
+      # This looks like `vendorCmarkArchives` above and is the opposite
+      # case, which is the thing to get right before editing it. cmark-gfm
+      # is a real C library nixpkgs already builds, so the shortcut there
+      # is to drop nixpkgs' `.a` into the path the binding names and never
+      # run the shard's postinstall. **Clay is header-only and there is no
+      # `pkgs.clay`** -- nothing anywhere ships an artifact to copy. So the
+      # postinstall's work has to actually happen, and `ext/Makefile` is
+      # what does it: one translation unit, no dependencies beyond libc, no
+      # `-I` and no pkg-config. `gnumake` on `nativeBuildInputs` is the
+      # whole cost, and it is not on a bare PATH here (clay-cr's own flake
+      # carries the same note, having been bitten by it).
+      #
+      # `make -C lib/clay-cr/ext`, not a hand-written `cc` line, because
+      # `src/clay_cr/lib_clay.cr` names `../../ext/libclay.a` relative to
+      # itself in its `@[Link(ldflags:)]` -- so the archive has to land at
+      # exactly that path, and the Makefile is where that agreement is
+      # written down. It also carries `-fPIC`, without which a Crystal PIE
+      # fails to link against the archive with a relocation error that
+      # reads like a toolchain fault.
+      #
+      # The `chmod` is the same one `vendorCmarkArchives` needs and for the
+      # same reason: `cp -r` out of the store brings the store's read-only
+      # bits with it, and `make` writes `clay.o` and `libclay.a` into that
+      # directory.
+      buildClayArchive = ''
+        chmod -R u+w lib/clay-cr
+        make -C lib/clay-cr/ext
+      '';
       # backend/ and raylib-widgets/, as the shard.yml `path:` dependencies
       # expect — a plain directory copy, nothing to fetch. ADR-0012
       # flagged backend/'s as the one thing its packaging note didn't
       # resolve ahead of time; this is that resolution, now covering both
       # path deps the same way.
       #
-      # All six land in ui/'s own top-level lib/, flat, not nested under
+      # All seven land in ui/'s own top-level lib/, flat, not nested under
       # lib/burl-backend/lib/ — verified by running `shards install` for
       # real and inspecting the result: shards always flattens transitive
       # dependencies into the root project's lib/, regardless of which
@@ -336,15 +383,27 @@
       # `lib/cmark`, not `lib/cmark-gfm`: shards installs a dependency
       # under the *shard's own* name, and cr-cmark-gfm names itself
       # `cmark`. `require "cmark"` resolves against that directory name.
+      #
+      # `lib/clay-cr` is the same rule and lands somewhere less
+      # convenient. That shard names itself `clay-cr` while its entry file
+      # is `src/clay_cr.cr`, and Crystal resolves a bare `require "x"` by
+      # trying `x.cr`, `x/x.cr` and `x/src/x.cr` only -- so **neither
+      # `require "clay-cr"` nor `require "clay_cr"` resolves** against the
+      # tree `shards install` produces. `require "clay-cr/clay_cr"` does,
+      # and is what ui/ uses. Checked by compiling all four spellings, not
+      # reasoned about. The directory stays `clay-cr` regardless: matching
+      # what `shards install` really writes is the property that keeps
+      # `just spec ui` and `nix flake check` building the same tree.
       vendorShards = ''
-        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
+        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${raylib-cr-src}/. lib/raylib-cr/
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
-      '' + vendorCmarkArchives;
+        cp -r ${clay-cr-src}/. lib/clay-cr/
+      '' + vendorCmarkArchives + buildClayArchive;
       # raygui is a single-header library -- nixpkgs' own `raygui` package
       # (confirmed by inspecting its derivation) ships only `raygui.h` and
       # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
@@ -378,7 +437,14 @@
     in
     {
       devShells.ui = pkgs.mkShell ({
-        packages = with pkgs; [ crystal shards raylib raygui sqlite cmark-gfm pkg-config ]
+        # `gnumake` is not on a bare NixOS PATH, and two separate things
+        # here want it: cr-cmark-gfm's postinstall, and clay-cr's, which
+        # is the one that has to actually succeed (`make -C ext` is the
+        # only thing that produces `ext/libclay.a`, and there is no
+        # prebuilt Clay anywhere to fall back on). Without it a
+        # `shards install` in this shell fails with `make: command not
+        # found`, which reads like a broken Makefile.
+        packages = with pkgs; [ crystal shards raylib raygui sqlite cmark-gfm pkg-config gnumake ]
           # hunspell for `crystal spec`/`crystal run` in this shell
           # (ADR-0022): `spell.cr` links it through pkg-config, so the
           # `.dev` output carrying `hunspell.pc` has to be here and not
@@ -436,7 +502,10 @@
         # nixpkgs ships no unversioned `libhunspell.so`, so the bare
         # library name does not link and `hunspell.pc` is what knows the
         # versioned one.
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config ]
+        # `gnumake` builds clay-cr's `ext/libclay.a` in the sandbox --
+        # header-only C, so there is nothing prebuilt to copy. See
+        # `buildClayArchive`.
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
@@ -760,7 +829,7 @@
         # `crystal docs` documents the public API under `src/` and reads
         # nothing else in the tree (ticket #168).
         src = uiSrc uiCode;
-        nativeBuildInputs = [ pkgs.crystal ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.gnumake ];
         buildPhase = ''
           export HOME=$TMPDIR
           ${vendorShards}
@@ -806,16 +875,18 @@
         # The benchmark and the code it times; `bench/*.cr` reach into
         # `../src/burl_ui/` directly (ticket #168).
         src = uiSrc (uiCode ++ [ ./bench ]);
-        nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.gnumake ];
         buildPhase = ''
           export HOME=$TMPDIR
-          mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
+          mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
           cp -r ${backendSrc}/. lib/burl-backend/
           cp -r ${widgetsSrc}/. lib/raylib-widgets/
           cp -r ${crystal-db-src}/. lib/db/
           cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
           cp -r ${cmark-gfm-src}/. lib/cmark/
+          cp -r ${clay-cr-src}/. lib/clay-cr/
           ${vendorCmarkArchives}
+          ${buildClayArchive}
           crystal build bench/body_frame_bench.cr -o body-frame-bench --release
         '';
         installPhase = ''
@@ -935,6 +1006,13 @@
         # exercises the markdown wrapper, and that wrapper's whole point
         # is being independently testable with no GPU and no display, so
         # the C library it links has to be present for this check too.
+        #
+        # clay-cr is here on exactly that argument and is the clearest
+        # case of it (#206/#207): Clay computes geometry and draws
+        # nothing at all, so `clay_layout_spec.cr` runs a real frame
+        # through the real C library with no display and no GPU. That is
+        # the property that lets burl's layout be asserted as arithmetic
+        # rather than only as pixels.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
           # `spec/` minus the two directories the *pixel* harness owns.
@@ -953,17 +1031,19 @@
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
               (lib.fileset.unions [ ./spec/render/golden ./spec/render/expect ]);
           };
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config ]
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake ]
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
-            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark
+            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
             cp -r ${backendSrc}/. lib/burl-backend/
             cp -r ${widgetsSrc}/. lib/raylib-widgets/
             cp -r ${crystal-db-src}/. lib/db/
             cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
             cp -r ${cmark-gfm-src}/. lib/cmark/
+            cp -r ${clay-cr-src}/. lib/clay-cr/
             ${vendorCmarkArchives}
+            ${buildClayArchive}
             # spell_spec.cr's Checker examples need a real dictionary;
             # without one they skip themselves and the interesting half
             # (`Spell.words`) still runs. Setting it means the suite
