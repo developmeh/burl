@@ -11,6 +11,7 @@ require "raylib-widgets/clipboard"
 require "raylib-widgets/file_browser"
 require "raylib-widgets/three_way_merge"
 require "./layout"
+require "./clay_render"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
@@ -1551,6 +1552,63 @@ module Burl
         else
           @measure_cache.measure(@font, text, size)
         end
+      end
+
+      # --- burl as a Clay render target (#216) ---
+      #
+      # `Burl::UI::ClayRender` walks a `ClayCR::RenderCommands` and calls
+      # these four; the walk itself names no raylib and knows nothing
+      # about burl. This is deliberately *here*, immediately under the
+      # text pair above, because that adjacency is the whole argument for
+      # the seam being an interface rather than a pair of injected procs:
+      # #216's second requirement is "text through burl's own path, not a
+      # second one", and `#clay_draw_text` below is one line long and
+      # calls the same `#draw_text` every other glyph in this app goes
+      # through. A proc parameter would have let each call site restate
+      # that, and the shortest thing to pass would have been a raw
+      # `Raylib.draw_text_ex` closure -- the second text pipeline,
+      # arriving as a convenience. See `clay_render.cr`'s header.
+      #
+      # Public rather than private only because Crystal will not accept a
+      # private method as the implementation of a `Target` abstract def.
+      # Nothing outside `ClayRender` should call them.
+      include ClayRender::Target
+
+      def clay_fill_rect(x : Int32, y : Int32, width : Int32, height : Int32,
+                         color : LibClay::Color) : Nil
+        Raylib.draw_rectangle(x, y, width, height, raylib_color(color))
+      end
+
+      # No `bold` argument, and that is not an oversight -- see
+      # `clay_render.cr`'s "What is *not* claimed here". Clay's text
+      # config carries a `font_id`, not a weight, and no surface burl
+      # declares through Clay asks for the bold atlas yet, so the bold
+      # face `#prefix_width` selects is unexercised through this path
+      # rather than covered by it.
+      def clay_draw_text(text : String, x : Int32, y : Int32, size : Int32,
+                         color : LibClay::Color) : Nil
+        draw_text(text, x, y, size, raylib_color(color))
+      end
+
+      # Replaces the current scissor rather than nesting under it --
+      # raylib's own semantics, and what `ClayRender` expects, because
+      # the nesting is the executor's stack rather than this method's
+      # business.
+      def clay_begin_clip(x : Int32, y : Int32, width : Int32, height : Int32) : Nil
+        Raylib.begin_scissor_mode(x, y, width, height)
+      end
+
+      def clay_end_clip : Nil
+        Raylib.end_scissor_mode
+      end
+
+      # Clay's colours are `Float32` per channel; raylib's are `UInt8`.
+      # Lives here beside the two methods that need it rather than in
+      # `clay_render.cr`, which is written entirely in `LibClay::Color`
+      # so that the walk compiles and specs without linking raylib at
+      # all.
+      private def raylib_color(c : LibClay::Color) : Raylib::Color
+        Raylib::Color.new(r: c.r.to_u8, g: c.g.to_u8, b: c.b.to_u8, a: c.a.to_u8)
       end
 
       # Keeps the body pane showing whatever the tree has selected, and

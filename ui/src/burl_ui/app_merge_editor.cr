@@ -20,14 +20,24 @@ module Burl
     # generic `Span` shape is burl_ui's job by design, stated in
     # ADR-0027 itself.
     #
-    # ## The other real gap this file fills
+    # ## The gap this file used to fill, and no longer does
     #
-    # Nothing in burl has ever walked a `ClayCR::RenderCommands` sequence
-    # into raylib calls before this -- the pane-rectangle migration
-    # (#211) that will eventually do it for the rest of the app has not
-    # started. `#draw_clay_commands` below is that translator, generic
-    # over command type and not aware this is a diff view; #211 can reuse
-    # it as-is once it exists to reuse.
+    # Nothing in burl had ever walked a `ClayCR::RenderCommands` sequence
+    # into raylib calls before this mode, so this file grew the
+    # translator: a private `#draw_clay_commands`, generic over command
+    # type and not aware it was drawing a diff view, written here because
+    # this was the first surface that needed one.
+    #
+    # #216 filed that placement as the problem *while it was being
+    # written*, and it has since moved to `clay_render.cr` --
+    # `Burl::UI::ClayRender`, an executor with a real scissor **stack**
+    # (raylib's `begin_scissor_mode` does not nest, so the 1:1 mapping
+    # this file shipped was correct only because its three panes are
+    # siblings), a `Target` interface `App` includes, a loud failure on
+    # any command kind it has no translation for, and headless specs in
+    # `ui/spec/clay_render_spec.cr`. `#draw_merge_editor` below now ends
+    # in a single `ClayRender.execute` call, which is the whole of what a
+    # surface has to write, and this file is a view again.
     #
     # ## Contract this file is written against, not yet landed
     #
@@ -345,7 +355,12 @@ module Burl
             end
           end)
 
-          draw_clay_commands(commands, px, py)
+          # `self` is the `ClayRender::Target` -- `App` includes it in
+          # `app.cr`, next to the `#draw_text`/`#measure_text` pair the
+          # text arm delegates to. Nothing about this call is
+          # merge-editor-shaped, which is the point of #216: the next
+          # surface that renders through Clay writes this same line.
+          ClayRender.execute(commands, px, py, self)
         end
 
         Raygui.set_style(Raygui::Control::Default.value,
@@ -366,10 +381,10 @@ module Burl
       #
       # All wrapped lines are declared as children, not only the visible
       # slice -- Clay does not cull past a clip box on its own (this
-      # ticket's briefing is explicit about that), so `#draw_clay_commands`'
-      # `ClipStartCommand`/`ClipEndCommand` handling is what actually
-      # keeps an off-screen row from painting, the same way it would for
-      # any other clipped pane.
+      # ticket's briefing is explicit about that), so
+      # `Burl::UI::ClayRender`'s `ClipStartCommand`/`ClipEndCommand`
+      # handling is what actually keeps an off-screen row from painting,
+      # the same way it would for any other clipped pane.
       private def merge_pane_element(id : String, width : Int32, height : Int32,
                                      editor_field : RaylibWidgets::TextEditor,
                                      scroll : RaylibWidgets::Scrollbar,
@@ -456,46 +471,6 @@ module Burl
 
       private def clay_color(c : Raylib::Color) : LibClay::Color
         ClayCR.color(c.r, c.g, c.b, c.a)
-      end
-
-      private def raylib_color(c : LibClay::Color) : Raylib::Color
-        Raylib::Color.new(r: c.r.to_u8, g: c.g.to_u8, b: c.b.to_u8, a: c.a.to_u8)
-      end
-
-      # The translator ADR-0027's briefing calls out as the one real gap
-      # to fill: nothing in burl has walked a `ClayCR::RenderCommands`
-      # sequence into raylib calls before this mode. Generic over command
-      # type on purpose -- nothing here reads a `:conflict`/`:changed`
-      # colour or knows this is a diff view, so #211's eventual
-      # pane-rectangle migration can lift this whole method unchanged.
-      #
-      # `ClipStartCommand`/`ClipEndCommand` -> `begin_scissor_mode`/
-      # `end_scissor_mode` is load-bearing, not decorative -- Clay emits
-      # commands for rows past a clip box rather than culling them (see
-      # `#merge_pane_element`'s comment), so a renderer that skipped
-      # these two arms would draw every wrapped line of every pane,
-      # scroll position notwithstanding.
-      private def draw_clay_commands(commands : ClayCR::RenderCommands, origin_x : Int32, origin_y : Int32) : Nil
-        commands.each_in_draw_order do |command|
-          cx = origin_x + command.x.to_i
-          cy = origin_y + command.y.to_i
-          case command
-          in ClayCR::RectangleCommand
-            Raylib.draw_rectangle(cx, cy, command.width.to_i, command.height.to_i,
-              raylib_color(command.background_color))
-          in ClayCR::TextCommand
-            draw_text(command.text, cx, cy, command.font_size.to_i, raylib_color(command.text_color))
-          in ClayCR::ClipStartCommand
-            Raylib.begin_scissor_mode(cx, cy, command.width.to_i, command.height.to_i)
-          in ClayCR::ClipEndCommand
-            Raylib.end_scissor_mode
-          in ClayCR::BorderCommand, ClayCR::ImageCommand, ClayCR::CustomCommand, ClayCR::NoneCommand
-            # Nothing this mode declares emits one of these today --
-            # present so this stays exhaustive against clay-cr's own
-            # union (`ClayCR::AnyRenderCommand`) rather than silently
-            # ignoring a command type a future change starts emitting.
-          end
-        end
       end
 
       # Converts one side's `Diff3::Hunk` list (already in *base*-offset

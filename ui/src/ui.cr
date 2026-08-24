@@ -3,6 +3,12 @@ require "raylib-cr/raygui"
 require "burl-backend/burl"
 require "./burl_ui/version"
 require "./burl_ui/layout"
+# Beside `layout.cr` rather than beside the surfaces, and for the same
+# reason: both are Clay-facing leaves that name no `App`. `layout.cr`
+# asks Clay where things go, `clay_render.cr` executes what Clay emits.
+# `app.cr` requires it on its own account too, since `App` includes
+# `ClayRender::Target`.
+require "./burl_ui/clay_render"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
