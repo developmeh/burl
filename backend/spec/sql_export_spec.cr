@@ -197,5 +197,35 @@ describe Burl::Database do
         end
       end
     end
+
+    # #229, the single-file half. `#save_copy_to`'s shape, not
+    # `#export_markdown`'s -- there is one file and one open, so the
+    # `File.exists?` refusal just above is proof enough that whatever
+    # this call left behind is its own to remove. `with_file_size_limit`
+    # is #223's own technique: an unmodified `RLIMIT_FSIZE` delivers the
+    # same `EFBIG` a full disk or an exceeded quota would, to code that
+    # has no idea it is being tested. The limit is small enough that the
+    # very first flush overruns it, well before `SqlExport.write` gets
+    # anywhere near a row -- the file still exists, empty or short, the
+    # instant `File.open` creates it, which is exactly the wreck the
+    # ticket is about.
+    it "leaves nothing behind when the export cannot be finished" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Exported", body: "some body text")
+
+        with_scratch_path(".sql") do |path|
+          expect_raises(IO::Error) do
+            with_file_size_limit(64) { db.export_sql(path) }
+          end
+
+          File.exists?(path).should be_false
+
+          # The point of all of it: the retry at the path the user
+          # actually chose, unlimited, succeeds and is a whole export.
+          db.export_sql(path)
+          File.read(path).should contain("INSERT INTO \"notes\"")
+        end
+      end
+    end
   end
 end
