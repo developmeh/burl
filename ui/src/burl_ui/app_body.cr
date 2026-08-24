@@ -1279,10 +1279,33 @@ module Burl
         # same reason: routing through `Mode::Tree`'s own
         # `#handle_right_click` call site means this is one path, not a
         # second copy of "what does a right-click mean here". Restricted
-        # to the tree pane and the CONTEXT column's own x ranges, again
-        # matching the left button -- the divider and its gap are
-        # `Splitter`'s, not a click target.
-        if Raylib::MouseButton::Right.pressed? && (mx < @tree_pane_width || mx >= @context_pane_x)
+        # to the tree pane and the CONTEXT column, again matching the
+        # left button -- the divider and its gap are `Splitter`'s, not a
+        # click target.
+        #
+        # The panes, not their x-bands (#217). This used to read
+        # `mx < @tree_pane_width || mx >= @context_pane_x`, which is
+        # true of every pixel in the footer, and the two destructive
+        # lines below it run *inside* the gate and before any routing --
+        # so a right-click on the save-state text flushed the note to
+        # disk and threw the user out of the editor, then handed the
+        # click to `#handle_right_click`, which declined it. `Tree` mode
+        # refuses the identical gesture (`#update_tree`'s `in_tree_pane`
+        # is `@panes.tree.contains?`), and the asymmetry was invisible
+        # because what the right-click *did* was nothing: the damage was
+        # entirely in getting there.
+        #
+        # The left button below keeps its x-only test on purpose, and
+        # this is not an inconsistency left half-fixed. Its click-away
+        # is unconditional -- a press anywhere outside the body pane
+        # leaves the editor, footer included -- so there is no gate to
+        # tighten there, only a routing call that is already narrower
+        # than the exit. Leaving the editor on a left-click in the
+        # footer is a decision (the click-away comment above argues it);
+        # leaving it on a *right*-click that then does nothing at all
+        # was never one.
+        if Raylib::MouseButton::Right.pressed? &&
+           (@panes.tree.contains?(mx, my) || @panes.context.contains?(mx, my))
           flush_body!
           @mode = Mode::Tree
           handle_right_click(mx, my)
@@ -1515,8 +1538,19 @@ module Burl
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
         # move the cursor" split every text editor makes.
+        #
+        # Over the body *pane* (#217), which is #211's fix to the `Tree`
+        # mode copy of this line arriving on the editor's copy of it.
+        # `mx >= @body_pane_x` is a half-open x-band with no far edge
+        # and no y bound at all, so it claimed the gutter, the whole
+        # CONTEXT column and the footer besides: a wheel over the
+        # backlink list, or over the save-state text, scrolled the note
+        # underneath it while the list under the pointer stayed put.
+        # `Tree` mode stopped doing that when Clay gave every pane a
+        # rectangle; this path was left behind because the two lines are
+        # in different files and only one of them was found.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.body.contains?(mx, my)
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
