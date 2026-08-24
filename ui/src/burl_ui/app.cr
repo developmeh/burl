@@ -643,6 +643,17 @@ module Burl
         @drag_item_id = nil.as(Int64?)
         @drag_target = nil.as(RaylibWidgets::TreeView::DropTarget(Note)?)
 
+        # Did the press that started the gesture currently under the
+        # mouse select a word in the body (#231)? Written by both of the
+        # body's press sites -- `#handle_click`'s body arm and
+        # `#update_edit_body`'s -- and read only by the latter's drag
+        # path, which must not sweep away a selection the same gesture's
+        # press just made. Here rather than in `app_body.cr` for the
+        # reason that file's header gives: Crystal rejects indirect
+        # initialization, so every ivar is declared in this `initialize`
+        # whatever else owns it.
+        @body_word_selected = false
+
         # App-level preferences (currently just font size) -- loaded once
         # at startup and saved back immediately on every change (a JSON
         # file this small doesn't need the body editor's debounce), not
@@ -1803,7 +1814,16 @@ module Burl
             # reintroduce.
             @mode = Mode::EditBody
             position_body_cursor(px, py, extending: false)
-            select_word_on_double_click!
+            # The latch is set from *both* body press sites (#231), not
+            # only from the editor's own. This one is the press that
+            # enters the editor, and the frames that follow it -- the
+            # hold, before the button comes up -- are answered by
+            # `#update_edit_body`, which is where the latch is read. A
+            # site that positioned a caret without writing it would
+            # leave whatever the previous gesture decided in place, so
+            # a drag begun from `Tree` would inherit a `true` from a
+            # double-click two gestures ago and refuse to select.
+            @body_word_selected = select_word_on_double_click!
           end
         else
           handle_tree_click(px, py)
