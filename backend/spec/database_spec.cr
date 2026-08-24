@@ -101,6 +101,42 @@ describe Burl::Database do
     end
   end
 
+  # #220. The question `App#dirty_needs_save?` was missing: not "did
+  # somebody type something" but "is there committed state the `.burl`
+  # does not carry on its own". `wal_autocheckpoint=0` is what makes the
+  # two different -- nothing here checkpoints implicitly, so a committed
+  # write stays in `<path>-wal` until `#save` folds it in.
+  #
+  # The write below is deliberately *not* a note edit. Bookkeeping is the
+  # case that was being missed: the `published_copies` row and the
+  # `fork:<copy_id>` pin `#save_copy_to` writes change no tail bytes and
+  # so leave every autosaver in the UI perfectly clean.
+  describe "#unflushed?" do
+    it "sees a committed write that the file does not carry yet" do
+      with_test_db do |db|
+        db.unflushed?.should be_false
+
+        with_scratch_path do |copy_path|
+          db.save_copy_to(copy_path)
+          db.unflushed?.should be_true
+
+          db.save
+          db.unflushed?.should be_false
+        end
+      end
+    end
+
+    it "is false for a database with no file behind it" do
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        db.unflushed?.should be_false
+      ensure
+        db.close
+      end
+    end
+  end
+
   # Ticket #15: an attachment added and removed used to leave its bytes
   # in the file forever, because `#save` truncates to
   # `page_count * page_size` and freed pages are still counted. The
@@ -394,7 +430,7 @@ describe Burl::Database do
       with_test_db do |db|
         with_scratch_path do |copy_path|
           fork_root = db.merkle.root_hash
-          copy_id = db.save_copy_to(copy_path)
+          copy_id = db.save_copy_to(copy_path).not_nil!
 
           db.published_copies.map(&.copy_id).should contain(copy_id)
           db.published_copies.find { |c| c.copy_id == copy_id }
@@ -420,7 +456,7 @@ describe Burl::Database do
     it "keeps the fork point across a compaction" do
       with_test_db do |db|
         with_scratch_path do |copy_path|
-          copy_id = db.save_copy_to(copy_path)
+          copy_id = db.save_copy_to(copy_path).not_nil!
           fork_root = db.merkle.root_hash_named("fork:#{copy_id}").not_nil!
 
           notes = Burl::Notes.new(db.db)
@@ -432,6 +468,44 @@ describe Burl::Database do
           db.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", fork_root, as: Int64)
             .should_not be_nil
         end
+      end
+    end
+
+    # #220. A lineage has two halves that have to outlive each other, and
+    # an in-memory session cannot keep its half: *Save as…* is what calls
+    # this, and it closes the session moments later. Stamping anyway left
+    # the file the user then works in marked as somebody's published copy
+    # for a lineage with no home -- see `#save_copy_to` for what that
+    # costs the *next* Save as…
+    #
+    # Asserted on the file rather than on the returned id, because the
+    # `is_copy = 1` row inside the copy is the half that survives to do
+    # the damage: `VACUUM INTO` carries it into every file ever saved
+    # from this one.
+    it "writes no fork stamp from a session that has no home to keep it" do
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Typed before there was a file")
+
+        with_scratch_path do |copy_path|
+          db.save_copy_to(copy_path).should be_nil
+
+          saved = Burl::Database.open(copy_path)
+          begin
+            saved.db.scalar("SELECT COUNT(*) FROM published_copies").should eq(0)
+            saved.merkle.roots.map(&.name).select(&.starts_with?("fork:")).should be_empty
+            # …and it is still a complete `.burl`, which is the whole
+            # point of the verb: the session became this file.
+            Burl::Notes.new(saved.db).all.map(&.title)
+              .should eq(["Typed before there was a file"])
+          ensure
+            saved.close
+          end
+        end
+      ensure
+        db.close
+        File.delete(path) if File.exists?(path)
       end
     end
   end

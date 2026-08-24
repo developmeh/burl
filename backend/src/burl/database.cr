@@ -67,7 +67,23 @@ module Burl
     # not a second one beside it. See `#needs_compaction?` and `#compact!`.
     getter merkle : Merkle
 
-    private def initialize(@path, @db)
+    # Is this the `.in_memory` session — a real database whose `path`
+    # names where it *would* go rather than where it is?
+    #
+    # Deliberately a flag set by the one constructor that can know,
+    # rather than `File.exists?(@path)` asked at the point of use. Those
+    # two questions look interchangeable and are not: `.in_memory`'s path
+    # is `$PWD/untitled.burl` (`App.untitled_path`), and a file can
+    # perfectly well already be sitting there — yesterday's session's, or
+    # another window's. Anything answering "is any of this on disk?" by
+    # looking would read a stranger's file as this database's own.
+    #
+    # `#save_copy_to` is the one caller today (#220), and it asks because
+    # the answer decides whether there is a home to keep the other half
+    # of a lineage in.
+    getter? in_memory : Bool
+
+    private def initialize(@path, @db, @in_memory = false)
       @merkle = Merkle.new(@db)
     end
 
@@ -162,7 +178,7 @@ module Burl
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
                    "&checkout_timeout=0.5&retry_attempts=0")
       apply_schema_to(db)
-      database = new(path, db)
+      database = new(path, db, in_memory: true)
       database.merkle.update_root! # see `.create` for why an empty tree still gets one
       database
     end
@@ -220,6 +236,41 @@ module Burl
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file { |file| rebuild_lean_tail(file) }
+    end
+
+    # Is there committed state that the `.burl` at `@path`, **on its
+    # own**, does not carry? Then a `#save` is owed before this handle
+    # goes away (#220).
+    #
+    # `wal_autocheckpoint=0` (see `.connect`) is what makes this a real
+    # question rather than a theoretical one. Nothing checkpoints
+    # implicitly here, so every committed page sits in `<path>-wal` until
+    # `#save` flushes it — and SQLite's own checkpoint-on-last-close only
+    # runs when this *is* the last connection. Under ADR-0015 it often is
+    # not: burl and `burl-mcp` on one file is the configuration that
+    # design exists for, and there the WAL simply stays.
+    #
+    # That is not "slightly stale". ADR-0010's promise is a single
+    # portable file, and a `.burl` copied, mailed or synced while its WAL
+    # holds committed pages is missing them. Measured on the case that
+    # named this: *Save as…* writes the `published_copies` row and the
+    # `fork:<copy_id>` pin into the parent, and with a second writer
+    # attached the parent file was still 2005421 bytes with 16512 bytes
+    # of WAL beside it — the fork stamp nowhere in the `.burl` itself, so
+    # a copy of it could never absorb the child it had just published.
+    #
+    # Deliberately about *committed* state rather than about what this
+    # session did: it is answered by looking at the file, so it is
+    # equally true of the other writer's commits, and flushing those on
+    # the way out is right for the same reason.
+    #
+    # Cheap on purpose — one `stat`, no tail build, no query — because
+    # the callers ask it at close and swap time where a wrong answer
+    # costs a file and a right one costs nothing.
+    def unflushed? : Bool
+      return false unless File.exists?(@path)
+      wal = "#{@path}-wal"
+      File.exists?(wal) && !File.size(wal).zero?
     end
 
     # The cross-process mutex ADR-0015 puts around every sequence that
@@ -780,8 +831,37 @@ module Burl
     # race, and it costs one root: the *intermediate* trees stay
     # collectable, which is the whole reason `#compact!`'s history policy
     # exists.
-    def save_copy_to(path : String) : String
+    #
+    # ## …except from a session with no home (#220)
+    #
+    # `nil` back, and a plain unstamped `.burl`, when this is the
+    # `.in_memory` session. A lineage has two halves and they have to
+    # outlive each other: the `is_copy = 1` row in the copy, and the
+    # `is_copy = 0` row plus the `fork:<copy_id>` pin *here*. An
+    # in-memory database cannot keep its half — the UI's *Save as…* is
+    # what calls this, and it closes the session moments later
+    # (`App#save_as!` → `#open_database!` → `#close`), taking the row and
+    # the pin with it. Nothing is left that could ever be the other end
+    # of the drain.
+    #
+    # What that cost, before this returned early: the file the user is
+    # now working in — their main `.burl`, born from the empty-state
+    # session `burl` opens with when launched with no argument — carries
+    # `is_copy = 1` for an orphan lineage **for the rest of its life**,
+    # and `VACUUM INTO` copies that row into everything ever saved from
+    # it. So the *next* Save as… produces a file with two rows claiming
+    # to be the copy, and draining it home is refused with
+    # `ambiguous source: 2 rows claim to be the copy` while the other
+    # direction still works through `.discover_base` — one Save as… from
+    # the user's point of view, and reintegration already asymmetric.
+    #
+    # Not a raise, because *Save as…* on a never-saved session is the
+    # ordinary way an in-memory session gets a file and must keep
+    # working. Nothing is lost by the missing stamp: the session does not
+    # stay behind to be drained into, it *becomes* the file.
+    def save_copy_to(path : String) : String?
       raise AlreadyExistsError.new(path) if File.exists?(path)
+      return write_polyglot_copy(path) if in_memory?
       stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
     end
 
@@ -794,6 +874,17 @@ module Burl
     # inside itself; both are rolled back if the write fails, because a
     # home claiming a copy that never existed holds a pin nothing can
     # ever retire — the unreachable-forever leak ADR-0026 warns about.
+    #
+    # **Both callers must have a home that outlives the copy**, which is
+    # the mirror of that rule and what #220 was: a row and a pin written
+    # into a `.in_memory` database are gone the moment it closes, leaving
+    # the copy stamped for a lineage with no other end. `#save_copy_to`
+    # checks `in_memory?` and declines rather than passing through here.
+    # `#publish_copy_to` does not check, and today it cannot need to —
+    # nothing reaches it from an in-memory session (`play.cr` is its only
+    # caller outside the specs, on a file it just created) — so the guard
+    # would be a claim about a call that does not exist. If one appears,
+    # it belongs here rather than in a second copy of the check.
     private def stamp_fork!(path : String, &) : String
       copy_id = UUID.random.hexstring
       fork_root = @merkle.root_hash
