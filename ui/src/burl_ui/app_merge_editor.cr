@@ -39,17 +39,29 @@ module Burl
     # in a single `ClayRender.execute` call, which is the whole of what a
     # surface has to write, and this file is a view again.
     #
-    # ## Contract this file is written against, not yet landed
+    # ## The contract this file was written against, and now stands on
     #
-    # A separate branch is adding `Burl::Diff3.compose_partial` and
-    # `Burl::Conflicts::Resolution::Edited` (see #215's other half). Two
-    # call sites below name them (`#open_merge_editor!`,
-    # `#merge_editor_confirm!`) and **will not compile until that branch
-    # merges** -- expected, per the ticket's own instructions, the same
-    # pattern #149's parallel agent wave used. Everything else in this
-    # file -- `Burl::Diff3::Hunk`, `.hunks`, `Burl::Conflicts::Pending`,
-    # the two-argument `#resolve_conflict!` this file extends to three --
-    # already exists on this branch's `master` and compiles standalone.
+    # This file was authored before its own dependencies existed. #215's
+    # other half -- `Burl::Diff3.compose_partial` and
+    # `Burl::Conflicts::Resolution::Edited` -- was landing on a parallel
+    # branch, so the two call sites that name them
+    # (`#open_merge_editor!`, `#merge_editor_confirm!`) did not compile
+    # here until it merged, deliberately, the same pattern #149's
+    # parallel agent wave used.
+    #
+    # **Both landed** -- `backend/src/burl/diff3.cr:274` and
+    # `backend/src/burl/conflicts.cr:62` -- and this file has compiled
+    # and shipped since. The paragraph that used to sit here still said
+    # it "will not compile until that branch merges", describing a state
+    # that can no longer occur, which is what #227 was filed about
+    # alongside ADR-0027's Status line. The two call sites carried the
+    # same claim and are corrected with it.
+    #
+    # The history is kept rather than deleted because it is the reason
+    # this file reads the way it does -- written against an interface
+    # before there was an implementation to check it against, which is
+    # also why `#resolution_offsets` below says out loud that it has
+    # never been diffed against `compose_partial`'s own bookkeeping.
     class App
       # The live editor, non-nil only while `Mode::MergeEditor` is open --
       # same "snapshot rather than a query per frame" reasoning
@@ -113,9 +125,10 @@ module Burl
         resolution_text = mine_text
         resolution_spans = [] of RaylibWidgets::ThreeWayMerge::Span
         if mine_hunks && theirs_hunks
-          # **Not on this branch standalone** -- `Burl::Diff3.compose_partial`
-          # is the other half of #215, landing on a parallel branch. See
-          # this file's header comment.
+          # `Burl::Diff3.compose_partial` was #215's other half, landing
+          # on a parallel branch while this file was written against it;
+          # it landed (`backend/src/burl/diff3.cr:274`). See this file's
+          # header comment.
           merged_text, _overlaps = Burl::Diff3.compose_partial(base_chars, mine_hunks, theirs_hunks)
           resolution_text = merged_text
           # `_overlaps` (the `Array(Overlap)` `compose_partial` returns)
@@ -144,8 +157,9 @@ module Burl
       # `Mode::Tree` if that was the last row, otherwise stays on the
       # queue at the same index.
       #
-      # **Not on this branch standalone** -- `Burl::Conflicts::Resolution::Edited`
-      # is the other half of #215. See this file's header comment.
+      # `Burl::Conflicts::Resolution::Edited` was #215's other half and
+      # has landed (`backend/src/burl/conflicts.cr:62`). See this file's
+      # header comment.
       def merge_editor_confirm! : Nil
         editor = @merge_editor
         return unless editor
@@ -512,12 +526,18 @@ module Burl
       # hunks (or more, on one side) that fall inside the base range one
       # larger hunk on the other side already claimed are skipped as a
       # group, via the `while` below -- the one case a naive pairwise
-      # walk gets wrong, and worth a second look once `compose_partial`
-      # actually exists: if its own bookkeeping ever disagrees with this
-      # walk about which hunks a multi-way collision swallows, this
-      # colours the right span but the *wrong* one of two overlapping
-      # `:conflict` candidates is vanishingly unlikely and has not been
-      # checked against a real implementation.
+      # walk gets wrong.
+      #
+      # **Still unchecked against the real implementation.** This used to
+      # say "worth a second look once `compose_partial` actually exists";
+      # it exists (`backend/src/burl/diff3.cr:274`) and the comparison
+      # has not been made, which is a different sentence and the true
+      # one. If `compose_partial`'s own bookkeeping ever disagrees with
+      # this walk about which hunks a multi-way collision swallows, the
+      # consequence is a `:conflict` colour on the wrong one of two
+      # overlapping candidates -- a wrong highlight, never wrong text,
+      # since the merged string is `compose_partial`'s and this only
+      # positions colour over it.
       private def resolution_offsets(mine_hunks : Array(Burl::Diff3::Hunk),
                                      theirs_hunks : Array(Burl::Diff3::Hunk)) : Array(RaylibWidgets::ThreeWayMerge::Span)
         spans = [] of RaylibWidgets::ThreeWayMerge::Span
