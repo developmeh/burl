@@ -59,7 +59,7 @@ dependencies:
   # spellings; see ui/flake-module.nix's `vendorShards`.
   clay-cr:
     git: https://git.sr.ht/~ninjapanzer/clay-cr
-    commit: 167f3086b54d99b339b67debe86a2f8a4a2f1f66
+    commit: 6c49a50c913a1420863d5007f5256aeddaf3d483
 
 crystal: ">= 1.14.0"
 

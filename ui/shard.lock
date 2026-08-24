@@ -6,7 +6,7 @@ shards:
 
   clay-cr:
     git: https://git.sr.ht/~ninjapanzer/clay-cr
-    version: 0.1.0+git.commit.167f3086b54d99b339b67debe86a2f8a4a2f1f66
+    version: 0.1.0+git.commit.6c49a50c913a1420863d5007f5256aeddaf3d483
 
   cmark:
     git: https://github.com/amauryt/cr-cmark-gfm.git

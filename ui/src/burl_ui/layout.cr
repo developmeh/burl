@@ -8,16 +8,15 @@
 #
 # ## Why the require reads the way it does
 #
-# `require "clay-cr/clay_cr"` looks like a typo for one of two shorter
-# spellings and is neither. `shards install` puts a dependency under the
-# shard's own `name:` -- `clay-cr` -- while that shard's entry file is
-# `src/clay_cr.cr`, and Crystal resolves a bare `require "x"` by trying
-# `x.cr`, `x/x.cr` and `x/src/x.cr` and nothing else. So both
-# `require "clay-cr"` and `require "clay_cr"` fail to resolve, and the
-# two-segment form is the one that finds the file. All four spellings
-# were compiled against a real vendored tree rather than reasoned about;
-# see `vendorShards` in ui/flake-module.nix, which reconstructs exactly
-# the directory name shards would have written.
+# `require "clay-cr"`, and that plainness is recent. #207 vendored a
+# clay-cr whose entry file was `src/clay_cr.cr` while shards installs a
+# dependency under the shard's own hyphenated `name:` -- and Crystal
+# resolves a bare `require "x"` by trying `x.cr`, `x/x.cr` and
+# `x/src/x.cr` and nothing else. So *neither* obvious spelling resolved,
+# and burl sat on `require "clay-cr/clay_cr"` with a paragraph here
+# explaining why it was not a typo. #212 fixed it at the source instead,
+# renaming the entry file to `src/clay-cr.cr` to match `raylib-cr`'s own
+# convention, which is what this pin bump picks up.
 #
 # ## Why anything at all is *called* down there
 #
@@ -34,7 +33,7 @@
 # establish: the archive named by clay-cr's `@[Link]` was built, found and
 # linked into this binary. When #211 puts real Clay calls on burl's frame
 # path the check becomes redundant and should go.
-require "clay-cr/clay_cr"
+require "clay-cr"
 
 module Burl
   module UI

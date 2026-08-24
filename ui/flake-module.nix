@@ -321,8 +321,8 @@
       # clay-cr's spec suite rather than restated in this file.
       clay-cr-src = pkgs.fetchgit {
         url = "https://git.sr.ht/~ninjapanzer/clay-cr";
-        rev = "167f3086b54d99b339b67debe86a2f8a4a2f1f66";
-        hash = "sha256-vTM1j6QWPBKDODTX0VL0cmBe3r/VSWz9AUBeSjSgiTw=";
+        rev = "6c49a50c913a1420863d5007f5256aeddaf3d483";
+        hash = "sha256-oTQupy0MK/GqidE9/QAIcaLb3hLHtAiXwbfU5E1SYfk=";
       };
       # The two static archives the binding links, taken from nixpkgs'
       # prebuilt `cmark-gfm` — the simple `crystal-sqlite3` precedent
