@@ -40,6 +40,28 @@ private def with_copy(copy_path : String, &)
   end
 end
 
+# Two generations of copy: home publishes the child, the child saves a
+# copy of *itself*. `#save_copy_to` for the second step because that is
+# the File menu's verb and the one an ordinary person reaches for; both
+# copy-out verbs stamp identically since #195.
+#
+# The grandchild is where #218 lives. A copy is a `VACUUM INTO` of its
+# source, so it inherits the child's whole `published_copies` table —
+# the grandparent lineage's `is_copy = 1` row included — and then has
+# its own row flipped on the way out. Two rows claiming to be the copy,
+# and both claims true.
+private def with_grandchild(&)
+  with_fork do |home, child_path, child_id|
+    with_scratch_path do |grand_path|
+      grand_id = ""
+      with_copy(child_path) do |child, _, _|
+        grand_id = child.save_copy_to(grand_path)
+      end
+      yield home, child_path, child_id, grand_path, grand_id
+    end
+  end
+end
+
 private def note_titled(db : Burl::Database, title : String) : Burl::Note
   Burl::Notes.new(db.db).all.find { |note| note.title == title } ||
     raise "no note titled #{title.inspect}"
@@ -424,6 +446,180 @@ describe Burl::Import do
           result = home.import_from!(copy_path)
           result.nothing_to_do.should be_false
           note_titled(home, "Alpha").body.lines.first.should eq("reworked on the copy")
+        end
+      end
+    end
+
+    # #218's premise, asserted rather than assumed. It is a fact about
+    # `VACUUM INTO` plus `Database.mark_as_copy`, stated in no code that
+    # `Import` runs — and if the copy verbs ever stopped inheriting the
+    # table, every spec below this one would pass vacuously while
+    # testing nothing.
+    it "a copy of a copy claims both lineages, and both claims are true" do
+      with_grandchild do |_, child_path, child_id, grand_path, grand_id|
+        with_copy(grand_path) do |grand, _, _|
+          grand.db.scalar("SELECT count(*) FROM published_copies WHERE is_copy = 1")
+            .should eq(2)
+          grand.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(1)
+          grand.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", grand_id)
+            .should eq(1)
+        end
+        # The child holds one of each, which is the whole of the fix:
+        # it is the copy in its parent's lineage and the publisher in
+        # its own, and only the second is its to drain against.
+        with_copy(child_path) do |child, _, _|
+          child.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(1)
+          child.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", grand_id)
+            .should eq(0)
+        end
+      end
+    end
+
+    # #218's reported symptom, measured P -> C -> G:
+    #
+    #     C -> G (parent into child)      ok
+    #     G -> C (child back into parent) REFUSED, ambiguous source
+    #
+    # This is the refusing direction. The assertion with teeth is not
+    # that it drains but the third drain at the end: after taking the
+    # grandchild, the child must still be drainable into the database
+    # that published *it*. That is what says the drain resolved the
+    # lineage the child published and left the lineage the child is the
+    # copy in untouched.
+    it "drains a copy of a copy back into the copy that published it" do
+      with_grandchild do |home, child_path, child_id, grand_path, grand_id|
+        with_copy(grand_path) do |grand, notes, blocks|
+          blocks.set_text(block_sid(grand, "Child", 0), "leaf, two generations out")
+          notes.create(nil, "Grandchild note", body: "written on the second copy")
+        end
+
+        with_copy(child_path) do |child, _, _|
+          pin_before = child.merkle.root_hash_named("fork:#{child_id}")
+          child.import_from!(grand_path).nothing_to_do.should be_false
+          note_titled(child, "Child").body.should eq("leaf, two generations out")
+          note_titled(child, "Grandchild note").body.should eq("written on the second copy")
+
+          # The lineage the child published took the bookkeeping...
+          child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", grand_id)
+            .should_not be_nil
+          # ...and the lineage the child *is* the copy in kept its own.
+          child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+            .should be_nil
+          child.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+          expect_coherent(child)
+        end
+
+        home.import_from!(child_path).nothing_to_do.should be_false
+        note_titled(home, "Child").body.should eq("leaf, two generations out")
+        note_titled(home, "Grandchild note").body.should eq("written on the second copy")
+        expect_coherent(home)
+      end
+    end
+
+    # The other direction of #218, which "worked" before and worked by
+    # accident: the grandchild resolved its *grandparent's* lineage,
+    # because the lookup asked whether a row existed and not which side
+    # of the lineage it described. It is a discovery now — the
+    # grandchild published nothing, so neither claim it carries is one
+    # it may stamp — and the base is the tree both files name, which is
+    # the fork point itself.
+    it "drains the parent copy forward into the copy of the copy" do
+      with_grandchild do |_, child_path, child_id, grand_path, _|
+        with_copy(child_path) do |child, _, blocks|
+          blocks.set_text(block_sid(child, "Alpha", 0), "edited one generation up")
+        end
+        with_copy(grand_path) do |grand, _, _|
+          pin_before = grand.merkle.root_hash_named("fork:#{child_id}")
+          grand.import_from!(child_path).nothing_to_do.should be_false
+          note_titled(grand, "Alpha").body.lines.first.should eq("edited one generation up")
+
+          grand.db.scalar("SELECT count(*) FROM published_copies WHERE consumed_root IS NOT NULL")
+            .should eq(0)
+          grand.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+          expect_coherent(grand)
+        end
+      end
+    end
+
+    # #219, and it is the nastier of the pair: #218 refuses loudly,
+    # this one succeeds and breaks something else weeks later.
+    #
+    # A `.burl` copied outside burl inherits its source's whole
+    # `published_copies` table, `is_copy = 1` row included — so a raw
+    # copy of a published copy is a *sibling*, claiming the very lineage
+    # its source is the copy in. Home is that source, and home's row for
+    # the lineage is its own `is_copy = 1` row. Keying on `copy_id`
+    # alone resolved it, and the drain then stamped `consumed_root` on
+    # home's copy-side row and advanced the `fork:<copy_id>` pin that is
+    # home's only link back to the database that published it. Measured:
+    #
+    #     G -> C   ok      -- but C's own fork:<id> pin advances to G's root
+    #     C -> P   REFUSED -- fork pins disagree, no common root
+    #
+    # Both halves are asserted, in that order: the hijacked pin because
+    # it is the defect and fails where the damage is done, and the
+    # refused drain into P at the end because it is the damage — the one
+    # a person meets, weeks later, with no way back to what caused it.
+    it "does not hijack a copy's own fork pin when draining its sibling" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          # No `#save` before the copy, unlike the `cp` of *home*
+          # further down: `#publish_copy_to` writes a complete file and
+          # closes it, so a published copy is at rest with no WAL beside
+          # it the moment it exists.
+          File.copy(child_path, sibling_path)
+          with_copy(sibling_path) do |_, notes, _|
+            notes.create(nil, "Sibling note", body: "written on the loose copy")
+          end
+
+          with_copy(child_path) do |child, _, _|
+            pin_before = child.merkle.root_hash_named("fork:#{child_id}")
+            child.import_from!(sibling_path).nothing_to_do.should be_false
+            note_titled(child, "Sibling note").body.should eq("written on the loose copy")
+
+            child.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+            child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            child.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            expect_coherent(child)
+          end
+
+          home.import_from!(child_path).nothing_to_do.should be_false
+          note_titled(home, "Sibling note").body.should eq("written on the loose copy")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The other direction of #219. The sibling is not home's to stamp
+    # either — it published nothing — so the drain is a discovery in
+    # both directions, and the sibling stays exactly as drainable into
+    # the database that published its source as it was before.
+    it "drains a copy into its loose sibling without hijacking either pin" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          File.copy(child_path, sibling_path)
+          with_copy(child_path) do |_, notes, _|
+            notes.create(nil, "Child note", body: "written on the published copy")
+          end
+
+          with_copy(sibling_path) do |sibling, _, _|
+            pin_before = sibling.merkle.root_hash_named("fork:#{child_id}")
+            sibling.import_from!(child_path).nothing_to_do.should be_false
+            note_titled(sibling, "Child note").body.should eq("written on the published copy")
+
+            sibling.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+            sibling.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            expect_coherent(sibling)
+          end
+
+          home.import_from!(sibling_path).nothing_to_do.should be_false
+          note_titled(home, "Child note").body.should eq("written on the published copy")
+          expect_coherent(home)
         end
       end
     end

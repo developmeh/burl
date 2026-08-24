@@ -23,6 +23,29 @@ module Burl
   # previous drain consumed, which is the last state both sides provably
   # agreed on.
   #
+  # ## Which lineage, when theirs claims several (#218, #219)
+  #
+  # A copy is a `VACUUM INTO` of its source, so it inherits every
+  # `published_copies` row the source held and `Database.mark_as_copy`
+  # flips only the newly-minted id. A copy of a copy therefore says
+  # `is_copy = 1` about *two* lineages, and both are true — it really is
+  # the copy in both. Home does not have to pick between them, and
+  # `ambiguous source` (which is what this used to refuse with) was
+  # never home's question anyway. Home asks the only one it can answer
+  # from its own rows: **which of these did I publish** — its own
+  # `published_copies` at `is_copy = 0`. What is left over is a sibling
+  # or a stranger, and goes to `.discover_base` below like any other
+  # unstamped bytes.
+  #
+  # The `is_copy = 0` half is load-bearing on its own (#219). Home's row
+  # for a lineage can be its own `is_copy = 1` row — the record of home
+  # being somebody *else's* copy — and every `published_copies` lookup
+  # and update here has to say which side it means, or a drain writes
+  # home-side bookkeeping onto home's copy-side row: `consumed_root`
+  # stamped and `fork:<copy_id>` advanced onto the pin that is home's
+  # only link back to the database that published it. That failure is
+  # silent at the time and refuses a drain weeks later.
+  #
   # ## The base when nothing stamped one (#195)
   #
   # A `.burl` copied outside burl — `cp`, a file manager, a sync folder —
@@ -392,10 +415,14 @@ module Burl
             store.pin!("import:#{import_id}:theirs", source.theirs_root)
           end
           if copy_id = source.copy_id
+            # `AND is_copy = 0`: the home-side row of the lineage, never
+            # home's record of being somebody else's copy (#219). An
+            # unscoped update here is what let one sibling drain stamp a
+            # copy's own row consumed and sever it from its publisher.
             conn.exec(<<-SQL, source.theirs_root, copy_id)
               UPDATE published_copies
               SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-              WHERE copy_id = :copy_id
+              WHERE copy_id = :copy_id AND is_copy = 0
               SQL
           end
           conn.exec "COMMIT"
@@ -678,8 +705,19 @@ module Burl
                                   source : Source, copy_id : String) : String
       home_fork_root = nil.as(String?)
       consumed_root = nil.as(String?)
+      # `AND is_copy = 0` for the reason `.read_source`'s join carries at
+      # length (#219): home's row for a lineage can be its own
+      # `is_copy = 1` row — the record of home being somebody else's
+      # copy — and that row's `fork_root`/`consumed_root` describe the
+      # *other* side of the lineage. Reading it here would hand the
+      # merge a base home never agreed to. `.read_source` already
+      # scopes the selection, so this cannot fire today; it is scoped
+      # anyway because the two queries are asked for different reasons
+      # (that one chooses a lineage, this one reads the base out of it)
+      # and a gate that only holds because of its caller is not a gate.
       db.db.query_one?(<<-SQL, copy_id) do |rs|
-        SELECT fork_root, consumed_root FROM published_copies WHERE copy_id = :copy_id
+        SELECT fork_root, consumed_root FROM published_copies
+        WHERE copy_id = :copy_id AND is_copy = 0
         SQL
         home_fork_root = rs.read(String)
         consumed_root = rs.read(String?)
@@ -892,22 +930,6 @@ module Burl
       db.db.using_connection do |conn|
         conn.exec "ATTACH DATABASE ? AS theirs", scratch
         begin
-          copy_id = nil.as(String?)
-          claimed = nil.as(String?)
-          count = 0
-          conn.query("SELECT copy_id, fork_root FROM theirs.published_copies WHERE is_copy = 1") do |rs|
-            rs.each do
-              count += 1
-              copy_id = rs.read(String)
-              claimed = rs.read(String)
-            end
-          end
-          raise Refused.new("ambiguous source: #{count} rows claim to be the copy") if count > 1
-
-          theirs_root = conn.query_one?(
-            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
-                        raise Refused.new("the source has no live merkle root to drain")
-
           # **Lineage before adoption, and the order is the whole point.**
           #
           # `#prepare` asks the stamped half of this question again below
@@ -934,20 +956,82 @@ module Burl
           # surface that depends on that, and `import_spec.cr` asserts it
           # by counting objects *and* grepping for the stranger's text.
           #
-          # Unqualified `published_copies` is *this* database's, not
-          # `theirs.` — the source's own row is what the `is_copy` query
-          # above already read, and a file claiming a lineage is exactly
+          # ## Which lineage, out of everything theirs claims (#218, #219)
+          #
+          # `published_copies` carries two different facts under one
+          # primary key: `is_copy = 0` is "I published this copy",
+          # `is_copy = 1` is "I *am* this copy". A `.burl` copy is a
+          # `VACUUM INTO` of its source and `Database.mark_as_copy`
+          # flips only the newly-minted id, so a copy inherits every
+          # `is_copy = 1` row its source already carried. A
+          # generation-2 copy therefore claims two lineages — its
+          # grandparent's and its parent's — and **both claims are
+          # true**.
+          #
+          # This used to read one row and refuse `ambiguous source` on
+          # a second, which was the wrong frame: nothing about the file
+          # is ambiguous, and the file is not the one being asked. The
+          # question is home's — *which of the lineages you claim did I
+          # publish* — and the answer is the join: theirs' `is_copy = 1`
+          # rows against **home's `is_copy = 0`** ones. Scoping that
+          # second half is #219. A row home holds at `is_copy = 1` is
+          # the record of home being somebody else's copy; it is not
+          # home's to drain against, and resolving it here made a
+          # sibling's drain advance home's own `fork:<copy_id>` pin and
+          # stamp `consumed_root` on home's own copy-side row —
+          # severing home from the database that published *it*.
+          #
+          # `main.published_copies` rather than an unqualified name for
+          # the same reason the old comment gave: the source's own row
+          # is the `t.` half, and a file claiming a lineage is exactly
           # the thing that must not be taken at its word.
-          stamped = !copy_id.nil? && !conn.query_one?(
-            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id", copy_id, as: Int64).nil?
+          #
+          # `ORDER BY` is totality, not policy. At most one row can ever
+          # match: a file's `is_copy = 1` set is one id per generation
+          # of its own copy chain (each `mark_as_copy` flips exactly
+          # one), so two of them being ids *home* minted would put home
+          # on two branches at once. The ordering keeps that argument
+          # out of the control flow rather than resting on it. It keys
+          # on home's own `COALESCE(consumed_at, created_at)` because
+          # that is the clock beside the state that becomes the base
+          # (`consumed_root || fork_root`, see `.stamped_base`) and
+          # because both halves are home's clock — the same reason
+          # `.discover_base` orders on home's `created_at`. There is no
+          # ancestry to order by instead: `merkle_roots` is a set of
+          # named trees with no parent links, so "whose fork root is
+          # further along history" is not a question this schema can
+          # answer without walking objects, and containment is not
+          # sequence.
+          copy_id = nil.as(String?)
+          claimed = nil.as(String?)
+          conn.query(<<-SQL) do |rs|
+            SELECT t.copy_id, t.fork_root
+            FROM theirs.published_copies t
+            JOIN main.published_copies h
+              ON h.copy_id = t.copy_id AND h.is_copy = 0
+            WHERE t.is_copy = 1
+            ORDER BY COALESCE(h.consumed_at, h.created_at) DESC, h.copy_id DESC
+            LIMIT 1
+            SQL
+            rs.each do
+              copy_id = rs.read(String)
+              claimed = rs.read(String)
+            end
+          end
+
+          theirs_root = conn.query_one?(
+            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
+                        raise Refused.new("the source has no live merkle root to drain")
+
           discovered = nil.as(String?)
-          unless stamped
-            # A stamp home never issued is worth exactly nothing here, so
-            # it goes: a copy of a copy, and a copy of a stranger's
-            # database, both arrive carrying one and both have to be
-            # judged on the roots alone.
-            copy_id = nil
-            claimed = nil
+          if copy_id.nil?
+            # No lineage home published, so there is no stamp worth
+            # anything here and the roots have to answer instead: a copy
+            # of a stranger's database, a copy of a copy of *this* one
+            # whose only claims are lineages somebody else published,
+            # and bytes copied with `cp` all arrive here and are judged
+            # the same way. Since #195 that is the general mechanism and
+            # not a fallback of last resort.
             discovered = discover_base(conn, theirs_root)
           end
 
@@ -1131,10 +1215,16 @@ module Burl
       return unless File::Info.writable?(source_path)
       copy = Database.open(source_path)
       begin
+        # `AND is_copy = 1` — the mirror of the home-side scope in
+        # `.apply!` (#219). This writes into somebody else's file, so
+        # the statement says which side of the lineage it means rather
+        # than trusting that `.read_source` picked a row that is the
+        # copy's own; the row it means is the one that made this file a
+        # copy in the first place.
         copy.db.exec(<<-SQL, consumed_root, copy_id)
           UPDATE published_copies
           SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-          WHERE copy_id = :copy_id
+          WHERE copy_id = :copy_id AND is_copy = 1
           SQL
         copy.merkle.pin!("fork:#{copy_id}", consumed_root)
         copy.save
