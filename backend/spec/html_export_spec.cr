@@ -412,4 +412,34 @@ describe "Burl::Database#export_html" do
       end
     end
   end
+
+  # #229, the directory half -- see `#export_markdown`'s identical spec
+  # in `database_spec.cr` for the full argument. `Burl::HtmlExport.write`
+  # writes `index.html` before any page, so the small note's page is not
+  # actually the first file `#write_export_tree`'s sibling receives; that
+  # does not matter to what is being asserted here, which is the end
+  # state once the huge note's page overruns `RLIMIT_FSIZE`, not which
+  # file was mid-flight when it did.
+  it "leaves nothing behind when the export cannot be finished" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Small", body: "short")
+      huge = notes.create(nil, "Huge", body: "x" * 40_000)
+
+      with_scratch_path(".html-export") do |dir|
+        expect_raises(IO::Error) do
+          with_file_size_limit(8_192) { db.export_html(dir) }
+        end
+
+        File.exists?(dir).should be_false
+        Dir.glob(File.join(File.dirname(dir), ".#{File.basename(dir)}.html-*")).should be_empty
+
+        # The retry at the path the user actually chose, unlimited,
+        # succeeds and is the whole export.
+        db.export_html(dir)
+        Dir.children(File.join(dir, "notes")).size.should eq(2)
+        File.read(File.join(dir, "notes", "#{huge.id}-Huge.html")).should contain("x" * 40_000)
+      end
+    end
+  end
 end

@@ -2,6 +2,7 @@ require "sqlite3"
 require "db"
 require "digest/sha256"
 require "uri"
+require "file_utils"
 require "./zip_writer"
 require "./sql_export"
 require "./html_export"
@@ -1318,12 +1319,19 @@ module Burl
     # The README that shares the tail with those notes is not written
     # out: it explains the polyglot `.burl` format, which is exactly the
     # thing a directory of markdown files no longer is.
+    #
+    # Built in a hidden sibling and renamed in (#229): see
+    # `#write_export_tree` for why this one *cannot* take
+    # `#save_copy_to`'s write-in-place-then-delete shape, the way
+    # `#export_sql` does.
     def export_markdown(directory : String) : Nil
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
-      notes_as_markdown.each do |name, body|
-        path = File.join(directory, markdown_export_path(name))
-        Dir.mkdir_p(File.dirname(path))
-        File.write(path, body)
+      write_export_tree(directory, "markdown") do |temp|
+        notes_as_markdown.each do |name, body|
+          path = File.join(temp, markdown_export_path(name))
+          Dir.mkdir_p(File.dirname(path))
+          File.write(path, body)
+        end
       end
     end
 
@@ -1368,7 +1376,9 @@ module Burl
     # must not disagree about -- what a note *is* -- comes from the same
     # `notes` rows either way.
     #
-    # Refuses to overwrite, the same call `#export_markdown` makes.
+    # Refuses to overwrite, the same call `#export_markdown` makes, and
+    # for the same reason built in a hidden sibling and renamed in
+    # (#229) -- see `#write_export_tree`.
     def export_html(directory : String, root_id : Int64? = nil,
                     depth : Int32 = HTML_EXPORT_MAX_DEPTH) : Nil
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
@@ -1381,7 +1391,87 @@ module Burl
         else
           notes.all
         end
-      HtmlExport.write(selected, directory, title: File.basename(@path))
+      write_export_tree(directory, "html") do |temp|
+        HtmlExport.write(selected, temp, title: File.basename(@path))
+      end
+    end
+
+    # ## A directory export, whole or not at all (#229)
+    #
+    # `#export_markdown` and `#export_html` both refuse to overwrite
+    # `directory` and then, until this, wrote straight into it -- one
+    # `File.write` per note, with nothing between the first of those and
+    # the last that would undo them if a later one raised. A full disk,
+    # an exceeded quota or a yanked stick partway through leaves however
+    # many pages had landed sitting at exactly the path the user chose,
+    # and the refusal above then turns away the retry on the strength of
+    # the wreck the first attempt left. #223 is the identical shape one
+    # level up, for the single file `#save_copy_to` writes.
+    #
+    # **Not #223's shape**, though, and deliberately not: that fix writes
+    # `#save_copy_to`'s destination in place and deletes it on failure,
+    # which is safe there because `VACUUM INTO` itself refuses to write a
+    # path that already exists -- reaching the write at all is kernel-side
+    # proof the file is this call's own. `Dir.mkdir_p` has no such
+    # refusal; it is `mkdir -p`, silently content with a directory that
+    # is already there. Without that proof, a write-in-place-then-delete
+    # shape here would have nothing behind it but the `File.exists?`
+    # check above, and deleting a whole tree on that alone risks
+    # unmaking a directory that only *happened* to be empty -- the
+    # sharper version of the ticket's warning that this rescue is an
+    # `rm_rf` at a path someone typed.
+    #
+    # So this writes into a hidden sibling instead -- unguessable
+    # (pid plus six random hex bytes, `#publish_copy_to`'s own naming),
+    # so a failure's cleanup needs no census of what was already there;
+    # it is *all* ours by construction -- and `File.rename`s it onto
+    # `directory` only once every page has landed. The sibling shares
+    # `directory`'s parent, so the rename stays inside one filesystem and
+    # is atomic there: an outside reader sees no `directory`, or the
+    # complete one, never a partial tree under that name. And because
+    # `rename(2)` itself refuses to replace a non-empty directory
+    # (`ENOTEMPTY`/`EEXIST`/`ENOTDIR`, platform-dependent), the final
+    # step recovers the kernel-side refusal `Dir.mkdir_p` does not have --
+    # the same property #223 got from `VACUUM INTO` for free, arrived at
+    # here by a different route because the write itself does not offer
+    # it.
+    #
+    # What this still cannot cover is what #223 already named as out of
+    # scope: a `SIGKILL` or a power cut mid-write. That leaves the hidden
+    # sibling behind rather than `directory` itself, which is strictly
+    # better than the wreck this ticket exists to remove -- the retry
+    # sees no file at the name it asked for -- but the sibling is not
+    # self-cleaning across process death, only across a raise this
+    # method catches.
+    private def write_export_tree(directory : String, tag : String, &) : Nil
+      temp = File.join(File.dirname(directory),
+        ".#{File.basename(directory)}.#{tag}-#{Process.pid}-#{Random::Secure.hex(6)}")
+      begin
+        yield temp
+        rename_export_into_place(temp, directory)
+      rescue ex
+        # Best effort and silent, like `#discard_partial_copy`: `temp` is
+        # ours alone, nothing else could have named it, so there is no
+        # census to take here -- and this already runs inside a rescue
+        # whose job is to re-raise the exception that got it here, not
+        # to replace it with whatever unlinking a stubborn directory
+        # entry raises instead. `FileUtils.rm_rf` already swallows
+        # `File::Error` on its own.
+        FileUtils.rm_rf(temp)
+        raise ex
+      end
+    end
+
+    # The one rename `#write_export_tree` makes, with the three errnos a
+    # directory already standing at `directory` can raise it as folded
+    # into the same refusal the check at the top of each export method
+    # makes -- so a race that slips past that check is still caught,
+    # just later and by the kernel instead of by us.
+    private def rename_export_into_place(temp : String, directory : String) : Nil
+      File.rename(temp, directory)
+    rescue ex : File::Error
+      raise AlreadyExistsError.new(directory) if {Errno::EEXIST, Errno::ENOTEMPTY, Errno::ENOTDIR}.includes?(ex.os_error)
+      raise ex
     end
 
     # The whole SQL text of this database (schema + rows) at `path` --
@@ -1390,9 +1480,27 @@ module Burl
     #
     # Refuses to overwrite, the same call `#save_copy_to` makes for the
     # same reason.
+    #
+    # **Deletes what it wrote if `SqlExport.write` cannot finish (#229)**,
+    # `#save_copy_to`'s shape and not `#export_markdown`'s: one file,
+    # opened once, with the `File.exists?` check immediately above as
+    # the only proof needed that reaching `File.open` at all means this
+    # call is the file's sole author -- there is no directory tree
+    # underneath it that a second actor could have been populating in
+    # the meantime, which is the distinction the directory exporters
+    # could not make. The same narrow TOCTOU window `#save_copy_to`
+    # accepted for `VACUUM INTO` -- something else creating `path`
+    # between the check and the write -- applies here too and is no
+    # wider than it already was; this only adds cleanup for the raise,
+    # not a stronger guarantee against the race.
     def export_sql(path : String) : Nil
       raise AlreadyExistsError.new(path) if File.exists?(path)
-      File.open(path, "w") { |f| SqlExport.write(@db, f) }
+      begin
+        File.open(path, "w") { |f| SqlExport.write(@db, f) }
+      rescue ex
+        File.delete(path) if File.exists?(path)
+        raise ex
+      end
     end
 
     # The lean tail's contents: the README, then every note as markdown.

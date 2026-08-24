@@ -689,5 +689,43 @@ describe Burl::Database do
         end
       end
     end
+
+    # #229, the directory half. `#write_export_tree` writes into a hidden
+    # sibling and only renames it onto `dir` once every page has landed,
+    # specifically because `Dir.mkdir_p` -- unlike `VACUUM INTO` -- never
+    # refuses a path that already exists, so there is no cheap proof of
+    # authorship to write in place and delete on failure the way
+    # `#export_sql` does. One small note first so its file can succeed,
+    # then a large one whose own write blows the same `RLIMIT_FSIZE`
+    # #223 introduced -- not because the failure needs to land on a
+    # *particular* file (it does not; the rescue removes the whole
+    # sibling regardless of how far the loop got), but so the state being
+    # unmade is a directory with something already in it, not an empty
+    # one.
+    it "leaves nothing behind when the export cannot be finished" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Small", body: "short")
+        notes.create(nil, "Huge", body: "x" * 40_000)
+
+        with_scratch_path("") do |dir|
+          expect_raises(IO::Error) do
+            with_file_size_limit(2_048) { db.export_markdown(dir) }
+          end
+
+          File.exists?(dir).should be_false
+          # The hidden sibling `#write_export_tree` wrote into is gone
+          # too, not just renamed away from -- the name is unguessable
+          # from outside, but the pattern is this call's own.
+          Dir.glob(File.join(File.dirname(dir), ".#{File.basename(dir)}.markdown-*")).should be_empty
+
+          # The retry at the path the user actually chose, unlimited,
+          # succeeds and is the whole export.
+          db.export_markdown(dir)
+          Dir.children(File.join(dir, "notes")).size.should eq(2)
+          File.read(File.join(dir, "notes", "#{notes.all.find { |n| n.title == "Huge" }.not_nil!.id}-Huge.md")).should contain("x" * 40_000)
+        end
+      end
+    end
   end
 end
