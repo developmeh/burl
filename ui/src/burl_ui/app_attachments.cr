@@ -378,17 +378,21 @@ module Burl
 
       # --- hit testing --------------------------------------------------
       #
-      # Full-width bands (`x >= @context_pane_x`) rather than the
-      # measured text width, because a 170px column of short filenames
-      # would otherwise be mostly dead space between clickable words.
-      # Both refuse a row the drawing refused, on the same `content_h`
-      # test, so a click can never land on a row that is not on screen --
-      # the same guard `#handle_tree_click` carries against the footer,
-      # for the same reason.
+      # Full-width bands (`@panes.context.contains_x?(px)`) rather than
+      # the measured text width, because a 170px column of short
+      # filenames would otherwise be mostly dead space between clickable
+      # words. The x test asks the pane Clay placed (#217) rather than
+      # `@context_pane_x` directly, but the y bound below it stays
+      # hand-rolled: each row's top depends on which index it is, which
+      # a single `Rect#contains_y?` cannot express. Both refuse a row the
+      # drawing refused, on the same `content_h` test, so a click can
+      # never land on a row that is not on screen -- the same guard
+      # `#handle_tree_click` carries against the footer, for the same
+      # reason.
 
       private def attachment_row_at(px : Int32, py : Int32) : Int32?
         return nil if @attachments.empty?
-        return nil if px < @context_pane_x
+        return nil unless @panes.context.contains_x?(px)
         top = attachment_row_y(0)
         return nil if py < top
         index = (py - top) // ROW_HEIGHT
@@ -398,7 +402,7 @@ module Burl
       end
 
       private def in_add_attachment_row?(px : Int32, py : Int32) : Bool
-        return false if px < @context_pane_x
+        return false unless @panes.context.contains_x?(px)
         y = add_attachment_row_y
         return false if y + ROW_HEIGHT > content_h
         py >= y && py < y + ROW_HEIGHT

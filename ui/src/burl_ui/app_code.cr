@@ -229,7 +229,12 @@ module Burl
       # `@actions[name]`, exactly as a scripted `click:x:y` reaches it.
       def in_extension_controls?(px : Int32, py : Int32) : Bool
         return false unless extension_section_visible?
-        return false if px < @context_pane_x
+        # `@panes.context.contains_x?`, not `@context_pane_x` directly
+        # (#217) -- the x half of the test now asks the pane Clay
+        # placed. The y band below stays its own arithmetic: it clamps
+        # to whichever is smaller of the section's own bottom and
+        # `content_h`, which a single `Rect#contains_y?` cannot express.
+        return false unless @panes.context.contains_x?(px)
         top = context_extension_top + ROW_HEIGHT
         bottom = {context_extension_top + context_extension_height, content_h}.min
         py >= top && py < bottom

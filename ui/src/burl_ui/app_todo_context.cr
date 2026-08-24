@@ -512,7 +512,12 @@ module Burl
       # A pure geometry predicate, deliberately not a second dispatch.
       def in_todo_controls?(px : Int32, py : Int32) : Bool
         return false unless todo_section_visible?
-        return false if px < @context_pane_x
+        # `@panes.context.contains_x?`, not `@context_pane_x` directly
+        # (#217) -- same shape as `app_code.cr`'s `#in_extension_controls?`.
+        # The y band stays hand-rolled: `#todo_active_bottom` grows past
+        # the section's own bottom while a dropdown is open, which a
+        # single `Rect#contains_y?` cannot express.
+        return false unless @panes.context.contains_x?(px)
         top = context_todo_top + ROW_HEIGHT
         py >= top && py < {todo_active_bottom, content_h}.min
       end

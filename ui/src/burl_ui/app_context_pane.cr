@@ -773,7 +773,10 @@ module Burl
       private def context_list_row_at(top : Int32, count : Int32,
                                       px : Int32, py : Int32) : Int32?
         return nil if count.zero?
-        return nil if px < @context_pane_x
+        # `@panes.context.contains_x?`, not `@context_pane_x` directly
+        # (#217). The y band below is per-row arithmetic against `top`
+        # and `count`, which a single `Rect#contains_y?` cannot express.
+        return nil unless @panes.context.contains_x?(px)
         # Past the section label, which is a row of the grid and not a
         # row of the list.
         first = top + ROW_HEIGHT

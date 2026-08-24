@@ -142,7 +142,11 @@ module Burl
       # `@actions[name]`, exactly as a scripted `click:x:y` reaches it.
       def in_reflow_controls?(px : Int32, py : Int32) : Bool
         return false unless reflow_section_visible?
-        return false if px < @context_pane_x
+        # `@panes.context.contains_x?`, not `@context_pane_x` directly
+        # (#217) -- same shape as `app_code.cr`'s `#in_extension_controls?`.
+        # The y band stays hand-rolled: it clamps to whichever is smaller
+        # of the section's own bottom and `content_h`.
+        return false unless @panes.context.contains_x?(px)
         top = context_reflow_top + ROW_HEIGHT
         bottom = {context_reflow_top + context_reflow_height, content_h}.min
         py >= top && py < bottom

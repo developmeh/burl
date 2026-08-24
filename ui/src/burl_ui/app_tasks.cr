@@ -462,7 +462,13 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
         wheel = Raylib.get_mouse_wheel_move
-        @tasks_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx < @tree_pane_width
+        # `@panes.tree.contains?`, not `mx < @tree_pane_width` alone
+        # (#217, the same fix as `#update_find`'s identical wheel guard):
+        # the old test carried no y bound, so a wheel over the footer's
+        # left strip scrolled the task list underneath it. The pane's
+        # height already ends at `content_h` (== `footer_y`), so asking
+        # the rectangle closes that for free.
+        @tasks_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.tree.contains?(mx, my)
       end
 
       # A click inside the outline column while the task list is up: a
