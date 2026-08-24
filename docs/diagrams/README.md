@@ -27,9 +27,13 @@ SVG"** — they carry no `content=` attribute, so opening one in draw.io
 gets you an image, not the diagram. That is deliberate: with the
 `.drawio` committed beside it, the source of truth is unambiguous in
 git, and no optimizer or renderer can silently strip an embedded copy
-the README depends on. It does mean the two can drift, and **nothing
-currently checks that they haven't** — running `just diagrams` after
-editing a source is a habit, not a gate ([#228](https://todo.sr.ht/~ninjapanzer/burl/228)).
+the README depends on. It does mean the two can drift, and `manifest.tsv`
+next to them is what closes that: a sha256 of both sides of every pair,
+rewritten by `just diagrams` and verified — no drawio, no display
+needed — by `just diagrams-check` and by `checks.burl-diagrams-manifest`
+in `nix flake check`. Editing a `.drawio` without re-running
+`just diagrams` now fails a build instead of waiting to be noticed
+([#228](https://todo.sr.ht/~ninjapanzer/burl/228)).
 
 Screenshots do **not** belong here, and hand-drawn diagrams do not
 belong in `docs/how-to/img/` — that directory is owned by `just shots`
