@@ -380,7 +380,7 @@ this ADR owns and #195 did not take — the numbers that ruled out keeping
 every root are in that half (`burl.burl`, 7.42 MB over 121 KB of text,
 4.89 MB reclaimable).
 
-## Amendment, 2026-08-23 (proposed): a fourth kind, for a base nobody stamped or destroyed anything to get
+## Amendment, 2026-08-23: a fourth kind, for a base nobody stamped or destroyed anything to get
 
 The previous amendment named the gap and declined to close it: discovery
 needs *both* files to still name the tree they parted at, and today only
@@ -404,7 +404,7 @@ rejected. What follows replaces the flat window with a tiered one, sized
 so that months of divergence cost about what a day did under the first
 draft.
 
-**Decision (proposed): a fourth `merkle_roots.kind`, `'checkpoint'`,
+**Decision: a fourth `merkle_roots.kind`, `'checkpoint'`,
 named unconditionally on every save that changes the live root, thinned
 over time into three tiers instead of expired outright — independent of
 `'history'`'s lifecycle.**
@@ -567,11 +567,28 @@ consistent with the earlier arithmetic estimate and nowhere near the
     is that discovery works with nothing but the two files' own
     contents, read independently.
 
-This section is a proposal, not a decision: unlike the two amendments
-above it, it has not shipped, is not specced, and the bounds are
-starting numbers rather than measured ones. It stays `## Amendment
-(proposed)` until code and a measurement back it, at which point it
-should read like the other two.
+**Shipped, 2026-08-23.** `kind = 'checkpoint'` landed via schema v11
+(`merkle_roots_new` rebuild, guarded by reading the stored DDL rather
+than `user_version`, per #162), `Merkle#publish_root!` checkpoints
+unconditionally with hash-dedup, `Merkle#prune_checkpoints!` runs the
+three-pass cascade from `Database#compact!`, and the multi-month fixture
+measurement above was reproduced as a proper spec
+(`merkle_spec.cr`'s `"keeps home and a 'cp'd copy naming an identical
+checkpoint hash after independent thinning"`). 638 backend examples, 0
+failures. The bounds (48h/365d/3650d) are still starting numbers, not
+ones tuned against a fleet of real files — that tuning is future work,
+not a blocker on shipping the mechanism.
+
+**One more thing this closes than the proposal above stated**: it
+interacts with `forget_copy!` more than the "does not guarantee"
+paragraph above anticipated. See the earlier amendment's "cost, stated
+plainly" paragraph, corrected in place — a forgotten copy can now drain
+through the checkpoint tier alone, with no pin and no shared history
+row required. `cli_spec.cr`'s "forget" test asserts this directly: what
+used to refuse with "no common root" now drains successfully, which is
+`Import.discover_base` doing exactly its job, not a leak in `forget`'s
+own guarantee (which was always "stop tracking this copy as consumed,"
+never "make the two files strangers").
 
 ## More information
 
