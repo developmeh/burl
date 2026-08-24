@@ -1,3 +1,61 @@
+# Handoff — 2026-08-23 (#195 actually closes: the checkpoint tier)
+
+`master` is `19eb787`, **local, not pushed yet** — the last entry's
+`746962e` is three ADR commits and one merge behind. Working tree
+clean. Version still 1.14.0, still deliberately not bumped.
+
+**#195 is closed for real now**, not just its discovery half. The
+previous entry left it open: `Import.discover_base` could find a shared
+root, but only if one existed, and a `cp`'d file that only ever gets
+*edited* afterward — no deletes, no re-copy — named nothing new on
+either side. ADR-0026 gained a third amendment proposing a fourth
+`merkle_roots.kind`, `'checkpoint'`, named unconditionally on every
+save and thinned dense (48h) → daily (1yr) → monthly (10yr) instead of
+expired outright, so that gap closes without touching
+`discover_base` itself.
+
+Before writing any code, the design was measured against a real
+multi-month fixture (a throwaway harness, not committed): two files
+forked with an OS-level `cp`, diverged independently for 6 and then 13
+months with realistic edit density. Checkpoint rows stayed bounded
+after thinning (183–187 at 6 months, 372–375 at 13, vs. 641–962
+unthinned) and — the actual claim — both files kept naming at least
+one identical shared hash the whole time, converging independently
+with zero coordination: at 13 months the entire pre-fork period
+collapsed to a single shared monthly survivor, chosen the same way on
+both sides. That property, not just the row-count bound, is why the
+design was trusted enough to build.
+
+Implementation went to a Sonnet agent in `~/repos/burl-checkpoints`
+(branch `fix-195-checkpoint-tiers`, now merged and can be removed):
+schema v11 widens `merkle_roots.kind`'s CHECK via the same table-rebuild
+`to_v10` used, guarded by reading the stored DDL rather than
+`user_version` (ticket #162's rule — migration steps ask the schema
+what it's missing, not what version claims). `Merkle#publish_root!`
+(the one shared write path for `touch!` and `update_root!`) now
+checkpoints every save, deduped against the most recent checkpoint's
+hash. `Merkle#prune_checkpoints!` runs the three-pass cascade, wired
+into `Database#compact!` alongside `prune_history!`, before `gc!`.
+638 backend examples, 0 failures — reproduced independently, not taken
+on the agent's word.
+
+**One interaction worth knowing before it surprises someone**:
+`forget_copy!`'s guarantee is now weaker than ADR-0026's second
+amendment stated. A forgotten copy can drain through the checkpoint
+tier alone, with no pin and no shared history row required —
+`cli_spec.cr`'s "forget" test used to assert a refusal
+("no common root") and now asserts a successful drain. This is
+`discover_base` doing its job, not a leak: `forget` was always "stop
+tracking this copy as consumed," never "make the two files strangers,"
+and the ADR is corrected in place to say so. Worth restating if it
+comes up in support: forgetting a copy does not make it undrainable on
+its own anymore, only untracked.
+
+**Not done**: pushing (so the #195 trailer hasn't fired yet — verify it
+after), and the checkpoint tier's bounds (48h/365d/3650d) are starting
+numbers, not tuned against a fleet of real files. That tuning is
+explicitly deferred in the ADR, not a blocker.
+
 # Handoff — 2026-08-23 (later still: #195's discovery half, #196–#200)
 
 `master` is **`746962e`, pushed**, working tree otherwise clean. Version

@@ -1,7 +1,17 @@
-# File > Import from a copy..., pointed at a database with no tree in
-# common with this one -- the refusal that survives #195's discovery, and
-# the only frame in this suite where the browser hint is more than one
-# line (#197).
+# File > Import from a copy..., pointed at a database sharing nothing
+# but the empty forest with this one -- the refusal that survives #195's
+# discovery, and the only frame in this suite where the browser hint is
+# more than one line (#197).
+#
+# Every database now names a checkpoint for its own empty tree the
+# moment `Database.create` runs (ADR-0026's fourth kind, ticket #195,
+# shipped 2026-08-23), so two databases that never shared anything else
+# still name that one hash in common. `Import.discover_base` already
+# skipped it on purpose -- two strangers copied while empty is the one
+# way to share a root by coincidence rather than lineage -- and the
+# refusal below is the specific message for exactly that case, not the
+# fully-generic "shares nothing at all" one this frame used to draw
+# before checkpoints existed.
 #
 # This file used to say "read the golden, not these rules" for the thing
 # the scenario is named after, because `rules.cr` read the hint line
@@ -20,9 +30,10 @@ row 0 depth 0
 
 # One row where the rest of this suite renders six, and a footer naming
 # `untitled.burl`: the session is the unrelated database `new-database`
-# just created and switched into, which is the entire reason the picked
-# file shares no named root with it. Against the seeded demo database
-# this same pick is `import-nothing-to-drain` and draws one line.
+# just created and switched into, which is why the picked file shares no
+# *usable* named root with it -- only the empty-forest checkpoint both
+# sides name for free. Against the seeded demo database this same pick
+# is `import-nothing-to-drain` and draws one line.
 footer_file untitled.burl - 204.8 KB - 1 note
 footer_chip nav
 
@@ -43,13 +54,16 @@ conflict_index -1
 region file_browser 159 64 482 302
 
 # The refusal in full, before it wraps (#200) -- the string
-# `Import.discover_base` raises for two files with no named tree in
-# common, with `#activate_browser_selection`'s `could not use <file>: `
-# prefix on the front. 128 characters, against the roughly 140 two
-# lines hold at this panel's width, which is the budget the comment
-# beside that `raise` is written to.
+# `Import.discover_base` raises when the only shared root is the empty
+# forest, with `#activate_browser_selection`'s `could not use <file>: `
+# prefix on the front. Against the roughly 140 characters two lines hold
+# at this panel's width, which is the budget the comment beside that
+# `raise` is written to.
 #
 # The invariant is what fails when it stops fitting; this line is what
 # fails when it stops *being this message*. #195 rewrote both refusals
-# from another file for another ticket and nothing said so.
-hint could not use scenario.burl: no common root: this database names no tree that file also names, so there is nothing to merge from
+# from another file for another ticket and nothing said so; the
+# checkpoint amendment (still #195) changed which of the two this frame
+# draws, from the fully-generic one to this one, without touching either
+# string.
+hint could not use scenario.burl: no common root: the only tree in common is the empty one, which every database passes through
