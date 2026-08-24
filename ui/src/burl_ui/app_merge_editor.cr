@@ -20,26 +20,48 @@ module Burl
     # generic `Span` shape is burl_ui's job by design, stated in
     # ADR-0027 itself.
     #
-    # ## The other real gap this file fills
+    # ## The gap this file used to fill, and no longer does
     #
-    # Nothing in burl has ever walked a `ClayCR::RenderCommands` sequence
-    # into raylib calls before this -- the pane-rectangle migration
-    # (#211) that will eventually do it for the rest of the app has not
-    # started. `#draw_clay_commands` below is that translator, generic
-    # over command type and not aware this is a diff view; #211 can reuse
-    # it as-is once it exists to reuse.
+    # Nothing in burl had ever walked a `ClayCR::RenderCommands` sequence
+    # into raylib calls before this mode, so this file grew the
+    # translator: a private `#draw_clay_commands`, generic over command
+    # type and not aware it was drawing a diff view, written here because
+    # this was the first surface that needed one.
     #
-    # ## Contract this file is written against, not yet landed
+    # #216 filed that placement as the problem *while it was being
+    # written*, and it has since moved to `clay_render.cr` --
+    # `Burl::UI::ClayRender`, an executor with a real scissor **stack**
+    # (raylib's `begin_scissor_mode` does not nest, so the 1:1 mapping
+    # this file shipped was correct only because its three panes are
+    # siblings), a `Target` interface `App` includes, a loud failure on
+    # any command kind it has no translation for, and headless specs in
+    # `ui/spec/clay_render_spec.cr`. `#draw_merge_editor` below now ends
+    # in a single `ClayRender.execute` call, which is the whole of what a
+    # surface has to write, and this file is a view again.
     #
-    # A separate branch is adding `Burl::Diff3.compose_partial` and
-    # `Burl::Conflicts::Resolution::Edited` (see #215's other half). Two
-    # call sites below name them (`#open_merge_editor!`,
-    # `#merge_editor_confirm!`) and **will not compile until that branch
-    # merges** -- expected, per the ticket's own instructions, the same
-    # pattern #149's parallel agent wave used. Everything else in this
-    # file -- `Burl::Diff3::Hunk`, `.hunks`, `Burl::Conflicts::Pending`,
-    # the two-argument `#resolve_conflict!` this file extends to three --
-    # already exists on this branch's `master` and compiles standalone.
+    # ## The contract this file was written against, and now stands on
+    #
+    # This file was authored before its own dependencies existed. #215's
+    # other half -- `Burl::Diff3.compose_partial` and
+    # `Burl::Conflicts::Resolution::Edited` -- was landing on a parallel
+    # branch, so the two call sites that name them
+    # (`#open_merge_editor!`, `#merge_editor_confirm!`) did not compile
+    # here until it merged, deliberately, the same pattern #149's
+    # parallel agent wave used.
+    #
+    # **Both landed** -- `backend/src/burl/diff3.cr:274` and
+    # `backend/src/burl/conflicts.cr:62` -- and this file has compiled
+    # and shipped since. The paragraph that used to sit here still said
+    # it "will not compile until that branch merges", describing a state
+    # that can no longer occur, which is what #227 was filed about
+    # alongside ADR-0027's Status line. The two call sites carried the
+    # same claim and are corrected with it.
+    #
+    # The history is kept rather than deleted because it is the reason
+    # this file reads the way it does -- written against an interface
+    # before there was an implementation to check it against, which is
+    # also why `#resolution_offsets` below says out loud that it has
+    # never been diffed against `compose_partial`'s own bookkeeping.
     class App
       # The live editor, non-nil only while `Mode::MergeEditor` is open --
       # same "snapshot rather than a query per frame" reasoning
@@ -103,9 +125,10 @@ module Burl
         resolution_text = mine_text
         resolution_spans = [] of RaylibWidgets::ThreeWayMerge::Span
         if mine_hunks && theirs_hunks
-          # **Not on this branch standalone** -- `Burl::Diff3.compose_partial`
-          # is the other half of #215, landing on a parallel branch. See
-          # this file's header comment.
+          # `Burl::Diff3.compose_partial` was #215's other half, landing
+          # on a parallel branch while this file was written against it;
+          # it landed (`backend/src/burl/diff3.cr:274`). See this file's
+          # header comment.
           merged_text, _overlaps = Burl::Diff3.compose_partial(base_chars, mine_hunks, theirs_hunks)
           resolution_text = merged_text
           # `_overlaps` (the `Array(Overlap)` `compose_partial` returns)
@@ -134,8 +157,9 @@ module Burl
       # `Mode::Tree` if that was the last row, otherwise stays on the
       # queue at the same index.
       #
-      # **Not on this branch standalone** -- `Burl::Conflicts::Resolution::Edited`
-      # is the other half of #215. See this file's header comment.
+      # `Burl::Conflicts::Resolution::Edited` was #215's other half and
+      # has landed (`backend/src/burl/conflicts.cr:62`). See this file's
+      # header comment.
       def merge_editor_confirm! : Nil
         editor = @merge_editor
         return unless editor
@@ -345,7 +369,12 @@ module Burl
             end
           end)
 
-          draw_clay_commands(commands, px, py)
+          # `self` is the `ClayRender::Target` -- `App` includes it in
+          # `app.cr`, next to the `#draw_text`/`#measure_text` pair the
+          # text arm delegates to. Nothing about this call is
+          # merge-editor-shaped, which is the point of #216: the next
+          # surface that renders through Clay writes this same line.
+          ClayRender.execute(commands, px, py, self)
         end
 
         Raygui.set_style(Raygui::Control::Default.value,
@@ -366,10 +395,10 @@ module Burl
       #
       # All wrapped lines are declared as children, not only the visible
       # slice -- Clay does not cull past a clip box on its own (this
-      # ticket's briefing is explicit about that), so `#draw_clay_commands`'
-      # `ClipStartCommand`/`ClipEndCommand` handling is what actually
-      # keeps an off-screen row from painting, the same way it would for
-      # any other clipped pane.
+      # ticket's briefing is explicit about that), so
+      # `Burl::UI::ClayRender`'s `ClipStartCommand`/`ClipEndCommand`
+      # handling is what actually keeps an off-screen row from painting,
+      # the same way it would for any other clipped pane.
       private def merge_pane_element(id : String, width : Int32, height : Int32,
                                      editor_field : RaylibWidgets::TextEditor,
                                      scroll : RaylibWidgets::Scrollbar,
@@ -458,46 +487,6 @@ module Burl
         ClayCR.color(c.r, c.g, c.b, c.a)
       end
 
-      private def raylib_color(c : LibClay::Color) : Raylib::Color
-        Raylib::Color.new(r: c.r.to_u8, g: c.g.to_u8, b: c.b.to_u8, a: c.a.to_u8)
-      end
-
-      # The translator ADR-0027's briefing calls out as the one real gap
-      # to fill: nothing in burl has walked a `ClayCR::RenderCommands`
-      # sequence into raylib calls before this mode. Generic over command
-      # type on purpose -- nothing here reads a `:conflict`/`:changed`
-      # colour or knows this is a diff view, so #211's eventual
-      # pane-rectangle migration can lift this whole method unchanged.
-      #
-      # `ClipStartCommand`/`ClipEndCommand` -> `begin_scissor_mode`/
-      # `end_scissor_mode` is load-bearing, not decorative -- Clay emits
-      # commands for rows past a clip box rather than culling them (see
-      # `#merge_pane_element`'s comment), so a renderer that skipped
-      # these two arms would draw every wrapped line of every pane,
-      # scroll position notwithstanding.
-      private def draw_clay_commands(commands : ClayCR::RenderCommands, origin_x : Int32, origin_y : Int32) : Nil
-        commands.each_in_draw_order do |command|
-          cx = origin_x + command.x.to_i
-          cy = origin_y + command.y.to_i
-          case command
-          in ClayCR::RectangleCommand
-            Raylib.draw_rectangle(cx, cy, command.width.to_i, command.height.to_i,
-              raylib_color(command.background_color))
-          in ClayCR::TextCommand
-            draw_text(command.text, cx, cy, command.font_size.to_i, raylib_color(command.text_color))
-          in ClayCR::ClipStartCommand
-            Raylib.begin_scissor_mode(cx, cy, command.width.to_i, command.height.to_i)
-          in ClayCR::ClipEndCommand
-            Raylib.end_scissor_mode
-          in ClayCR::BorderCommand, ClayCR::ImageCommand, ClayCR::CustomCommand, ClayCR::NoneCommand
-            # Nothing this mode declares emits one of these today --
-            # present so this stays exhaustive against clay-cr's own
-            # union (`ClayCR::AnyRenderCommand`) rather than silently
-            # ignoring a command type a future change starts emitting.
-          end
-        end
-      end
-
       # Converts one side's `Diff3::Hunk` list (already in *base*-offset
       # coordinates) into `ThreeWayMerge::Span`s in **that side's own**
       # text's offset space -- what the Mine/Theirs panes colour by.
@@ -537,12 +526,18 @@ module Burl
       # hunks (or more, on one side) that fall inside the base range one
       # larger hunk on the other side already claimed are skipped as a
       # group, via the `while` below -- the one case a naive pairwise
-      # walk gets wrong, and worth a second look once `compose_partial`
-      # actually exists: if its own bookkeeping ever disagrees with this
-      # walk about which hunks a multi-way collision swallows, this
-      # colours the right span but the *wrong* one of two overlapping
-      # `:conflict` candidates is vanishingly unlikely and has not been
-      # checked against a real implementation.
+      # walk gets wrong.
+      #
+      # **Still unchecked against the real implementation.** This used to
+      # say "worth a second look once `compose_partial` actually exists";
+      # it exists (`backend/src/burl/diff3.cr:274`) and the comparison
+      # has not been made, which is a different sentence and the true
+      # one. If `compose_partial`'s own bookkeeping ever disagrees with
+      # this walk about which hunks a multi-way collision swallows, the
+      # consequence is a `:conflict` colour on the wrong one of two
+      # overlapping candidates -- a wrong highlight, never wrong text,
+      # since the merged string is `compose_partial`'s and this only
+      # positions colour over it.
       private def resolution_offsets(mine_hunks : Array(Burl::Diff3::Hunk),
                                      theirs_hunks : Array(Burl::Diff3::Hunk)) : Array(RaylibWidgets::ThreeWayMerge::Span)
         spans = [] of RaylibWidgets::ThreeWayMerge::Span

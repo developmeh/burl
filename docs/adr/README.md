@@ -26,8 +26,8 @@
 | [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** |
 | 0023, 0024 | *Reserved.* Both are written and Accepted on the unpushed `adr-0023-shaders-local` branch — icons-are-shaders and decoration-binds-a-shader-to-a-named-region. The numbers are held here so a shader merge stays a merge. | **Reserved** |
 | [0025](0025-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
-| [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) | `merkle_roots` rows are named roots with lifecycles | **Proposed** — retention (#153) and reintegration (#149); renumbered off 0025, which master took first |
-| [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md) | The conflict resolver becomes an editable three-way diff | **Proposed** — reintegration (#149); implementation waits on the Clay adoption below |
+| [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) | `merkle_roots` rows are named roots with lifecycles | **Accepted** — retention (#153) and reintegration (#149) both shipped against it; renumbered off 0025, which master took first |
+| [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md) | The conflict resolver becomes an editable three-way diff | **Accepted** — shipped (#215), born under 0028's engine rather than migrated to it |
 | [0028](0028-clay-lays-out-every-surface-and-the-goldens-are-re-recorded.md) | Clay lays out every surface, and the goldens are re-recorded on purpose | **Accepted** — overrides #193's recommendation, amends 0018 (#206) |
 
 Design documents that elaborate on these decisions live in

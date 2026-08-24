@@ -2,7 +2,20 @@
 
 ## Status
 
-Proposed — 2026-08-23.
+Accepted — 2026-08-24. Proposed 2026-08-23 and shipped as built:
+`Conflicts::Resolution::Edited` (`backend/src/burl/conflicts.cr:62`),
+`Diff3.compose_partial` (`backend/src/burl/diff3.cr:274`),
+`RaylibWidgets::ThreeWayMerge`, `Mode::MergeEditor` and the
+`conflict-edit`/`merge-confirm`/`merge-cancel` actions all exist and
+are reachable from the UI, and `merge-editor-open` is a committed
+render golden rather than a screenshot somebody took once.
+
+The line said `Proposed` for a day past that, which is not a
+bookkeeping detail: every other landed ADR in this directory says
+Accepted with a date, so a reader ranking these by status concludes the
+editable resolver is a proposal that never happened — while the README
+links this file as the authority for a feature the app ships.
+Corrected under [#227](https://todo.sr.ht/~ninjapanzer/burl/227).
 
 ## Context
 
