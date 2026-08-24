@@ -1,3 +1,136 @@
+# Handoff — 2026-08-24 (Clay lands, and four tickets that rode with it)
+
+`master` is `2cb4d02` plus this entry, pushed. Version 1.15.0.
+**1840 examples, 0 failures; 180 render scenarios.**
+
+**burl's layout engine is now Clay** (ADR-0028), and that decision
+*overrides* #193, which recommended against it. #193 is not wrong and is
+worth reading before regretting this: 172 goldens at
+`MAX_DIFF_PIXELS=0`, and the settings panel's 0 delta standing on
+`ROW_H - CONTROL_H` happening to be even. What changed is the judgement
+of what the re-record buys, once "is Clay reachable from Crystal" was
+answered with 221 specs. #193 closed as implemented-by-#211.
+
+## What landed
+
+- **#207** clay-cr vendored, pinned v0.14, `libclay.a` built in the
+  sandbox (`fetchgit`, the first non-GitHub vendored source here).
+- **#212** clay-cr's ergonomics decided against burl's own surfaces:
+  flattened keyword arguments. Lands in clay-cr, closed by hand here.
+- **#211** the pane row laid out by Clay; the eight hit-tests ask it.
+  Closes #193.
+- **#209** the body wraps on measured pixels, not an averaged glyph.
+- **#208 / #210** the tree's two hit-test bugs.
+- **#213** markdown table cells are editable where they are rendered.
+
+Plus a concurrent session's **#215** (the editable three-way merge
+editor, ADR-0027) which is the first surface *born* under the Clay
+decision rather than migrated to it.
+
+## Four things that were believed and turned out false
+
+Each cost nothing because it was measured. Each would have shipped a
+bug if it had been trusted.
+
+- **"A bare `require` proves the vendoring."** It proves nothing.
+  Crystal emits a lib's `@[Link(ldflags:)]` only when something reaches
+  into it — demonstrated by deleting `libclay.a` and watching the build
+  stay green. `layout.cr` carried a load-time call for exactly this
+  reason until #211 put real ones on the frame path.
+- **"clay-cr's 0.0px result settles the pane shape."** It settled that
+  Clay *can* reproduce it. That measurement used a flat left-to-right
+  row; burl takes the CONTEXT column off the **right edge first**. The
+  two agree at ordinary window sizes — which is why a six-combination
+  sample saw nothing — and diverge below `tree_pane_width + 210`. Over
+  17 combinations: flat row differs in 6 of 68 rectangles (up to
+  411px); nested fixed-left-group-plus-growing-CONTEXT differs in 0.
+  **A zero measured on an approximation of a surface is evidence about
+  the approximation.**
+- **"The 1px pane floor protects a division."** Folklore. Pane width was
+  the *numerator* in both divisions it gets attributed to, and #209
+  deleted the later one. It protects the **sign**: the raw expression
+  goes negative below `tree + 210` and reaches `glScissor` as
+  `GL_INVALID_VALUE`.
+- **"#210 is a visual bug — the row highlight stops at the title."** The
+  highlight already spans the full pane. Right-click worked everywhere
+  in `Tree` mode and **nowhere in `EditBody`**, on the title or off it:
+  mode-dependent, not x-dependent. #115's shape, found a second time,
+  with `BURL_UI_SCRIPT` passing throughout.
+
+## Traps that cost real time this session
+
+- **`crystal spec` cannot see a dangling constant** in a file it does
+  not compile; only the full `nix build` does. #209 removed
+  `BODY_WRAP_SAMPLE` and a concurrently-developed file still referenced
+  it. This is the mirror of `just check` refusing on untracked files —
+  two halves of one failure mode.
+- **A worktree push ships the shared `master` ref.** Worktrees share the
+  object store, so `git push origin master` from anyone's worktree
+  pushes whatever is on master — including someone else's unverified
+  merge. #209 reached origin this way, pushed by another session that
+  had not built it.
+- **`wal_autocheckpoint=0` means `cp` of a `.burl` loses your writes.**
+  Seeding a fixture with sqlite and copying the file silently drops
+  everything still in the `-wal` sidecar. `PRAGMA
+  wal_checkpoint(TRUNCATE)` first.
+- **A click on a `[[link]]` follows it instead of taking the caret**
+  (#17). Aiming a scripted caret-placement click at body text that
+  happens to be a link puts you in `Tree` mode with your keystrokes
+  going in as shortcuts.
+- **sr.ht dropped a `Fixes:` trailer in a batched push again.** Git
+  parsed all three trailers cleanly on that commit — verified both ways
+  — so it was server-side, not the blank-line bug. **Check every ticket
+  after every push.**
+
+## Known limitations, deliberately not ticketed
+
+An open ticket claims something is pending; these are positions, not
+backlog.
+
+- **A long unbroken word typed into a narrow table cell overflows into
+  the next column** (#213). Identical to the spill a read-only cell
+  holding a URL already has. Columns freeze during an edit because
+  unfreezing slides text out from under the caret, and clipping would
+  hide characters — both alternatives are worse than the overflow.
+- **`draw_clay_commands` lives inside `app_merge_editor.cr`** as a
+  private method (#215). Correct for three sibling panes. Clip brackets
+  nest in Clay and `BeginScissorMode` does not nest on its own, so it is
+  untested rather than proven for the first nested caller. #216 is the
+  extraction, and it is not urgent.
+- **Degenerate windows**: burl keeps its `{..., 1}.max` floor as
+  explicit Clay minimums rather than adopting Clay's starved-`GROW` 0.
+
+## Still open
+
+- **#206** the epic, still open — Clay is under the panes, not yet under
+  the settings panel, the CONTEXT column or the body blocks.
+- **#217** twelve more x-only pane comparisons outside `app.cr`. They
+  can no longer *drift* from the drawing, since they read Clay-derived
+  values, but they resolve on x alone and it was never asked whether all
+  of them have a downstream y guard.
+- **#216** the Clay render-command executor, extraction.
+- **#214** the table source formatter, deferred by design.
+- **#187** Tab in the body. #213 decided the collision —
+  `TableCell.tab_owner` returns `Cell` iff a cell has the caret and the
+  body does not, asserted for all four combinations — so #187 inherits a
+  decision rather than a conflict.
+
+## Not verified, and worth knowing
+
+- **#209's second symptom is unproven.** That a 1px splitter drag
+  reflows *continuously* rather than in column-sized jumps rests on a
+  pixel-sweep spec, not on real input. A real drag changes every frame
+  in both old and new builds, because the body pane's left edge
+  translates with the splitter and swamps the wrap difference. Isolating
+  it needs the pane origin held fixed while only width varies.
+- **#211**: right-click in the CONTEXT column against a note *with*
+  attachments, and the degenerate window live rather than
+  arithmetically.
+- The **margin fix itself is confirmed by real input**: a lowercase
+  paragraph typed through xdotool leaves a 48px gutter on the old build
+  and 8px on the new, matching the harness-derived number by a different
+  route.
+
 # Handoff — 2026-08-23 (#195 actually closes: the checkpoint tier)
 
 `master` is `19eb787`, **local, not pushed yet** — the last entry's
