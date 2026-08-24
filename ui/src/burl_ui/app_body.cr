@@ -1233,6 +1233,31 @@ module Burl
           handle_right_click(mx, my)
           return
         end
+        # The other half of #210: a right-click *outside* the body pane
+        # while the editor has the caret. Until this, the right button
+        # was polled nowhere but the line above and `#update_tree` (which
+        # only runs in `Mode::Tree`), so right-clicking a tree row -- or
+        # the CONTEXT column, to arm/remove an attachment -- did nothing
+        # at all while a note was open for editing. `BURL_UI_SCRIPT`'s
+        # `"right-click:x:y"` step calls `#handle_right_click` directly
+        # and was perfectly happy regardless of `@mode`, so this is
+        # exactly the #115-shaped gap the comment above already found
+        # once for the body's own arm -- found again here with xdotool
+        # against the running binary, the same pass that finds these.
+        #
+        # Click-away first, same as the left button below and for the
+        # same reason: routing through `Mode::Tree`'s own
+        # `#handle_right_click` call site means this is one path, not a
+        # second copy of "what does a right-click mean here". Restricted
+        # to the tree pane and the CONTEXT column's own x ranges, again
+        # matching the left button -- the divider and its gap are
+        # `Splitter`'s, not a click target.
+        if Raylib::MouseButton::Right.pressed? && (mx < @tree_pane_width || mx >= @context_pane_x)
+          flush_body!
+          @mode = Mode::Tree
+          handle_right_click(mx, my)
+          return
+        end
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
           # ...except the CONTEXT column's REFLOW controls (#158), which
           # act on the buffer *being edited*. Leaving `EditBody` first

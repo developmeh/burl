@@ -15,6 +15,7 @@ require "./autosaver"
 require "./settings"
 require "./spell"
 require "./footer"
+require "./tree_hit"
 require "./find"
 require "./link_picker"
 require "./fonts"
@@ -1749,7 +1750,12 @@ module Burl
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
-        marker_column_width = (row.depth + 1) * 2 * 8 # "  " per depth + the marker glyph, ~8px/char
+        # See `TreeHit.marker_column_width` for the arithmetic and why
+        # it changed (#208): the old inline formula here omitted
+        # `TEXT_X` entirely, which is what made a root row's toggle
+        # target 16px wide and mostly dead space rather than the
+        # marker.
+        marker_column_width = TreeHit.marker_column_width(row.depth, TEXT_X, DEPTH_INDENT_PX)
         if row.has_children && px < marker_column_width
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not
