@@ -115,7 +115,15 @@ module Burl
     # a fresh one's on exactly that understanding. The serialisation
     # version it *does* change is recorded where it has always been: in
     # the first field of every note object. See `#live_tree_current?`.
-    CURRENT_VERSION = 10
+    #
+    # **11 (ADR-0026's proposed fourth kind, ticket #195).**
+    # `merkle_roots.kind`'s CHECK widens again, to admit `'checkpoint'`
+    # beside `'live'`, `'pin'` and `'history'` -- the same table-rebuild
+    # shape `#to_v10` used to add `kind` in the first place, run a second
+    # time to widen a CHECK that still cannot be `ALTER`ed. Guarded the
+    # same way every step past #162 is: by asking `merkle_roots`'s stored
+    # DDL whether `'checkpoint'` is already in it, not by the number.
+    CURRENT_VERSION = 11
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -286,6 +294,19 @@ module Burl
             # column is true at every number.
             if !column?(conn, "merkle_roots", "kind")
               to_v10(conn)
+              migrated = true
+            end
+            # v11 (ADR-0026's proposed fourth kind, ticket #195): widen
+            # `merkle_roots.kind`'s CHECK to admit `'checkpoint'`. Guarded
+            # after v10 rather than folded into it -- a file that arrives
+            # here missing `kind` entirely gets both rebuilds in one open
+            # (v10 first, which leaves the CHECK still short one value;
+            # v11 second, which is what actually widens it), and a file
+            # that already has `kind` from a previous open only needs
+            # this one. Reading the stored DDL is what tells the two
+            # apart; see `#merkle_roots_allows_checkpoint?`.
+            if !merkle_roots_allows_checkpoint?(conn)
+              to_v11(conn)
               migrated = true
             end
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
@@ -1307,6 +1328,19 @@ module Burl
       !!sql.try(&.includes?("'block'"))
     end
 
+    # Does `merkle_roots.kind` already admit `'checkpoint'`? Same
+    # technique as `#objects_allow_block?` above and for the same reason:
+    # a CHECK constraint has no `pragma_` to introspect it, so the stored
+    # DDL text is the only place the answer lives. This is also why
+    # `#to_v11` cannot be guarded the way `#to_v10` is (`!column?(...,
+    # "kind")`) -- the column already exists by the time this step's
+    # question is worth asking; what changed is which values it accepts.
+    private def self.merkle_roots_allows_checkpoint?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'merkle_roots'", as: String?)
+      !!sql.try(&.includes?("'checkpoint'"))
+    end
+
     private def self.create_blocks(conn : DB::Connection, device : String) : Nil
       conn.exec <<-SQL
         CREATE TABLE blocks (
@@ -1539,6 +1573,45 @@ module Burl
           ) STRICT
           SQL
       end
+    end
+
+    # 10 -> 11: ADR-0026's proposed fourth kind (ticket #195).
+    # `merkle_roots.kind` widens to admit `'checkpoint'` -- a root named
+    # on every save that moves the live tree, thinned by
+    # `Merkle#prune_checkpoints!` instead of expired outright, so that a
+    # `cp`'d file that only ever gets edited afterward still has
+    # something for `Import.discover_base` to find on both sides.
+    #
+    # Same rebuild `#to_v10` used to add `kind` in the first place, run
+    # again because SQLite cannot `ALTER` a CHECK constraint -- and short,
+    # for the same reason `#to_v10`'s comment gives: no inbound foreign
+    # keys, no triggers, no views name this table, so the rename needs
+    # none of `#widen_object_kinds`' `legacy_alter_table` precautions.
+    #
+    # Every existing row's `kind` carries over unchanged; nothing here
+    # invents a `'checkpoint'` for history a database wrote before this
+    # step existed. The next save after this runs is what names the
+    # first one, through `Merkle#publish_root!`.
+    private def self.to_v11(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE merkle_roots_new (
+            name       TEXT PRIMARY KEY,
+            hash       TEXT NOT NULL REFERENCES objects(hash),
+            kind       TEXT NOT NULL DEFAULT 'pin'
+                       CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
+            reason     TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        INSERT INTO merkle_roots_new (name, hash, kind, reason, created_at)
+        SELECT name, hash, kind, reason, created_at FROM merkle_roots
+        SQL
+      conn.exec "DROP TABLE merkle_roots"
+      conn.exec "ALTER TABLE merkle_roots_new RENAME TO merkle_roots"
+      conn.exec <<-SQL
+        CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'
+        SQL
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

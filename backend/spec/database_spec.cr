@@ -177,6 +177,54 @@ describe Burl::Database do
         db.close
       end
     end
+
+    # ADR-0026's proposed fourth kind (ticket #195): `#compact!` composes
+    # `Merkle#prune_checkpoints!` alongside `#prune_history!`, before
+    # `gc!` -- asserted here the way the age-bound `#prune_history!`
+    # example above is, by backdating a row and confirming `#compact!`
+    # is what moved it, rather than by re-testing the cascade itself
+    # (`merkle_spec.cr`'s "#prune_checkpoints!" examples own that).
+    it "prunes checkpoints alongside history at compact!, past the monthly ceiling" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        # `Database.create` already checkpointed the empty forest --
+        # cleared so the count below is about the row this test writes.
+        db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        notes.create(nil, "Root", body: "ancient checkpoint")
+        notes.merkle.roots("checkpoint").size.should eq(1)
+        db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                    "WHERE kind = 'checkpoint'")
+
+        db.compact!
+
+        notes.merkle.roots("checkpoint").should be_empty
+      end
+    end
+
+    it "takes checkpoint tier overrides the same way history's are taken" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        note = notes.create(nil, "Root", body: "one")
+        notes.set_body(note.id, "two")
+        rows = [] of String
+        db.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY created_at") do |rs|
+          rs.each { rows << rs.read(String) }
+        end
+        rows.size.should eq(2)
+        # Same day, so a dense window of 0 hours is what forces the
+        # collapse -- proving the override reached `Merkle`, not just
+        # that `#compact!` runs the cascade with its own defaults.
+        db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T00:00:00.000Z' " \
+                    "WHERE name = :name", rows[0])
+        db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T12:00:00.000Z' " \
+                    "WHERE name = :name", rows[1])
+
+        db.compact!(checkpoint_dense_hours: 0)
+
+        notes.merkle.roots("checkpoint").size.should eq(1)
+      end
+    end
   end
 
   describe "#needs_compaction?" do

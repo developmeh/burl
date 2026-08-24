@@ -568,7 +568,36 @@ module Burl
           SET hash = excluded.hash,
               created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         SQL
+      # ADR-0026's proposed fourth kind (ticket #195): every save that
+      # moves the live root also names a `'checkpoint'` for it, so a
+      # `cp`'d file that only ever gets edited afterward -- never deleted
+      # from, never copied out again -- still has something new for
+      # `Import.discover_base` to find on both sides. Both call sites of
+      # `#publish_root!` (`#touch!`, on every note edit, and
+      # `#update_root!`) get this for free: there is exactly one place
+      # the live root is written, and this is it.
+      checkpoint!(hash)
       hash
+    end
+
+    # Name `hash` as a checkpoint, unless it is identical to the most
+    # recently named checkpoint's hash -- a run of no-op saves, or
+    # autosave ticks with nothing changed, must not grow this table.
+    # `#publish_root!` is the only caller, immediately after it writes
+    # `hash` as `'live'`.
+    #
+    # Opaque name, `created_at` the human-readable half, for the same
+    # reason `#retain!`'s comment gives.
+    private def checkpoint!(hash : String) : Nil
+      latest = @db.query_one?(<<-SQL, as: String)
+        SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'
+        ORDER BY created_at DESC, name DESC LIMIT 1
+        SQL
+      return if latest == hash
+      name = "checkpoint:#{UUID.random.hexstring}"
+      @db.exec(<<-SQL, name, hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'checkpoint')
+        SQL
     end
 
     # Pin the current tree under `name`, so garbage collection keeps every
@@ -635,6 +664,73 @@ module Burl
                                ORDER BY created_at DESC, name DESC
                                LIMIT :keep))
         SQL
+    end
+
+    # Thin `kind = 'checkpoint'` rows into three tiers instead of
+    # expiring them outright (ADR-0026's proposed fourth kind, ticket
+    # #195): every checkpoint younger than `dense_hours`, unthinned; past
+    # that, one survivor per calendar day for `daily_keep_days`; past
+    # that, one survivor per calendar month for `monthly_keep_days`;
+    # anything older than all three is dropped outright. Returns how
+    # many rows went in total, matching `#prune_history!`'s convention.
+    #
+    # **Collapse, not drop, for the first two tiers** -- the property
+    # that makes this different from `#prune_history!`. A checkpoint's
+    # rows are fungible within a closed bucket (any one of a day's saves
+    # is as good a merge base as any other), so each pass keeps the
+    # *newest* survivor in every bucket that has fully closed rather than
+    # deleting by count or age alone. Two independently-thinning
+    # databases that inherited byte-identical rows for a bucket before
+    # they diverged pick the identical survivor for it, with no
+    # coordination -- the whole argument the ADR amendment measures
+    # against a real multi-month fixture.
+    #
+    # **Order is load-bearing.** The daily pass has no upper age bound
+    # beyond its own cutoff, so it also thins whatever the monthly pass
+    # is about to look at; the monthly pass then collapses those
+    # already-daily rows further, one per month; the ceiling drop runs
+    # last and only ever removes rows the other two already left
+    # standing. Three separate statements rather than one, because each
+    # tier's bucket expression (`date(...)` vs. `strftime('%Y-%m', ...)`)
+    # and cutoff differ, and folding them into one query would mean
+    # partitioning by a bucket that does not describe every row it
+    # covers.
+    def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
+                            monthly_keep_days : Int32) : Int64
+      dropped = @db.exec(<<-SQL, dense_hours).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+          AND name NOT IN (
+            SELECT name FROM (
+              SELECT name, ROW_NUMBER() OVER (
+                       PARTITION BY date(created_at) ORDER BY created_at DESC) rn
+              FROM merkle_roots
+              WHERE kind = 'checkpoint'
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+            ) WHERE rn = 1
+          )
+        SQL
+      dropped += @db.exec(<<-SQL, daily_keep_days).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          AND name NOT IN (
+            SELECT name FROM (
+              SELECT name, ROW_NUMBER() OVER (
+                       PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC) rn
+              FROM merkle_roots
+              WHERE kind = 'checkpoint'
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+            ) WHERE rn = 1
+          )
+        SQL
+      dropped += @db.exec(<<-SQL, monthly_keep_days).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+        SQL
+      dropped
     end
 
     record Root,

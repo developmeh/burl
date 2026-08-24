@@ -116,6 +116,17 @@ private def notes_ddl(path : String) : String
   end
 end
 
+# `merkle_roots`'s DDL, for the ticket #195 examples below -- the same
+# reason `notes_ddl` exists for #160's.
+private def merkle_roots_ddl(path : String) : String
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    normalize_sql(raw.scalar("SELECT sql FROM sqlite_schema WHERE name = 'merkle_roots'").as(String)).not_nil!
+  ensure
+    raw.close
+  end
+end
+
 private def user_version(path : String) : Int64
   raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
   begin
@@ -147,6 +158,40 @@ private def with_foreign_lineage_db(version : Int32, &)
       raw.exec "PRAGMA user_version = #{version}"
     ensure
       raw.close
+    end
+
+    yield path
+  end
+end
+
+# A current `.burl` with `merkle_roots.kind`'s CHECK wound back to the
+# shape before `'checkpoint'` was added, and `version` stamped over the
+# top -- `with_foreign_lineage_db`'s technique, applied to the table
+# #195's step widens rather than to `notes`. Built by rebuilding the
+# table down from a fully-migrated file (blocks, the Merkle tree, the
+# FTS index, `kind`/`reason` themselves all already current) instead of
+# hand-writing a second fixture, so an example that fails afterwards has
+# failed about the CHECK and nothing else.
+private def with_pre_checkpoint_db(version : Int32, &)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    with_raw_db(path) do |raw|
+      raw.exec <<-SQL
+        CREATE TABLE merkle_roots_old (
+            name       TEXT PRIMARY KEY,
+            hash       TEXT NOT NULL REFERENCES objects(hash),
+            kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
+            reason     TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      raw.exec "INSERT INTO merkle_roots_old SELECT name, hash, kind, reason, created_at FROM merkle_roots"
+      raw.exec "DROP INDEX merkle_roots_one_live"
+      raw.exec "DROP TABLE merkle_roots"
+      raw.exec "ALTER TABLE merkle_roots_old RENAME TO merkle_roots"
+      raw.exec "CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'"
+      raw.exec "PRAGMA user_version = #{version}"
     end
 
     yield path
@@ -1088,6 +1133,118 @@ describe Burl::Migrate do
       after = notes.find(note.id).not_nil!
       after.extension.should eq(".cr")
       after.updated_at.should_not eq(before)
+    end
+  end
+
+  # --- ticket #195: the checkpoint kind, guarded the same way ------------
+  #
+  # ADR-0026's proposed fourth kind widens `merkle_roots.kind`'s CHECK a
+  # second time, and #162's argument applies unchanged: the guard has to
+  # ask the schema whether `'checkpoint'` is admitted, not compare
+  # `PRAGMA user_version` against a number, or a file another lineage has
+  # already carried past `CURRENT_VERSION` would reach this step and be
+  # skipped in silence -- the exact failure #160's examples exist for,
+  # aimed at the table #149's own step widened first.
+
+  it "sets up the pre-checkpoint fixture as a file genuinely missing the value" do
+    # The negative half, asserted rather than assumed -- without it the
+    # examples below could pass against a fixture whose CHECK already
+    # admitted 'checkpoint'.
+    with_pre_checkpoint_db(10) do |path|
+      merkle_roots_ddl(path).should_not contain("checkpoint")
+      merkle_roots_ddl(path).should contain("'live', 'pin', 'history'")
+      user_version(path).should eq(10)
+    end
+  end
+
+  it "migrates a file another lineage stamped to 10 (v11)" do
+    # Below `CURRENT_VERSION`, so the number alone would also catch this
+    # -- the realistic case, since 10 is what #149's own step stamps.
+    with_pre_checkpoint_db(10) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # The rebuild preserved the row the earlier steps wrote, not
+        # merely produced a table shaped like a fresh one's.
+        db.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'live'", as: String)
+          .should eq("live")
+      ensure
+        db.close
+      end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "migrates a file another lineage stamped past 11, which the number alone would skip (v11)" do
+    # The case this ticket's design exists for: at 15 the header says
+    # "already done" and the CHECK says otherwise. Guarded on
+    # `version < 11` alone this example fails by leaving the CHECK
+    # exactly as it was -- no 'checkpoint', and nothing raising anywhere.
+    with_pre_checkpoint_db(15) do |path|
+      before = merkle_roots_ddl(path)
+
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # Both halves of the step, since both ride the one rebuild: a
+        # value that was never legal still is not, and the new value is
+        # accepted. One bound query text for both, reused rather than
+        # written out twice with different literals inlined -- a failed
+        # `exec` leaves SQLite3's cached prepared statement in an error
+        # state until something re-binds and re-runs it, and a second
+        # call through the identical text is what resets that state
+        # before `db.close` below would otherwise re-raise it while
+        # finalizing a statement nothing ever cleared.
+        insert = "INSERT INTO merkle_roots (name, hash, kind) " \
+                 "SELECT :name, hash, :kind FROM merkle_roots WHERE name = 'live'"
+        expect_raises(SQLite3::Exception) { db.db.exec(insert, "garbage", "not-a-real-kind") }
+        db.db.exec(insert, "a-checkpoint", "checkpoint")
+        db.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'a-checkpoint'", as: String)
+          .should eq("checkpoint")
+      ensure
+        db.close
+      end
+
+      merkle_roots_ddl(path).should_not eq(before)
+      # Not dragged back to 11: a file another lineage carried to 15
+      # keeps 15, because the step ran off the schema and the number was
+      # never what decided.
+      user_version(path).should eq(15)
+    end
+  end
+
+  it "runs the v11 step once, on a file that then reports nothing to do" do
+    with_pre_checkpoint_db(15) do |path|
+      Burl::Database.open(path).close
+      second = Burl::Database.open(path)
+      begin
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "keeps every existing merkle_roots row across the v11 rebuild" do
+    with_pre_checkpoint_db(10) do |path|
+      before = [] of {String, String, String, String?}
+      with_raw_db(path) do |raw|
+        raw.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
+          rs.each { before << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+        end
+      end
+      before.should_not be_empty
+
+      db = Burl::Database.open(path)
+      begin
+        after = [] of {String, String, String, String?}
+        db.db.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
+          rs.each { after << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+        end
+        after.should eq(before)
+      ensure
+        db.close
+      end
     end
   end
 
