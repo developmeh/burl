@@ -72,6 +72,36 @@ module Burl
   # then neither file names the fork tree even though both stores still
   # hold the object — measured, and left refusing.
   #
+  # ## Which *file*, once the lineage is settled (#224)
+  #
+  # The join above settles a lineage, correctly. It does not settle a
+  # **file**, and the stamped fast path is about a file: home's record
+  # says where *the copy it published* stands, and since #218 a lineage
+  # is a set of files — the copy, every `VACUUM INTO` of it, every `cp`
+  # of it, all carrying the same row, the same `fork:<copy_id>` pin, and
+  # after a drain the same `consumed_root` home wrote back. Whatever
+  # home stamps into a file is copied along with the file, so **home
+  # cannot prove which file it published.** Two byte-identical `.burl`
+  # files are the same file, and `cp` makes two of them.
+  #
+  # What home can prove is which trees a file holds, and that is enough,
+  # because the stamp only ever mattered as a claim about trees. Two
+  # gates in `.read_source`, one per claim the stamp makes: theirs must
+  # not be provably a *descendant* of the copy (it claims to be the copy
+  # in a lineage home holds no row for, which only a copy-out downstream
+  # of home could have minted), and theirs must **name** the tree home
+  # recorded this lineage standing at. Failing either is not a refusal —
+  # `copy_id` drops and the drain becomes a discovery, which is the
+  # mechanism #195 already built for a file home did not stamp.
+  #
+  # Both halves matter and neither is redundant. The first catches the
+  # generation-2 copy before home's record is ever falsified; the second
+  # catches the `cp` sibling, which is *not* detectable and whose drain
+  # therefore does advance home's record — and stops the next drain of
+  # the real copy from reading a root it has never held, diffing from
+  # it, and reverting everything the sibling contributed. That was #224,
+  # and it was silent at both ends.
+  #
   # The source is opened by copying it to a scratch file and attaching
   # *that*: the original is never opened writable by the merge itself
   # (ADR-0017 makes published copies read-only to their consumers), and
@@ -117,6 +147,16 @@ module Burl
   # database's own work. Theirs' state at this drain is in home already
   # (conflicts parked in the queue aside), so it is the true last-agreed
   # state and the only correct base for the next drain.
+  #
+  # "The next drain" means the next drain *of this file*, and #224 is
+  # what happens when that goes unsaid: the pin and `consumed_root` name
+  # a lineage, several files can present one, and the state one of them
+  # drained from is not a state the others ever held. The advance stays
+  # exactly as it is — home has no way to know it is talking to a
+  # different file, and refusing every drain it cannot place would break
+  # `cp` (#195) for a case that is usually not happening. What changed is
+  # that the record is *checked against the file in front of it* before
+  # it is read, in `.read_source`'s second gate.
   #
   # Every hash a queued conflict names stays reachable: mine via the
   # `history` root the apply retains before touching a row (which is
@@ -701,6 +741,14 @@ module Burl
     # the pin gates that make it a proof rather than a claim. Unchanged
     # by #195 — a resolving `copy_id` is still the strongest evidence
     # there is, and it costs one indexed lookup.
+    #
+    # Since #224 a `copy_id` only *reaches* here having cleared the two
+    # file-level gates in `.read_source`, the second of which is that
+    # theirs names the base this method is about to return. That is what
+    # makes `consumed_root` usable at all: home's record is about a
+    # lineage, a lineage can be several files, and a root the file in
+    # front of us never held is not its base however faithfully home
+    # recorded it.
     private def self.stamped_base(db : Database, source_path : String,
                                   source : Source, copy_id : String) : String
       home_fork_root = nil.as(String?)
@@ -1023,6 +1071,69 @@ module Burl
             "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
                         raise Refused.new("the source has no live merkle root to drain")
 
+          # ## Which *file*, once the lineage is settled (#224)
+          #
+          # The join above answers a question about lineages, and it
+          # answers it correctly. It does not answer the one the stamped
+          # fast path below actually rests on, which is about a **file**:
+          # is this the copy home published, or merely a file that
+          # inherited that copy's row? A `.burl` copy is a `VACUUM INTO`
+          # of its source and a `cp` is not even that, so *every*
+          # descendant of the copy carries the row, the `fork:<copy_id>`
+          # pin, and — after a drain — the `consumed_root` home wrote
+          # back. Whatever home stamps into a file gets copied along with
+          # the file, so **home cannot prove which file it published**.
+          # There is no identity to appeal to: two byte-identical `.burl`
+          # files are the same file, and `cp` makes two of them.
+          #
+          # What home *can* prove is which trees a file holds, and that
+          # is enough, because the stamp only ever mattered as a claim
+          # about trees. So the fast path keeps two gates, one per claim
+          # the stamp makes, and failing either is not a refusal — it
+          # drops `copy_id` and the drain becomes a discovery, which is
+          # the mechanism #195 already built for a file home did not
+          # stamp. A `cp` sibling has to keep draining (#195); what must
+          # stop is what it does to home's bookkeeping on the way past.
+          #
+          # **Gate one: theirs must not be provably a descendant of the
+          # copy.** Only a copy-out mints a `published_copies` row, and
+          # `Database.mark_as_copy` flips exactly the newly-minted one to
+          # `is_copy = 1`. So a file saying "I am the copy in lineage X"
+          # for an X home holds no row for at all was written by a
+          # copy-out that happened *downstream* of home — it is a
+          # grandchild, not the child. (Home's own `is_copy = 1` rows
+          # count as rows here: a copy inherits those from its source, so
+          # the real copy of a home that is itself somebody's copy
+          # carries them and must not trip this.) The test is sound in
+          # one direction only, which is the honest half of it: a `cp`
+          # leaves no trace whatsoever and is caught by gate two, later,
+          # or not at all.
+          #
+          # **Gate two: theirs must *name* the tree home recorded as this
+          # lineage's base** (`consumed_root || fork_root`). This is
+          # `.discover_base`'s test with a single candidate, and it is
+          # sound for exactly the same reason: a tree both files name is
+          # a tree both files held, and nothing weaker makes a base
+          # honest. Home's record is about a lineage, and since #218 a
+          # lineage is a *set* of files — so a root one of them drained
+          # from is not a root the others ever held, and using it as
+          # their base reads everything the first one contributed as a
+          # theirs-side deletion and reverts it. Silently. That is #224.
+          #
+          # Named and not merely present in `objects`, for the reason
+          # `.discover_base` measures at length: a store holds a root for
+          # every state it passed *through*, so presence would let an
+          # imposter's root pass whenever it happened to coincide with
+          # one.
+          if copy_id
+            recorded = recorded_base(conn, copy_id)
+            if recorded.nil? || descendant_of_copy?(conn) ||
+               !names_root?(conn, recorded)
+              copy_id = nil
+              claimed = nil
+            end
+          end
+
           discovered = nil.as(String?)
           if copy_id.nil?
             # No lineage home published, so there is no stamp worth
@@ -1030,8 +1141,10 @@ module Burl
             # of a stranger's database, a copy of a copy of *this* one
             # whose only claims are lineages somebody else published,
             # and bytes copied with `cp` all arrive here and are judged
-            # the same way. Since #195 that is the general mechanism and
-            # not a fallback of last resort.
+            # the same way — as does, since #224, a file carrying a
+            # lineage home *did* publish that cannot stand where home
+            # recorded that lineage standing. Since #195 that is the
+            # general mechanism and not a fallback of last resort.
             discovered = discover_base(conn, theirs_root)
           end
 
@@ -1096,6 +1209,61 @@ module Burl
           conn.exec "DETACH theirs"
         end
       end
+    end
+
+    # Home's own record of where a lineage stands: the state the last
+    # drain consumed, or the fork point if there has not been one.
+    #
+    # `AND is_copy = 0` is #219's scope — home's row for a lineage can be
+    # its own `is_copy = 1` row, whose `fork_root`/`consumed_root`
+    # describe the *other* side. `.stamped_base` computes the identical
+    # `consumed_root || fork_root` from the same row and deliberately
+    # reads the two columns apart, because it needs to know *which* of
+    # them answered: the first drain's verbatim pin gate applies only
+    # when `consumed_root` is still null. The two must agree, and the
+    # `COALESCE` here is written to be read next to that one.
+    private def self.recorded_base(conn : DB::Connection, copy_id : String) : String?
+      conn.query_one?(<<-SQL, copy_id, as: String)
+        SELECT COALESCE(consumed_root, fork_root) FROM main.published_copies
+        WHERE copy_id = :copy_id AND is_copy = 0
+        SQL
+    end
+
+    # Does the attached source claim to *be* the copy in a lineage this
+    # database holds no row for at all? (#224, gate one.)
+    #
+    # Only a copy-out mints a `published_copies` row, and
+    # `Database.mark_as_copy` flips exactly the newly-minted id to
+    # `is_copy = 1` inside the bytes it just wrote. So an `is_copy = 1`
+    # row for an id home has never seen was minted by a copy-out that
+    # happened somewhere downstream of home — the file in front of us is
+    # a descendant of the copy home published, not that copy.
+    #
+    # `NOT EXISTS` over *all* of home's rows rather than the `is_copy = 0`
+    # ones: a copy inherits its source's whole table, so the real copy of
+    # a home that is itself somebody else's copy carries home's own
+    # `is_copy = 1` rows and would trip a narrower test.
+    #
+    # True is proof; false is not. `cp` mints nothing and leaves nothing
+    # to find, which is why this is one of two gates and not the fix.
+    private def self.descendant_of_copy?(conn : DB::Connection) : Bool
+      !conn.query_one?(<<-SQL, as: Int64).nil?
+        SELECT 1 FROM theirs.published_copies t
+        WHERE t.is_copy = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM main.published_copies h WHERE h.copy_id = t.copy_id)
+        LIMIT 1
+        SQL
+    end
+
+    # Does the attached source **name** this tree? (#224, gate two — and
+    # `.discover_base`'s whole test, narrowed to one candidate.) Named
+    # rather than held in `objects`, for the reason measured under
+    # `.discover_base`.
+    private def self.names_root?(conn : DB::Connection, hash : String) : Bool
+      !conn.query_one?(
+        "SELECT 1 FROM theirs.merkle_roots WHERE hash = :hash LIMIT 1",
+        hash, as: Int64).nil?
     end
 
     # The base for a source burl never stamped: the newest tree this
