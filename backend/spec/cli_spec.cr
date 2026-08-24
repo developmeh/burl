@@ -557,7 +557,16 @@ describe Burl::CLI do
     # accident the warning is about; the accident is draining a stale
     # stick onto a database that has moved on, and moving on is what
     # takes the last name off the fork tree.
-    it "makes the copy undrainable once home has moved off the fork tree" do
+    it "still drains through the checkpoint tier once home has moved off the fork tree (#195)" do
+      # Before ticket #195 this was exactly the gap ADR-0026's amendment
+      # named and left open: forgetting drops the sync pin, and a
+      # divergence of pure edits and creates -- no deletes on either
+      # side -- named nothing new for `discover_base` to fall back to,
+      # so the drain refused with "no common root" even though both
+      # stores still held the fork tree as garbage. Every save now
+      # checkpoints the live root unconditionally (`Merkle#publish_root!`),
+      # so the pre-fork state stays *named* on both sides regardless of
+      # the pin, and the drain finds it instead of refusing.
       with_fork do |home_path, copy_path, copy_id|
         editing(copy_path) do |_, notes, _|
           notes.create(nil, "Written on the road", body: "only the laptop has this")
@@ -568,8 +577,14 @@ describe Burl::CLI do
         cli("forget", home_path, copy_id).status.should eq(0)
 
         run = cli("merge", home_path, copy_path)
-        run.status.should eq(1)
-        run.stderr.should contain("no common root")
+        run.status.should eq(Burl::CLI::OK)
+
+        # Both sides' work landed, with nothing to conflict over -- two
+        # different notes, created independently.
+        reading(home_path) do |home|
+          note_titled(home, "Written on the road").body.should eq("only the laptop has this")
+          note_titled(home, "Written at the desk").body.should eq("only home has this")
+        end
       end
     end
 

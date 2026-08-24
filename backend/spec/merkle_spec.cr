@@ -490,6 +490,313 @@ describe Burl::Merkle do
     end
   end
 
+  # ADR-0026's proposed fourth kind (ticket #195): a `'checkpoint'` root
+  # named on every save that moves the live tree, so a `cp`'d file that
+  # only ever gets edited afterward still has something new for
+  # `Import.discover_base` to find. `#publish_root!` is the one place the
+  # live root is written, so these exercise it through `#touch!` (every
+  # note edit) and `#update_root!` (its other caller) rather than
+  # reaching for a private method.
+  describe "checkpoints (#195)" do
+    it "names a checkpoint for the same hash #touch! just published live" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        # Not empty: `Database.create` already published the empty
+        # forest's root once (`#create`'s own comment says why -- a
+        # brand-new database gets a hash from its first instant), and
+        # since ADR-0026's proposed fourth kind that publish checkpoints
+        # too. The baseline is read rather than assumed empty, so this
+        # example is about the *next* checkpoint, not the first one ever.
+        before = notes.merkle.roots("checkpoint").size
+
+        note = notes.create(nil, "Root", body: "first")
+        live = notes.merkle.stored_root_hash.not_nil!
+
+        checkpoints = notes.merkle.roots("checkpoint")
+        checkpoints.size.should eq(before + 1)
+        checkpoints.first.hash.should eq(live)
+      end
+    end
+
+    it "writes a new checkpoint for every save that actually changes the tree" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        before = notes.merkle.roots("checkpoint").size
+
+        note = notes.create(nil, "Root", body: "first")
+        notes.merkle.roots("checkpoint").size.should eq(before + 1)
+
+        notes.set_body(note.id, "second")
+        notes.merkle.roots("checkpoint").size.should eq(before + 2)
+
+        notes.set_body(note.id, "third")
+        notes.merkle.roots("checkpoint").size.should eq(before + 3)
+
+        notes.merkle.roots("checkpoint").map(&.hash).uniq.size.should eq(before + 3)
+      end
+    end
+
+    it "writes nothing for a run of no-op saves -- the whole reason it can be unconditional" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Root", body: "unchanged")
+        after_create = notes.merkle.roots("checkpoint").size
+        newest = notes.merkle.roots("checkpoint").first.name
+
+        # `#update_root!` is `#publish_root!`'s other caller, and it is
+        # exercised directly rather than through a no-op `Notes` mutation
+        # (there is no API for "touch without changing anything") --
+        # both call sites have to skip the duplicate, not just #touch!'s.
+        3.times { notes.merkle.update_root! }
+
+        checkpoints = notes.merkle.roots("checkpoint")
+        checkpoints.size.should eq(after_create)
+        checkpoints.first.name.should eq(newest)
+      end
+    end
+
+    it "resumes writing once content actually changes again after a run of no-ops" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Root", body: "one")
+        notes.merkle.update_root!
+        notes.merkle.update_root!
+        before = notes.merkle.roots("checkpoint").size
+
+        notes.set_body(note.id, "two")
+        notes.merkle.roots("checkpoint").size.should eq(before + 1)
+      end
+    end
+
+    it "is discoverable by Import.discover_base's plain hash intersection, no kind filter needed" do
+      # Not a change to `Import.discover_base` -- there is none -- but the
+      # ADR's central claim asserted directly: the query it already runs
+      # (`merkle_roots.hash` intersected against `theirs.merkle_roots.hash`,
+      # no `WHERE kind = ...`) sees a checkpoint the moment it exists.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Root", body: "shared")
+        checkpoint_hash = notes.merkle.roots("checkpoint").first.hash
+
+        found = db.db.query_one?(
+          "SELECT hash FROM merkle_roots WHERE hash = :hash AND kind = 'checkpoint'",
+          checkpoint_hash, as: String)
+        found.should eq(checkpoint_hash)
+      end
+    end
+
+    describe "#prune_checkpoints!" do
+      # `created_at` is backdated directly through SQL after the row
+      # exists, the same technique `history_spec.cr`'s age-bound examples
+      # use: specs cannot wait 48 hours, let alone a year, for a tier
+      # boundary to arrive on its own.
+      it "collapses multiple same-day checkpoints past the dense window to one" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          # `Database.create` already published (and, since #195,
+          # checkpointed) the empty forest -- cleared so this example's
+          # counts are about the three rows it writes itself.
+          db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          note = notes.create(nil, "Root", body: "one")
+          notes.set_body(note.id, "two")
+          notes.set_body(note.id, "three")
+          rows = [] of String
+          db.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY created_at") do |rs|
+            rs.each { rows << rs.read(String) }
+          end
+          rows.size.should eq(3)
+
+          # Three different times on one calendar day, past the dense
+          # window (0 hours here, so every row is "past" it).
+          {"09:00:00", "12:00:00", "18:00:00"}.each_with_index do |time, i|
+            db.db.exec("UPDATE merkle_roots SET created_at = :ts WHERE name = :name",
+              "2024-03-01T#{time}.000Z", rows[i])
+          end
+          newest_hash = db.db.scalar(
+            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(String)
+
+          dropped = notes.merkle.prune_checkpoints!(0, 365, 3650)
+
+          dropped.should eq(2)
+          checkpoints = notes.merkle.roots("checkpoint")
+          checkpoints.size.should eq(1)
+          checkpoints.first.hash.should eq(newest_hash)
+        end
+      end
+
+      it "collapses multiple same-month, different-day checkpoints past the daily window to one" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          note = notes.create(nil, "Root", body: "one")
+          notes.set_body(note.id, "two")
+          notes.set_body(note.id, "three")
+          rows = [] of String
+          db.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY created_at") do |rs|
+            rs.each { rows << rs.read(String) }
+          end
+          rows.size.should eq(3)
+
+          # Three different days, same calendar month, all past both the
+          # dense and the daily cutoff.
+          {"2024-03-01", "2024-03-15", "2024-03-30"}.each_with_index do |day, i|
+            db.db.exec("UPDATE merkle_roots SET created_at = :ts WHERE name = :name",
+              "#{day}T00:00:00.000Z", rows[i])
+          end
+          newest_hash = db.db.scalar(
+            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(String)
+
+          # dense_hours: 0 so every row is past the dense window, and the
+          # first pass alone would leave three (one per distinct day).
+          # daily_keep_days: 0 so every row is also past the daily
+          # window, forcing the second pass to collapse by month.
+          dropped = notes.merkle.prune_checkpoints!(0, 0, 3650)
+
+          dropped.should eq(2)
+          checkpoints = notes.merkle.roots("checkpoint")
+          checkpoints.size.should eq(1)
+          checkpoints.first.hash.should eq(newest_hash)
+        end
+      end
+
+      it "drops anything past the monthly horizon outright" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          notes.create(nil, "Root", body: "ancient")
+          db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                      "WHERE kind = 'checkpoint'")
+
+          dropped = notes.merkle.prune_checkpoints!(48, 365, 3650)
+
+          dropped.should eq(1)
+          notes.merkle.roots("checkpoint").should be_empty
+        end
+      end
+
+      it "leaves the dense window and the live root alone" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          notes.create(nil, "Root", body: "fresh")
+
+          dropped = notes.merkle.prune_checkpoints!(48, 365, 3650)
+
+          dropped.should eq(0)
+          notes.merkle.roots("checkpoint").size.should eq(1)
+          notes.merkle.roots("live").size.should eq(1)
+        end
+      end
+
+      it "never touches the live root or a sync pin, whatever their age" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "Root", body: "text")
+          notes.merkle.pin!("fork-point")
+          db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z'")
+
+          notes.merkle.prune_checkpoints!(0, 0, 0)
+
+          names = notes.merkle.roots.map(&.name)
+          names.includes?("live").should be_true
+          names.includes?("fork-point").should be_true
+        end
+      end
+    end
+
+    # The ADR amendment's actual claim, exercised directly rather than
+    # only through the unit pieces above: a `cp`'d file that only ever
+    # gets edited afterward -- no deletes, no re-copy -- still names a
+    # tree both sides agree on once their pre-fork checkpoints thin.
+    it "keeps home and a 'cp'd copy naming an identical checkpoint hash after independent thinning" do
+      with_scratch_path do |home_path|
+        home = Burl::Database.create(home_path)
+        begin
+          home_notes = Burl::Notes.new(home.db)
+          # `Database.create` already checkpointed the empty forest --
+          # cleared so `pre_fork_names` below is exactly the three rows
+          # this spec writes and backdates itself.
+          home.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+          shared = home_notes.create(nil, "Shared", body: "pre-fork, v1")
+          home_notes.set_body(shared.id, "pre-fork, v2")
+          home_notes.set_body(shared.id, "pre-fork, v3")
+          home.save
+
+          pre_fork_names = [] of String
+          home.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY created_at") do |rs|
+            rs.each { pre_fork_names << rs.read(String) }
+          end
+          pre_fork_names.size.should eq(3)
+
+          with_scratch_path do |copy_path|
+            # The fork: everything above is byte-identical rows on both
+            # sides, `merkle_roots` included -- exactly what `cp`
+            # produces, and the shape #195 exists for (a copy carrying
+            # no `copy_id` `Import` would recognise).
+            home.save_copy_to(copy_path)
+            copy = Burl::Database.open(copy_path)
+            begin
+              # Sunk into the past, identically, on both sides -- the
+              # way a real fork's pre-existing history would age past
+              # the dense window before anyone drains it. Three
+              # distinct times on one calendar day, so the "newest
+              # survives" rule has one unambiguous answer rather than
+              # depending on how SQLite breaks a tie.
+              {"09:00:00", "12:00:00", "18:00:00"}.each_with_index do |time, i|
+                [home, copy].each do |db|
+                  db.db.exec("UPDATE merkle_roots SET created_at = :ts WHERE name = :name",
+                    "2024-01-01T#{time}.000Z", pre_fork_names[i])
+                end
+              end
+              newest_pre_fork_hash = home.db.scalar(
+                "SELECT hash FROM merkle_roots WHERE name = :name", pre_fork_names[2]).as(String)
+
+              # Diverge: different notes, different edits, no
+              # coordination -- disjoint content on purpose, so nothing
+              # below should match except the pre-fork survivor this
+              # spec is looking for.
+              home_notes.create(nil, "Home-only", body: "only ever on home")
+              copy_notes = Burl::Notes.new(copy.db)
+              copy_notes.create(nil, "Copy-only", body: "only ever on the copy")
+              copy_notes.create(nil, "Copy-only, second", body: "diverged further")
+
+              # `dense_hours: 1` is what makes the pre-fork rows (sunk to
+              # 2024-01-01, above) "past the dense window" while leaving
+              # the post-fork rows this same test just wrote (created
+              # moments ago) untouched by it.
+              dropped_home = home.merkle.prune_checkpoints!(1, 3650, 36_500)
+              dropped_copy = copy.merkle.prune_checkpoints!(1, 3650, 36_500)
+              dropped_home.should eq(2)
+              dropped_copy.should eq(2)
+
+              # Restricted to `kind = 'checkpoint'`, deliberately: both
+              # files also share a `kind = 'pin'` row from
+              # `#save_copy_to`'s fork stamp, and that would make "some
+              # hash is shared" true for a reason that has nothing to do
+              # with this ADR amendment. The claim under test is
+              # specifically that the checkpoint tier converges.
+              home_hashes = Set(String).new
+              home.db.query("SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'") do |rs|
+                rs.each { home_hashes << rs.read(String) }
+              end
+              copy_hashes = Set(String).new
+              copy.db.query("SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'") do |rs|
+                rs.each { copy_hashes << rs.read(String) }
+              end
+
+              shared_hashes = home_hashes & copy_hashes
+              shared_hashes.should eq(Set{newest_pre_fork_hash})
+            ensure
+              copy.close
+            end
+          end
+        ensure
+          home.close
+        end
+      end
+    end
+  end
+
   describe "garbage collection" do
     it "reclaims superseded objects and keeps the live tree intact" do
       with_test_db do |db|
@@ -497,6 +804,12 @@ describe Burl::Merkle do
         root = notes.create(nil, "Root")
         leaf = notes.create(root.id, "Leaf")
         30.times { |i| notes.set_body(leaf.id, "revision #{i}") }
+        # Since ADR-0026's proposed fourth kind (ticket #195), every one
+        # of those 31 saves also names a `'checkpoint'` -- unconditional
+        # retention this spec is not about, so it is cleared the same way
+        # `'history'` retention already has to be for a GC spec to see
+        # what it is actually measuring.
+        notes.merkle.prune_checkpoints!(0, 0, 0)
 
         notes.merkle.object_count.should be > 30
         notes.merkle.garbage_count.should be > 30
@@ -527,6 +840,9 @@ describe Burl::Merkle do
         20.times { |v| notes.set_body(note.id, "#{lines.join('\n')}\nv#{v}") }
 
         merkle = notes.merkle
+        # See the previous example for why: ticket #195's checkpoints
+        # would otherwise keep every one of those 21 versions reachable.
+        merkle.prune_checkpoints!(0, 0, 0)
 
         # What the old phrasing measured: unreachable *bodies* alone.
         body_only = db.db.scalar(<<-SQL).as(Int64)
@@ -557,6 +873,11 @@ describe Burl::Merkle do
         note = notes.create(nil, "Churn")
         lines = Array.new(200) { |i| "line #{i}" }
         40.times { |v| notes.set_body(note.id, "#{lines.join('\n')}\nv#{v}") }
+        # Ticket #195's checkpoints would otherwise keep all 41 versions
+        # reachable through `#compact!`'s *default* dense window, and
+        # `estimate` below has to be measured against the churn this test
+        # is about, not against that policy's tuning.
+        db.merkle.prune_checkpoints!(0, 0, 0)
         db.save
 
         # The direction matters more than the accuracy. `EDGE_ROW_BYTES`
@@ -599,6 +920,13 @@ describe Burl::Merkle do
         notes.merkle.body_of(old).should eq("first")
 
         notes.merkle.unpin!("fork-point")
+        # `forked` is also named by a `'checkpoint'` row from the create
+        # above (ticket #195) -- unpinning removes the sync pin this
+        # example is about, but that checkpoint would otherwise keep
+        # `forked` reachable regardless, which is a different retention
+        # mechanism with a different (much longer) lifecycle. Cleared
+        # here so the assertion below is actually about the pin.
+        notes.merkle.prune_checkpoints!(0, 0, 0)
         notes.merkle.gc!
         notes.merkle.object(forked).should be_nil
       end
@@ -697,6 +1025,11 @@ describe Burl::Merkle do
         # before the undo arrives, which is exactly when a restore meets
         # a store that genuinely freed its objects.
         notes.merkle.prune_history!(0, 0)
+        # And the two creates plus the delete's own save each named a
+        # `'checkpoint'` too (ticket #195), which retains on a much
+        # longer clock than `'history'`'s policy bounds -- cleared here
+        # for the same reason `#prune_history!` above is.
+        notes.merkle.prune_checkpoints!(0, 0, 0)
         notes.merkle.gc!
 
         # The scenario is real rather than hypothetical: the collector
@@ -748,6 +1081,11 @@ describe Burl::Merkle do
         # edited enough times to clear the 1 MiB floor on their own.
         body = "x" * 40_000
         60.times { |i| notes.set_body(note.id, "#{body}#{i}") }
+        # See the two examples above: ticket #195's checkpoints retain
+        # every one of those 61 versions on their own (much longer)
+        # clock, and this spec is about the collector/vacuum composition,
+        # not that policy's tuning.
+        db.merkle.prune_checkpoints!(0, 0, 0)
         db.save
 
         db.garbage_bytes.should be > Burl::Database::COMPACT_MIN_BYTES

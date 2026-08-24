@@ -491,6 +491,20 @@ module Burl
     HISTORY_KEEP_COUNT    = 200
     HISTORY_KEEP_MAX_DAYS = 90
 
+    # Checkpoint tiering (ADR-0026's proposed fourth kind, ticket #195):
+    # how long a `kind = 'checkpoint'` root stays dense before being
+    # thinned to one-per-day, how long it stays daily before being
+    # thinned again to one-per-month, and the outer ceiling past which a
+    # month's lone survivor is dropped outright. Unlike `HISTORY_KEEP_*`
+    # above, these bound a *cascade* rather than a single delete -- see
+    # `Merkle#prune_checkpoints!`. Starting numbers rather than measured
+    # ones (48 hours to hold a fork day open for an exact-match drain
+    # without needing convergence, a year of daily granularity, a decade
+    # of monthly), overridable per call exactly as `HISTORY_KEEP_*` are.
+    CHECKPOINT_DENSE_HOURS       =   48
+    CHECKPOINT_DAILY_KEEP_DAYS   =  365
+    CHECKPOINT_MONTHLY_KEEP_DAYS = 3650
+
     # Pages SQLite has freed but kept -- a removed attachment's blob,
     # mostly -- expressed as the bytes they occupy in the file.
     #
@@ -624,11 +638,25 @@ module Burl
     # pages, and the `VACUUM` makes those pages bytes. Three steps, one
     # composition, each useless without the next (ADR-0026; the
     # gc!/VACUUM half of that argument is ADR-0014's, above).
+    #
+    # Checkpoint pruning composes into the identical explanation and sits
+    # right beside history pruning for it: `Merkle#prune_checkpoints!`
+    # also only drops or collapses *names*, so it is exactly as useless
+    # without the `gc!`/`VACUUM` that follow, and exactly as safe to run
+    # before them -- collapsing a bucket to its newest survivor never
+    # touches the live root or a sync pin, the same way history pruning
+    # never does (ADR-0026's proposed fourth-kind amendment, ticket
+    # #195).
     def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
-                 history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS) : Nil
+                 history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS,
+                 checkpoint_dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
+                 checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
+                 checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
         @merkle.prune_history!(history_keep, history_max_age_days)
+        @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
+          checkpoint_monthly_keep_days)
         @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)

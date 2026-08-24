@@ -712,10 +712,17 @@ CREATE TABLE note_hashes (
 -- root hashes too and deliberately do *not* get this foreign key --
 -- they record what happened, and must not stop `gc!` freeing a tree
 -- whose pin was legitimately retired.
+-- `kind = 'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195):
+-- named on every save that moves the live root, unlike `'pin'` and
+-- `'history'` which are opt-in to an action (copy-out, a destructive
+-- write). Thinned by `Merkle#prune_checkpoints!` into three tiers
+-- instead of expired outright -- see that method and `Database`'s
+-- `CHECKPOINT_*` constants for the bounds.
 CREATE TABLE merkle_roots (
     name       TEXT PRIMARY KEY,
     hash       TEXT NOT NULL REFERENCES objects(hash),
-    kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
+    kind       TEXT NOT NULL DEFAULT 'pin'
+               CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
     reason     TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
@@ -832,4 +839,7 @@ CREATE TABLE merge_conflicts (
 -- #162); every one of them asks the schema what it is missing, which
 -- is what makes them idempotent and order-independent whatever number
 -- a file arrives carrying.
-PRAGMA user_version = 10;
+--
+-- **11** widens `merkle_roots.kind`'s CHECK again, to admit
+-- `'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195).
+PRAGMA user_version = 11;

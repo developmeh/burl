@@ -388,7 +388,13 @@ describe "history retention (ADR-0026)" do
         doomed_hash = db.merkle.hash_of(doomed.id).not_nil!
         notes.delete(doomed.id)
 
-        db.compact!(history_keep: 0)
+        # Ticket #195's checkpoints retain on their own (much longer)
+        # clock than `'history'`'s, and would otherwise keep `doomed`'s
+        # object reachable through `#compact!`'s default dense window
+        # regardless of `history_keep`. Cleared here so this stays a
+        # spec about history's own pre-retention behaviour.
+        db.compact!(history_keep: 0, checkpoint_dense_hours: 0,
+          checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0)
 
         db.merkle.roots("history").should be_empty
         # This is what every delete looked like before #153, and what an
