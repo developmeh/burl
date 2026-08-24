@@ -917,12 +917,16 @@ module Burl
       # A drain is irreversible-in-feel even though it is technically
       # revertible: it rewrites bodies across the whole tree, and the
       # person who has to live with the result is the one sitting in
-      # front of burl, not the model. `Conflicts::Resolution` has
-      # exactly two members because *both answers lose something
-      # somebody wrote* — the resolver in the UI refuses to bind either
-      # of them to Enter for that reason (`docs/how-to/reintegrate-a-copy.md`)
-      # — and a model picking one silently is that same affordance with
-      # nobody watching it get pressed.
+      # front of burl, not the model. Two of `Conflicts::Resolution`'s
+      # three members are Mine and Theirs, and *both answers lose
+      # something somebody wrote* — the resolver in the UI refuses to
+      # bind either of them to Enter for that reason
+      # (`docs/how-to/reintegrate-a-copy.md`) — and a model picking one
+      # silently is that same affordance with nobody watching it get
+      # pressed. The third, Edited (#215), is a person's own typed text,
+      # which changes nothing about this argument: an assistant composing
+      # that text unsupervised is the same affordance again, just typed
+      # instead of clicked.
       #
       # What a model can do well is the part a person is bad at: reading
       # a three-way diff and saying, in words, what is in it. So this is
