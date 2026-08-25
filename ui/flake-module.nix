@@ -242,9 +242,57 @@
             xdpyinfo >/dev/null 2>&1 && break
             sleep 0.2
           done
-          if ! xdpyinfo -queryExtensions | grep -q '^    GLX'; then
+          # To a file, then grep the file -- not `xdpyinfo | grep -q`, which
+          # is this repo's own "read the status off a file, never off a
+          # pipe" rule being broken by the one script nobody thought of as
+          # a pipeline (#233).
+          #
+          # The mechanism, and it runs exactly backwards from what the
+          # message below says. `grep -q` exits the instant it matches, and
+          # `GLX` sits about 900 bytes into 27KB of `xdpyinfo` output, so a
+          # *successful* match closes the pipe with 26KB still unwritten and
+          # `xdpyinfo` dies of SIGPIPE. Both halves of this stack set
+          # `pipefail` -- `writeShellApplication` writes it into the two
+          # apps, and nixpkgs' `setup.sh` has it on inside `runCommand`, so
+          # `checks.burl-ui-render` inherits it too -- and pipefail hands the
+          # `if !` a 141 instead of grep's 0. The branch that fires is the
+          # one that announces there is no GLX, **and it can only fire when
+          # GLX is there**: a genuinely missing extension makes grep read to
+          # EOF and exit 1, no signal, correct verdict. One message, two
+          # opposite causes.
+          #
+          # Whether the 26KB tail is still in flight when grep leaves is a
+          # scheduling coin-flip, which is why this reads as a haunting
+          # rather than as a bug. Measured twice, independently, against a
+          # live Xvfb with GLX present in every single trial:
+          #
+          #   idle      57/1000  and  20/800   (~3-6%)
+          #   14 cores  579/1000 and 237/400   (~58-59%)
+          #   redirect       --  and    0/400
+          #
+          # Every failure exits **141** -- SIGPIPE, not grep's 1. The two
+          # runs were by different people on different days and agree on
+          # the load figure to within a point, which is what makes this a
+          # measurement rather than a sighting.
+          #
+          # So a parallel worktree running its own `nix flake check` is not
+          # background noise this check tolerates. It is the condition that
+          # turns the check into a coin toss -- and this repo runs several
+          # worktrees at once by design.
+          #
+          # Nothing here needs the stream: the whole output is 27KB and the
+          # answer is one line in it. Redirecting also keeps the text around
+          # to print, which the pipe never allowed -- so a real GLX-less
+          # server can now say what it *did* have, rather than only what it
+          # did not. The extension list, not all 27KB: the rest is visuals
+          # and depths, and this failure has never once been about those.
+          xdpyinfo_out="$(mktemp)"
+          xdpyinfo -queryExtensions >"$xdpyinfo_out" 2>&1
+          if ! grep -q '^    GLX' "$xdpyinfo_out"; then
             echo "Xvfb came up without the GLX extension; server log:" >&2
             cat "$xvfb_log" >&2
+            echo "xdpyinfo -queryExtensions listed:" >&2
+            sed -n '/number of extensions/,/^default screen/p' "$xdpyinfo_out" >&2
             exit 1
           fi
         fi
