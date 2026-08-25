@@ -393,15 +393,25 @@ end
 # `CURRENT_VERSION`, so it is the case the old `version < N` guards would
 # also have caught -- worth keeping, because it says the rewrite did not
 # break the ordinary path.
-# 12 is above every number this tree knows about, which is what the next
+# 13 is above every number this tree knows about, which is what the next
 # branch cut from here produces, and it is the case a `version < N` guard
 # skips in silence.
+#
+# It was 12 until #116 took that number for the `dictionary` table, and
+# moving it was the whole cost of the bump: a fixture stamped at
+# `CURRENT_VERSION` is not overstamped at all, so every example below
+# would have gone on passing while quietly testing the ordinary path
+# twice. Whoever takes 13 has to move it again -- which is the price of
+# writing "above everything" as a literal, and cheaper than the
+# alternative of computing it from `CURRENT_VERSION`, since the point of
+# these fixtures is to name a number a *future* branch will really
+# stamp rather than to describe this one.
 
 # One wound per step, named for the thing the step creates.
 #
 # Kept as data rather than written out per example because three of the
 # examples below want *all* of them -- the negative fixture check, the
-# `Migrate.run` flag in both directions, and the 8-against-12 comparison
+# `Migrate.run` flag in both directions, and the 8-against-13 comparison
 # -- and a list that can drift out of step with the examples using it
 # would quietly stop covering something.
 WOUNDS = {
@@ -411,6 +421,7 @@ WOUNDS = {
   "blocks"          => ["DROP TABLE blocks"],
   "blocks_deferred" => ["DROP TABLE blocks_deferred"],
   "sqlar index"     => ["DROP INDEX sqlar_list_idx"],
+  "dictionary"      => ["DROP TABLE dictionary"],
 }
 
 # What each wound is supposed to have removed from `sqlite_schema`, so
@@ -424,6 +435,7 @@ WOUNDED_OBJECTS = {
   "blocks"          => %w[blocks blocks_materialise_ai blocks_materialise_au blocks_materialise_ad],
   "blocks_deferred" => %w[blocks_deferred],
   "sqlar index"     => %w[sqlar_list_idx],
+  "dictionary"      => %w[dictionary],
 }
 
 # A raw handle on a `.burl`, for the damage a migration is supposed to
@@ -1021,12 +1033,12 @@ describe Burl::Migrate do
   end
 
   it "migrates a file another lineage stamped past 9, which the number alone would skip (v9)" do
-    # **The one this ticket's design exists for.** At 12 the header says
+    # **The one this ticket's design exists for.** At 13 the header says
     # "already done" and the schema says otherwise, which is precisely the
     # disagreement a parallel lineage produces. Guarded on `version < 9`
     # alone this example fails by leaving the file exactly as it was --
     # no column, no fifth format, and nothing raising anywhere.
-    with_foreign_lineage_db(12) do |path|
+    with_foreign_lineage_db(13) do |path|
       before = notes_ddl(path)
 
       db = Burl::Database.open(path)
@@ -1058,14 +1070,14 @@ describe Burl::Migrate do
       notes_ddl(path).should_not eq(before)
       # The version is **not** dragged back to 9. `Migrate.run` stamps
       # only when it is moving forward, so a file another lineage carried
-      # to 12 keeps 12 -- the step ran because the schema needed it, and
+      # to 13 keeps 13 -- the step ran because the schema needed it, and
       # the number was never what decided.
-      user_version(path).should eq(12)
+      user_version(path).should eq(13)
     end
   end
 
   it "runs the v9 step once, on a file that then reports nothing to do" do
-    with_foreign_lineage_db(12) do |path|
+    with_foreign_lineage_db(13) do |path|
       Burl::Database.open(path).close
       second = Burl::Database.open(path)
       begin
@@ -1086,7 +1098,7 @@ describe Burl::Migrate do
     # carry, and for the same reason: a migration that made every note in
     # somebody's file report itself as modified today would be a visible
     # change made by an invisible one.
-    with_foreign_lineage_db(12) do |path|
+    with_foreign_lineage_db(13) do |path|
       before = {} of Int64 => String
       raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
       begin
@@ -1390,13 +1402,13 @@ describe Burl::Migrate do
     # nothing -- a `DROP INDEX` naming an index that was renamed, say,
     # after which every example below passes while proving nothing.
     WOUNDS.each do |name, damage|
-      with_wounded_db(12, damage) do |path|
+      with_wounded_db(13, damage) do |path|
         names = WOUNDED_OBJECTS[name].map { |object| "'#{object}'" }.join(",")
         with_raw_db(path) do |raw|
           raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name IN (#{names})")
             .as(Int64).should eq(0), name
         end
-        user_version(path).should eq(12)
+        user_version(path).should eq(13)
       end
     end
   end
@@ -1409,7 +1421,7 @@ describe Burl::Migrate do
     # downgrade, by a restore, or by the branch that took the number.
     # On such a file the old guard skipped v1, and the *next* step then
     # asked for the `stable_id` column it had declined to add.
-    with_v0_db_stamped(12) do |path|
+    with_v0_db_stamped(13) do |path|
       db = Burl::Database.open(path)
       begin
         notes = Burl::Notes.new(db.db)
@@ -1422,12 +1434,12 @@ describe Burl::Migrate do
       end
       # Not dragged back to 9: the steps ran because the schema needed
       # them, and the number was never what decided.
-      user_version(path).should eq(12)
+      user_version(path).should eq(13)
     end
   end
 
   it "binds a 0.x file's wikilinks when it is stamped past 2 (v2)" do
-    with_v0_db_stamped(12) do |path|
+    with_v0_db_stamped(13) do |path|
       db = Burl::Database.open(path)
       begin
         notes = Burl::Notes.new(db.db)
@@ -1475,7 +1487,7 @@ describe Burl::Migrate do
     # a file with no object store, because there is no tree to be stale
     # -- skipped the rebuild too. The file reached the end of `.run`
     # with no object store at all and nothing saying so.
-    with_wounded_db(12, WOUNDS["object store"]) do |path|
+    with_wounded_db(13, WOUNDS["object store"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
@@ -1494,7 +1506,7 @@ describe Burl::Migrate do
       ensure
         db.close
       end
-      user_version(path).should eq(12)
+      user_version(path).should eq(13)
     end
   end
 
@@ -1504,7 +1516,7 @@ describe Burl::Migrate do
     # objects that no longer exist, and two of those columns are
     # `REFERENCES objects(hash)`. Recreating the table and stopping there
     # leaves `#check_foreign_keys` to refuse the whole migration.
-    with_wounded_db(12, ["DROP TABLE objects"]) do |path|
+    with_wounded_db(13, ["DROP TABLE objects"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
@@ -1528,7 +1540,7 @@ describe Burl::Migrate do
     # under a live root pointing at note objects tagged `burl-note-v3`,
     # which `#live_tree_current?` reads as "already current". It would
     # open clean and describe nothing.
-    with_wounded_db(12, ["DROP TABLE note_hashes"]) do |path|
+    with_wounded_db(13, ["DROP TABLE note_hashes"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
@@ -1543,7 +1555,7 @@ describe Burl::Migrate do
   end
 
   it "recreates the title index under a version that says it exists (v4)" do
-    with_wounded_db(12, WOUNDS["title index"]) do |path|
+    with_wounded_db(13, WOUNDS["title index"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
@@ -1561,7 +1573,7 @@ describe Burl::Migrate do
   end
 
   it "reseeds lost blocks and does not leave the old tree looking current (v5)" do
-    with_wounded_db(12, WOUNDS["blocks"]) do |path|
+    with_wounded_db(13, WOUNDS["blocks"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
@@ -1595,7 +1607,7 @@ describe Burl::Migrate do
     # Guarding it together with `blocks` would mean either never
     # repairing it or re-seeding a `blocks` that already has rows, which
     # doubles every note -- so the assertion is both halves at once.
-    with_wounded_db(12, WOUNDS["blocks_deferred"]) do |path|
+    with_wounded_db(13, WOUNDS["blocks_deferred"]) do |path|
       before = [] of String
       with_raw_db(path) do |raw|
         raw.query("SELECT stable_id FROM blocks ORDER BY id") do |rs|
@@ -1627,10 +1639,53 @@ describe Burl::Migrate do
   end
 
   it "recreates the attachment covering index under a version that says it exists (v6)" do
-    with_wounded_db(12, WOUNDS["sqlar index"]) do |path|
+    with_wounded_db(13, WOUNDS["sqlar index"]) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "creates the personal dictionary under a version that says it exists (v12)" do
+    with_wounded_db(13, WOUNDS["dictionary"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # Present *and* usable, which for this table is the same
+        # assertion twice only if the DDL is right: the `COLLATE NOCASE`
+        # key is what makes the second call answer false, so a step that
+        # created a plain `TEXT PRIMARY KEY` would match the schema
+        # comparison above and fail here.
+        dictionary = Burl::Dictionary.new(db.db)
+        dictionary.learn("Ninjapanzer").should be_true
+        dictionary.learn("ninjapanzer").should be_false
+        dictionary.words.should eq(["Ninjapanzer"])
+      ensure
+        db.close
+      end
+      user_version(path).should eq(13)
+    end
+  end
+
+  it "leaves the words in a dictionary alone at a version v12 would run at (v12)" do
+    # The other direction, and the one with somebody's data in it. At 8
+    # the number says v12 is due; the table is there and holds words. A
+    # step that ran would raise on `CREATE TABLE`, and a step written to
+    # dodge that with `DROP TABLE IF EXISTS` -- or one that "repaired"
+    # by recreating -- would take the words with it, silently, on a file
+    # whose only crime is a header integer from another lineage.
+    with_wounded_db(8, [] of String) do |path|
+      with_raw_db(path) do |raw|
+        raw.exec "INSERT INTO dictionary (word) VALUES ('ninjapanzer')"
+        raw.exec "INSERT INTO dictionary (word) VALUES ('Burl')"
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        Burl::Dictionary.new(db.db).words.should eq(["Burl", "ninjapanzer"])
       ensure
         db.close
       end
@@ -1649,14 +1704,14 @@ describe Burl::Migrate do
     # says these steps are idempotent rather than merely
     # order-independent.
     WOUNDS.each do |name, damage|
-      with_wounded_db(12, damage) do |path|
+      with_wounded_db(13, damage) do |path|
         migrate_raw(path).should be_true, name
         migrate_raw(path).should be_false, "#{name}, second pass"
       end
     end
   end
 
-  it "brings a file at 12 to the same place a file at 8 lands, wound for wound" do
+  it "brings a file at 13 to the same place a file at 8 lands, wound for wound" do
     # The realistic number beside the strict one. 8 is what history-153
     # stamps into the two playground databases and is *below*
     # `CURRENT_VERSION`, so the old `version < N` guards would have run
@@ -1678,14 +1733,14 @@ describe Burl::Migrate do
         user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
       end
 
-      with_wounded_db(12, damage) do |path|
+      with_wounded_db(13, damage) do |path|
         db = Burl::Database.open(path)
         begin
           schema_of(db.db).should eq(low), name
         ensure
           db.close
         end
-        user_version(path).should eq(12)
+        user_version(path).should eq(13)
       end
     end
   end

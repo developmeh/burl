@@ -805,6 +805,57 @@ CREATE TABLE merge_conflicts (
     UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
+-- --------------------------------------------- the personal dictionary
+--
+-- The words this file's prose is allowed to use (ADR-0022, ticket #116).
+-- Fed to `Hunspell_add` when the spellchecker opens, so a word somebody
+-- added here stops being a squiggle.
+--
+-- **In the file rather than in `settings.json`**, which is the whole
+-- decision. ADR-0010 makes a `.burl` one portable file you can mail to
+-- somebody, and the words that make *your* notes spell-clean are part of
+-- what those notes mean -- a file mailed on carries the reason its own
+-- jargon is not misspelled. It also sidesteps the macOS config-dir gap
+-- burl's settings file has and this does not (HANDOFF.md: burl uses XDG
+-- where macOS wants `~/Library`).
+--
+-- `COLLATE NOCASE` on the primary key, and it is the case decision
+-- rather than tidiness. `Burl::UI::Spell.emit_word` never offers an
+-- all-capitals word (an acronym is not a typo) nor one with a capital
+-- after the first letter (that is an identifier), so every word that can
+-- reach this table is "lowercase, possibly with an initial capital" --
+-- which makes the whole case question a single bit. Storing 'Burl' and
+-- 'burl' as two rows would answer that bit twice; NOCASE keeps the
+-- first spelling somebody added and treats the other as already known.
+--
+-- The *other* half of the same decision is not here, because it cannot
+-- be: hunspell accepts the capitalised form of a lowercase entry and
+-- **not** the lowercase form of a capitalised one (measured -- see
+-- `Checker#learn`). So the loader adds the stored word and its
+-- lowercasing, and this column keeps what was typed.
+--
+-- No language column. Which dictionary burl loads is still not a
+-- setting (ADR-0022's "English only, to start"), and a personal
+-- dictionary is mostly proper nouns and jargon, which do not belong to
+-- one language the way a word list does. If a language ever becomes a
+-- setting, that is the point at which these rows might need to say
+-- which one they were added under -- and not before, since a column
+-- with one possible value records nothing.
+--
+-- **Outside the Merkle tree, deliberately, and therefore outside sync.**
+-- `Merkle.serialize_note` hashes notes; these words belong to the
+-- database rather than to any note, so there is nowhere in
+-- `burl-note-v3` for them to go and adding a word moves no hash. A
+-- published copy carries the words it forked with (it is a copy of the
+-- whole file), and words added on either side afterwards do not travel
+-- through a drain. That is the same shape as `icon` before ADR-0016's
+-- v2 folded it in and as attachments still (#60), and it is written
+-- down here rather than left to be discovered.
+CREATE TABLE dictionary (
+    word       TEXT PRIMARY KEY COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -842,4 +893,9 @@ CREATE TABLE merge_conflicts (
 --
 -- **11** widens `merkle_roots.kind`'s CHECK again, to admit
 -- `'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195).
-PRAGMA user_version = 11;
+--
+-- **12** adds `dictionary` above (ADR-0022, ticket #116). The ticket was
+-- written when this number was going to be 6 and says so; five versions
+-- landed in between, which is exactly the sort of thing a number nobody
+-- guards on stops being able to break.
+PRAGMA user_version = 12;

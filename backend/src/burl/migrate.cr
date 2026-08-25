@@ -123,7 +123,15 @@ module Burl
     # time to widen a CHECK that still cannot be `ALTER`ed. Guarded the
     # same way every step past #162 is: by asking `merkle_roots`'s stored
     # DDL whether `'checkpoint'` is already in it, not by the number.
-    CURRENT_VERSION = 11
+    #
+    # **12 is the personal dictionary** (ADR-0022, ticket #116): one new
+    # table, `dictionary`, holding the words a person told burl to stop
+    # flagging. That ticket was filed saying "schema v6", which was true
+    # when it was written and had been wrong for five versions by the
+    # time anybody read it -- a good illustration of why nothing here
+    # branches on the number any more. The step below asks whether the
+    # table is there.
+    CURRENT_VERSION = 12
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -307,6 +315,21 @@ module Burl
             # apart; see `#merkle_roots_allows_checkpoint?`.
             if !merkle_roots_allows_checkpoint?(conn)
               to_v11(conn)
+              migrated = true
+            end
+            # v12 (ADR-0022, ticket #116): the personal dictionary. One
+            # empty table, so this is `#to_v4`'s and `#to_v6`'s shape
+            # rather than a rebuild -- including the part that is easy to
+            # read as pedantry and is not: an empty table still grows the
+            # file, so it still sets `migrated` and ADR-0011's lean tail
+            # is still rebuilt behind it.
+            #
+            # It hashes nothing and invalidates no tree, so its position
+            # relative to the rehash below is free -- it sits above it
+            # with everything else that touches the schema, which is the
+            # rule the rehash's own comment states from the other side.
+            if !table?(conn, "dictionary")
+              to_v12(conn)
               migrated = true
             end
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
@@ -1611,6 +1634,35 @@ module Burl
       conn.exec "ALTER TABLE merkle_roots_new RENAME TO merkle_roots"
       conn.exec <<-SQL
         CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'
+        SQL
+    end
+
+    # 11 -> 12: the personal dictionary (ADR-0022, ticket #116).
+    #
+    # One `CREATE TABLE` and nothing else -- no row is read, no row is
+    # rewritten, and a file that already has the table is left alone by
+    # the guard in `.run`. `schema.sql` beside this DDL carries the
+    # design (why the words are in the file rather than in
+    # `settings.json`, why the key is `COLLATE NOCASE`, and why they are
+    # outside the Merkle tree); what belongs here is only that the two
+    # spellings have to stay identical, because `migrate_spec.cr` holds
+    # a migrated file's `sqlite_schema` against a fresh one's and SQLite
+    # stores the statement's original text.
+    #
+    # Written out literally rather than sliced out of
+    # `Database::SCHEMA_SQL`, for the reason every step above gives: a
+    # migration is a historical artifact and has to keep producing
+    # *version 12* after schema.sql moves on.
+    #
+    # Nothing backfills it. A file arriving here has never had a personal
+    # dictionary, so the honest starting state is empty -- there is no
+    # other place burl has ever kept these words to migrate them out of.
+    private def self.to_v12(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE dictionary (
+            word       TEXT PRIMARY KEY COLLATE NOCASE,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
         SQL
     end
 
