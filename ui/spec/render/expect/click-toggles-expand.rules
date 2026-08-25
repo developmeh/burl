@@ -1,0 +1,29 @@
+# A click at (8, 15) -- inside row 0's marker column (ticket #205).
+#
+# The other half of `click-selects-second-root`: same handler, same
+# frame geometry, x=8 instead of x=100, and the tree grows from two rows
+# to four. `rows 4` is the assertion, and it is one a golden makes
+# poorly -- an outline that failed to expand is a *smaller* picture, and
+# "fewer rows than expected" reads as a plausible frame rather than as a
+# failure.
+#
+# The markers are the shape of the expansion rather than its size.
+# "Welcome" is now `v` and "Examples", newly visible one level in, is
+# still `>` -- so this was one node opening and not `expand-all` arriving
+# by another road, which would produce six rows and no `>` anywhere.
+#
+# `selected 0` is the claim that a marker click is not a row click. The
+# selection was already on row 0, so this asserts that it *stayed* --
+# and the frame where it drifted to the newly-revealed child would still
+# be four rows with the right markers.
+rows 4
+selected 0
+row 0 title Welcome
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 marker >
+row 2 depth 1
+row 3 title Second root note
+row 3 depth 0

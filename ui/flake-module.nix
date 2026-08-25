@@ -17,7 +17,7 @@
 
       # Ticket #168. Every derivation below used to declare `src = ./.`,
       # which hashes the whole shard -- including `spec/`'s 129 golden
-      # PNGs (6.6 MB), 116 `.rules` files and 24 spec `.cr` files. None
+      # PNGs (6.6 MB), 180 `.rules` files and 24 spec `.cr` files. None
       # of those is an input to *compiling* burl-ui, but all of them sat
       # inside the hashed store path, so re-recording one golden changed
       # the derivation and Crystal recompiled and relinked against raylib
@@ -993,6 +993,42 @@
           touch $out
         '';
 
+        # The scenario census (#205): every scenario in scenarios.tsv has
+        # an `expect/*.rules` beside it with at least one rule in it, and
+        # no `.rules` or golden is left over from a scenario that no
+        # longer exists.
+        #
+        # The gap it closes is the one no *run* of the render suite can:
+        # `rules.cr` reads an expectations file only `if File.exists?`,
+        # so a scenario with none is checked against the built-in
+        # invariants and nothing else and reports `ok` forever. Seventeen
+        # of the then-170 were in that state, and were assumed to be
+        # deliberate until somebody walked them and found that not one of
+        # them was.
+        #
+        # A check of its own rather than a step inside `burl-ui-render`
+        # below, for two reasons that are independent. That check exists
+        # only on Linux, because it needs Xvfb, and this question has
+        # nothing to do with pixels — a darwin `nix flake check` should
+        # still refuse a scenario nobody wrote rules for. And it is
+        # coreutils and milliseconds against a three-minute render, so
+        # folding it in would price the cheap answer at the expensive
+        # one's rate.
+        #
+        # It runs `spec/render/census.sh`, the same script `just
+        # _scenario-census` runs before `just render` and `just goldens`,
+        # on `nix/diagrams/flake-module.nix`'s reasoning: a check that
+        # can disagree with the local loop that told you it was safe to
+        # commit is worse than not having the local loop.
+        burl-render-census = pkgs.runCommand "burl-render-census" { } ''
+          cp -r ${./spec/render/expect} expect
+          cp -r ${./spec/render/golden} golden
+          cp ${./spec/render/scenarios.tsv} scenarios.tsv
+          cp ${./spec/render/census.sh} census.sh
+          bash census.sh
+          touch $out
+        '';
+
         # burl's own editing/undo/autosave logic (EditController, Autosaver)
         # — the actual widget algorithms (tree flattening, text cursor/
         # selection/wrap) moved to raylib-widgets/ and are checked by
@@ -1018,7 +1054,7 @@
           # `spec/` minus the two directories the *pixel* harness owns.
           # `crystal spec` compiles `spec/**/*_spec.cr` and those files
           # open neither: `spec/render/golden/` is 6.6 MB of PNGs and
-          # `spec/render/expect/` is the 116 `.rules` files, and both are
+          # `spec/render/expect/` is the 180 `.rules` files, and both are
           # read only by `spec/render/harness.sh`, which runs in
           # `checks.burl-ui-render` and reaches them through its own
           # `${./spec/render/...}` paths rather than through this `src`

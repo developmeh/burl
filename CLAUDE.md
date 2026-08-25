@@ -157,8 +157,17 @@ first and hit anyway:
 One gap the recipes surface that nothing else does: `render-rules` reads
 an expectations file only `if File.exists?`, so a scenario with no
 `.rules` is checked against the built-in invariants and reports `ok`
-forever (#205). `just render` and `just goldens` name those first, and
-hard-fail on a `.rules` or a golden with no scenario behind it.
+forever (#205). That is a **refusal** now rather than the warning it
+started as, and it runs in three places off one script
+(`ui/spec/render/census.sh`): `just render`, `just goldens`, and
+`just check`, through `checks.burl-render-census`. So is a `.rules`
+holding nothing but comments, which is the same gap one file later, and
+so is a `.rules` or a golden with no scenario behind it. There is
+deliberately **no way to mark a scenario as needing no expectations**:
+#205 walked the seventeen that had none expecting to find deliberate
+ones and found that every one of them was simply unfinished, and an
+escape hatch is a thing the next scenario inherits by copying its
+neighbour.
 
 ## The playground is also an integration suite (#221)
 

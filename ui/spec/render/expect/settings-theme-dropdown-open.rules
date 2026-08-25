@@ -1,0 +1,23 @@
+# The THEME list open (ticket #205), and the same claim
+# `settings-wrap-dropdown-open` makes one row down: **opening the list
+# picks nothing.**
+#
+# Sharper here than it is there, because this dropdown's rows change the
+# colour of the entire window. A caller that committed on open would
+# repaint every pane behind the panel, and the frame would still be a
+# perfectly ordinary open dropdown -- `theme burl` is what says burl is
+# still drawing in its own ten colours with three other schemes merely
+# on offer.
+#
+# This is also the one frame that shows all three scheme *names*, which
+# is the surface a person actually picks from; the names themselves live
+# in `Settings::THEME_LABELS` and are only in the golden.
+mode Settings
+theme burl
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+region settings_panel 39 59 302 228

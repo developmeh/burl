@@ -133,8 +133,6 @@ why #231/#232/#217 could only be verified by hand.
 - **#230** a queued conflict is unreachable once the importing session
   ends. Touches the file menu, and so belongs with the file-browser
   work below.
-- **#205** 17 render scenarios have no expectations and report ok
-  forever.
 - **#214** the table source formatter, deferred by design.
 
 ## What Paul asked for that is not done

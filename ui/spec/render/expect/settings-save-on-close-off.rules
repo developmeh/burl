@@ -1,0 +1,21 @@
+# The save-on-close checkbox cleared (ticket #205).
+#
+# A boolean is the one value where the golden is at its least helpful
+# and its most convincing: an unticked box and a ticked one are the same
+# 18x18 square with a different amount of ink in it, so "some checkbox
+# somewhere is in some state" is the whole of what the pixels assert,
+# and they assert it just as happily if the wrong row toggled.
+#
+# What this setting gates is worth the extra care -- `DEFAULT_SAVE_ON_CLOSE`'s
+# comment spells out that turning it off costs the derived lean tail its
+# freshness and no note its text -- so the five untouched rows are
+# restated here for `settings-font-increased`'s reason: a checkbox that
+# cleared its neighbour instead would be invisible to everything else in
+# this frame.
+mode Settings
+setting save_on_close false
+setting font_size 18
+setting autosave_interval_seconds 30
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true

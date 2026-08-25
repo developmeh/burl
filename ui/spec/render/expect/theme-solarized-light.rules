@@ -1,0 +1,20 @@
+# One `theme-next` from `theme-default` (ticket #205).
+#
+# `THEME_OPTIONS` is `burl, solarized-light, one-light, custom` and
+# `theme-next` steps it, so the id is the *place in that list* as much
+# as the scheme: a step that skipped to `one-light`, or wrapped round to
+# `custom`, is a frame in somebody's palette that only a person who
+# recognises Solarized on sight would question. `settings.cr` says
+# `"custom"` is last precisely so these three scenarios' goldens keep
+# meaning what they meant, which is a load-bearing ordering with nothing
+# asserting it until here.
+#
+# Same body, same six rows, same twelve wrapped lines as the control --
+# see `theme-default.rules` for why that half matters.
+mode Tree
+theme solarized-light
+rows 6
+selected 2
+format markdown
+body_lines 12
+body_links Getting started, Getting started

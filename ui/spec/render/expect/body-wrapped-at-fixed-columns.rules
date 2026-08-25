@@ -1,0 +1,23 @@
+# The wrap setting doing its job away from the panel (ticket #205).
+#
+# `body_lines 2` is the whole scenario. The pane is 210px wide and the
+# font is 18, so window wrapping breaks this sentence into three rows;
+# wrapping at a fixed 60 columns breaks it into two and lets the first
+# one run off the right edge, where the scissor rectangle in
+# `app_draw.cr` clips it mid-word. Same text, same pane, same caret --
+# the line count is the only difference between a frame that honoured
+# the setting and one that ignored it, and the golden's version of that
+# difference is "the text is arranged differently", which is what a
+# wrap bug also looks like.
+#
+# `setting wrap_at 60` beside it is deliberate duplication with
+# `settings-wrap-at-60.rules`, and the pair is the point: that frame
+# says the preference was stored, this one says the body pane read it.
+# A wrap that stayed on the pane width would satisfy the first and fail
+# here, which is exactly the split worth being able to see.
+mode EditBody
+setting wrap_at 60
+body_lines 2
+body_text the quick brown fox jumps over the lazy dog and then keeps goingStart here.
+format markdown
+footer_chip src
