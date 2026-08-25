@@ -158,6 +158,17 @@ record Row,
 # (ticket #17): what it points at, and where its glyphs went.
 record BodyLink, target : String, bbox : Array(Int32)
 
+# One inline image the body pane drew, as the manifest reports it (#87):
+# which attachment, what became of it, and where the rectangle went.
+#
+# `state` is `"drawn"` for a thumbnail and one of `ImageFailure`'s labels
+# otherwise -- `not attached`, `file missing`, `not an image`. It is the
+# field this record exists for. A golden can see a picture; what it
+# cannot see is the difference between an image reference that failed and
+# said nothing and a body with no image reference in it at all, because
+# both of those are a paragraph of text.
+record BodyImage, name : String, state : String, bbox : Array(Int32)
+
 record Region, name : String, bbox : Array(Int32) do
   def contains?(x : Int32, y : Int32) : Bool
     bx, by, bw, bh = bbox
@@ -264,6 +275,11 @@ class Manifest
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
   getter body_links : Array(BodyLink)
+  # The inline images the body pane drew, in draw order (#87). Empty for
+  # a manifest that predates it, and for every body with no `![](...)` in
+  # it -- which are, deliberately, not the same statement once a rules
+  # file says `body_images none` about a frame that has one.
+  getter body_images : Array(BodyImage)
   # The selection bands the body pane drew, in draw order (ticket #82).
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
@@ -344,6 +360,10 @@ class Manifest
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
+    @body_images = j["body_images"]?.try(&.as_a.map { |i|
+      BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
+        bbox: i["bbox"].as_a.map(&.as_i))
+    }) || [] of BodyImage
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     theme = j["theme"]?
     @theme_id = theme.try(&.["id"].as_s) || ""
@@ -705,6 +725,44 @@ class Rules
       end
     end
 
+    # Ticket #87: a recorded inline image is a claim that something is
+    # on screen where the manifest says it is, and the pixels are the
+    # only thing that can back it. The same two failures the link rule
+    # above catches, and one of them is the reason this ticket needed a
+    # rule at all: a thumbnail recorded for a texture that never reached
+    # the framebuffer -- an upload that silently produced nothing, a
+    # rectangle placed off the pane, a decode that succeeded into
+    # transparency -- is indistinguishable from a working one to
+    # everything except this.
+    #
+    # It holds for a *failed* image too, and that is not an oversight:
+    # the whole point of degrading to a run of text is that the text is
+    # visible. An apology drawn in the background colour would be a
+    # silent failure with a manifest entry claiming otherwise.
+    m.body_images.each do |img|
+      ix, iy, iw, ih = img.bbox
+      if body
+        bx, by, bw, bh = body.bbox
+        # The origin, and only its horizontal half is a hard claim about
+        # the pane -- an image whose top row has scrolled above the
+        # viewport is deliberately drawn from partway down its own
+        # texture (`App#draw_span_texture`), so its recorded `y` can sit
+        # above the body region while every pixel it painted is inside
+        # it. What must never be true is that it starts outside the
+        # pane horizontally, or below it.
+        check "image #{img.name.inspect} starts inside the body pane (at #{ix},#{iy})" do
+          ix >= bx && ix < bx + bw && iy < by + bh
+        end
+      end
+      # `#ink_ratio` skips out-of-frame pixels, so a rectangle whose top
+      # is above the window measures only the part that is really there,
+      # which is exactly the part this rule is about.
+      image_ratio = f.ink_ratio(ix, iy, iw, ih, m.background)
+      check "image #{img.name.inspect} (#{img.state}) has visible ink (ratio #{image_ratio.round(4)})" do
+        image_ratio > 0.0
+      end
+    end
+
     # Ticket #82: a recorded selection band is a claim that the user can
     # *see* what they have selected, and the pixels are the only thing
     # that can back it. Two ways it can fail, and the whole ticket is
@@ -862,6 +920,7 @@ class Rules
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
+  #   body_images test-card.png:drawn, nowhere.png:not attached
   #   body_selection 2
   #   body_selection_covers 430 14
   #   find_query one
@@ -1226,6 +1285,24 @@ class Rules
         got_links = @manifest.body_links.map(&.target)
         check "expected body links #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "body_images"
+        # The inline images the body pane drew, comma-separated, in draw
+        # order, each as `name:state` -- `body_images test-card.png:drawn`,
+        # or `body_images none` for a body with no `![](...)` in it.
+        #
+        # The state is not optional, and that is the point of the rule.
+        # `body_images nowhere.png:not attached` is a frame asserting
+        # that the reference was found, was resolved, failed, and *said
+        # so at a rectangle with ink in it* -- which the invariant above
+        # then checks against the pixels. Written without the state it
+        # would pass just as happily on a frame that had drawn a picture.
+        want_images = line.split(' ', 2)[1]? || ""
+        want_images = "" if want_images == "none"
+        expected_images = want_images.split(',').map(&.strip).reject(&.empty?)
+        got_images = @manifest.body_images.map { |i| "#{i.name}:#{i.state}" }
+        check "expected body images #{expected_images.inspect}, got #{got_images.inspect}" do
+          got_images == expected_images
         end
       when "body_link_covers"
         # `body_link_covers 512 76 Getting started` -- the pixel

@@ -19,6 +19,7 @@
 #   OUT_DIR          where to write actual/diff images         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
+#   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
 #   FUZZ             per-pixel colour tolerance, default 1%
 #   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
@@ -118,6 +119,36 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   attach_fixture="$(dirname "$demo")/attach-me.txt"
   head -c 2048 /dev/zero | tr '\0' 'x' > "$attach_fixture"
   script="${script//%ATTACH%/$attach_fixture}"
+
+  # The second token, and the one thing here that is *not* generated
+  # (#87): a real 200x400 PNG, committed at
+  # `ui/spec/render/fixtures/test-card.png` and handed in as
+  # `IMAGE_FIXTURE`. An inline image makes a golden depend on decoded
+  # pixels, so those pixels have to be the same bytes on every machine
+  # and in every year -- which rules out generating one here the way the
+  # 2048 x's above are generated, since that would pin three goldens to
+  # whichever PNG encoder the toolchain happened to ship.
+  #
+  # Copied out of the nix store rather than attached from it directly,
+  # so that the *filename* a note body writes
+  # (`![...](test-card.png)`) is a name burl chose from a path rather
+  # than one carrying a store hash. Deliberately small and synthetic --
+  # flat colour bands -- which is what the ticket means by "a small
+  # committed fixture is fine; a photo is not".
+  #
+  # Into a directory of its own, and **not** beside the `.burl` the way
+  # `attach-me.txt` above is. The comment on that one says it is written
+  # there "rather than into the listing the file browser opens on", and
+  # that turns out to be wrong: `attach-browser-open` opens on exactly
+  # that directory and lists everything in it, so a second file there
+  # moved a committed golden by 235 pixels the first time this was
+  # tried. `attach-me.txt` is in that golden and stays where it is; this
+  # one has no business being in a picture about the file browser.
+  if [ -n "${IMAGE_FIXTURE:-}" ]; then
+    image_fixture="$(mktemp -d)/test-card.png"
+    cp "$IMAGE_FIXTURE" "$image_fixture"
+    script="${script//%IMAGE%/$image_fixture}"
+  fi
 
   manifest="$OUT_DIR/$name.json"
 

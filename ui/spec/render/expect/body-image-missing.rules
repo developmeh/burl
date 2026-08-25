@@ -1,0 +1,33 @@
+# A body naming a file that is not attached -- the state every note is in
+# for the seconds between typing the reference and adding the file, and
+# the one the ticket says must not be silent.
+#
+# `body_images nowhere.png:not attached` is the whole assertion, and it
+# is one a golden cannot make: a broken image that drew nothing at all
+# and a body with no image in it are the same paragraph of prose. The
+# state comes from `ImageFailure#label`, so this line also pins the words
+# on screen to the enum rather than to whatever the run happened to say.
+#
+# The built-in invariant then requires that rectangle to have ink in it,
+# which is the second half of "not silent": an apology drawn in the
+# background colour would satisfy the line below and nothing else.
+#
+# ATTACHMENTS is `(none)` on purpose. Nothing was attached, nothing was
+# invented, and the CONTEXT column agrees with the body about it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![A diagram](nowhere.png) and prose after it
+# Three, and the number is the point: an image that failed reserves
+# **no** rows. Only a drawn thumbnail is taller than its row, so a build
+# that reserved height for an unavailable one would push the prose down
+# past a gap with nothing in it.
+body_lines 3
+# Twice, because the run wraps: the marker is recorded once per row its
+# glyphs occupy, exactly as `body_links` records a link crossing a line
+# twice. A repeat here is a wrap, not a duplicate -- and the count is
+# itself an assertion, since a build that had drawn the apology on one
+# row and left the second blank would report one.
+body_images nowhere.png:not attached, nowhere.png:not attached
+attachments none

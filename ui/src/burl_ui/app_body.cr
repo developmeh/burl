@@ -1944,6 +1944,7 @@ module Burl
         # the previous frame's links behind no more than a drawn frame
         # does.
         @drawn_body_links.clear
+        @drawn_body_images.clear
         @drawn_body_selection.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it

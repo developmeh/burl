@@ -22,6 +22,7 @@ require "./burl_ui/app_draw"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
+require "./burl_ui/app_images"
 require "./burl_ui/app_todotxt"
 require "./burl_ui/app_table_cell"
 require "./burl_ui/app_settings"
@@ -338,10 +339,15 @@ end
 # `App#shutdown!` so that it acts on whichever database the app currently
 # holds (File > Open database can have replaced it).
 #
-# Still called before `close_window` rather than after. That ordering was
-# load-bearing while a toolkit context held GL textures allocated against
-# this window (ADR-0018 removed the last one); it is now only a database
-# flush, so the order is a habit worth keeping rather than a constraint.
+# Still called before `close_window` rather than after, and that ordering
+# is load-bearing again. It was, while a toolkit context held GL textures
+# allocated against this window; ADR-0018 removed the last such context
+# and for a while this was only a database flush, i.e. a habit worth
+# keeping rather than a constraint. #87 gave burl its own textures with
+# their own lifetime, `App#shutdown!` ends by unloading them, and
+# `UnloadTexture` after the window is gone is a call into a GL context
+# that no longer exists. Moving this line below `close_window` would not
+# fail loudly; it would corrupt or crash on the way out, occasionally.
 app.shutdown!
 Raylib.close_window
 

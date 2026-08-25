@@ -320,6 +320,7 @@
         RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
         SCENARIOS=${./spec/render/scenarios.tsv} \
         EXPECT_DIR=${./spec/render/expect} \
+        IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
         bash ${./spec/render/harness.sh}

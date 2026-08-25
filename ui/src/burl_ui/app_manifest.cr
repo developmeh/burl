@@ -506,6 +506,31 @@ module Burl
                 end
               end
             end
+            # The inline images the body pane drew this frame, in draw
+            # order (#87), on exactly the contract `body_links` above
+            # keeps -- and for a reason that is sharper here than it is
+            # there.
+            #
+            # A golden can see that a picture is on screen. What it
+            # cannot see is the difference between *no image reference
+            # in this body* and *an image reference that failed and said
+            # nothing*, because both are a paragraph of text. `state`
+            # is what makes those two different frames: it is `"drawn"`
+            # for a thumbnail and one of `TextureCache::Failure`'s
+            # labels otherwise, recorded at the rectangle the apology
+            # was actually drawn in. Failure is the case worth
+            # asserting, and it is the case a picture cannot assert.
+            j.field "body_images" do
+              j.array do
+                @drawn_body_images.each do |img|
+                  j.object do
+                    j.field "name", img.name
+                    j.field "state", img.state
+                    j.field "bbox" { j.array { [img.x, img.y, img.w, img.h].each { |v| j.number v } } }
+                  end
+                end
+              end
+            end
             # The selection bands the body pane drew this frame, in draw
             # order (ticket #82), on exactly the contract `body_links`
             # above keeps.

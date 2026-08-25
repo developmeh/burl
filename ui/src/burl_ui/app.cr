@@ -969,6 +969,16 @@ module Burl
         @nav_history.clear
         @attachments.clear
         @drawn_attachments.clear
+        # ...and the textures decoded out of the old file's attachments
+        # (#87). This one *unloads* rather than clearing, which is the
+        # whole difference between `TextureCache` and the memos around
+        # it: a `Texture2D` the Crystal collector reclaims is a GL
+        # object the driver still holds. Here rather than in
+        # `#open_database!` because `#new_database!` and `#initialize`
+        # reach this same method, and the cache key's `note_id` means a
+        # row in *a* database -- an entry that survived the swap would
+        # serve one file's picture inside another file's note.
+        @textures.clear
         # ...and the pending remove that named a row of the old file's
         # list. Everything about it -- the index, the note id it was
         # taken against -- means something else in the database being
@@ -1233,6 +1243,23 @@ module Burl
           end
         end
         @db.close
+        # The GPU's turn, and the ordering above it is the point (#87,
+        # ADR-0029). `ui.cr` calls this method *before*
+        # `Raylib.close_window`, and `UnloadTexture` after that window
+        # is gone is a call into a destroyed GL context -- the same trap
+        # `app_context_menu.cr` documented for `UnloadNuklear` before
+        # ADR-0018 deleted the toolkit that needed it. That ordering
+        # used to be load-bearing and became a habit when the last
+        # toolkit context went; this ticket makes it load-bearing again,
+        # so the note in `ui.cr` says so rather than describing a
+        # database flush that no longer minds.
+        #
+        # Last in this method rather than first, for the reason it is in
+        # this method at all: nothing after `@db.close` can want a
+        # picture, and putting it here keeps "give the GPU its memory
+        # back" beside "give the file handle back" instead of inventing
+        # a second teardown hook for one line.
+        @textures.clear
       end
 
       # Is the file behind this session owed a `Database#save` before the
