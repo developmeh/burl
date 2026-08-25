@@ -138,6 +138,12 @@ module Burl
         @md_table_index = 0
         @md_table_cell_ordinal = 0
         @md_source_lines = source.split('\n')
+        # #262's indent, armed the same way and for the same reason.
+        # Every `#append_block` below rewrites it, so this only matters
+        # for a document with no blocks at all -- but leaving one pass's
+        # value visible to the next is exactly the shape of bug the two
+        # counters above are armed here to avoid.
+        @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero?
           append_block(lines, block, 0)
@@ -149,6 +155,16 @@ module Burl
       # Recursive, because lists and block quotes contain blocks.
       private def append_block(lines : Array(StyledLine), node : Markdown::Node, indent : Int32) : Nil
         size = @settings.font_size
+        # #262: this is the one method that knows an indent, and
+        # `#append_image` -- several frames of inline recursion below
+        # every `#inline_spans` call in the `case` -- is the one that
+        # needs it. Written here, once, before the dispatch: every arm
+        # that produces inline content does so without re-entering this
+        # method, and the two arms that *do* re-enter it (a list item's
+        # blocks, a block quote's) set the field again on the way in
+        # with the deeper indent they are passing. See
+        # `App#image_max_width` for why a field rather than a parameter.
+        @md_indent = indent
         case
         when Markdown.heading?(node)
           level = Markdown.heading_level(node) || 1
@@ -579,6 +595,14 @@ module Burl
             box: SpanBox.new(dy: 0, w: 1, h: ROW_HEIGHT))
         end
 
+        # The header separator, built once rather than at the one place
+        # it is emitted, because since #262 there are two: a header row
+        # whose tallest cell holds a thumbnail ends several grid rows
+        # below where its glyphs are, and the rule has to land under the
+        # *last* of them or it would be drawn through the picture.
+        header_rule = StyledSpan.new("", MD_TABLE_RULE, size,
+          x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
+
         rows.each_with_index do |row, r|
           row_cells = cells[r]
           # #213: the focused cell wraps by character offset rather than
@@ -661,9 +685,22 @@ module Burl
               # wikilink in the middle of a cell is placed by
               # `#place_structured`'s ordinary pen advance, not by a
               # second copy of this arithmetic.
+              #
+              # **`image`, `action` and `underline` are carried across**
+              # (ticket #262). Rebuilding a record field by field is a
+              # copy that silently drops whatever was added to that
+              # record afterwards, and #87 added two of these three: a
+              # thumbnail that happened to be the *first* thing in its
+              # cell arrived here as a `SpanBox` with no texture and no
+              # name, which `#draw_structured` paints as a solid white
+              # rectangle and `#structured_hit_at` refuses to open. Only
+              # the first span, only in a table, and only when the image
+              # leads -- which is why it survived #87's own scenarios.
               head = cell_row.first
               spans << StyledSpan.new(head.text, head.color, head.size, head.link,
-                x: col_x[k] + dx, box: head.box, bold: head.bold, strike: head.strike)
+                x: col_x[k] + dx, box: head.box, image: head.image,
+                bold: head.bold, strike: head.strike, underline: head.underline,
+                action: head.action)
               spans.concat(cell_row[1..])
             end
             # #213's hit targets, **after every cell's text and before
@@ -686,6 +723,13 @@ module Burl
             # wrapped cell is as clickable as the first, which is the
             # opposite of the checkbox's answer in #176 and right for
             # the opposite reason: there *is* something drawn there.
+            #
+            # Gathered into their own array since #262 rather than
+            # appended straight to `spans`: a grid row that reserves
+            # rows under a thumbnail has to repeat them, or the pixels
+            # beside a picture would stop taking the caret halfway down
+            # the cell they belong to.
+            hits = [] of StyledSpan
             columns.times do |k|
               next if k >= source_cells[r]
               ordinal = base_ordinal + r * columns + k
@@ -693,19 +737,47 @@ module Burl
               # as it did, and simply carries no name -- so nothing is
               # ever looked up and missed. See `MAX_TABLE_CELLS`.
               next if ordinal >= MAX_TABLE_CELLS
-              spans << StyledSpan.new("", TABLE_CELL_HIT, size,
+              hits << StyledSpan.new("", TABLE_CELL_HIT, size,
                 x: col_x[k] - TABLE_GUTTER_PX // 2,
                 box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT),
                 action: App.table_cell_action(ordinal))
             end
-            # The header separator, on the header's *last* grid row and
-            # at the bottom of that row's band -- so it costs no row of
-            # its own and lands between the header text and the first
-            # body row wherever the header happened to wrap to.
-            if header && j == height - 1
-              spans << StyledSpan.new("", MD_TABLE_RULE, size,
-                x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
-            end
+            spans.concat(hits)
+            # **#262: an image in a cell reserves the rows under it, and
+            # it does so with #87's mechanism rather than a new one.**
+            #
+            # `#reserve_image_rows` cannot reach here -- it runs inside
+            # `#wrapped_spans`, the pane-width wrapper, and this method
+            # builds its lines by hand through `#wrap_rows` and owns its
+            # own heights. So a thumbnail in a cell was drawn straight
+            # over the table rows beneath it.
+            #
+            # The fear recorded in ADR-0029 and in #262 was that fixing
+            # it meant deciding what a table row's *height* is, which is
+            # the variable-row-height question #84 and #87 both refused.
+            # It does not. A table row is already `height` grid rows of
+            # `ROW_HEIGHT` and nothing else; an image needing eight rows
+            # simply makes the grid row it landed on into eight grid
+            # rows. Row *i* is still `i * ROW_HEIGHT`, virtualisation is
+            # still a row count, and `#image_rows_under` (app_images.cr)
+            # is the same arithmetic the paragraph path reserves by --
+            # one definition of "how far down does this line's tallest
+            # picture reach", read from both.
+            #
+            # The reserved rows are **not** empty, which is the one
+            # thing that differs from the paragraph case and is forced
+            # by what a table draws: the column rules tile per grid row
+            # into continuous vertical lines, so a gap of blank rows
+            # would break every rule in the table at the picture. They
+            # carry the rules and the cell hit targets and no glyphs.
+            reserved = image_rows_under(spans)
+            # The separator goes on the last grid row this table row
+            # emits, which is the last reserved one when there is one.
+            # Under #87 it was `j == height - 1` and there was nothing
+            # after that line; a rule left there now would be drawn
+            # across the middle of a header thumbnail.
+            last_of_row = j == height - 1
+            spans << header_rule if header && last_of_row && reserved.zero?
             # Where the focused cell ended up on the grid, recorded at
             # the moment it is laid out so `#reveal_table_cell!` can
             # scroll to it. `lines.size` is this line's index because it
@@ -713,6 +785,13 @@ module Burl
             # contract `DrawnLink` is written under, one pass earlier.
             @table_cell_line = lines.size if focus_row == r && j.zero?
             lines << StyledLine.new(spans, indent)
+            reserved.times do |e|
+              under = [] of StyledSpan
+              under.concat(column_rules)
+              under.concat(hits)
+              under << header_rule if header && last_of_row && e == reserved - 1
+              lines << StyledLine.new(under, indent)
+            end
           end
         end
       end

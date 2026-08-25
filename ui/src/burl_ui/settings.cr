@@ -240,6 +240,55 @@ module Burl
       MIN_TAB_SIZE     = 1
       MAX_TAB_SIZE     = 8
 
+      # How large an inline image is drawn, as a percentage of the size
+      # #87's bounds would give it (ticket #261).
+      #
+      # **The bounds are not what this moves.** ADR-0029 fixed three of
+      # them and #87 calls them non-negotiable: fit the pane, never
+      # scale *up* past natural size, cap the height at
+      # `InlineImages::MAX_ROWS` body rows. What was missing was any way
+      # to ask for a *smaller* picture than those bounds allow, and a
+      # percentage of them is the shape that cannot repeal any of the
+      # three -- it multiplies what `App#image_max_width` and
+      # `App#image_max_height` return, and `InlineImages.fit` still
+      # refuses to enlarge whatever comes out of them.
+      #
+      # **The ceiling is 100 for exactly that reason.** A value above it
+      # would raise the height cap, which is the one bound the ticket
+      # says may not move: a note is allowed to hold a photograph and it
+      # is not allowed to become one. So this is a reduction or it is
+      # nothing, and the default is the "nothing" the previous release
+      # shipped -- no committed golden moves because this field exists.
+      #
+      # The floor is 10 rather than 0, on `MIN_TAB_SIZE`'s standard: a 0
+      # would mean "do not draw images", which is a real preference and
+      # not one a size spinner should be the back door to. Ten percent
+      # of the height cap is seventeen pixels, which is still a legible
+      # marker that something is there.
+      #
+      # **A spinner over a contiguous range, not a list of named sizes**
+      # -- the argument `MIN_TAB_SIZE` makes above, unchanged: every
+      # value here is a number and the range is contiguous, so
+      # `wrap_at`'s `OPTIONS`/`LABELS`/index round trip would be a
+      # second representation for a value that has one.
+      DEFAULT_IMAGE_SCALE_PERCENT = 100
+      MIN_IMAGE_SCALE_PERCENT     =  10
+      MAX_IMAGE_SCALE_PERCENT     = 100
+
+      # How far one press of `image-scale-increase` / `-decrease`
+      # (app_actions.cr) moves it.
+      #
+      # Ten, rather than the 1 every other numeric setting steps by, and
+      # the reason is the range: `tab_size` spans eight values and this
+      # spans ninety-one, so a verb stepping by 1 would need fifty
+      # presses to halve a thumbnail. A percentage is also the one
+      # number in this file nobody wants to the unit -- "half size" is a
+      # decision somebody makes and "63%" is not. The panel row this
+      # setting is waiting on (#256, and see `app_settings.cr`) inherits
+      # the same step, so the spinner and the keyboard cannot end up
+      # disagreeing about what one press means.
+      IMAGE_SCALE_STEP_PERCENT = 10
+
       # Whether the body editor checks spelling (ADR-0022, ticket #117).
       #
       # On by default: a spellchecker nobody switches on is a dependency
@@ -339,6 +388,7 @@ module Burl
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property tab_size : Int32 = DEFAULT_TAB_SIZE
+      property image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       # The `#rrggbb` values the `"custom"` scheme draws (seventeen
       # since #173, sixteen in a file written before it), and
@@ -394,6 +444,7 @@ module Burl
                      @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
                      @tab_size : Int32 = DEFAULT_TAB_SIZE,
+                     @image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
 
@@ -755,6 +806,26 @@ module Burl
       # get written by mistake.
       def indent_string : String
         " " * tab_size_clamped
+      end
+
+      # #261's thumbnail scale, clamped in the setter for the reason
+      # every other number here is: the row it is waiting on will be a
+      # `Raygui.spinner`, and a spinner hands back whatever was typed
+      # into it.
+      def set_image_scale_percent!(percent : Int32) : Nil
+        @image_scale_percent = percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
+      end
+
+      # The percentage the layout actually multiplies by, clamped on
+      # read as well as on write -- both, for `#tab_size_clamped`'s
+      # reason and with a sharper edge here: `.load` reads JSON straight
+      # onto the property, and this value is the *only* thing standing
+      # between a hand-edited `settings.json` and the height cap. An
+      # `"image_scale_percent": 400` clamped only on write would put a
+      # 704-pixel photograph in a body pane, which is precisely the
+      # bound #87 refused to make negotiable.
+      def image_scale_percent_clamped : Int32
+        @image_scale_percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
       end
     end
   end

@@ -1,5 +1,11 @@
 require "./spec_helper"
 require "../src/burl_ui/inline_images"
+# #261's scale range lives in `Settings` (it is a preference's bounds,
+# not a fact about images), and `.scaled_bound` is asserted against the
+# real constants rather than against literals repeating them. Both files
+# are raylib-free, which is the property `checks.burl-ui-spec` builds
+# `ui/spec/` without a GPU to keep.
+require "../src/burl_ui/settings"
 
 private def attachment(filename : String, kind = Burl::Attachment::Kind::Sqlar,
                        note_id = 1_i64, size : Int64? = 100_i64,
@@ -184,6 +190,88 @@ describe Burl::UI::InlineImages do
 
     it "uploads a small image at its own size" do
       Burl::UI::InlineImages.texture_size(64, 48).should eq({64, 48})
+    end
+  end
+
+  describe ".max_width" do
+    # #262: the bound is the width the line actually has, which is what
+    # `#wrapped_spans` wraps every other run on it against.
+    it "is the pane less the line's own indent" do
+      Burl::UI::InlineImages.max_width(390, 0).should eq 390
+      Burl::UI::InlineImages.max_width(390, 22).should eq 368
+      Burl::UI::InlineImages.max_width(390, 64).should eq 326
+    end
+
+    # The regression this ticket is, stated as a number: an image two
+    # list levels in used to be measured against `pane - 16` whatever
+    # its line's indent was, so it was drawn six pixels past the margin
+    # its neighbouring words stop at and clipped by the pane's scissor.
+    it "no longer agrees with the fixed inset once the indent passes it" do
+      Burl::UI::InlineImages.max_width(390, 16).should eq 374
+      Burl::UI::InlineImages.max_width(390, 48).should_not eq 374
+    end
+
+    it "never goes below one pixel, however deep the indent" do
+      Burl::UI::InlineImages.max_width(390, 390).should eq 1
+      Burl::UI::InlineImages.max_width(390, 900).should eq 1
+    end
+  end
+
+  describe ".scaled_bound" do
+    # #261. The default is an identity by construction rather than by
+    # arithmetic that happens to come out right, which is what makes it
+    # cost nothing and move no committed golden.
+    it "is the bound itself at 100 percent" do
+      Burl::UI::InlineImages.scaled_bound(176, 100).should eq 176
+      Burl::UI::InlineImages.scaled_bound(390, 100).should eq 390
+      Burl::UI::InlineImages.scaled_bound(1, 100).should eq 1
+    end
+
+    it "reduces both bounds by the same fraction" do
+      Burl::UI::InlineImages.scaled_bound(176, 50).should eq 88
+      Burl::UI::InlineImages.scaled_bound(390, 50).should eq 195
+      Burl::UI::InlineImages.scaled_bound(176, 25).should eq 44
+    end
+
+    # Floored, not rounded, and the distinction is the point: this is a
+    # *bound*, and a bound that rounds up can exceed the thing it
+    # bounds. `.fit` rounds because it is producing a size; this is
+    # producing a ceiling for one.
+    it "floors rather than rounds, so a bound can never grow" do
+      Burl::UI::InlineImages.scaled_bound(175, 90).should eq 157
+      Burl::UI::InlineImages.scaled_bound(101, 99).should eq 99
+    end
+
+    # The height cap is the one bound #87 called non-negotiable, and
+    # `Settings` clamps the percentage to 100 at both ends so nothing
+    # can hand a number here that would raise it. Asserted anyway,
+    # because "the caller clamps" is exactly the kind of guarantee that
+    # stops being true when a second caller arrives.
+    it "cannot raise a bound even when handed a percentage over 100" do
+      Burl::UI::InlineImages.scaled_bound(176, 100).should eq 176
+      Burl::UI::InlineImages.scaled_bound(176, Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT)
+        .should eq 176
+    end
+
+    # One pixel is the floor for `.fit`'s reason: a zero bound fits to
+    # nothing at all, and "the smallest allowed scale hides images"
+    # would be a mode change disguised as a number.
+    it "never floors a bound out of existence" do
+      Burl::UI::InlineImages.scaled_bound(5, Burl::UI::Settings::MIN_IMAGE_SCALE_PERCENT)
+        .should eq 1
+      Burl::UI::InlineImages.scaled_bound(0, 50).should eq 1
+      Burl::UI::InlineImages.scaled_bound(100, 0).should eq 1
+    end
+
+    # The two halves of #261 composed, which is the arithmetic
+    # `body-image-scaled` photographs: at half scale a 200x400 image in
+    # a 390-wide pane is still decided by the height cap, and the cap is
+    # now 88 rather than 176.
+    it "moves where the height cap binds without letting the width take over" do
+      max_w = Burl::UI::InlineImages.scaled_bound(
+        Burl::UI::InlineImages.max_width(390, 0), 50)
+      max_h = Burl::UI::InlineImages.scaled_bound(22 * Burl::UI::InlineImages::MAX_ROWS, 50)
+      Burl::UI::InlineImages.fit(200, 400, max_w, max_h).should eq({44, 88})
     end
   end
 

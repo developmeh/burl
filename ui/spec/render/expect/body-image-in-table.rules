@@ -1,0 +1,28 @@
+# #262: a thumbnail in a table cell reserves the rows under it.
+#
+# `body_lines` is the assertion. `#append_table` owns its own row
+# heights, so before this ticket the whole table was two grid rows tall
+# -- a header and a body row -- with 176 pixels of photograph painted
+# straight down over whatever the pane had below it. Nine says the body
+# row grew to the eight rows its tallest cell needs, and that it grew by
+# *reserving grid rows* rather than by teaching the grid variable
+# heights: 1 header + 1 + 7 reserved, each still `ROW_HEIGHT`, row `i`
+# still at `i * ROW_HEIGHT`.
+#
+# 88x176 is the same rectangle `body-image-inline` records, and that is
+# worth stating rather than assuming: a cell is laid out before any
+# column width exists (the widths are measured *from* the cells), so an
+# image in one is fitted against the pane and its own indent exactly as
+# a paragraph's is. The column then takes the picture's width as its
+# min-content, which is what stops a squeezed table from cutting one in
+# half.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text | Shot | Note |\n| --- | --- |\n| ![Test card](test-card.png) | below |\n
+body_images test-card.png:drawn
+body_image_size test-card.png 88 176
+body_lines 9
+attachments test-card.png (3.1 KB)

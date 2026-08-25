@@ -289,3 +289,82 @@ under it, an unattached reference, and an attachment that is not an
 image. The click and the teardown are the parts only a live pass can
 prove, and that pass is `xdotool` against the real binary — a texture
 freed in the wrong order does not fail a headless four-frame run.
+
+## Amendment — 2026-08-25 (#261, #262)
+
+Three of the sections above are now describing something that has
+changed. They are left as written, because an ADR is a record of a
+decision and not a description of the tree; this is the correction.
+
+**Two of the four "bad, and accepted" bullets are closed**, and the
+second of them was accepted on a premise that turned out to be wrong.
+
+- *The fixed 16px inset* is gone. `App#image_max_width` is
+  `pane − line.indent`, the same number `#wrapped_spans` wraps every
+  other run on the line against. The indent reaches the producer
+  through `@md_indent`, a field `#append_block` writes — the third
+  shape, neither of the two [#262] weighed: it costs no parameter on
+  `#append_inline` and no second fit in `#wrap_rows`, and it is what
+  `@md_table_index` and `@md_source_lines` already do in that file.
+  [#187]'s soft tabs are what turned this from a corner into the
+  ordinary case.
+- *An image in a table cell reserves its rows now*, **with this ADR's
+  mechanism rather than a new one**. Both this document and [#262] said
+  the fix meant deciding what a table row's height is when a cell is
+  taller than `ROW_HEIGHT` — the variable-row-height question #84 and
+  this ticket both refused. It does not. A table row is already
+  `height` grid rows of `ROW_HEIGHT`; a cell holding an eight-row
+  thumbnail simply makes the grid row it landed on into eight grid
+  rows. Row *i* is still `i * ROW_HEIGHT`, virtualisation is still a row
+  count, and the arithmetic is `App#image_rows_under`, split out of
+  `#reserve_image_rows` so the pane wrapper and the table grid cannot
+  start disagreeing about how far down a picture reaches. The one
+  difference from a paragraph is that the reserved rows are **not
+  empty**: they carry the column rules and the cell hit targets, because
+  the rules tile per grid row into continuous vertical lines and blank
+  rows would break every one of them at the picture.
+
+Fixing the second turned up a third thing, which was never written down
+because nobody had found it: `#append_table` rebuilds its first span per
+cell field by field to pin its `x`, and that copy predated `image` and
+`action`. A thumbnail that happened to be the *first* thing in its cell
+arrived at the draw as a `SpanBox` with no texture and no name — a solid
+white rectangle that could not be clicked. `#widest_word` had gone stale
+the same way: this ADR taught `#wrap_rows` that a box is one unbreakable
+token and left the min-content measurement scanning `span.text`, which
+for a thumbnail is `""`, so an image contributed nothing to its column's
+minimum and a squeezed table would cut one in half.
+
+**"Bounds, of which one is a preference and two are not" now has the
+preference** ([#261]). `Settings#image_scale_percent` (10–100, default 100)
+multiplies what `#image_max_width` and `#image_max_height` return. It
+cannot repeal any of the three bounds: the ceiling is 100 at both ends
+of `Settings`, clamped on read as well as on write, so the eight-row cap
+is still the most a photograph can take and the setting only ever buys a
+smaller one. It is a draw-time number and deliberately not
+`TEXTURE_MAX_DIM`, for the reason this ADR gives for keeping those two
+independent. **The settings-panel row is not here**: the panel is
+already 32 pixels taller than the smallest window it has to fit in
+([#256]), and a ninth form row is a guess at a decision that ticket is
+open to take.
+
+**A second committed fixture**, `wide-card.png`, 400×100. The aspect
+ratio is the assertion and not decoration. Which bound decides a
+thumbnail's size is settled by the ratio between them — the line's width
+over the eight-row height cap, roughly 1.2:1 at the default divider and
+2.2:1 with the tree pane dragged narrowest — and anything squarer than
+that is sized by the cap, coming out at the identical rectangle
+whichever width bound is in force. `test-card.png` is 1:2, under it at
+every divider position, so it cannot show a width bound moving at all;
+that is exactly why the inset survived this ADR's own three scenarios.
+`body_image_size <name> <w> <h>` is the new expectation keyword, and it
+reads the rectangle the manifest already recorded.
+
+Nothing about the cache, the key, the budget, the eviction or the
+teardown moved, and `App#shutdown!` before `Raylib.close_window` remains
+a constraint.
+
+[#187]: https://todo.sr.ht/~ninjapanzer/burl/187
+[#256]: https://todo.sr.ht/~ninjapanzer/burl/256
+[#261]: https://todo.sr.ht/~ninjapanzer/burl/261
+[#262]: https://todo.sr.ht/~ninjapanzer/burl/262

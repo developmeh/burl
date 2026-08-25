@@ -130,12 +130,18 @@ region tree 0 0 200 430     # one declared region, by name and rectangle
 hint Double-click, Enter or Open to choose, Esc to cancel
 setting font_size 20        # one row of the settings panel, as a value
 body_lines 2                # how many wrapped lines the body pane drew
+body_image_size a.png 88 176 # the size an inline image was drawn at
 ```
 
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
-`attachment_link_threshold_mb`, `spellcheck` — compared as text, so
-`setting save_on_close false` and `setting wrap_at 60` are one rule.
+`attachment_link_threshold_mb`, `tab_size`, `image_scale_percent`,
+`spellcheck` — compared as text, so `setting save_on_close false` and
+`setting wrap_at 60` are one rule.
+`image_scale_percent` (#261) is the one of those with no row in the
+panel yet, which makes it the only way to say what scale a frame was
+drawn at; `body_image_size` below is the other half of that pair, and
+says what came out.
 It exists because a changed preference moves exactly one control:
 `settings-autosave-interval` and `settings-attachment-threshold` each
 differ from `settings-open` by **87 pixels in an 8x12 box**, one digit
@@ -150,6 +156,14 @@ assertion available for a wrap setting doing its job away from the
 panel, and for a display projection that shortens text: hiding a bound
 link's 34-character id takes `bound-link-id-hidden`'s body from three
 laid-out lines to two.
+
+`body_image_size <name> <w> <h>` is how big an inline image came out
+(#262). `body_images` says a picture reached the framebuffer and
+`body_lines` says how many rows it took; neither can say what size it
+was drawn at. A width bound measured against a fixed inset rather than
+against the line's own indent is a picture a handful of pixels too
+wide — which no reviewer has ever spotted in a golden, and which this
+one line fails on.
 
 `hint` is the file browser's hint line as the panel holds it, *before*
 wrapping — which message is up, not whether it fits. Whether it fits is

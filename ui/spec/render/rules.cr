@@ -1057,6 +1057,7 @@ class Rules
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
   #   body_images test-card.png:drawn, nowhere.png:not attached
+  #   body_image_size test-card.png 88 176
   #   body_selection 2
   #   body_selection_covers 430 14
   #   find_query one
@@ -1480,6 +1481,34 @@ class Rules
         got_images = @manifest.body_images.map { |i| "#{i.name}:#{i.state}" }
         check "expected body images #{expected_images.inspect}, got #{got_images.inspect}" do
           got_images == expected_images
+        end
+      when "body_image_size"
+        # `body_image_size test-card.png 88 176` -- that image was drawn
+        # at exactly that width and height (ticket #262).
+        #
+        # `body_images` above says a picture reached the framebuffer and
+        # `body_lines` says how many rows it took; neither can say **how
+        # big** it came out, and how big it came out is the whole of
+        # this ticket. A width bound measured against a fixed inset
+        # instead of against the line's own indent is a picture a
+        # handful of pixels too wide -- which no golden reviewer has
+        # ever caught, and which no `rows` count would move for.
+        #
+        # Both dimensions, always, and no substring form: a rule that
+        # could name the width alone would be silent about exactly the
+        # bound `MAX_ROWS` protects.
+        #
+        # By name rather than by index into the draw order, on
+        # `body_link_covers`' terms -- a scenario asserting a size cares
+        # which file it is asserting about, and a wrapped failure run
+        # already records one name twice.
+        size_name = parts[1]
+        size_w = parts[2].to_i
+        size_h = parts[3].to_i
+        size_got = @manifest.body_images.find { |i| i.name == size_name }
+        size_desc = size_got ? "#{size_got.bbox[2]}x#{size_got.bbox[3]}" : "no image named that"
+        check "expected #{size_name.inspect} drawn #{size_w}x#{size_h}, got #{size_desc}" do
+          !size_got.nil? && size_got.bbox[2] == size_w && size_got.bbox[3] == size_h
         end
       when "body_link_covers"
         # `body_link_covers 512 76 Getting started` -- the pixel

@@ -383,6 +383,90 @@ describe Burl::UI::Settings do
     settings.tab_size.should eq(Burl::UI::Settings::DEFAULT_TAB_SIZE)
   end
 
+  # --- #261: the inline-image scale -----------------------------------
+
+  # The default is the previous release's fixed behaviour, which is what
+  # makes this field free: every committed golden was recorded at 100 and
+  # none of them moves because the setting now exists.
+  it "defaults the image scale to full size" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.load(path)
+      settings.image_scale_percent
+        .should eq(Burl::UI::Settings::DEFAULT_IMAGE_SCALE_PERCENT)
+      settings.image_scale_percent.should eq(100)
+    end
+  end
+
+  it "round-trips the image scale through the JSON file" do
+    with_temp_path do |path|
+      Burl::UI::Settings.new(image_scale_percent: 40).save(path)
+      Burl::UI::Settings.load(path).image_scale_percent.should eq(40)
+    end
+  end
+
+  # The upgrade path every field added since `font_size` has needed: no
+  # `settings.json` on disk holds this key, and `JSON::Serializable`
+  # raises on a missing key unless the instance variable has a default.
+  it "loads a settings file written before the image scale existed" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14,"tab_size":2,"spellcheck":false}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.image_scale_percent.should eq(100)
+    end
+  end
+
+  # **The ceiling is the height cap being non-negotiable, expressed as a
+  # number.** Anything above 100 would multiply `App#image_max_height`
+  # up past the eight rows #87 refused to let one photograph exceed, so
+  # this setting can reduce and cannot enlarge.
+  it "clamps the image scale at both ends" do
+    settings = Burl::UI::Settings.new
+    settings.set_image_scale_percent!(0)
+    settings.image_scale_percent
+      .should eq(Burl::UI::Settings::MIN_IMAGE_SCALE_PERCENT)
+    settings.set_image_scale_percent!(-40)
+    settings.image_scale_percent
+      .should eq(Burl::UI::Settings::MIN_IMAGE_SCALE_PERCENT)
+    settings.set_image_scale_percent!(400)
+    settings.image_scale_percent
+      .should eq(Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT)
+    settings.image_scale_percent.should eq(100)
+    settings.set_image_scale_percent!(50)
+    settings.image_scale_percent.should eq(50)
+  end
+
+  # Clamped on *read* as well, and this is the field where that matters
+  # most: `.load` writes JSON straight onto the property, so the read
+  # clamp is the only thing between a hand-edited `settings.json` and a
+  # 704-pixel photograph in the body pane.
+  it "clamps a hand-edited image scale on the way out of the file" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":18,"image_scale_percent":400}))
+      settings = Burl::UI::Settings.load(path)
+      settings.image_scale_percent.should eq(400)
+      settings.image_scale_percent_clamped
+        .should eq(Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT)
+    end
+  end
+
+  # The stepping verbs move by this, and both ends of the range are
+  # reachable from the default by whole steps -- otherwise the keyboard
+  # could get near the floor and never onto it, which is the kind of
+  # off-by-one nobody notices until they are holding the key down.
+  it "steps from the default onto both ends of the range" do
+    step = Burl::UI::Settings::IMAGE_SCALE_STEP_PERCENT
+    span = Burl::UI::Settings::MAX_IMAGE_SCALE_PERCENT -
+           Burl::UI::Settings::MIN_IMAGE_SCALE_PERCENT
+    (span % step).should eq 0
+    settings = Burl::UI::Settings.new
+    (span // step).times do
+      settings.set_image_scale_percent!(settings.image_scale_percent_clamped - step)
+    end
+    settings.image_scale_percent
+      .should eq(Burl::UI::Settings::MIN_IMAGE_SCALE_PERCENT)
+  end
+
   # --- the recent-databases list (ticket #11) -------------------------
 
   it "records recent databases most-recent-first, absolute" do

@@ -444,6 +444,16 @@ module Burl
                 # holds, and a rule about the clamp would be asserting
                 # `Settings`' arithmetic rather than the panel's row.
                 j.field "tab_size", @settings.tab_size
+                # #261's thumbnail scale, the stored value for the
+                # reason above. It is the one setting here whose panel
+                # row does not exist yet (see
+                # `#set_image_scale_percent!`), which makes this field
+                # the only way a scenario can say what scale a frame was
+                # drawn at. `body_images`' recorded rectangle says how
+                # big the picture came out; this says what was asked
+                # for, and a build that persisted the number and then
+                # ignored it would satisfy exactly one of the two.
+                j.field "image_scale_percent", @settings.image_scale_percent
                 j.field "spellcheck", @settings.spellcheck
               end
             end
