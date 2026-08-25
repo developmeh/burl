@@ -2274,3 +2274,49 @@ import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-
 # merges: `just render` this by name, fix whatever step is wrong, then
 # `just goldens` -- there is no golden for this scenario yet.
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,conflict-edit
+
+# #230: the queue is reachable from the menu, and the footer says it is
+# there.
+#
+# Both of these build the very same one-block conflict `merge-editor-open`
+# above constructs, by the same route and for the same reason -- a
+# one-line note fully rewritten on each side of a fork is the smallest
+# thing `Diff3` genuinely cannot compose -- and then do what that
+# scenario does not: press Escape, which is the gesture that strands the
+# queue. `Import.apply!` pins base and theirs and retains a history root
+# for mine precisely so all three survive that, and before #230 nothing
+# in the UI could reach them again.
+#
+# Neither of these can photograph the actual complaint, which is a queue
+# surviving into the *next session*: the harness runs one process per
+# scenario and there is no step that closes and reopens the file. What
+# they do pin is the surface that makes the next session's queue
+# reachable -- the row exists with its count in it, and clicking it
+# reopens the resolver on rows the resolver has already been escaped out
+# of once. The quit-and-reopen half was verified against the real binary
+# under xdotool, which is the only place it exists.
+file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape,file-menu
+
+# ...and following the row all the way through, which is the whole point
+# of it existing. `resolve-conflicts` is what that row dispatches when
+# clicked, and `conflict-take-theirs` answers what it reopens on.
+#
+# It stops one step *past* the resolver rather than in it, and that is a
+# constraint rather than a preference. The panel is 520x330 centred in a
+# 430px-tall content area, which puts it squarely over the pane divider
+# and drops that region's ink ratio to 0.188 against the built-in
+# invariant's 0.25 floor -- so **no scenario can photograph
+# `Mode::Conflicts` at this window size today**, and what that invariant
+# is doing is measuring a two-pane claim on a frame whose middle is a
+# modal. Left alone here rather than widened: a shared invariant relaxed
+# to admit one scenario is its own decision, and #230 is a menu entry.
+#
+# What stopping later buys is a stronger assertion than the photograph
+# would have been. Had the row dispatched nothing, `conflict-take-theirs`
+# would have run against an empty snapshot and done nothing at all, and
+# this frame would still be reporting `1 conflict` in its footer. The
+# absence of that field is the entire chain -- row drawn, row dispatched,
+# resolver opened on a queue already escaped out of once, resolution
+# written -- reported by the one zone that reads the table rather than
+# the resolver's copy of it.
+conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape,file-menu,resolve-conflicts,conflict-take-theirs

@@ -21,6 +21,14 @@ row 1 marker none
 # next to what a *seeded* seventh note would have cost. That would have
 # moved every golden in the suite, because this string is drawn in every
 # frame.
+#
+# 242.1 -> 254.1 KB on this branch, and the twelve kilobytes are the
+# `shaders` table and its trigger arriving in the fixture -- ADR-0023's
+# storage half, the step renumbered to 12 when this branch caught up
+# with a master that had already taken 7 through 11. Ten expectation
+# files pin the number now rather than seven: #230's three were written
+# on master against 242.1 and had to move when they arrived here, which
+# is the cost above paid a second time, by the same argument.
 footer_file scenario.burl - 254.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav

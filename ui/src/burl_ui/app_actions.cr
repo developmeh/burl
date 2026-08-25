@@ -616,6 +616,24 @@ module Burl
             open_file_browser!(BrowsePurpose::ImportCopy)
             nil
           },
+          # "Resolve conflicts (n)" (#230). `#open_conflicts!` has been
+          # here since #149 with exactly one caller -- `#import_copy!`, on
+          # the frame a conflicted drain landed -- so a queue that was not
+          # answered right then survived into the next session with
+          # nothing in the UI able to open it. This is the entry that
+          # method's own comment was written waiting for, which is why the
+          # empty case needed no new code: it already closes straight back
+          # to the tree.
+          #
+          # `@file_menu.close` like every row above it, even though
+          # `#update_file_menu` closes before dispatching -- `BURL_UI_SCRIPT`
+          # reaches this table directly, and would otherwise leave a menu
+          # still marked open underneath the resolver.
+          "resolve-conflicts" => ->{
+            @file_menu.close
+            open_conflicts!
+            nil
+          },
           # The resolver's four verbs (#149). Named actions rather than
           # inline key handling for the reason every other panel here has
           # them: `BURL_UI_SCRIPT` drives this table directly, so a

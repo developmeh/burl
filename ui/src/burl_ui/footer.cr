@@ -91,9 +91,39 @@ module Burl
       # choice rather than a truncation: the directory is both the
       # widest and the least interesting thing about a `.burl`'s
       # location, and the window has one database open at a time.
-      def self.file_details(name : String?, size_bytes : Int64?, notes : Int64) : String
+      #
+      # ## The fourth field, and why it is here rather than anywhere else
+      #
+      # `conflicts` is the number of rows a past drain left unresolved in
+      # `merge_conflicts` (#230), and it is drawn only when there are
+      # any: `research.burl - 4.2 MB - 412 notes - 3 conflicts`.
+      #
+      # It is a *field of this zone* rather than a transient status line
+      # or a fourth chip, and both of those alternatives are wrong for
+      # the same reason. `.drag_status`/`.linked_notes`/`EXTERNAL_CHANGE`
+      # replace this string for a couple of seconds because they narrate
+      # something that just happened; a queued conflict is not an event,
+      # it is a property of the file that survives quitting the app
+      # (`Import.apply!` pins all three sides precisely so it does). And
+      # the chips answer "where is the keyboard", a pair with exactly one
+      # lit, which this is not.
+      #
+      # Which leaves the zone that already says what this database *is*,
+      # beside its size and its note count -- and #230's actual complaint
+      # is that a database with a stranded queue looked identical to one
+      # without. Phrased like `.note_count` and pluralised the same way,
+      # so `1 conflict` reads as the same kind of fact as `1 note` two
+      # fields away.
+      #
+      # Defaulted rather than required, because zero is not a special
+      # case here: it is what every database that has never been drained
+      # into reports, and the field's absence is the ordinary reading.
+      def self.file_details(name : String?, size_bytes : Int64?, notes : Int64,
+                            conflicts : Int32 = 0) : String
         return NO_FILE unless name && size_bytes
-        "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
+        text = "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
+        text += "#{SEPARATOR}#{conflict_count(conflicts)}" if conflicts > 0
+        text
       end
 
       # `move "Backup strategy" -> burl · esc cancels`.
@@ -220,6 +250,14 @@ module Burl
 
       def self.note_count(notes : Int64) : String
         notes == 1 ? "1 note" : "#{notes} notes"
+      end
+
+      # `3 conflicts`, `1 conflict` (#230). `.note_count`'s twin, and
+      # written out rather than sharing one pluralise helper for the
+      # reason that helper would need a second argument to be worth
+      # having: two one-line methods say the whole thing.
+      def self.conflict_count(conflicts : Int32) : String
+        conflicts == 1 ? "1 conflict" : "#{conflicts} conflicts"
       end
 
       # `text` shortened until it measures no wider than `max_width`,
