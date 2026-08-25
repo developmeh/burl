@@ -1,4 +1,5 @@
 require "./app"
+require "./browser_mark"
 
 module Burl
   module UI
@@ -1117,8 +1118,102 @@ module Burl
       # A trailing "/" marks a directory apart from a file at a glance,
       # the `ls -F` convention. ".." is left alone -- ".." already reads
       # as "up", and "../" reads as a typo.
+      #
+      # **Kept after #249 gave every row a drawn mark**, rather than
+      # retired as the redundancy it now is. `ls -F` and `ls --color`
+      # coexist for the same reason: the slash is in the *string*, so it
+      # survives being read out of a manifest, copied out of a bug
+      # report, or looked at by someone who cannot tell two small black
+      # shapes apart. The mark says what the row is; this still says it
+      # in words.
       private def entry_label(entry : RaylibWidgets::FileBrowser::Entry) : String
         entry.directory && entry.name != RaylibWidgets::FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
+      end
+
+      # The mark in front of the name (#249). `BrowserMark` decides
+      # *which* one and what it costs the label; this draws it.
+      #
+      # ## Geometry, not a glyph, and that is not a style choice
+      #
+      # `Fonts.load` calls `LoadFontEx` with a null codepoint list,
+      # which bakes raylib's default 95 glyphs from codepoint 32. There
+      # is no folder above 126, no arrow, no bullet -- a Unicode symbol
+      # here comes out as the atlas's tofu box, which is the trap
+      # `Footer`'s header records for `-`/`...`, #187 found for tab and
+      # `#browse_hint` found for the en dash. So a mark in this panel is
+      # either ASCII or it is drawn, and four ASCII sigils in front of
+      # four filenames is a second column of text, not a mark.
+      #
+      # Filled shapes only: HANDOFF.md records that hardware and
+      # llvmpipe agree to the byte on fills and text and *disagree* on
+      # thin 1px primitives (`draw_line`, `draw_rectangle_lines` --
+      # ~122 pixels apart on the drag visual). A hollow page is
+      # therefore two fills, the inner one in whatever is behind the
+      # row, rather than an outline.
+      #
+      # The up triangle is the one edge here that is not axis-aligned,
+      # so it is also the one whose rasterisation is a fact about a
+      # driver rather than about burl. That costs nothing today because
+      # the goldens have been pinned to llvmpipe since #74 and the
+      # recorder and the check both go through it -- but it is why a
+      # golden re-recorded against a real `DISPLAY` would be the wrong
+      # golden, which HANDOFF.md already says and this shape makes
+      # slightly easier to trip over.
+      #
+      # ## The vocabulary
+      #
+      #   * `..`     -- an up triangle. It is the way out, not a place.
+      #   * folder   -- a squat wide body with a tab on its shoulder.
+      #   * `.burl`  -- a solid page.
+      #   * any file -- the same page, hollow.
+      #
+      # The last two share a silhouette on purpose: they *are* both
+      # files, and what differs is whether burl knows what to do with
+      # it. Solid is the one burl claims.
+      #
+      # ## Colour
+      #
+      # None of its own, deliberately. The mark draws in the same
+      # `Raylib::BLACK` the row's own name draws in, so this adds no
+      # seventeenth stock chrome colour to the pile #171 is filed
+      # against, and nothing here has to be revisited when that ticket
+      # gives the furniture a themed palette -- the mark will follow the
+      # label, which is what it should do. `Palette` is not the answer
+      # either: its own scope section draws the line at "ink that forms
+      # a glyph in a note's own content", and a filesystem entry is
+      # chrome by that definition.
+      #
+      # The one colour it does read is the row's *background*, for the
+      # hollow page's inside: `HIGHLIGHT` under the selected row and
+      # `Palette.background` everywhere else, both already named in the
+      # method that calls this. That is what keeps "hollow" reading as
+      # hollow when the selection band is under it instead of paper --
+      # a fixed paper-coloured hole would sit on a blue row as a second,
+      # brighter shape and stop meaning anything.
+      private def draw_browser_mark(kind : BrowserMark::Kind, x : Int32,
+                                    row_top : Int32, selected : Bool) : Nil
+        ink = Raylib::BLACK
+        behind = selected ? HIGHLIGHT : Palette.background
+        my = BrowserMark.mark_top(row_top, ROW_HEIGHT)
+        case kind
+        in BrowserMark::Kind::Parent
+          # Vertices apex-first and then left-to-right along the base:
+          # raylib culls a triangle wound the other way and draws
+          # nothing at all, with no error anywhere to say so.
+          Raylib.draw_triangle(
+            Raylib::Vector2.new(x: (x + BrowserMark::MARK_W // 2).to_f32, y: (my + 1).to_f32),
+            Raylib::Vector2.new(x: (x + 1).to_f32, y: (my + 12).to_f32),
+            Raylib::Vector2.new(x: (x + BrowserMark::MARK_W - 1).to_f32, y: (my + 12).to_f32),
+            ink)
+        in BrowserMark::Kind::Directory
+          Raylib.draw_rectangle(x, my + 1, 5, 2, ink)
+          Raylib.draw_rectangle(x, my + 3, BrowserMark::MARK_W, 9, ink)
+        in BrowserMark::Kind::Database
+          Raylib.draw_rectangle(x + 2, my, 9, BrowserMark::MARK_H, ink)
+        in BrowserMark::Kind::File
+          Raylib.draw_rectangle(x + 2, my, 9, BrowserMark::MARK_H, ink)
+          Raylib.draw_rectangle(x + 4, my + 2, 5, BrowserMark::MARK_H - 4, behind)
+        end
       end
 
       # The panel itself, drawn last of everything in `#draw` so it sits
@@ -1220,17 +1315,27 @@ module Burl
             @settings.font_size, FILE_BROWSER_LABEL)
           return
         end
-        text_w = lw - 2 * FILE_BROWSER_PAD
+        # The mark sits where the first glyph used to (#249): the
+        # panel's `FILE_BROWSER_PAD` inset is unchanged and the name
+        # moves right by `SLOT_W`, which comes off the truncation budget
+        # in the same breath. Both numbers derived from the one constant
+        # rather than each written out, because a label that moved
+        # without its budget moving is a name that runs past the panel's
+        # border, which is the render rule below.
+        text_x = lx + FILE_BROWSER_PAD + BrowserMark::SLOT_W
+        text_w = lw - 2 * FILE_BROWSER_PAD - BrowserMark::SLOT_W
         each_visible_list_row(browser.entries, @file_browser_scroll, ly + 2,
           file_browser_visible_rows, browser.selected) do |entry, i, row_y|
-          Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, HIGHLIGHT) if i == browser.selected
+          selected = i == browser.selected
+          Raylib.draw_rectangle(lx, row_y - 2, lw, ROW_HEIGHT, HIGHLIGHT) if selected
+          draw_browser_mark(BrowserMark.for(entry), lx + FILE_BROWSER_PAD, row_y - 2, selected)
           # Truncated rather than clipped: a long name cut mid-glyph by a
           # scissor would be ink running to the panel's own edge, and
           # "nothing is drawn outside the declared regions" is the render
           # rule that would then be one pixel from failing. `Footer.truncate`
           # measures with the same `#measure_text` that draws it.
           label = Footer.truncate(entry_label(entry), text_w) { |s| measure_text(s, @settings.font_size) }
-          draw_text(label, lx + FILE_BROWSER_PAD, row_y, @settings.font_size, Raylib::BLACK)
+          draw_text(label, text_x, row_y, @settings.font_size, Raylib::BLACK)
         end
       end
 

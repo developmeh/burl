@@ -7,6 +7,14 @@
 # The tree keeps rendering behind it: the panel starts at y=75, below both
 # rows of the collapsed demo tree, so neither is occluded and both still
 # have to pass the ordinary ink and selection-colour rules.
+#
+# Since #249 each row also draws a mark in front of its name, and this
+# frame is where `Listing::Databases` shows the pair that purpose is
+# about: the up triangle on `..` and a solid page on `scenario.burl`.
+# Nothing here asserts either -- the golden is the whole pixel-side
+# claim, because the manifest publishes the panel's rectangle and not
+# its rows (#78). `attach-browser-open.rules` argues that at length and
+# `ui/spec/browser_mark_spec.cr` is where the classification is checked.
 rows 2
 selected 0
 mode FileBrowser

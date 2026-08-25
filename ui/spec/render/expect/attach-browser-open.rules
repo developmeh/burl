@@ -17,6 +17,33 @@ row 1 title Second root note
 # Unchanged: opening the picker attaches nothing.
 attachments outline.md (1.2 KB), talk.pdf (link)
 
+# ## The row marks (#249), and why none of them are asserted here
+#
+# This is the frame that photographs the whole vocabulary at once,
+# because `Listing::AnyFile` is the only listing showing more than one
+# kind of thing: the up triangle on `..`, a solid page on
+# `scenario.burl`, and a hollow page on `attach-me.txt` and the two
+# SQLite sidecars. Before #249 those five rows were five runs of
+# identical black text, and this panel is where that mattered most --
+# burl has no opinion about what can be attached, so it filters nothing
+# and the name was the only signal there was.
+#
+# Nothing below claims any of it, and that is #78 rather than an
+# omission. The manifest declares a `file_browser` *region* and stops
+# there: no entries, no selected index, no marks -- so "which row got
+# which shape" is a question only the golden can answer, and a golden
+# cannot be asked. Every rule in this file is still about what is
+# *behind* the panel. #249 is the second feature to land in here with
+# the picture as its entire pixel-side claim, which is the argument for
+# #78 getting done.
+#
+# What *is* asserted about the marks lives in
+# `ui/spec/browser_mark_spec.cr`: which mark a name and a directory flag
+# resolve to, which is the half that can be wrong while the picture
+# still looks perfectly plausible. No frame in this suite lists a
+# directory at all, so the folder mark is covered there and nowhere
+# else.
+
 # The hint, before it is wrapped (#200). "Attach", not "Open": the verb
 # comes from the confirm button this panel actually draws, and the
 # reason `App.file_browser_hint` takes a parameter at all is that a
