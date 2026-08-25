@@ -21,6 +21,123 @@ Where this disagrees with an ADR or the code, trust the ADR and the
 code.
 -->
 
+# Handoff — 2026-08-25 (six worktrees at once, and the merge was all goldens)
+
+`master` is `b9b4b1b` plus six merges, a version bump and this entry.
+**2047 examples, 0 failures; 202 render scenarios** — read out of each
+check's own `nix log` on the merged tree. Version 1.19.0 → **1.20.0**:
+five of the eight tickets are features.
+
+Six agents worked six worktrees in parallel, all cut explicitly from
+`b9b4b1b` so none inherited a surprise base. Eight tickets closed —
+**#87, #116, #182, #183, #184, #187, #188, #249** — plus **ADR-0029**
+and an ADR-0022 status update.
+
+## The merge: twenty-nine conflicts, none of them code
+
+This is the number worth carrying forward. Six branches touching the
+tree at once produced **zero conflicting lines of Crystal** and 29
+conflicting **goldens**, because a golden is a whole-file binary and any
+two branches that change one frame collide by construction.
+
+Neither side of such a conflict is ever right. A settings frame needs
+#187's `tab_size` row *and* #116's eight kilobytes of footer digits;
+taking either copy whole silently loses the other. The resolution is to
+**re-record on the merged tree** — and the order matters more than the
+act:
+
+1. `just render` **first**, and read the failing set before anything is
+   overwritten. Here: 48 of 202, every one at one of six bounding boxes
+   — the footer's digits (21), the settings panel (10), the TODO section
+   (9), the browser panel (5), the find field (2). None structural.
+2. `just goldens` second. It rewrote those 48 and **exactly** those 48,
+   which is the check that the re-record fixed what was broken and
+   touched nothing else.
+
+Re-recording first would have made a regression indistinguishable from a
+conflict resolution. That is #263's whole argument, and it is the
+failure this order exists to prevent.
+
+**One trap while verifying that:** during a merge, `git status
+--porcelain` reports changes staged against **pre-merge `HEAD`**, so it
+listed 197 goldens and looked like catastrophic churn. The re-record's
+own footprint is `git diff` — worktree against index — which is the 48.
+Comparing the wrong pair of trees costs ten minutes of alarm.
+
+## #116 moves nearly every golden, and that is structural
+
+The `dictionary` table costs **two SQLite pages** — the table root plus
+the `sqlite_autoindex` a `TEXT PRIMARY KEY` brings, measured at 51→53
+pages — so a fresh `.burl` is 8 KB bigger. The footer draws the file
+size in **every frame**. 178 goldens moved on that branch alone.
+
+The general fact: **the footer makes every golden sensitive to the
+size of an empty database.** Any future schema change inherits this. It
+is also why #263 matters more than it did last week.
+
+## #263: three agents, one flake, and it is not #233
+
+Three worktrees, three unrelated tickets, three sightings nobody would
+have connected alone:
+
+| ticket | scenario | delta |
+|---|---|---|
+| #187 | `import-refusal-wrapped` | 67 px |
+| #188 | `import-refusal-wrapped` | 67 px, on 1 of 3 runs |
+| #116 | `new-database-created` | 11 px, green on a re-run of the identical tree |
+
+    $ awk -F'\t' '!/^#/ && NF>1 && $2 ~ /new-database,browse-confirm/ {print $1}' \
+        ui/spec/render/scenarios.tsv
+    new-database-created
+    import-refusal-wrapped
+
+**Those are the only two scenarios that create a database, and they are
+exactly the two that flake.** 180 others, zero sightings. The first
+suspect is `#destination_path`'s collision loop
+(`app_file_menu.cr:739`): `NewDatabase` proposes `untitled`, and whether
+the file lands as `untitled.burl` or `untitled-2.burl` depends on what
+is in the directory at that instant — with the footer drawing the
+result.
+
+**It is not #233.** That was the GLX probe reading its verdict off a
+pipe, a harness failure that never compared a pixel, and it is fixed.
+This one produces a frame that differs. Calling it #233 is why it was
+shrugged off three times.
+
+## The scripted harness stayed blind, twice, and the live pass caught it
+
+`BURL_UI_SCRIPT` dispatches into `App#build_actions` and never touches
+raylib's input pipeline. Two real bugs came out of #183's xdotool pass
+and could not have come from anywhere else: an open tag panel spent a
+stray press closing itself when the click belonged to the *other* tag
+row, and again when it belonged to DUE. In each case the second click
+looks identical to the first and does something else, while the same
+verbs from a script did it in one.
+
+#188 found a third of the same shape: the ticket claimed Left/Right were
+free in all three fields, and they are not — the theme editor's arrows
+walk its swatch grid. It moved to Ctrl+arrows, with #259 filed for the
+discoverability that costs.
+
+## Two lines below are now stale, deliberately left
+
+`HANDOFF.md:1565` and `:1575` (in the 2026-08-24 entry) name
+`todo-context-dropdown-open` and `#todo_tag_limit`. **#183 removed
+both** — the tag rows are no longer raygui dropdowns, so there is no
+dropdown to overhang and no cap to compute. They are not corrected in
+place because session entries are a log; this paragraph is the
+correction.
+
+## The work opened thirteen tickets and closed eight
+
+**#251–#263**, none of them from planning. Two are bugs #187's soft tabs
+made visible (#255, #257); one is a panel that has outgrown the window a
+second time (#256, and #191 is the first); one is the flake above.
+
+That ratio — thirteen opened against eight closed — is the same one the
+2026-08-24 entry flagged, holding across a completely different set of
+tickets and six times the parallelism.
+
 # Handoff — 2026-08-24 (a cleanup session, and three checks that refuse)
 
 `master` is `20b066b` plus eleven merges and this entry. **1915 examples,
@@ -2879,6 +2996,39 @@ above are what changed. Everything here outlived the entries it was
 written in.
 
 ## Verified facts to carry forward (don't re-derive)
+
+- **xdotool against the real binary has a ceiling as well as a floor**
+  (2026-08-25, #188). The floor was already written down: a bare
+  `xdotool click` or `key` is faster than raylib's per-frame poll and is
+  missed entirely, so events are held. The ceiling is burl's own key
+  repeat — **0.35s delay, then 0.04s interval** — and a hold that runs
+  past it repeats the key. One "press" of Delete removed **four**
+  characters, silently, and it reads as a caret bug rather than a
+  harness one.
+
+  The trap is not the `sleep` value. It is **shelling out through `nix
+  shell nixpkgs#xdotool` per call**, whose startup stretches a nominal
+  0.3s hold past 0.35s. Resolve the binary once — take the shell around
+  the whole pass, or capture the store path — and hold **0.25s**.
+
+- **`DISPLAY=:0` on this host can go deaf mid-session** (2026-08-25,
+  #188). Window focused and active per `xdotool`, `import -window`
+  returning stale content, `import -window root` at the window's
+  geometry returning solid black, no ibus, screensaver disabled. A
+  private Xvfb worked first try. Do not spend a session debugging `:0` —
+  the private Xvfb is strictly better here anyway, because `xdotool
+  search --pid` on `:0` can match a *different* burl-ui, including the
+  one with somebody's real notes in it.
+
+- **`App#shutdown!` before `Raylib.close_window` is a constraint again**
+  (2026-08-25, ADR-0029). `ui.cr`'s comment had downgraded that ordering
+  to "a habit rather than a constraint" when the last thing needing it
+  went away. #87 put a texture on the GPU — the first time burl has ever
+  held a GPU resource it must give back — and `UnloadTexture` after
+  `close_window` is unsafe, the same trap `app_context_menu.cr`
+  documented for `UnloadNuklear` before ADR-0018. A `finalize` is not an
+  answer: it runs when the collector feels like it, which is exactly the
+  guarantee nobody can make about the window.
 
 - `crystal spec` outside nix is **`raylib-widgets/` only** as of D8
   (2026-08-14). That shard has no dependencies, so it still iterates in
