@@ -21,6 +21,102 @@ Where this disagrees with an ADR or the code, trust the ADR and the
 code.
 -->
 
+# Handoff — 2026-08-25b (the goldens were photographing a clock)
+
+`master` is `04eece9` plus six merges, a version bump and this entry.
+**2103 examples, 0 failures; 225 render scenarios** — read out of each
+check's own `nix log` on the merged tree. Version **1.21.0**.
+
+Second wave of the day: six worktrees again, all cut from `04eece9`,
+every ticket in it opened by the first wave. **Ten closed** — #191,
+#252, #254, #255, #256, #257, #258, #259, #262, #263 — plus #253 closed
+won't-fix with an ADR-0016 addendum, and two left deliberately open with
+the reason recorded (#248's path half, #261's settings row).
+
+## #263: the countdown digit measures how busy the machine is
+
+`App#update` ticks both autosavers with `Raylib.get_frame_time`, and
+`Footer.save_state` **draws** the result — `unsaved - autosave in 5s`.
+So that digit is a wall clock, and a golden that contains it is a
+photograph of how long the frames took. The failing frame, captured:
+
+    bbox 8x11+779+434                             <- the digit, nothing else
+    "save": "unsaved - autosave in 4s"            (golden holds 5s)
+    "file": "untitled.burl - 212.8 KB - 1 note"   <- unchanged
+
+**80 of the 202 scenarios end dirty and draw this** — 68 at `5s`, and 12
+at `2s`, which is *half a second* of margin. The correlation was
+**"ends dirty"**, never "creates a database": what singled out the
+database pair is cost, because `run_script` replays before frame 1, so
+`Database.create` lands inside the first `get_frame_time` sample.
+
+**Both earlier hypotheses were measured dead rather than argued dead.**
+Forcing `#destination_path`'s collision loop costs **197 px** and
+**610 px**, and yields *one* alternate rather than a family —
+`untitled-2` and `untitled-3` are the same length. `footer_file` was
+identical across all **154** renders collected. The file size does move,
+to `212.9 KB`, but at **frame 303**; captures are at frame 4.
+
+| rig | before | after |
+|---|---|---|
+| 14 fragile scenarios × 20 trials | **12 / 280** | **0 / 280** |
+| full suite × 3 | **1 / 606** | **0 / 606** |
+| idle × 30 | 0 | — |
+
+The clock is **pinned, not disabled** (`BURL_UI_FRAME_TIME`, 1/60, beside
+`BURL_UI_CLOCK`/`BURL_UI_TODAY`): the autosavers still tick and still
+fire, so changing the interval still moves these frames. Plus
+`footer_save` rules at the sighting sites — because `just goldens`
+refuses to record a frame its rules reject, which is the failure #263
+actually describes.
+
+**Still unexplained, and filed:** the 50 px and 67 px deltas are *not*
+the countdown. Every reachable state of those frames now has a measured
+cost — 4–12 countdown, 197/610 collision, 385/391 saved, 419 writing —
+and none of them is 50 or 67 (**#266**). **#268** records the other wall
+clock, `Raylib.get_time`, which gates the link picker's debounce and so
+decides *which rows are on screen* rather than a digit. **#267** wants
+the `footer_save` rule on the other 78 dirty frames.
+
+## The pin paid for itself inside one merge
+
+Wave 1 merged six branches and needed **48 goldens re-recorded**. Wave 2
+merged six branches and needed **zero**: `just render` on the merged tree
+reported **225 of 225 passed**, no rule failures, nothing to record.
+
+The frame-clock fix was merged **first**, deliberately, so that every
+later re-record would be deterministic. It turned out none was needed at
+all — which is a stronger result than the one that was aimed for, and
+the reason to keep merging a determinism fix ahead of the work that
+depends on it.
+
+## The merge was text, and all of it was one file
+
+Every conflict in this wave was `ui/spec/render/scenarios.tsv` — five
+branches each appending a scenario block at the same place — plus one
+pair of adjacent `require` lines in `app.cr`. Every resolution was "keep
+both sides". **No semantic code conflict occurred in either wave.**
+
+A prediction that failed, worth recording: the dictionary branch
+expected `app_file_menu.cr` to conflict, because it adds a conditional
+14th File-menu row while the popup branch rewrites `#open_menu_with` to
+page that same menu. It did not — they touch different regions. A
+`git merge-tree` dry run against a scratch worktree found the real
+conflict set in seconds and cost nothing; do that before planning a
+resolution around a guess.
+
+`build_actions` also moved to its own file this wave, and its new
+comment states the honest version: it is file organisation, not
+encapsulation, bought because **five of six agents touched `app.cr`** and
+most of the collisions were in those six hundred lines.
+
+## The ratio inverted
+
+Wave 1 opened thirteen tickets and closed eight. Wave 2 closed ten and
+opened five (#264–#268), every one of them from work rather than
+planning — and three of the five are the honest remainder of #263 rather
+than new ground.
+
 # Handoff — 2026-08-25 (six worktrees at once, and the merge was all goldens)
 
 `master` is `b9b4b1b` plus six merges, a version bump and this entry.
