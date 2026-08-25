@@ -1,0 +1,25 @@
+# A click on the `[ ]` of a task that is one indent in (ticket #255).
+#
+# `mode Tree` first, for `todotxt-task-ticked`'s reason: every click in
+# the body pane before #176 handed the caret to the editor, so if the
+# checkbox arm of `#handle_click` stops matching at this x the scenario
+# does not fail on a pixel, it fails here saying the app is in the
+# editor instead. That is also the failure an indent would cause if the
+# drawing had moved and the hit test had not.
+#
+# `body_text` is the rest of it, and it says three things at once: the
+# click resolved to task **1** and not task 0 or task 2, the write went
+# in front of the priority exactly as it does at the margin, and the
+# four spaces are still in front of the `x` afterwards --
+# `TodoLine#to_line` writing `Layout#indent` first, through the app's
+# own edit path rather than through `todotxt.cr`'s specs.
+#
+# The date is `BURL_UI_TODAY` (harness.sh), not a real clock; see
+# App::TODAY_OVERRIDE for why a committed expectation cannot hold
+# whatever day it is.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+format todotxt
+body_text Plan the release +burl\n    x 2026-08-23 (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone

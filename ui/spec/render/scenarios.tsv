@@ -801,6 +801,51 @@ markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why
 todotxt-view	expand-all,down,down,down,down,down
 todotxt-edit-shows-source	expand-all,down,down,down,down,down,edit-body
 
+# An indented task, in the view that used to drop the indent on the
+# floor (ticket #255). Four tasks at three depths: the reading view
+# draws each one where its own line sits in the buffer, and the `[ ]`
+# boxes stop lining up down the left edge, which is the entire point of
+# having indented them.
+#
+# Pasted and then escaped back to Tree, because this is a claim about
+# the *reading* view and the source has to get into the buffer somehow;
+# `todotxt-edit-shows-source` above is the editing pane on the same
+# format and has always shown the indent, since it draws the raw line.
+# The indents are four and eight spaces -- one and two presses of Tab
+# at the default `tab_size`, which is what makes this #187's fallout
+# rather than a case somebody had to hand-write.
+#
+# The last task is long enough to wrap in a 210px pane, which is the
+# second half of what `#todo_indent_px` buys: the indent is the
+# `StyledLine`'s, so the continuation row sits under its own first row
+# instead of running back to the margin. `body_text` says the indents
+# are in the note rather than in the renderer.
+todotxt-indented-tasks	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape
+
+# ...and the box at that indent is still the box. #176 made the `[ ]`
+# clickable, and `#place_structured` is one placement that the drawing
+# and the hit test both read, so moving the ink moves the target by
+# construction -- but an indented *clickable* span is something this
+# view had no way to produce until #255, and "by construction" is the
+# phrase most of HANDOFF.md's entries begin with.
+#
+# x=424 is measured off the frame above rather than guessed: row 0's
+# ink starts at the pane's left edge, x=400, and row 1's starts 18px
+# further in, so the second task's `[ ]` run covers roughly 416-432 and
+# this is the middle of it. y=40 is row 1's band on the same grid
+# `todotxt-task-ticked`'s y=16 and y=54 come off -- `body_text_top` 8,
+# plus one `ROW_HEIGHT` per row.
+#
+# `body_text` is what makes this assert rather than merely draw: a
+# click that missed the box hands the caret to the editor and leaves
+# the note untouched, so a target that stopped moving with the ink
+# fails this file loudly instead of recording a plausible frame. It
+# carries a second claim for free, and it is the one #255 rests on --
+# `TodoLine#to_line` writes `Layout#indent` back in front of the `x`
+# and its date, so a task ticked at an indent round-trips through a
+# real write with its indentation intact.
+todotxt-indented-task-ticked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape,click:424:40
+
 # Ticket #176: the box is clickable without opening the editor, in both
 # directions. A pair, because the two are not one feature seen twice --
 # completing prepends `x` and today's date and dims the whole line,

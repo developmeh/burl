@@ -183,9 +183,52 @@ module Burl
         # is given and nothing downstream needs an offset back into the
         # body.
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
-          append_wrapped(lines, todo_spans(todo, size, index), 0)
+          append_wrapped(lines, todo_spans(todo, size, index), todo_indent_px(todo, size))
         end
         lines
+      end
+
+      # A task's leading whitespace, in pixels, for `#append_wrapped`
+      # (ticket #255).
+      #
+      # Indentation is not part of todo.txt's grammar and burl handles
+      # that correctly everywhere: `Todotxt.parse_line` lstrips before
+      # matching `x `, `(A) `, the dates, `+project`, `@context` and
+      # `due:`, keeps what it stripped verbatim in `Layout#indent`, and
+      # `TodoLine#to_line` writes it back first, so an edit through
+      # `#with_due` or `#toggled` round-trips it byte for byte. The one
+      # place it was missing was here, and the effect was that #187's
+      # Tab changed the buffer visibly and the reading view not at all
+      # -- a key that appears to do nothing on one of the five formats.
+      #
+      # **A pixel indent on the line rather than a span of spaces in
+      # front of it**, which is `#append_list`'s existing answer for a
+      # nested markdown item and gets the same three things: the wrap
+      # budget shrinks by the indent instead of spending it on
+      # whitespace, a task that wraps keeps its continuation rows under
+      # its own first row, and the `[ ]` box stays a span of its own so
+      # a click still resolves to it. The boxes stop lining up down the
+      # left edge, which is not a side effect -- it is what indenting a
+      # task is *for*, and the only reason to want it here.
+      #
+      # `#todo_spans` is deliberately not the place for this. That
+      # method is shared with #180's aggregate, whose rows are tasks
+      # lifted out of the notes they came from and drawn under a note
+      # title in a 372px column that already truncates prose; there is
+      # nothing there for an indent to be relative to, and the pixels
+      # would come out of the sentence. What #180 says has to match
+      # between the two views is what a *task* looks like -- its box,
+      # its priority, its tags, their colours -- and the indent is not
+      # part of the task. It is where the line sits in its own note's
+      # buffer, which is a fact only the note's own pane is drawing.
+      #
+      # The empty case is answered here rather than measured: almost
+      # every task has no indent at all, and raylib's `MeasureTextEx`
+      # subtracts one inter-glyph spacing from a string with no glyphs
+      # in it.
+      private def todo_indent_px(todo : Todotxt::TodoLine, size : Int32) : Int32
+        indent = todo.layout.indent
+        indent.empty? ? 0 : measure_text(indent, size)
       end
 
       # One parsed task as coloured runs: the checkbox, the priority, and
