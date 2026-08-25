@@ -23,7 +23,7 @@ code.
 
 # Handoff — 2026-08-24 (a cleanup session, and three checks that refuse)
 
-`master` is `20b066b` plus ten merges and this entry. **1915 examples,
+`master` is `20b066b` plus eleven merges and this entry. **1915 examples,
 0 failures; 182 render scenarios** — read out of each check's own `nix
 log` on the merged tree, not from any branch. Version unchanged at
 1.18.0: only #230 is a feature, and a small one.
@@ -33,15 +33,16 @@ and checked together. Most were filed as tidiness, and three of them
 turned into a refusal that did not exist before — `burl-adr-status`,
 `burl-render-census`, `burl-help-keys`, which is what the title counts.
 
-**Eleven more tickets were filed from what the work found on the way.**
-#236 through #246 came out of implementing #205, #236, #230, #240 and
-#235 — none out of planning. That ratio is the thing worth noticing
+**Twelve more tickets were filed from what the work found on the way.**
+#236 through #247 came out of implementing #205, #236, #230, #240, #235
+and #233 — none out of planning. That ratio is the thing worth noticing
 about this session rather than the nine that closed: every ticket closed
 here was a ticket somebody had to open first, and the work opened more
 than it shut. Two are real bugs (#240, since fixed, and #246, which
 `PressRoute` made visible by turning an arm into a line of a table);
 one is a surface that does not exist (#241, burl's merge resolver has
-no golden at all).
+no golden at all); one is a latent version of the bug that had been
+haunting the render check for months (#247).
 
 Three more were filed from Paul's asks rather than from the code —
 **#244** and **#245**, the audio and video siblings of #87, plus the
@@ -239,6 +240,57 @@ reload — BACKLINKS and LINKS OUT were memoised on `@tree.visible_rows`
 *by identity*, so the old rebuild invalidated them by accident, except
 on the last resolution where nothing was rebuilt at all.
 
+## #233: one symptom, two causes, and the probe was lying
+
+**"Xvfb came up without the GLX extension" has been fired by an Xvfb
+that had GLX**, from inside the stripped recipes, for months.
+
+    xdpyinfo -queryExtensions | grep -q '^    GLX'
+
+reads its verdict off a pipe. `grep -q` exits the instant it matches;
+`GLX` sits ~900 bytes into 27KB of output; so a **successful** match
+closes the pipe with 26KB unwritten and `xdpyinfo` dies of SIGPIPE.
+`pipefail` is on in both halves of this stack — `writeShellApplication`
+writes it into the apps, nixpkgs' `setup.sh` has it on inside
+`runCommand` — so the `if !` receives **141** rather than grep's 0. The
+branch announcing no GLX **could only fire when GLX was present**; a
+genuine absence makes grep read to EOF and exit 1, no signal, correct
+verdict.
+
+Measured twice, by different people on different days, GLX present in
+every trial:
+
+| condition | reported "no GLX" |
+|---|---|
+| idle | 57/1000, and 20/800 independently |
+| 14 cores busy | 579/1000, and 237/400 independently |
+| redirect-then-grep | 0/400 |
+
+Every failure exits 141, and the two runs agree on the load figure to
+within a point.
+
+**Load is not noise this repo tolerates.** Several worktrees run
+`nix flake check` at once here by design, so the probe was a coin toss
+exactly when the machine was busiest — which is why it read as a
+haunting rather than a bug, and why the standing advice was that
+CLAUDE.md's environment table made it *rare*. That table is still true
+and was never the whole story: stripping the environment fixed the real
+failures and could not touch the false ones. Both halves are now in
+CLAUDE.md.
+
+**This is #233's second sighting only, and the ticket stays open.** Its
+headline — 11 differing pixels on `import-refusal-wrapped`, PSNR 49.7 —
+is an image comparison failing, not a status being misread, and nothing
+here explains it. The commit says `References` rather than `Implements`
+for that reason. What the next attempt inherits is the method: forcing
+genuine hermetic re-execution past nix's cache, which is the part that
+took the work.
+
+Also filed **#247** — `help-keys-check.sh` reads two verdicts off a pipe
+the same way, and is safe **only** because its payload is 642 bytes and
+fits the pipe buffer. Nobody chose that and nothing checks it, and the
+block grows whenever `app.cr`'s chord chain does.
+
 ## A fourth batch: #243 and #235
 
 - **#243** two comments that stopped being true. The sweep was the point
@@ -295,14 +347,15 @@ line in a table, which is the argument for the table made by the table.
 - **#206** the Clay epic — not yet under the settings panel, the CONTEXT
   column or the body blocks.
 - **#214** the table source formatter, deferred by design.
-- **#233** `burl-ui-render` failed a clean tree once and passed the
-  identical derivation next run. Held back across three batches because
-  its first step is a reproduction *rate* and up to four worktrees were
-  contending for this machine; started in the fourth.
+- **#233** the 11-pixel half. Its GLX half is fixed and written up
+  above; the image comparison is untouched. Held back across three
+  batches because its first step is a reproduction rate and up to four
+  worktrees were contending -- which turned out to be the finding.
 - **#237** nothing checks the counts written in prose. **#238**
   `Settings#fill_columns` has no scenario. **#241** no render scenario
   can photograph `Mode::Conflicts`. **#246** Ctrl part-way through a
-  drag freezes the selection.
+  drag freezes the selection. **#247** two more verdicts read off a
+  pipe, safe only by payload size.
 - **#87** inline images, which Paul wants next. Its siblings are now
   filed: **#244** audio (buildable in-process — raylib's audio API and
   `.wav/.ogg/.mp3/.qoa/.mod` are compiled in), **#245** video (raylib
