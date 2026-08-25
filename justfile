@@ -738,6 +738,26 @@ diagrams-check:
 
 # ---------------------------------------------------------------------
 
+# Same shape as `diagrams-check`, one directory over (#234): a stale
+# hand-written column reads as a fact until something reads both sides
+# and fails when they disagree. docs/adr/README.md's Status column is
+# kept in agreement with each ADR's own `## Status` section by
+# `docs/adr/status-check.sh`, which also asserts every ADR file is
+# linked from the table exactly once -- see that script's own header for
+# why an ADR's "Status" section is not always one line to parse. Pure
+# text, no display, which is what makes it cheap enough to also run
+# inside `nix flake check` as `checks.burl-adr-status`; this entry point
+# is the local loop, seconds rather than a nix build.
+
+# Verify docs/adr/README.md's Status column agrees with every ADR's own Status line.
+adr-check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}/docs/adr"
+    ./status-check.sh
+
+# ---------------------------------------------------------------------
+
 # The mechanics live in docs/how-to/regenerate-screenshots.sh, which is
 # the right place for them; what it does not have is any of the context
 # that makes it run. This adds three things:
