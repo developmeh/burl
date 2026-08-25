@@ -175,31 +175,80 @@ module Burl
       # `@db` call here already has.
       def resolve_current!(resolution : Burl::Conflicts::Resolution, edited_text : String? = nil) : Nil
         conflict = current_conflict || return
+        # `flush_body!` before the write, and gated on the autosaver
+        # rather than on `@mode`, for `#import_copy!`'s reason plus one
+        # this path has that the drain does not.
+        #
+        # The reason they share: by the time a resolution is answered the
+        # mode is `Conflicts`, so a mode check could never fire, and an
+        # unflushed block is a block the resolver writes *beside* at its
+        # old text -- mine loses an edit silently, exactly as it would in
+        # the merge one method up.
+        #
+        # The reason only this one has, and why the line is here and not
+        # after the write: the reload below flushes too (#240 --
+        # `#reload_from_disk!` saves the human's typing before re-reading,
+        # which is right for its own caller), and a dirty buffer reaching
+        # *that* flush would write the editor's copy of mine straight back
+        # over the theirs we just resolved to. Ordering, not politeness.
+        flush_body! if @body_autosaver.dirty?
         @db.resolve_conflict!(conflict.id, resolution, edited_text)
         @conflicts.delete_at(@conflict_index)
+        # Before the empty check rather than after it, which is half of
+        # #240: the refresh used to sit at the bottom of this method, so
+        # the *last* answer of a queue -- which is every answer of the
+        # overwhelmingly common queue of one -- returned above it and
+        # refreshed nothing at all.
+        reload_after_resolution!
         if @conflicts.empty?
           @mode = Mode::Tree
           return
         end
         @conflict_index = @conflict_index.clamp(0, @conflicts.size - 1)
-        # A resolution taken as theirs rewrites a block, so the tree's
-        # copy of that note's text is stale. Cheaper and more honest than
-        # a targeted refresh: the note may also have been renamed or
-        # moved, which `#reset_to!` already knows how to absorb.
-        refresh_tree_after_resolution!
       end
 
-      # Rebuilds the tree without leaving the resolver.
+      # Adopts what the resolution just wrote, without leaving the
+      # resolver.
       #
       # `#reset_to!` would land in `Mode::Tree` and throw the panel away
-      # mid-queue, so this does the one part of it that a resolution can
-      # invalidate. The selection is restored by id rather than by row,
-      # because a resolution can reorder siblings.
-      private def refresh_tree_after_resolution! : Nil
-        selected = @tree.selected_row.try(&.item.id)
-        @tree = RaylibWidgets::TreeView(Note).new(@notes.all)
-        @ctl = EditController.new(@notes, @tree)
-        @tree.select_item(selected) if selected
+      # mid-queue, which is why this is not simply that. What it used to
+      # be instead was a hand-rolled pair of lines -- a fresh `TreeView`,
+      # a fresh `EditController` -- and #240 is the list of what that pair
+      # did not include. The body pane's four ivars are loaded only by
+      # `#reload_body_from_tree!`; `#sync_body_to_selection!` returns
+      # early when the selected id has not moved; and a resolution is
+      # precisely the event that moves the *text* under a selection that
+      # stays put. So "Take theirs" wrote theirs into `blocks`, stamped
+      # the row, and left the pane showing mine -- with the CONTEXT
+      # column's dangling-link rows (`#refresh_dangling_links!` scans the
+      # editor buffer, not the database) stale beside it.
+      #
+      # This is not a third refresh, and that is the whole argument for
+      # the shape of the fix. ADR-0015 already needed this exact one for a
+      # *different* writer: `#reload_from_disk!` is documented as "the
+      # third thing: same file, same place, new contents", and a
+      # resolution is that sentence. Reusing it also picks up four things
+      # the hand-rolled version got wrong or was one caller away from
+      # getting wrong -- it keeps `@expanded` (`#replace_items` rather
+      # than a new `TreeView`, which collapsed the whole outline on every
+      # answer), it restores the selection with `#reveal` rather than
+      # `#select_item`'s documented no-op on a row buried in a collapsed
+      # parent, it declines to rebuild the editor when the caret is in it,
+      # and it refreshes an open find or task list.
+      #
+      # Its early return earns its keep rather than being tolerated:
+      # `Resolution::Mine` writes nothing but `merge_conflicts.resolution`,
+      # so `Notes#all` compares equal, the reload stops at one comparison,
+      # and the undo stack survives an answer that changed no note.
+      #
+      # `#clear_history!` for `#detect_external_change!`'s reason, which a
+      # resolution shares exactly: an undo closure captured before theirs
+      # landed replays by writing its captured rows back, so undoing an
+      # unrelated rename would quietly take the resolution with it. The
+      # old code got that for free by allocating a new `EditController`;
+      # it is said out loud here instead, and only when something moved.
+      private def reload_after_resolution! : Nil
+        @ctl.clear_history! if reload_from_disk!
       end
 
       def conflict_panel_bounds : Tuple(Int32, Int32, Int32, Int32)

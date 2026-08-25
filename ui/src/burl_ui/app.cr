@@ -1461,6 +1461,17 @@ module Burl
       # means "this is a different file". `EditController#refresh` keeps
       # the place but is one private line that only touches the tree.
       # This is the third thing: same file, same place, new contents.
+      #
+      # Written for ADR-0015's second writer and no longer only about
+      # one. `App#resolve_current!` (app_conflicts.cr) is the second
+      # caller since #240, because "same file, same place, new contents"
+      # turns out to describe answering a merge conflict word for word --
+      # the writer is us, and every consequence below is identical. That
+      # method's own comment argues why reusing this beat keeping the
+      # two-line refresh it had; what matters here is that a caller
+      # arriving from a write *it* just made must flush before making it,
+      # not leave the flush on line 3 of this method to land on the far
+      # side of its own change.
       private def reload_from_disk! : Bool
         fresh = @notes.all
         # `Note` is a struct, so this is a value comparison of every
