@@ -53,7 +53,8 @@ module Burl
     # -- so binding Ctrl+Left/Right in a seven-character hex field
     # would make the smallest fields in the app more capable than the
     # editor. It is one decision across every surface or none, and it
-    # is on the tracker as its own.
+    # is #258, which also has to answer the theme editor's arrows below
+    # before it can bind anything.
     #
     # The bindings themselves are what no render scenario can check:
     # `BURL_UI_SCRIPT` dispatches into `App#build_actions` and never

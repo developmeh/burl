@@ -1,0 +1,19 @@
+# Shift+Home over `one`: the anchor stays at the end, the caret goes to
+# the start, and the box draws a band behind all three characters.
+#
+# The state `#update_find`'s Ctrl+C comment used to say could not exist
+# -- "this field has no selection model at all, no caret to move, no
+# anchor" -- which is why that comment is gone and Ctrl+C is bound.
+mode Find
+field_text one
+field_caret 0
+field_selection 0 3
+
+# Nothing about the *results* changed: a selection is not an edit, and a
+# field that re-ran its search on a caret move would be re-running it on
+# every arrow key.
+find_query one
+find_results 2
+rows 2
+
+footer_chip find

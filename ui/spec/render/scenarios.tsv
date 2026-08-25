@@ -1012,6 +1012,40 @@ find-chip-clicked	find,click:55:70,type:one
 # pane -- which is what makes this frame different from `find-query`'s.
 find-result-clicked	find,type:one,click:100:160
 
+# --- the query field's caret (#188) ------------------------------------
+#
+# Three scenarios for what the query box could not do until this ticket:
+# a typo fixed in place, a selection, and a cut. All three end on the
+# *same* two-hit result list `find-query` reaches by typing `one`
+# straight through, which is the point -- the assertion is that editing
+# arrives where typing does, not that some other list appeared.
+#
+# What these can and cannot check is worth stating once, because it
+# applies to every caret scenario in this file. The harness dispatches
+# `field-home`/`field-delete`/`field-select-left` out of
+# `App#build_actions` and never touches raylib's keyboard, so these
+# frames verify the *operations* and are structurally blind to which
+# chord invokes them (#150). The chords were driven against the real
+# binary with xdotool, which is the only thing that ever could.
+#
+# `xone` and Home-then-Delete rather than four Backspaces: the start of
+# a field is precisely the position the old append-only model had no way
+# to reach, so this edit is unreachable without a caret.
+find-caret-typo-fixed	find,type:xone,field-home,field-delete
+
+# A selection in the query field, which is the state `#update_find`'s
+# Ctrl+C comment used to say did not exist. Shift+Home from the end of
+# `one`, so the band covers the whole query and the caret sits at 0 -- a
+# picture that looks like the rename row's select-all and is reached by
+# an entirely different route.
+find-caret-selected	find,type:one,field-select-home
+
+# ...and a cut, through the `"cut"` router. `xyz` is selected backwards
+# (three Shift+Lefts from the end) and removed, and the list underneath
+# re-runs: a cut that did not re-run the search would leave the box
+# saying `one` above the six-character query's results.
+find-caret-cut	find,type:onexyz,field-select-left,field-select-left,field-select-left,cut
+
 # D5 item 4: the ATTACHMENTS rows become interactive -- add, open,
 # remove. Every scenario below hangs off "Second root note" (id 6, one
 # `down` from the collapsed tree's top), which is the note demo_seed.cr
@@ -1175,6 +1209,25 @@ find-paste	find,clipboard:nested\nsecond line of the clipboard,paste
 # two-line clipboard -- is the assertion; the row underneath still shows
 # its old name, because Enter commits and pasting does not.
 rename-paste	expand-all,down,rename,clipboard:Pasted title\nsecond line of the clipboard,paste
+
+# --- the rename row's caret (#188) -------------------------------------
+#
+# Prefixing a title, which is the gesture the old field made impossible:
+# the whole title arrived selected and every key either replaced all of
+# it or deleted from its end, so "keep this name and put something in
+# front of it" meant retyping it. Home collapses the selection to the
+# start without destroying anything -- the escape hatch this field's own
+# comment promised and could not deliver -- and the five characters land
+# there.
+rename-caret-prefixed	expand-all,down,rename,field-home,type:2024-
+
+# A *partial* selection over the title, which is the one thing the
+# select-all band could not draw. Three Shift+Rights from the start
+# cover `Get` and no more, so the coloured rectangle behind the text is
+# the width of three characters rather than of the field or of the whole
+# title -- the difference between "these characters are selected" and
+# "this row is highlighted" that `#draw_line_edit` exists to keep.
+rename-caret-selected	expand-all,down,rename,field-home,field-select-right,field-select-right,field-select-right
 # Clicking the blue text itself (ticket #17). The rule these three
 # scenarios exist to pin down is one sentence: a click follows a link
 # in the read-only body pane and places the caret in the editable one.
@@ -1963,6 +2016,20 @@ theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA
 # the note beside the panel is red in this frame and black in the two
 # above it, which is the entire feature in one diff.
 theme-editor-heading-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828
+# ...and the same seven characters *edited* rather than retyped (#188).
+# Two Lefts put the caret between `2` and `28`, Backspace takes the `8`
+# before it, and a `9` goes in its place: `#c62828` becomes `#c62928`.
+#
+# This field is the one place the caret earns itself twice. It arrives
+# pre-filled at its seven-character cap, so before #188 every keystroke
+# after a slot was selected was silently dropped unless it was the `#`
+# that restarts the field -- editing one digit of a colour meant
+# retyping the colour. It is also where the apply rule gets exercised
+# from the other side: the six characters that exist between the
+# Backspace and the `9` are a prefix of nothing, `HEX_COLOUR` refuses
+# them, and the swatch holds its last whole colour instead of
+# flickering through a half-edited one.
+theme-editor-hex-edited	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828,field-left,field-left,field-backspace,type:9
 # **The warning doing its job.** `base05` is body prose, `#f0f0f0` is
 # very nearly `#f5f5f5`, and the note goes almost invisible -- which is
 # exactly the state the ticket says the editor must not let somebody

@@ -471,9 +471,17 @@ module Burl
         #
         # What that borrows against: if burl ever grows word-wise caret
         # movement, Ctrl+Left/Right is where every other editor puts it,
-        # and this mode would have to move again. Word movement is on
-        # the tracker and does not exist anywhere in burl today, so this
-        # is a debt with a name rather than a surprise.
+        # and this mode would have to move again. That is #258, it does
+        # not exist anywhere in burl today, and its own text names this
+        # binding as the thing it has to answer first -- a debt with a
+        # name rather than a surprise.
+        #
+        # What it costs *now* is discoverability, and that is #259: this
+        # panel draws no key hints, there is no room for a row of them
+        # (the panel ends six pixels inside `ui.cr`'s minimum window),
+        # and somebody who knew the old arrows has no reason to guess a
+        # modifier. The swatches stay clickable, which is the reason
+        # this is a ticket and not a blocker.
         #
         # **The hex field's typing is the second thing driving the real
         # binary found that no scenario could**, and it is why the drain
