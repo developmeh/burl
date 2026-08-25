@@ -91,6 +91,24 @@ module Burl
 
       getter textures : TextureCache
 
+      # The pixel indent of the markdown block currently being laid out,
+      # live only for the duration of one layout pass (ticket #262).
+      #
+      # Here rather than in `app_markdown.cr` for the reason
+      # `@md_table_index` and friends are in `app_table_cell.cr`: they
+      # are per-render markdown state that exists *for one feature*, and
+      # this one exists for `#image_max_width`. `#append_block` is the
+      # only writer -- it is the one method that recurses over blocks
+      # and therefore the only one that knows an indent -- and
+      # `#append_image`, several frames of inline recursion below it, is
+      # the only reader.
+      #
+      # Zero is the honest default and not a sentinel: a producer that
+      # is not `#markdown_lines` (todo.txt, rich text) lays out no
+      # images at all, and if one ever does, an unindented line is
+      # exactly what it would have.
+      @md_indent : Int32 = 0
+
       # The states `SpanImage#state` can hold, as the manifest spells
       # them. `"drawn"` and the three `ImageFailure` labels;
       # named here rather than written out at each call site so that
@@ -120,17 +138,32 @@ module Burl
 
       # How wide a thumbnail may be drawn.
       #
-      # The pane, less a small inset. The inset is not decoration: a
-      # `StyledLine` carries an `indent` and `#wrapped_spans` wraps
-      # against `@body_pane_width - indent`, while this method is called
-      # from `#append_inline`, which is several frames of recursion below
-      # the block that knows the indent. Sixteen pixels covers one list
-      # level, which is where an image in a note actually turns up; a
-      # deeper one is drawn slightly into the right margin and clipped by
-      # the body pane's scissor (`app_draw.cr`), which is the same
-      # latitude an over-wide word already has.
+      # **The pane less the line's own `indent`** (ticket #262). It was
+      # `@body_pane_width - 16` under #87 -- a fixed inset covering one
+      # list level -- because this method is reached from
+      # `#append_inline`, which is several frames of recursion below the
+      # block that knows the indent. So an image inside anything deeper
+      # was measured against a width its line does not have, drawn into
+      # the right margin, and clipped by the body pane's scissor
+      # (`app_draw.cr`). `#wrapped_spans` wraps every other run on that
+      # line against exactly `@body_pane_width - indent`, and this is
+      # now the same number.
+      #
+      # The indent arrives through `@md_indent` rather than through a
+      # parameter, and #262 named two shapes for that without picking
+      # one. Threading it puts one more argument on `#append_inline`,
+      # the hottest method in `app_markdown.cr`, for the benefit of one
+      # arm of its `case`; moving the fit out to `#place_structured`
+      # collides with `#wrap_rows`, which needs the drawn width to
+      # decide whether a box fits on a row, so the fit would have to
+      # happen twice. A field owned by the one method that recurses over
+      # blocks is the third, and it is the shape `@md_table_index`,
+      # `@md_table_cell_ordinal` and `@md_source_lines` already set in
+      # this file for this exact problem: per-render markdown state the
+      # block walk writes and the inline walk reads.
+      #
       private def image_max_width : Int32
-        {@body_pane_width - 16, 1}.max
+        InlineImages.max_width(@body_pane_width, @md_indent)
       end
 
       # And how tall. The bound the ticket calls non-negotiable: a single
@@ -291,18 +324,41 @@ module Burl
         out = [] of StyledLine
         lines.each do |line|
           out << line
-          tallest = 0
-          line.spans.each do |span|
-            next unless span.image
-            next unless box = span.box
-            tallest = box.dy + box.h if box.dy + box.h > tallest
-          end
-          next if tallest.zero?
-          (InlineImages.rows(tallest, ROW_HEIGHT) - 1).times do
+          image_rows_under(line.spans).times do
             out << StyledLine.new([] of StyledSpan, line.indent)
           end
         end
         out
+      end
+
+      # How many rows one laid-out row's tallest thumbnail needs
+      # *underneath* it -- zero for a row with no picture on it.
+      #
+      # Split out of `#reserve_image_rows` above for #262, because that
+      # method is not the only thing that has to ask. `#append_table`
+      # builds its grid by hand through `#wrap_rows` and owns its own
+      # heights, so an image in a cell never reached the pane wrapper's
+      # reservation at all and was drawn over the rows beneath it. What
+      # it needed was not a second mechanism but this one number, which
+      # is why this is a method and not a copy: "how far down does this
+      # line's tallest picture reach" now has one answer, and a table
+      # cell and a paragraph cannot start disagreeing about it.
+      #
+      # A row with two images on it reserves for the taller, which is
+      # what "the grid does not learn variable heights" means in
+      # practice. Boxes carrying no `image` -- #84's column rules and
+      # header separator, #213's focus band and cell hit targets -- are
+      # skipped: they are drawn inside their row's own `ROW_HEIGHT`
+      # band by construction and reserve nothing.
+      private def image_rows_under(spans : Array(StyledSpan)) : Int32
+        tallest = 0
+        spans.each do |span|
+          next unless span.image
+          next unless box = span.box
+          tallest = box.dy + box.h if box.dy + box.h > tallest
+        end
+        return 0 if tallest.zero?
+        InlineImages.rows(tallest, ROW_HEIGHT) - 1
       end
 
       # One thumbnail, painted into the rectangle `#place_structured`

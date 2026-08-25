@@ -173,6 +173,35 @@ module Burl
         fit(nw, nh, TEXTURE_MAX_DIM, TEXTURE_MAX_DIM)
       end
 
+      # How wide a thumbnail on a line indented `indent` pixels may be
+      # drawn (ticket #262).
+      #
+      # **The line's own indent, not a fixed inset.** `#wrapped_spans`
+      # wraps every other run on that line against exactly
+      # `pane_width - indent`, so this is what makes an image obey the
+      # same right margin its neighbouring words do. It used to be
+      # `pane_width - 16`, which is one list level's worth of marker and
+      # was chosen because the fit happens several frames of recursion
+      # below the block that knows the indent -- so a picture inside
+      # anything deeper was measured against a width its line does not
+      # have, drawn into the right margin, and clipped by the body
+      # pane's scissor. #187's soft tabs made indented structure
+      # considerably more common than it was when that inset was
+      # written.
+      #
+      # Here rather than inline in `App#image_max_width` because it is
+      # arithmetic about a pane and an indent with no raylib in it, and
+      # `checks.burl-ui-spec` builds `ui/spec/` without a GPU on purpose
+      # -- the same seam `.fit` and `.rows` are on this side of.
+      #
+      # At least one pixel, on `#wrap_rows`' own precedent (`max_width =
+      # {max_width, 1}.max`): a pane narrower than its own indent is a
+      # degenerate layout, not an error, and `.fit` treats a
+      # non-positive bound as "fits to nothing".
+      def self.max_width(pane_width : Int32, indent : Int32) : Int32
+        {pane_width - indent, 1}.max
+      end
+
       # How many `row_height` body rows an image `h` pixels tall occupies.
       #
       # At least one, and always a whole number: `#place_structured` puts

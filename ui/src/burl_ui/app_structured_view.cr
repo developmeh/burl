@@ -703,9 +703,25 @@ module Burl
       # together. Min-content is a layout measurement, not a markdown
       # one -- the next producer that needs to squeeze something into a
       # box wants this, not a second copy of it.
+      # **A span that paints a box is one token here too** (ticket
+      # #262). That is the paragraph above being kept true rather than
+      # an addition to it: #87 taught `#wrap_rows` that a `SpanBox` has
+      # no text to break on and therefore fits or starts a new row, and
+      # left this method scanning `span.text` -- which for a thumbnail
+      # is `""`. So an image contributed **nothing** to its cell's
+      # min-content width, and a table squeezed past its natural size
+      # gave that column less room than the picture already occupied,
+      # which the wrapper then let overflow into the next column's
+      # glyphs. Exactly the failure #84's first recorded golden showed
+      # with `[[Getting` sitting on a neighbouring cell, one unbreakable
+      # thing later.
       private def widest_word(spans : Array(StyledSpan)) : Int32
         widest = 0
         spans.each do |span|
+          if box = span.box
+            widest = box.w if box.w > widest
+            next
+          end
           span.text.scan(/\S+/) do |match|
             width = measure_text(match[0], span.size, span.bold)
             widest = width if width > widest

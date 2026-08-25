@@ -187,6 +187,30 @@ describe Burl::UI::InlineImages do
     end
   end
 
+  describe ".max_width" do
+    # #262: the bound is the width the line actually has, which is what
+    # `#wrapped_spans` wraps every other run on it against.
+    it "is the pane less the line's own indent" do
+      Burl::UI::InlineImages.max_width(390, 0).should eq 390
+      Burl::UI::InlineImages.max_width(390, 22).should eq 368
+      Burl::UI::InlineImages.max_width(390, 64).should eq 326
+    end
+
+    # The regression this ticket is, stated as a number: an image two
+    # list levels in used to be measured against `pane - 16` whatever
+    # its line's indent was, so it was drawn six pixels past the margin
+    # its neighbouring words stop at and clipped by the pane's scissor.
+    it "no longer agrees with the fixed inset once the indent passes it" do
+      Burl::UI::InlineImages.max_width(390, 16).should eq 374
+      Burl::UI::InlineImages.max_width(390, 48).should_not eq 374
+    end
+
+    it "never goes below one pixel, however deep the indent" do
+      Burl::UI::InlineImages.max_width(390, 390).should eq 1
+      Burl::UI::InlineImages.max_width(390, 900).should eq 1
+    end
+  end
+
   describe ".rows" do
     # #84's grid does not learn variable heights, so an image takes a
     # whole number of rows and leaves the remainder as air.

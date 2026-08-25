@@ -20,6 +20,7 @@
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
+#   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
 #   FUZZ             per-pixel colour tolerance, default 1%
 #   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
@@ -148,6 +149,30 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
     image_fixture="$(mktemp -d)/test-card.png"
     cp "$IMAGE_FIXTURE" "$image_fixture"
     script="${script//%IMAGE%/$image_fixture}"
+  fi
+
+  # The third token, and the second committed PNG (#262): a 400x100
+  # landscape banner, everything the paragraph above says about
+  # `%IMAGE%` applying to it unchanged.
+  #
+  # It exists because the aspect ratio is the assertion. Which of the
+  # two bounds decides a thumbnail's size is decided by the ratio
+  # between them -- the line's width over the eight-row height cap, so
+  # roughly 1.2:1 at the default divider and 2.2:1 with the tree pane
+  # dragged to its narrowest -- and **an image squarer than that is
+  # sized by the height cap**, coming out at the identical rectangle
+  # whatever the width bound says. `test-card.png` is 1:2, which is
+  # under it at every divider position, and so it cannot show a width
+  # bound moving at all: that is exactly why #87's fixed 16px inset
+  # survived that ticket's three scenarios. This one is 4:1, which is
+  # over it at every divider position, and shows nothing else.
+  #
+  # A third of these should generalise the substitution rather than add
+  # a fourth `%TOKEN%`. Two is still cheaper as two.
+  if [ -n "${WIDE_FIXTURE:-}" ]; then
+    wide_fixture="$(mktemp -d)/wide-card.png"
+    cp "$WIDE_FIXTURE" "$wide_fixture"
+    script="${script//%WIDE%/$wide_fixture}"
   fi
 
   manifest="$OUT_DIR/$name.json"

@@ -2586,3 +2586,34 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # and so will every `.svg` until the rasteriser question is answered
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
+
+# --- #262: the width bound is the line's indent --------------------------
+#
+# A banner three list levels in. `%WIDE%` is the committed 400x100 PNG and
+# the aspect ratio is the whole reason it exists: at 4:1 the *width*
+# bound decides the drawn size, where `test-card.png` at 1:2 is decided
+# by the height cap and comes out at the identical rectangle whatever
+# the width bound says. That is exactly why #87's fixed 16px inset
+# survived its own three scenarios.
+#
+# Pasted rather than typed, for `markdown-table`'s reason: a nested list
+# is nothing but newlines and the script format is one comma-separated
+# line.
+#
+# The inset covered one list level, which is where #87 expected an image
+# to turn up. #187's soft tabs are what made two levels ordinary.
+body-image-indented	expand-all,down,down,attach:%WIDE%,edit-body,clipboard:- Screens\n  - Desktop\n    - ![Wide card](wide-card.png) and prose after it\n,paste,escape
+
+# --- #262: an image in a table cell reserves its rows --------------------
+#
+# `#append_table` builds its grid by hand and owns its own row heights,
+# so `#reserve_image_rows` -- which runs inside the pane-width wrapper
+# -- never saw a cell. The thumbnail was drawn straight over the rows
+# beneath it.
+#
+# Two columns so there is something *beside* the picture: the second
+# cell's word is on the grid row the image starts on, and the reserved
+# rows under it carry the column rule and the cell's own hit target and
+# no glyphs. A build without the reservation draws this table two rows
+# tall with the photograph across everything below it.
+body-image-in-table	expand-all,down,down,attach:%IMAGE%,edit-body,clipboard:| Shot | Note |\n| --- | --- |\n| ![Test card](test-card.png) | below |\n,paste,escape
