@@ -858,13 +858,24 @@
         '';
       };
 
+      # #239's first open question, decided: this used to take
+      # `src = ./spec/render`, the whole directory, to compile one file
+      # out of it. `rules.cr` requires only `"json"` (stdlib, checked by
+      # grep -- no local `require`), so nothing else in the directory is
+      # ever read here either. `dontUnpack` plus a single `${./spec/render/
+      # rules.cr}` interpolation is the same shape `harnessInvocation` and
+      # `burl-render-census` already use for `harness.sh`/`census.sh`/
+      # `scenarios.tsv`: the dependency runs one way, on one file, and
+      # that is now visible in the expression instead of implied by what
+      # `buildPhase` happens to open.
       packages.burl-render-rules = pkgs.stdenv.mkDerivation {
         pname = "burl-render-rules";
         version = burlVersion;
-        src = ./spec/render;
+        dontUnpack = true;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
+          cp ${./spec/render/rules.cr} rules.cr
           crystal build rules.cr -o render-rules --release --no-debug
         '';
         installPhase = ''
@@ -1065,53 +1076,44 @@
         # rather than only as pixels.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
-          # `spec/` minus the parts the *pixel* harness owns, not
-          # `crystal spec`. Those files open neither: `spec/render/golden/`
-          # is 6.6 MB of PNGs and `spec/render/expect/` is the 180
-          # `.rules` files, and both are read only by
-          # `spec/render/harness.sh`, which runs in `checks.burl-ui-render`
-          # and reaches them through its own `${./spec/render/...}` paths
-          # rather than through this `src` (see `harnessInvocation`).
-          # Verified by grep before it was relied on, not assumed. Keeping
-          # them out means re-recording a golden stops re-running this
-          # suite too (ticket #168).
+          # `spec/` minus all of `spec/render/`, not `crystal spec` minus
+          # a few of it. Nothing under `spec/render/` is opened by
+          # `crystal spec`: `golden/` is 6.6 MB of PNGs, `expect/` is the
+          # 180 `.rules` files, `harness.sh` and `census.sh` are shell
+          # (ticket #168, then #236), and `rules.cr`, `scenarios.tsv` and
+          # `README.md` are the same story checked again for ticket #239
+          # -- grepped for a `require`, a `File.read`, anything under
+          # `ui/spec/*_spec.cr` that names them, and found nothing but a
+          # comment in `theme_spec.cr` pointing at `rules.cr` in prose.
+          # All five files plus both directories are read only by
+          # `spec/render/harness.sh` and `spec/render/census.sh`, which run
+          # in `checks.burl-ui-render` and `checks.burl-render-census` and
+          # reach them through their own `${./spec/render/...}` single-file
+          # paths rather than through this `src` (see `harnessInvocation`
+          # and `burl-render-census`).
           #
-          # `harness.sh` and `census.sh` themselves were missed by that
-          # pass and are excluded here on the same grounds (ticket #236):
-          # neither is a `.cr` file, so `crystal spec` cannot open either
-          # one, yet both used to sit inside this `src` and re-hash it on
-          # every edit -- 594 examples recompiled and relinked against
-          # raylib to run a shell script that has nothing to do with any
-          # of them.
-          #
-          # Excluded by extension (`fileFilter ... hasExt "sh"`) rather
-          # than by the two names, and rather than moved into a directory
-          # of their own the way golden/expect are. A by-name list is
-          # precise today and silently stops covering the next script
-          # somebody drops beside these two -- the exact shape #205 and
-          # #234 were both filed for, just at the src level instead of the
-          # scenario level. Filtering by extension keeps that guarantee
-          # without the alternative's cost: `census.sh` and `harness.sh`
-          # are named from a dozen-plus places across this repo --
-          # `justfile`, `ui/flake-module.nix` itself, `ui/src/ui.cr`,
-          # `app_actions.cr`, `app_empty_state.cr`, `note_ref_spec.cr`,
-          # three `.rules` files, `scenarios.tsv`, `docs/adr/0013`,
+          # #236 excluded `golden/`, `expect/` and `*.sh` as three
+          # separate names/predicates; #239 folds that into the one rule
+          # below rather than adding three more names to the pile, since
+          # by the time every file in the directory is confirmed unread
+          # the precise list *is* the directory. A by-name or by-extension
+          # list stops covering silently the day a new file lands in
+          # `spec/render/` -- the shape #205 and #234 were filed for one
+          # layer down -- and excluding the directory itself is the one
+          # predicate a new file cannot slip past. `rules.cr` and
+          # `scenarios.tsv` are still named from a dozen-plus places
+          # across this repo (`justfile`, `ui/flake-module.nix` itself,
+          # `ui/src/ui.cr`, `app_actions.cr`, `app_empty_state.cr`,
+          # `note_ref_spec.cr`, three `.rules` files, `docs/adr/0013`,
           # `docs/how-to/regenerate-screenshots.sh`, `CLAUDE.md` and
-          # `HANDOFF.md` (checked with `grep -rl`, not assumed) -- and
-          # moving them would mean either updating every one of those
-          # comments and paths or leaving them stale. `spec/render/`
-          # has no other reason to hold a `.sh` file, so the predicate
-          # costs nothing today and the directory stays exactly where
-          # every existing reference already points.
+          # `HANDOFF.md`, checked with `grep -rl`), so moving them out of
+          # `spec/render/` would mean updating every one of those for no
+          # gain this exclusion doesn't already give.
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.difference
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
-              (lib.fileset.unions [
-                ./spec/render/golden
-                ./spec/render/expect
-                (lib.fileset.fileFilter (file: file.hasExt "sh") ./spec/render)
-              ]);
+              ./spec/render;
           };
           nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake ]
             ++ hunspellInputs;
