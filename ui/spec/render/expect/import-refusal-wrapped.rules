@@ -37,6 +37,16 @@ row 0 depth 0
 footer_file untitled.burl - 212.8 KB - 1 note
 footer_chip nav
 
+# ...and the zone beside it, pinned for #263. This frame ends dirty too,
+# so the footer counts down to the next autosave, and until #263 it
+# counted in real seconds off `Raylib.get_frame_time` -- which made the
+# digit a fact about how busy the machine was rather than about burl.
+# #233's first sighting, the half that ticket is still open for, is this
+# frame at the 11 pixels the digit occupies. See
+# `new-database-created.rules` for why the rule is worth having here as
+# well as the pin in the harness.
+footer_save unsaved - autosave in 5s
+
 # A refusal must not be a write (`Import` reads both files' root hashes
 # before it adopts a single object, deliberately), so the queue is
 # untouched and no conflict is pending.

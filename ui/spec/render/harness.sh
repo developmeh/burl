@@ -173,9 +173,24 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # (#176), so an `expect/*.rules` file asserting the write would expire
   # at midnight. The frame itself is unaffected either way -- the
   # todo.txt view draws no dates. See App::TODAY_OVERRIDE.
+  # And the third clock, which is the one that was still real (#263):
+  # BURL_UI_FRAME_TIME pins what `#update` believes a frame cost. The
+  # two autosavers tick in real seconds off `Raylib.get_frame_time`, and
+  # the footer draws their countdown -- `unsaved - autosave in 5s` -- so
+  # a scenario that ends dirty photographs a digit that depends on how
+  # busy the machine was. **80 scenarios end dirty**, counted off their
+  # own manifests, not the two the ticket suspected: 68 draw
+  # `5s` from the tail autosaver and 12 draw `2s` from the body one,
+  # whose 1.5s debounce leaves only half a second of margin. The digit
+  # is 8x11 pixels at the right edge of the footer.
+  #
+  # 1/60 is the frame rate the window asks for, so a capture banks the
+  # same small elapsed time here that an idle machine banked before, and
+  # no golden moves. See App::FRAME_TIME_OVERRIDE for why this is pinned
+  # rather than disabled.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
-       BURL_UI_NO_LAUNCH=1 \
+       BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"

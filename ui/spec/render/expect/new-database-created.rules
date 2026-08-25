@@ -17,3 +17,20 @@ mode Tree
 row 0 title New note
 row 0 depth 0
 footer_chip nav
+
+# The countdown, pinned (#263). This frame ends dirty -- `create-sibling`
+# wrote a note and no save has run yet -- so the footer draws
+# `Autosaver#seconds_until_due`, which until #263 counted down in *real*
+# seconds off `Raylib.get_frame_time`. On a busy machine a four-frame
+# capture banked over a second before it drew anything and this said
+# `4s`, moving the golden by the 11 pixels one digit occupies. That is
+# what #116 hit here, and what #233's still-open first sighting hit on
+# `import-refusal-wrapped`.
+#
+# `App::FRAME_TIME_OVERRIDE` is the fix, and it makes all eighty dirty
+# frames deterministic. This line is what stops a flake being
+# *recorded*: `just goldens` refuses to write a golden for a frame whose
+# rules reject it, so a drifted countdown can no longer be baked in as
+# the reference. That -- not the failing run -- is the failure #263 is
+# actually about.
+footer_save unsaved - autosave in 5s
