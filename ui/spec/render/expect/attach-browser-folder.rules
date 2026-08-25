@@ -1,0 +1,53 @@
+# The attach picker with a directory in the listing (#254) -- the frame
+# #249's folder mark did not have, and the only one in this suite where
+# all four marks are on screen together.
+#
+# The folder is `scenario-markdown/`, written by the "Export Markdown..."
+# that runs first: an export destination is a *directory*
+# (`#destination_name` returns `{"#{base}-markdown", ""}`), so the app
+# makes it, in the temp directory this scenario already owns. That is
+# why nothing else in the suite moves -- see the note in scenarios.tsv
+# for why the fixture was not given a subdirectory instead.
+#
+# Everything below is about what is *behind* the panel, and it is
+# `attach-browser-open`'s rule set unchanged, on purpose. The two
+# scripts are identical after the export, so a difference in these
+# would mean the export had reached the tree or the selection, which it
+# must not: it writes files next to the database and touches neither.
+rows 2
+selected 1
+mode FileBrowser
+row 1 title Second root note
+
+# The export wrote no attachment and opened no note. Same two rows the
+# seeded fixture gives "Second root note", and the picker adds nothing
+# by being opened.
+attachments outline.md (1.2 KB), talk.pdf (link)
+
+# `saved 14:32`, not a countdown: an export reads the database and
+# writes elsewhere, so nothing here is dirty. Worth pinning because
+# #263's flake was exactly a footer that counted down in real seconds,
+# and a scenario that quietly became dirty would start drifting.
+footer_save saved 14:32
+
+# The panel geometry, byte-identical to `attach-browser-open`'s: one
+# more row in the listing must not grow the panel, because the panel is
+# sized from the window rather than from the list. If this moves, the
+# extra row changed the chrome and the comparison between the two
+# frames stops being "one row of ink".
+region file_browser 159 64 482 302
+
+# The hint, before wrapping (#200) -- the `Attach` verb comes from the
+# button this purpose actually draws.
+hint Double-click, Enter or Attach to choose, Esc to cancel
+
+# ## What this file deliberately does not claim
+#
+# Which row wears which mark. That is #78 exactly as
+# `attach-browser-open.rules` records it: the manifest publishes a
+# `file_browser` region and no entries, so the shapes are the golden's
+# claim alone and a golden cannot be asked a question. The
+# classification behind them is `ui/spec/browser_mark_spec.cr`, which is
+# where "a directory named `archive.burl` is still a directory" is
+# asserted; what this frame adds is that the directory branch is
+# reached, and drawn, by the real app at all.
