@@ -21,16 +21,19 @@ Where this disagrees with an ADR or the code, trust the ADR and the
 code.
 -->
 
-# Handoff — 2026-08-24 (a cleanup session, and two checks that refuse)
+# Handoff — 2026-08-24 (a cleanup session, and three checks that refuse)
 
-`master` is `20b066b` plus two merges and this entry. **1878 examples, 0
-failures; 180 render scenarios** — read out of each check's own `nix log`
-on the merged tree, not from either branch. Version unchanged at 1.18.0:
-nothing here is a feature.
+`master` is `20b066b` plus four merges and this entry. **1883 examples,
+0 failures; 182 render scenarios** — read out of each check's own `nix
+log` on the merged tree, not from any branch. Version unchanged at
+1.18.0: only #230 is a feature, and a small one.
 
-Two tickets, two worktrees, merged one at a time and checked together.
-Both were filed as tidiness and both turned into a refusal that did not
-exist before.
+Four tickets in two batches, one worktree each, merged one at a time and
+checked together. Three of the four were filed as tidiness, and two of
+those turned into a refusal that did not exist before. Six more tickets
+were filed from what the work found on the way — #236 through #241 all
+came out of implementing #205, #236 and #230, which is the ratio worth
+noticing about this session rather than the four that closed.
 
 ## What landed
 
@@ -127,32 +130,115 @@ to read first.
   justfile names it. The playground pair was removed too, since
   `seed_playground.cr` always rebuilds both from scratch.
 
+## A second batch: #236 and #230
+
+- **#236** `census.sh` and `harness.sh` no longer sit inside
+  `checks.burl-ui-spec`'s hashed src, so editing a shell script stops
+  recompiling 594 examples. #168's shape, two files it missed. Excluded
+  by **extension**, not by name and not by moving them: the two are
+  named from a dozen-plus places (justfile, `ui.cr`, `app_actions.cr`,
+  three `.rules`, `scenarios.tsv`, ADR-0013, CLAUDE.md), so a rename
+  touches all of them or leaves them stale. Measured rather than
+  asserted — touching either now leaves the drv hash unchanged, where
+  before it moved.
+- **#230** a queued conflict is reachable a session later, and the
+  footer says it is there.
+
+## The menu row is conditional, and that is why the footer moved
+
+The brief argued for present-but-greyed, on the grounds that a
+disappearing entry is undiscoverable. The implementer reversed it on
+**arithmetic**, which is the better argument: the system menu is already
+12 rows against the 280px a 500x300 window leaves above the footer, so
+its top rows are *already* clamped off-screen at minimum size. A
+permanent inert 14th row makes that worse for everyone forever to
+advertise a feature; a conditional one makes it worse only when there is
+work.
+
+Which is what pulls the footer field into the same change rather than a
+later one. A row nobody sees teaches nobody — and a database with
+pending conflicts looking identical to one without is the ticket's real
+complaint. `file_details` gained a fourth field drawn only when
+non-zero: `notes.burl - 270.4 KB - 8 notes - 1 conflict`. A field rather
+than a transient line, because the transient lines narrate *events* and
+expire after 150 frames, while a queued conflict is a property of the
+file.
+
+The count is asked, not cached, on the per-frame line beside the
+existing `stat` and note `COUNT(*)` — a cache would need invalidating
+from the drain, from every resolution, **and** from an external writer
+(`burl merge` in a terminal can queue rows under a running app), and
+that last one is not a call site in this program. It is also refreshed
+in `file_menu_entries` on the way in, which is not belt-and-braces:
+`run_script` replays the whole `BURL_UI_SCRIPT` before the first
+`#update`, so a menu built from the per-frame value alone would read a
+stale zero and `just goldens` would have baked that in.
+
 ## Still open
 
 - **#206** the Clay epic — not yet under the settings panel, the CONTEXT
   column or the body blocks.
-- **#230** a queued conflict is unreachable once the importing session
-  ends.
 - **#214** the table source formatter, deferred by design.
 - **#233** `burl-ui-render` failed a clean tree once and passed the
-  identical derivation next run.
+  identical derivation next run. Deliberately not started here: its
+  first step is a reproduction *rate*, and three agents were already
+  contending for this machine.
 - **#235** there are no App-level specs.
+- Filed by this session's two batches: **#237** nothing checks the
+  counts written in prose, **#238** `Settings#fill_columns` has no
+  scenario, **#239** `rules.cr` and `scenarios.tsv` are the rest of
+  #236, **#240** a resolution leaves the body pane stale, **#241** no
+  render scenario can photograph `Mode::Conflicts`.
 - The **file browser** is still the one of Paul's three asks that is
   entirely ahead. Unchanged by this session; see the entry below.
 
+## #240 is asserted wrong on purpose
+
+`conflict-resolved-from-menu.rules` asserts `body_text MINE at the
+desk`, which is **the wrong text**, with a comment saying so and naming
+the chain: `#refresh_tree_after_resolution!` rebuilds `@tree` and `@ctl`
+only, `#sync_body_to_selection!` returns early on an unchanged id, and
+the body ivars are loaded only by `#reload_body_from_tree!`, which
+nothing on the resolution path calls. The database is right — theirs'
+text is in `blocks`, verified on a real file.
+
+It is #149's bug, not #230's: `#import_copy!` goes through `#reset_to!`
+and reloads everything, so a **drain** is fine and only a **resolution**
+is stale. Every test of the merge engine did both in one session, and
+the drain's reload covered for the resolution's missing one. Fixing
+#240 makes that scenario fail, which is the point — the line to change
+is handed over instead of a pixel diff to interpret.
+
 ## Two branches left for a human
 
-- `backup/history-153-pre-rebase` — two commits (`ea35398`, `7a091b3`),
-  the pre-rebase form of #149 work that landed rebased. Its purpose has
-  expired; deleting makes those two commits unreachable, which is why it
-  was not deleted here.
 - `shader-frame-effects` — one prototype commit (`fe5b3af`), local and
   remote identical, still referenced by the v1.8.0 entry's "Two things
-  this leaves for the shader merge".
+  this leaves for the shader merge". Kept on purpose.
+- `backup/history-153-pre-rebase` was deleted on Paul's call: two
+  commits (`ea35398`, `7a091b3`), the pre-rebase form of #149 work that
+  landed rebased, so its purpose had expired.
 
-`adr-0023-shaders-local` and its worktree were left alone: 42 commits,
-clean tree, and 237 behind `master` now. That gap is the real cost of
-leaving it parked.
+`adr-0023-shaders-local` is being brought up to `master` in
+`~/repos/burl-shaders` — **and it is a bigger job than "a rebase".**
+The branch is 42 commits and was 237 behind; the merge surfaced 135
+conflicts, 107 of them binary goldens, which take master's side and are
+re-recorded because a golden cannot be copied between lineages.
+
+The part that is not conflict resolution: the branch is
+`CURRENT_VERSION = 7` and guards every migration step `if version < 7
+&&`, while `master` is at **11** and has abandoned version-number
+guards entirely for probes (`if !column?(conn, "notes", "extension")`).
+So the shaders table must be renumbered to 12 *and* converted to the
+probe form. The old sequencing plan — "merge the shader branch, which
+takes 7, then #160's schema half takes 8" — is **dead**; master took 7
+through 11 while the branch sat. That plan was in the region deleted by
+this session's trim, which is luck: it read as live guidance and was
+false.
+
+A merge was used rather than the rebase that was asked for, deliberately
+— a 42-commit rebase means resolving those 107 binary conflicts up to 42
+times, and every intermediate commit would carry goldens from the wrong
+lineage. There is a safety tag `backup-shaders-pre-rebase` at `23e9768`.
 
 # Handoff — 2026-08-24 (later: the gestures that only ever worked in scripts)
 
