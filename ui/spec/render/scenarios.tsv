@@ -2322,3 +2322,43 @@ file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save
 # written -- reported by the one zone that reads the table rather than
 # the resolver's copy of it.
 conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape,file-menu,resolve-conflicts,conflict-take-theirs
+
+# --- #87: inline images -------------------------------------------------
+#
+# `expand-all,down,down` selects `Examples` (id 3), which is the only
+# note in the fixture with an empty body and a `markdown` format -- so
+# these three type a whole body rather than prepending to one, and no
+# existing golden moves because of them. `escape` leaves `EditBody`, so
+# what is photographed is the *structural* view, which is the only one
+# that draws a picture at all: the editing view shows the characters
+# somebody typed, deliberately and unchanged.
+#
+# `%IMAGE%` is the committed 200x400 PNG (see harness.sh). It is taller
+# than it is wide on purpose: it is the case where the *height* cap
+# binds rather than the pane width, which is the bound the ticket calls
+# non-negotiable. 200x400 into (pane-16)x176 fits to 88x176 -- eight
+# `ROW_HEIGHT` rows -- so the golden also shows the reserved empty rows
+# under it and the paragraph that follows landing below them rather than
+# on top of them.
+body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape
+
+# The failure that has nothing behind it: a body naming a file that was
+# never attached, which is the state every note is in for the seconds
+# between typing the reference and adding the file. It must not crash
+# and it must not be silent -- what it draws is the alt text and then
+# the reason, in muted grey rather than link blue, because a broken
+# image is not a link and colouring it as one is a second small lie on
+# top of the first.
+body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png) and prose after it,escape
+
+# ...and the failure that has the *wrong* bytes behind it: `%ATTACH%` is
+# the harness's 2048-byte text file, attached and then referenced as an
+# image. raylib refuses it, `ImageFailure::Undecodable` is cached so the
+# refusal costs one decode rather than one per rebuild, and the run says
+# which file and why.
+#
+# This is the honest majority case rather than an exotic one. `![](x)`
+# pointed at a PDF, a `.mov`, or a half-downloaded PNG all arrive here,
+# and so will every `.svg` until the rasteriser question is answered
+# (see #87's own last comment).
+body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
