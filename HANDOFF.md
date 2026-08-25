@@ -23,24 +23,29 @@ code.
 
 # Handoff — 2026-08-24 (a cleanup session, and three checks that refuse)
 
-`master` is `20b066b` plus seven merges and this entry. **1883 examples,
+`master` is `20b066b` plus ten merges and this entry. **1915 examples,
 0 failures; 182 render scenarios** — read out of each check's own `nix
 log` on the merged tree, not from any branch. Version unchanged at
 1.18.0: only #230 is a feature, and a small one.
 
-Seven tickets in three batches, one worktree each, merged one at a time
+Nine tickets in four batches, one worktree each, merged one at a time
 and checked together. Most were filed as tidiness, and three of them
 turned into a refusal that did not exist before — `burl-adr-status`,
 `burl-render-census`, `burl-help-keys`, which is what the title counts.
 
-**Eight more tickets were filed from what the work found on the way.**
-#236 through #243 all came out of implementing #205, #236, #230 and
-#240 — none out of planning. That ratio is the thing worth noticing
-about this session rather than the seven that closed: every ticket
-closed here was a ticket somebody had to open first, and the work opened
-more than it shut. Two of the eight are real bugs (#240, since fixed,
-and #243's misleading comment); one is a surface that does not exist
-(#241, burl's merge resolver has no golden at all).
+**Eleven more tickets were filed from what the work found on the way.**
+#236 through #246 came out of implementing #205, #236, #230, #240 and
+#235 — none out of planning. That ratio is the thing worth noticing
+about this session rather than the nine that closed: every ticket closed
+here was a ticket somebody had to open first, and the work opened more
+than it shut. Two are real bugs (#240, since fixed, and #246, which
+`PressRoute` made visible by turning an arm into a line of a table);
+one is a surface that does not exist (#241, burl's merge resolver has
+no golden at all).
+
+Three more were filed from Paul's asks rather than from the code —
+**#244** and **#245**, the audio and video siblings of #87, plus the
+SVG finding recorded on #87 itself.
 
 ## What landed
 
@@ -234,22 +239,80 @@ reload — BACKLINKS and LINKS OUT were memoised on `@tree.visible_rows`
 *by identity*, so the old rebuild invalidated them by accident, except
 on the last resolution where nothing was rebuilt at all.
 
+## A fourth batch: #243 and #235
+
+- **#243** two comments that stopped being true. The sweep was the point
+  rather than the two fixes: every `never run`, `no golden`, `cannot
+  compile`, `unreachable`, WIP and parallel-branch claim in all 2324
+  lines of `scenarios.tsv` was checked by hand and
+  **`merge-editor-open` was the only one**. Its "there is no golden for
+  this scenario yet" was false *the moment it merged* — `3f26e0f`
+  recorded the golden and `3847edb` brought both it and the comment in
+  together.
+- **#235** the body pane's press routing becomes a table a spec can
+  read.
+
+The answer #243 reached on whether that file should carry status claims
+is narrower than the "strip them" the brief leaned toward, and better:
+**strip present-tense operational status** — which `census.sh` already
+answers mechanically, and which rots the instant an external dependency
+lands — and **keep the frozen historical notes** like "#230 moved this
+by 63px", which go incomplete rather than false.
+
+## #235 is the one that pays for itself
+
+`PressRoute` is a seam over the **routing decision**, not over the
+raylib reads the ticket leaned toward. The reason is worth keeping:
+injecting the reads only pays off with a constructible `App`, and
+`App.new` wants a font, a `Notes`, a `Database` and a GL context — that
+is a headless-window project, and the gesture would still be asserted
+through whatever the fake mouse did next. The pane rectangles go in
+whole because **#217's bug was the geometry**, and `wheel_scrolls_body?`
+is now shared by `#update_tree` and `#update_edit_body` — the two lines
+in two files that let #211 fix one and leave the other until #217.
+
+**Proved by reintroduction, not by argument.** Put the old condition
+back and the suite goes red: pre-#231 three failures, pre-#232 three,
+pre-#217 four including the footer, restored 32/32. `burl-ui-spec` goes
+599 → 631 *in the sandbox*, which is the new file's own count and
+therefore evidence it runs rather than merely being tracked — the exact
+trap that would have made this ticket produce fake coverage.
+
+What it deliberately does not cover, and says so: the geometry of
+`#in_body_pane?` and the three CONTEXT-control predicates arrive as
+booleans, so arm *order* is asserted and edge positions are not; where
+the caret lands is unasserted; `Mode::Tree`'s routing and the keyboard
+are untouched.
+
+It found one nobody knew about — **#246**, `accel` read on every frame
+of a gesture rather than latched at the press, so taking Ctrl part-way
+through a body drag freezes the selection until it is released.
+Pre-existing and faithfully preserved; invisible until the arm was one
+line in a table, which is the argument for the table made by the table.
+
 ## Still open
 
 - **#206** the Clay epic — not yet under the settings panel, the CONTEXT
   column or the body blocks.
 - **#214** the table source formatter, deferred by design.
 - **#233** `burl-ui-render` failed a clean tree once and passed the
-  identical derivation next run. Deliberately not started across all
-  three batches: its first step is a reproduction *rate*, and up to four
-  worktrees were contending for this machine. It is the obvious next one
-  on a quiet box.
-- **#235** there are no App-level specs.
+  identical derivation next run. Held back across three batches because
+  its first step is a reproduction *rate* and up to four worktrees were
+  contending for this machine; started in the fourth.
 - **#237** nothing checks the counts written in prose. **#238**
   `Settings#fill_columns` has no scenario. **#241** no render scenario
-  can photograph `Mode::Conflicts`. **#243** two comments that stopped
-  being true, one claiming a scenario is never run beside a scenario
-  that runs every `just render`.
+  can photograph `Mode::Conflicts`. **#246** Ctrl part-way through a
+  drag freezes the selection.
+- **#87** inline images, which Paul wants next. Its siblings are now
+  filed: **#244** audio (buildable in-process — raylib's audio API and
+  `.wav/.ogg/.mp3/.qoa/.mod` are compiled in), **#245** video (raylib
+  has *no* decoder; the only match for `video|ffmpeg|h264|mpeg` in
+  `libraylib.so` is `glfwGetVideoMode`, a monitor query). **SVG is
+  wanted at the same time as images and does not fit #87's premise** —
+  zero SVG symbols in the pinned raylib, so it needs a rasterizer
+  dependency, and #87's fixed bound "never scale up past natural size"
+  has no meaning for a vector. Recorded as a comment on #87 with a
+  recommendation to split it.
 - The **file browser** is still the one of Paul's three asks that is
   entirely ahead. Unchanged by this session; see the entry below.
 
