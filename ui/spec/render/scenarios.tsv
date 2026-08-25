@@ -2587,6 +2587,23 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
 
+# --- #261: the thumbnail scale is a setting ------------------------------
+#
+# The same note and the same fixture as `body-image-inline`, drawn at
+# half size. `image-scale-decrease` five times because the verb steps by
+# `Settings::IMAGE_SCALE_STEP_PERCENT` (10) -- there is no spinner to
+# click, and that is #256's fault rather than this ticket's (see
+# `App#set_image_scale_percent!`).
+#
+# What it proves is that the setting reaches the *bounds* rather than
+# only the file. Both are halved, so the same 200x400 PNG that fits to
+# 88x176 at 100% fits to 44x88 at 50% -- the height cap still binds,
+# still cannot be raised, and now binds four rows lower. A build that
+# stored the number and never multiplied it into `#image_max_height`
+# would pass `setting image_scale_percent 50` and fail every other line
+# of the expectations file.
+body-image-scaled	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease
+
 # --- #262: the width bound is the line's indent --------------------------
 #
 # A banner three list levels in. `%WIDE%` is the committed 400x100 PNG and

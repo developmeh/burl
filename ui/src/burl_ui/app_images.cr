@@ -162,15 +162,26 @@ module Burl
       # this file for this exact problem: per-render markdown state the
       # block walk writes and the inline walk reads.
       #
+      # `Settings#image_scale_percent` then scales it (#261). That can
+      # only reduce, so the pane's own edge stays the ceiling.
       private def image_max_width : Int32
-        InlineImages.max_width(@body_pane_width, @md_indent)
+        InlineImages.scaled_bound(
+          InlineImages.max_width(@body_pane_width, @md_indent),
+          @settings.image_scale_percent_clamped)
       end
 
       # And how tall. The bound the ticket calls non-negotiable: a single
       # photo may not push the rest of a note off screen, whatever its
       # aspect ratio.
+      #
+      # #261's scale multiplies it and **cannot raise it**: `Settings`
+      # clamps the percentage to 100 on read as well as on write, so
+      # eight rows is still the most a thumbnail can ever take and the
+      # preference only ever buys a smaller one.
       private def image_max_height : Int32
-        ROW_HEIGHT * InlineImages::MAX_ROWS
+        InlineImages.scaled_bound(
+          ROW_HEIGHT * InlineImages::MAX_ROWS,
+          @settings.image_scale_percent_clamped)
       end
 
       # An `image` node from cmark, as spans.

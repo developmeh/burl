@@ -202,6 +202,37 @@ module Burl
         {pane_width - indent, 1}.max
       end
 
+      # One of the bounds above, reduced to `percent` of itself
+      # (ticket #261).
+      #
+      # **This is a draw-time number and it stays one.** It multiplies
+      # what `App#image_max_width` and `App#image_max_height` hand to
+      # `.fit`, and deliberately *not* `TEXTURE_MAX_DIM`: that is the
+      # upload bound, and ADR-0029 keeps the two independent because
+      # resizing to the exact drawn size would re-upload every image in
+      # a note on every window resize and every font-size change. A
+      # scale setting is a decision about how big the picture looks, not
+      # about how many texels are on the GPU.
+      #
+      # Floored rather than rounded, which is the one place this file
+      # departs from `.fit`'s rounding note and does it deliberately:
+      # this number is a *bound*, and a bound that rounds up can exceed
+      # the thing it bounds. At 100 it is an identity by construction,
+      # which is what makes the default cost nothing and move no
+      # committed golden.
+      #
+      # Never below one pixel, again for `.fit`'s reason: a zero bound
+      # fits to nothing at all, and "the smallest scale hides images"
+      # would be a mode change disguised as a number. `Settings` clamps
+      # the percentage on read as well as on write, so a hand-edited
+      # file cannot reach here with a value that would *raise* a bound
+      # rather than lower it.
+      def self.scaled_bound(bound : Int32, percent : Int32) : Int32
+        return bound if percent == 100
+        return 1 if bound <= 0 || percent <= 0
+        {bound * percent // 100, 1}.max
+      end
+
       # How many `row_height` body rows an image `h` pixels tall occupies.
       #
       # At least one, and always a whole number: `#place_structured` puts

@@ -497,8 +497,17 @@ module Burl
       #     and the pane would keep serving the frame from before it
       #     did, which is this class's headline failure mode wearing
       #     a new feature's clothes.
+      #   - **the inline-image scale** (#261). It multiplies both of the
+      #     bounds `#append_image` fits a thumbnail into, so it changes
+      #     the drawn size of every picture in the note and the number
+      #     of rows each one reserves under itself -- and it does that
+      #     without touching a character of the buffer, exactly as
+      #     `font_size` above does. Without this field the pane would
+      #     keep serving the old thumbnail until the note changed, which
+      #     is what `body_memo.cr`'s "anything a memoised value reads
+      #     and this key does not name is a bug" is written about.
       alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
-                             Int32?, String?, Int32?}
+                             Int32?, String?, Int32?, Int32}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -2543,9 +2552,16 @@ module Burl
         # Without them a cell would take focus and the pane would keep
         # serving the frame from before it did -- the classic memo bug,
         # visible as a feature that simply does nothing.
+        # #261's thumbnail scale is the last entry, for the reason the
+        # three before it are here: `#append_image` reads it through
+        # `#image_max_width`/`#image_max_height`, and it moves without
+        # the buffer moving. Clamped rather than raw, so that two
+        # out-of-range values in a hand-edited `settings.json` cannot
+        # miss the memo while drawing the identical frame.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
-               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col)}
+               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
+               @settings.image_scale_percent_clamped}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has

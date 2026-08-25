@@ -290,7 +290,7 @@ image. The click and the teardown are the parts only a live pass can
 prove, and that pass is `xdotool` against the real binary — a texture
 freed in the wrong order does not fail a headless four-frame run.
 
-## Amendment — 2026-08-25 (#262)
+## Amendment — 2026-08-25 (#261, #262)
 
 Three of the sections above are now describing something that has
 changed. They are left as written, because an ADR is a record of a
@@ -335,6 +335,19 @@ token and left the min-content measurement scanning `span.text`, which
 for a thumbnail is `""`, so an image contributed nothing to its column's
 minimum and a squeezed table would cut one in half.
 
+**"Bounds, of which one is a preference and two are not" now has the
+preference** ([#261]). `Settings#image_scale_percent` (10–100, default 100)
+multiplies what `#image_max_width` and `#image_max_height` return. It
+cannot repeal any of the three bounds: the ceiling is 100 at both ends
+of `Settings`, clamped on read as well as on write, so the eight-row cap
+is still the most a photograph can take and the setting only ever buys a
+smaller one. It is a draw-time number and deliberately not
+`TEXTURE_MAX_DIM`, for the reason this ADR gives for keeping those two
+independent. **The settings-panel row is not here**: the panel is
+already 32 pixels taller than the smallest window it has to fit in
+([#256]), and a ninth form row is a guess at a decision that ticket is
+open to take.
+
 **A second committed fixture**, `wide-card.png`, 400×100. The aspect
 ratio is the assertion and not decoration. Which bound decides a
 thumbnail's size is settled by the ratio between them — the line's width
@@ -352,4 +365,6 @@ teardown moved, and `App#shutdown!` before `Raylib.close_window` remains
 a constraint.
 
 [#187]: https://todo.sr.ht/~ninjapanzer/burl/187
+[#256]: https://todo.sr.ht/~ninjapanzer/burl/256
+[#261]: https://todo.sr.ht/~ninjapanzer/burl/261
 [#262]: https://todo.sr.ht/~ninjapanzer/burl/262

@@ -131,8 +131,13 @@ body_image_size a.png 88 176 # the size an inline image was drawn at
 
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
-`attachment_link_threshold_mb`, `spellcheck` — compared as text, so
-`setting save_on_close false` and `setting wrap_at 60` are one rule.
+`attachment_link_threshold_mb`, `tab_size`, `image_scale_percent`,
+`spellcheck` — compared as text, so `setting save_on_close false` and
+`setting wrap_at 60` are one rule.
+`image_scale_percent` (#261) is the one of those with no row in the
+panel yet, which makes it the only way to say what scale a frame was
+drawn at; `body_image_size` below is the other half of that pair, and
+says what came out.
 It exists because a changed preference moves exactly one control:
 `settings-autosave-interval` and `settings-attachment-threshold` each
 differ from `settings-open` by **87 pixels in an 8x12 box**, one digit

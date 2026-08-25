@@ -327,6 +327,36 @@ module Burl
         @settings.save
       end
 
+      # #261's thumbnail scale. Nothing to push anywhere, for
+      # `#set_wrap_at_index!`'s reason and by the same mechanism: the
+      # value is named in `@body_structured_memo`'s `StructuredKey`
+      # (app_body.cr), so the memo misses by itself on the next frame
+      # and the pane re-lays out against the new bounds. Naming it there
+      # rather than invalidating anything by hand is `BodyMemo`'s own
+      # rule, and a thumbnail that kept its old size until the note
+      # changed would be the classic memo bug wearing this feature's
+      # clothes.
+      #
+      # **No settings-panel row calls this yet, and that is #256 rather
+      # than an oversight.** Every other `set_*!` in this file is
+      # reached from two surfaces -- a named action, and a raygui
+      # control read back in `#draw_settings_panel` -- and this one has
+      # only the first. The panel is already 32 pixels taller than the
+      # 280 a 500x300 window has for it (`SETTINGS_ROW_TAB_SIZE`
+      # measured that on the way past and shipped anyway); a ninth form
+      # row makes it 58, and the fix is a scrolling, shorter or
+      # unanchored panel -- a decision about the whole surface, which is
+      # what #256 is open to take. A second ticket guessing at that
+      # decision while it is being taken is worth less than the row it
+      # would add. The storage, the clamp, the bounds arithmetic and the
+      # verbs are all here, so the row is one `Raygui.spinner` and a
+      # `SETTINGS_ROW_IMAGE_SCALE` the day the panel has room for it.
+      private def set_image_scale_percent!(percent : Int32) : Nil
+        return if percent == @settings.image_scale_percent
+        @settings.set_image_scale_percent!(percent)
+        @settings.save
+      end
+
       # --- settings panel geometry -------------------------------------
       #
       # Where one form row's control sits. The single source of truth for
