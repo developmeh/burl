@@ -74,6 +74,95 @@ module Burl
       # length and the same order; a spec asserts exactly that.
       WRAP_AT_LABELS = "window;60 columns;80 columns;100 columns"
 
+      # Which base16 scheme the text palette draws in (ticket #164) --
+      # a `Theme#id` from `Theme::ALL`, and `"burl"` is burl's own ten
+      # colours, which is what it has always looked like and stays the
+      # default.
+      #
+      # **Deliberately the same four-part shape as `wrap_at` above**: a
+      # `String` property, an options array, a `;`-separated label
+      # string for `Raygui.dropdown_box`, and a `#theme_index`. It is
+      # the second dropdown in the settings panel and copying the first
+      # one whole is worth more than any improvement on it.
+      #
+      # The names are written out here rather than derived from
+      # `Theme::ALL`, and that is not laziness: this file is the
+      # preferences record and holds nothing but JSON-shaped values,
+      # while `theme.cr` is the *colour* vocabulary -- a `Settings` that
+      # could not be constructed without the scheme table would be a
+      # worse trade than a list in two places. `theme_spec.cr` asserts
+      # the two agree in length, order and text -- the same guard the
+      # wrap pair already has, for the same reason.
+      #
+      # **`"custom"` is the fourth entry, and it is not the inert
+      # control `app_settings.cr` refuses to ship** (see the note beside
+      # `SETTINGS_ROW_ATTACH_THRESHOLD` for that standard). It is a
+      # complete scheme that always exists: `custom_theme`
+      # below holds it once #166's editor has been used, and until then
+      # it resolves to a copy of whichever scheme it was derived from.
+      # Selecting it is also the only way back to your own colours after
+      # trying one of the shipped three, which is a job no other entry
+      # in this list can do.
+      #
+      # It is last on purpose: `"theme-next"` steps this array, and the
+      # three render scenarios #164 recorded step it from `"burl"`, so
+      # inserting anywhere else would move a golden to say nothing.
+      DEFAULT_THEME = "burl"
+      THEME_OPTIONS = ["burl", "solarized-light", "one-light", "custom"]
+      THEME_LABELS  = "burl;Solarized Light;One Light;Custom"
+
+      # `#rrggbb`, the one shape a stored slot is allowed to take. Used
+      # by `#custom_theme_hexes` to decide whether what came off disk is
+      # a scheme or a hand-edit that got away, and by the editor's own
+      # text field to decide whether what has been typed is finished.
+      # Anchored at both ends: `#1d2021 nonsense` is not a colour.
+      HEX_COLOUR = /\A#[0-9a-fA-F]{6}\z/
+
+      # How many slots a stored `custom_theme` may hold, and it is two
+      # numbers rather than one (#173).
+      #
+      # `CUSTOM_THEME_SLOTS` is what this burl writes: base16's sixteen
+      # plus `burl00`. `CUSTOM_THEME_SLOTS_BASE16` is what every
+      # `settings.json` written before #173 holds, and it is still
+      # accepted -- `Theme.derive` fills the seventeenth from `base09`
+      # by the format's own compatibility rule, so a scheme somebody
+      # spent an afternoon on survives the upgrade instead of being
+      # discarded for being the wrong length. Anything else is a
+      # hand-edit that got away; see `#custom_theme_hexes`.
+      #
+      # Spelled out here rather than read from `Theme::SLOT_COUNT`,
+      # exactly as `THEME_OPTIONS` spells out `Theme::ALL`'s ids and for
+      # the same reason: this file has no dependencies past `json` and
+      # keeps it that way. `theme_spec.cr` asserts the two agree, which
+      # is the guard that pair already has.
+      CUSTOM_THEME_SLOTS        = 17
+      CUSTOM_THEME_SLOTS_BASE16 = 16
+
+      # Where `Reflow.fill` hard-wraps the *source* (ticket #158), and
+      # emphatically **not** `wrap_at`.
+      #
+      # The two look like the same number and are opposites. `wrap_at`
+      # is a view preference: it moves where the pane soft-wraps what it
+      # draws and never touches the buffer. This one is a number a user
+      # invokes explicitly, and the invocation rewrites text on disk.
+      # Keeping them one field -- or even letting this one *default*
+      # from that one -- would mean choosing "80 columns" in Settings
+      # silently changed what a later Apply writes, which is a data
+      # change offered as a display toggle. So this has its own default
+      # and its own key in `settings.json`, and nothing reads one to
+      # decide the other.
+      #
+      # 72 because that is where markdown in the wild sits, this repo's
+      # own prose included, and because a default nobody has to think
+      # about is the point of having one.
+      DEFAULT_FILL_COLUMNS = 72
+      # The range the CONTEXT column's steppers can reach. Narrow enough
+      # that both ends are findable by a person holding the button down,
+      # which is what makes `Button#enabled` at the clamps mean
+      # something rather than being theatre.
+      MIN_FILL_COLUMNS = 20
+      MAX_FILL_COLUMNS = 200
+
       # The size at which an attachment stops being embedded in the
       # `.burl` file and becomes a link to the file where it already is
       # (`shortcuts` in `backend/db/schema.sql`) -- the mockup's
@@ -193,8 +282,46 @@ module Burl
       property autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS
       property save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE
       property wrap_at : String = DEFAULT_WRAP_AT
+      property theme : String = DEFAULT_THEME
+      property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
       property spellcheck : Bool = DEFAULT_SPELLCHECK
+      # The `#rrggbb` values the `"custom"` scheme draws (seventeen
+      # since #173, sixteen in a file written before it), and
+      # the id of the scheme they were forked from (ticket #166).
+      #
+      # **Hex strings rather than packed integers or decimal triples,
+      # and that is an interoperability decision rather than a
+      # formatting one.** base16 schemes are published as hex, the
+      # editor's own text field takes hex, and `Theme::RGB.hex` /
+      # `#to_hex` already speak it. A `settings.json` written here can
+      # be diffed by eye against the `.yaml` a scheme came from -- which
+      # is the same argument `theme.cr` makes for transcribing its
+      # shipped schemes as hex rather than as triples. It is also what
+      # keeps this out of **#145**'s way: that ticket puts a theme in
+      # the `.burl` at schema v8, and sixteen hex strings are something
+      # it can carry across unchanged rather than a representation it
+      # would have to reinterpret.
+      #
+      # Empty means "never edited", which is why it is an empty array
+      # rather than `nil`: `JSON::Serializable` falls back to the
+      # declaration default for a key that is not there, and every
+      # `settings.json` on disk today is missing this one. A file whose
+      # array is the wrong length, or holds something that is not a
+      # colour, is ignored exactly as hard -- see `#custom_theme_hexes`,
+      # and `#wrap_columns` for the same tolerance applied to the same
+      # hazard (this is a file a person can hand-edit).
+      #
+      # `custom_theme_parent` is what carries **attribution** through a
+      # fork. A scheme edited out of Solarized Light is still MIT and
+      # still Ethan Schoonover's, `Theme.derive` is what says so, and a
+      # scheme id is all this file has to store for it to.
+      #
+      # Deliberately not constructor parameters, like `recent_paths`
+      # below: these are what an editor writes, not values anybody
+      # builds a `Settings` with.
+      property custom_theme : Array(String) = [] of String
+      property custom_theme_parent : String = DEFAULT_THEME
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -209,6 +336,8 @@ module Burl
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
                      @save_on_close : Bool = DEFAULT_SAVE_ON_CLOSE,
                      @wrap_at : String = DEFAULT_WRAP_AT,
+                     @theme : String = DEFAULT_THEME,
+                     @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
@@ -299,6 +428,59 @@ module Burl
       # "window", matching what `#wrap_columns` does with it.
       def wrap_at_index : Int32
         WRAP_AT_OPTIONS.index(@wrap_at) || 0
+      end
+
+      # Which entry of `THEME_OPTIONS` the current value is. An unknown
+      # id shows as `"burl"` -- the same tolerance `#wrap_at_index` and
+      # `#wrap_columns` extend to an unusable `wrap_at`, and for the
+      # same reason: this value comes off a JSON file a person can edit,
+      # and a scheme somebody removed (or that a newer burl added)
+      # should cost the setting, not the app. `Theme.find?` answers nil
+      # for that same id, so `App` falls back to `Theme.default` and the
+      # dropdown agrees with what is on screen rather than pointing at a
+      # scheme that is not being drawn.
+      def theme_index : Int32
+        THEME_OPTIONS.index(@theme) || 0
+      end
+
+      # The stored custom scheme's slots, or `nil` if there is not a
+      # usable one on disk (ticket #166).
+      #
+      # All-or-nothing rather than per-slot repair, and that is the
+      # point: a scheme with fifteen good colours and one `"blue"` in it
+      # is a file somebody edited by hand and got wrong, and quietly
+      # substituting a colour for the bad slot would hand them a scheme
+      # that is *nearly* what they wrote -- the hardest kind to notice.
+      # `nil` puts them back on the parent scheme, which is visibly a
+      # different thing and has a cause they can go and look at.
+      #
+      # **A sixteen-long array is a length, not a hand-edit** (#173).
+      # It is what this app itself wrote until the seventeenth slot
+      # existed, so rejecting it would throw away every custom scheme on
+      # disk to enforce a rule about a slot the user never saw. See
+      # `CUSTOM_THEME_SLOTS` for the pair, and `Theme.derive` for what
+      # fills the missing one. Fifteen is still nothing.
+      #
+      # The same tolerance `#wrap_columns` and `#theme_index` extend to
+      # a value they cannot use, for the same reason: this file is
+      # hand-editable, and a typo should cost the setting rather than
+      # the app.
+      def custom_theme_hexes : Array(String)?
+        size = @custom_theme.size
+        return nil unless size == CUSTOM_THEME_SLOTS || size == CUSTOM_THEME_SLOTS_BASE16
+        return nil unless @custom_theme.all? { |h| HEX_COLOUR.matches?(h) }
+        @custom_theme
+      end
+
+      # Store `hexes` as the custom scheme, forked from `parent`.
+      #
+      # Both halves in one call because they are one fact: a scheme's
+      # colours whose attribution nobody recorded is exactly the failure
+      # `Theme#author` exists to prevent, and two setters would be two
+      # chances to write half of it.
+      def set_custom_theme!(hexes : Array(String), parent : String) : Nil
+        @custom_theme = hexes
+        @custom_theme_parent = parent
       end
 
       # Remembers `path` as the most recently opened database (ticket
@@ -468,6 +650,31 @@ module Burl
       # way back round would need two verbs to do one thing.
       def set_wrap_at_index!(index : Int32) : Nil
         @wrap_at = WRAP_AT_OPTIONS[index % WRAP_AT_OPTIONS.size]
+      end
+
+      # Cycles for the same reason `#set_wrap_at_index!` does, and it is
+      # what `"theme-next"` steps through.
+      def set_theme_index!(index : Int32) : Nil
+        @theme = THEME_OPTIONS[index % THEME_OPTIONS.size]
+      end
+
+      # Clamps rather than cycles, which is the opposite of the call
+      # above and for a reason: `wrap_at` is a short list of named
+      # choices where wrapping round is how you get back, and this is a
+      # number on a line where wrapping round from 200 to 20 would be a
+      # 180-column jump nobody asked for. A value from a hand-edited
+      # file is clamped by the same call, so the setting cannot arrive
+      # out of range either.
+      def set_fill_columns!(columns : Int32) : Nil
+        @fill_columns = columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
+      end
+
+      # The column a fill actually uses, clamped on read as well as on
+      # write. Both, because `.load` reads JSON straight onto the
+      # property and a `"fill_columns": 0` in a hand-edited file would
+      # otherwise reach `Reflow.fill` as a zero-width budget.
+      def fill_columns_clamped : Int32
+        @fill_columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
       end
     end
   end

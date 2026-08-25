@@ -17,7 +17,7 @@ Monorepo, one nix flake:
 
 `backend/` and `ui/` are working software, not stubs — a tree pane, a
 multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
-wikilinks and export, covered by 111 golden render scenarios. See
+wikilinks and export, covered by golden render tests. See
 [`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
 Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
@@ -74,6 +74,56 @@ in IA/interaction-design literature with a companion
 [HTML mockup](docs/design/mockups.html) drawn only in what raygui can
 actually render, and [the schema](docs/design/0002-schema.md).
 
+## How reintegration works
+
+A `.burl` leaves the machine it was made on — published as a copy, or
+just `cp`'d somewhere — and comes back changed. Draining those changes
+back in is the merge engine's job, and these four diagrams are the map
+of it. Each is exported from a `.drawio` source sitting next to it in
+[`docs/diagrams/`](docs/diagrams/); edit the source and re-export with
+`just diagrams` rather than touching the SVG.
+
+Everything merges over a content-addressed tree
+([0016](docs/adr/0016-sync-stable-ids-and-content-blocks.md)): notes
+and their one-line blocks hash into a merkle forest, with rowids and
+timestamps deliberately excluded — so two files whose root hashes match
+are known equal after one string comparison, and everything below is
+keyed by stable ids rather than by position.
+
+![The content-addressed tree](docs/diagrams/tree.svg)
+
+A drain diffs two such trees and descends **only where hashes differ**
+— a subtree whose hash appears on both sides is skipped whole, never
+read. What the descent finds is merged in three tiers, and the spine of
+the design is that **a conflict never blocks the drain**: where neither
+side can win automatically, mine stays in place, theirs is queued, and
+the drain completes.
+
+![The merge reduction](docs/diagrams/merge-reduction.svg)
+
+What the drain could not decide lands in the `merge_conflicts` queue
+with all three sides of every row still reachable
+([0026](docs/adr/0026-merkle-roots-are-named-roots-with-lifecycles.md)),
+and the resolver is an editable three-way diff
+([0027](docs/adr/0027-the-resolver-becomes-an-editable-three-way-diff.md)).
+Neither ready-made answer is bound to Enter — both discard something
+somebody wrote — and over MCP reintegration stays read-only.
+
+![Conflict resolution](docs/diagrams/conflict-resolution.svg)
+
+None of that is safe if the drain guesses which snapshot to diff
+against, so it never guesses: a stamped copy's first drain starts from
+the fork point, later drains from where the last one left off — and a
+stamp is a *claim about trees*, checked against the file presenting it
+(#224). Bytes that fail that check — a plain `cp` alongside the copy, a
+copy of a copy — fall back to the newest tree both files actually name,
+rather than being refused.
+
+![Base selection](docs/diagrams/base-selection.svg)
+
+The prose version, with the commands to run:
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
+
 ## Installing
 
 The version lives in one place — the root [`VERSION`](VERSION) file, read
@@ -103,7 +153,17 @@ burl has the same file open:
 
 Point an MCP client at `burl-mcp /path/to/notes.burl`. The database is
 chosen in the client's config; there is deliberately no tool that opens
-another file.
+another file. (`burl_database_create` *makes* one, at a path you name,
+and never binds to it — the server keeps serving the database it was
+launched with. See
+[0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)'s 2026-08-22
+amendment for why creating and opening are different questions.)
+
+Reintegration is exposed as **reads only**: `burl_merge_report` says what
+draining a published copy would do, `burl_conflict_list` shows the queue
+a past drain left, and there is deliberately no tool that performs the
+drain or answers a conflict — see
+[Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
 
 Pin a release rather than tracking `master`:
 
@@ -205,7 +265,26 @@ XDG rather than `~/Library`).
 
 ## Verifying a change
 
-    nix flake check             # all five suites, the 111 golden renders, the macOS bundle
+The runbook is a `justfile` (#199), because the traps at the bottom of
+this section are the kind a paragraph cannot enforce. `just` is in the
+default dev shell, and every recipe works without taking that shell:
+
+    nix develop -c just --list           # what there is
+    nix shell nixpkgs#just -c just check # or skip the shell entirely
+
+    just check      # refuse on untracked files, flake check, print the counts
+    just spec       # the local Crystal loop -- one shard or all three
+    just ui         # nix build .#burl-ui --out-link result-ui
+    just render     # verify the render goldens here; never writes them
+    just goldens    # re-record them (destructive), then say what moved
+    just play       # seed the playground pair, diverged and not yet drained
+    just scenarios  # the named reintegration scenarios, files left behind
+    just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
+    just shots      # regenerate docs/how-to/img/
+
+Underneath, for when you want one of them on its own:
+
+    nix flake check             # every suite, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
 `crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
@@ -221,17 +300,44 @@ header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so
 checking them from Linux is the whole point.
 
-Two traps worth knowing before you spend an afternoon on either:
+Three traps worth knowing before you spend an afternoon on one. All three
+are what the recipes above exist to enforce; the reasoning behind each is
+in `justfile` next to the code that acts on it.
 
+- **`git add` before `nix flake check`.** Nix builds this flake from
+  git's tracked set. Edits to a tracked file are picked up from the
+  working tree, which is what makes this feel safe — but a brand new
+  spec compiles nowhere and a brand new golden is never compared, and
+  the check passes anyway. `just check` refuses and prints the list.
 - **Read the exit code directly, not through a pipe.** `nix flake check |
   tail; echo $?` reports the exit status of `tail`, so a failing suite
   reads green. Redirect to a file and check `$?`, or read the output
-  unpiped.
-- **`nix run .#update-render-golden` needs `DISPLAY` unset** on a box with
-  live X servers, or the harness reports a misleading "Xvfb came up
-  without the GLX extension". Use `env -u DISPLAY`. Update the `.rules`
-  files first — the harness refuses to record a golden for a frame whose
-  rules already fail.
+  unpiped. This is also why `nix run .#update-render-golden` has a
+  reputation for skipping a scenario "silently while still exiting 0":
+  the harness does say so and does exit 1, and the pipe is what eats
+  both.
+- **Update the `.rules` files before re-recording a golden.** The
+  harness refuses to record a golden for a frame whose rules already
+  fail, which is correct and is not what you want to discover after
+  three minutes of rendering.
+
+A fourth is real but narrower than it has ever been written down, and it
+was measured three ways on one machine, changing only the environment:
+
+| `DISPLAY` | `LD_LIBRARY_PATH` | result |
+|---|---|---|
+| `:0` | host mesa + `/run/opengl-driver/lib` | **fails**, "Xvfb came up without the GLX extension" |
+| unset | kept | 172 passed |
+| `:0` | unset | 172 passed |
+
+**Neither variable breaks it alone; the two together do** — a live
+display *and* a host GL stack on the library path. `e79b224` made the
+harness always start its own Xvfb on `-displayfd`, which is why a session
+inside a plain `nix develop` finds the old `env -u DISPLAY` workaround
+unnecessary and concludes it is retired. It is not; it is conditional,
+and the condition is somebody else's shell. The recipes strip
+unconditionally, which is the only thing that does not depend on where
+you came from.
 
 Anything input-facing needs more than specs. `BURL_UI_SCRIPT` dispatches
 straight into `App#build_actions` and never touches raylib's real

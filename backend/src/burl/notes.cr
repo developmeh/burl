@@ -114,9 +114,10 @@ module Burl
     end
 
     # `RETURNING`'s columns, in `notes`' own physical order, which
-    # `Note.from_result_set` reads positionally -- `format`, `rich_spans`
-    # and `stable_id` are last here because schema.sql appends them last,
-    # deliberately (see the comments on those columns).
+    # `Note.from_result_set` reads positionally -- `format`,
+    # `rich_spans`, `stable_id` and `extension` are last here because
+    # schema.sql appends them last, deliberately (see the comments on
+    # those columns).
     #
     # `sort_key` used to be wrapped in `CAST(... AS REAL)` here, to work
     # around crystal-sqlite3 reporting a whole-number REAL straight out of
@@ -124,7 +125,8 @@ module Burl
     # a TEXT fractional key has no such ambiguity, and `#create`'s spec
     # reads one straight back out of `RETURNING` to say so.
     RETURNING_NOTE = "RETURNING id, parent_id, sort_key, " \
-                     "title, body, icon, created_at, updated_at, format, rich_spans, stable_id"
+                     "title, body, icon, created_at, updated_at, format, rich_spans, " \
+                     "stable_id, extension"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -138,14 +140,21 @@ module Burl
     # identity is made once, when the note is, and the only caller that
     # legitimately supplies one is `#restore`, which has its own method
     # because it is putting a note *back* rather than making one.
+    #
+    # `extension` is a parameter and `rich_spans` is not, which is not an
+    # inconsistency: styling is produced by editing a note and there is
+    # none to supply at the moment one is made, while a `'code'` note's
+    # language is known by whoever is creating it. Without it, making one
+    # through `burl_note_create` would take two calls and the note would
+    # exist unhighlighted in between.
     def create(parent_id : Int64?, title : String, body : String = "",
                icon : String? = nil, sort_key : String? = nil,
-               format : String = "markdown") : Note
+               format : String = "markdown", extension : String? = nil) : Note
       key = sort_key || next_sort_key(parent_id)
       stable_id = Notes.new_stable_id
-      note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id)
-        VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id)
+      note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id, extension)
+        VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id, :extension)
         #{RETURNING_NOTE}
         SQL
       # The row is inserted with its body and then immediately given the
@@ -202,11 +211,17 @@ module Burl
     # nothing happened at all. `#delete` returns exactly what this takes;
     # a caller that passes nothing gets blocks re-split from the body,
     # which is right for an import and wrong for an undo.
+    #
+    # `extension` rides along for the fifth time and for `rich_spans`'
+    # own reason: it is the only thing that says what language a restored
+    # `'code'` note is in, and an undo that dropped it would hand back a
+    # note that still says `code` and has lost its highlighting with
+    # nothing on screen explaining why.
     def restore(note : Note, format : String = note.format,
                 blocks : Array(Blocks::Block)? = nil) : Note
-      restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id) { |rs| Note.from_result_set(rs) }
-        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
-        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id)
+      restored = @db.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension) { |rs| Note.from_result_set(rs) }
+        INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension)
+        VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension)
         #{RETURNING_NOTE}
         SQL
       # The window runs to the end of `#resync_referrers!`, which is the
@@ -409,8 +424,52 @@ module Burl
     # leaving the column exactly as an untouched note's, which is what
     # makes "set an icon, then clear it" restore the note's original
     # hash rather than merely something equivalent-looking.
+    #
+    # `#set_extension` below reached the same nilable-parameter answer
+    # from a different column and a different ticket, which is worth
+    # naming rather than deduplicating: a setter whose column has a
+    # meaningful NULL takes `String?` and writes it, and `#set_format`'s
+    # not being nilable is the exception with its own reason.
+    #
+    # ## A second caller arrived while this branch sat unmerged (#149)
+    #
+    # `Burl::Conflicts` wants it too: resolving a note-scalar
+    # conflict as theirs has to write *every* field the two sides
+    # disagreed about, and `icon` was the one with no setter -- it had
+    # only ever been written by `#create` and `#restore`. Going through
+    # here rather than a direct UPDATE in that module is what stops the
+    # `touch!` being something each caller remembers separately, which
+    # is a mistake nothing reports: the note's hash simply stays wrong
+    # until something else touches it.
     def set_icon(id : Int64, icon : String?) : Nil
       @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      @merkle.touch!(id)
+    end
+
+    # The file extension a `'code'` note carries, and therefore which
+    # highlighting profile it gets. `nil` clears it, which is a real
+    # value and not an absence of one: a code note with no extension is
+    # the case `SyntaxHighlighter.language` answers with its
+    # language-less rules, exactly as an untagged fence is.
+    #
+    # No validation, and not even a check that the note *is* `'code'` --
+    # schema.sql carries no CHECK on this column on purpose (an
+    # extension nobody has written a profile for still degrades to those
+    # same rules rather than being rejected), and the format question
+    # belongs to the surface offering the control. Storing an extension
+    # on a markdown note is inert rather than wrong, and it is what
+    # keeps a round trip through `'markdown'` and back lossless, the
+    # same property `#set_format` refuses to break for `rich_spans`.
+    #
+    # `#touch!` for the reason every other setter here calls it, with
+    # one caveat worth stating rather than discovering: `extension` is
+    # **not** in `Merkle.serialize_note`, so this recomputes a hash that
+    # cannot have changed. Left in rather than skipped, because the
+    # invariant "every write through `Notes` touches the tree" is worth
+    # more than the one rehash, and because the day `extension` joins
+    # the serialisation -- ticket #169 -- this line is already right.
+    def set_extension(id : Int64, extension : String?) : Nil
+      @db.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
       @merkle.touch!(id)
     end
 
@@ -495,9 +554,18 @@ module Burl
       # rows go with them by `ON DELETE CASCADE`. The *objects* stay,
       # which is what makes "present in the fork-point tree, absent in
       # mine" mean deleted without a tombstone anywhere.
-      parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+      row = @db.query_one?("SELECT parent_id, stable_id FROM notes WHERE id = :id", id,
+        as: {Int64?, String})
+      # The objects staying is necessary but not sufficient: nothing
+      # naming them, they are garbage, and the next `compact!` frees
+      # them. Naming the pre-delete tree is what turns "gone" into
+      # "unreachable but present" (ticket #153, ADR-0026) -- every
+      # destructive operation retains before it writes, and a delete is
+      # the archetype. The stable id in the reason is for a future
+      # browse surface; it identifies nothing to the code.
+      @merkle.retain!("delete #{row[1]}") if row
       @db.exec "DELETE FROM notes WHERE id = :id", id
-      @merkle.touch!(parent_id)
+      @merkle.touch!(row.try(&.[0]))
     end
 
     # Every block of `id` and of its whole subtree, in the order

@@ -13,7 +13,15 @@ row 1 marker none
 # nav chip lit. Every other scenario asserts only whichever zone it is
 # actually about -- pinning the file's size in thirty expectation files
 # would make one schema change look like thirty regressions.
-footer_file scenario.burl - 218.1 KB - 6 notes
+# 210.1 -> 242.1 KB with ticket #160, and the four kilobytes are the
+# migration: step 9 rebuilds `notes` to widen a CHECK and append
+# `extension`, which is a copy of the table into fresh pages. Seven
+# expectation files pin this number and all seven moved together --
+# which is the cost the comment above is about, paid once, and cheap
+# next to what a *seeded* seventh note would have cost. That would have
+# moved every golden in the suite, because this string is drawn in every
+# frame.
+footer_file scenario.burl - 254.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

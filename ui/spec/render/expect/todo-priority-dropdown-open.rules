@@ -1,0 +1,30 @@
+# The PRIORITY list open -- the section's top row, and therefore the one
+# whose list overhangs every row under it.
+#
+# **This frame exists because of a bug, and the bug was invisible to the
+# scenario next door.** raygui draws in call order, so an open list is
+# covered by anything drawn after it; with the three dropdowns drawn in
+# row order, the DUE, PROJECT and CONTEXT controls were painted straight
+# across the middle of this one and the list read `(none) ... C D` with
+# `+family` and `@phone` in place of `A` and `B`.
+# `todo-context-dropdown-open` is structurally blind to that -- CONTEXT
+# is the bottom row and overhangs nothing -- which is why there is one
+# scenario at each end of the section rather than one in the middle.
+#
+# It was found by driving the real binary with xdotool, not by this
+# harness, and that is the standing warning in HANDOFF in its exact
+# shape: `BURL_UI_SCRIPT` dispatches into the action table and never
+# touches raylib's input pipeline, so it could open the list but only a
+# real press ever put a pointer over what the list covered.
+#
+# Five entries: `(none)` and A-D, which is `TODO_PRIORITY_OPTIONS`
+# whole. The list is `(items + 1)` rows tall below its own control, so
+# from row 1 it ends well inside the content area -- the reason the
+# priority list needs no computed cap while the two tag lists do.
+#
+# Nothing is written: opening a list is not picking from one.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

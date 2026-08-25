@@ -2,10 +2,22 @@ require "raylib-cr"
 require "raylib-cr/raygui"
 require "burl-backend/burl"
 require "./burl_ui/version"
+require "./burl_ui/layout"
+# Beside `layout.cr` rather than beside the surfaces, and for the same
+# reason: both are Clay-facing leaves that name no `App`. `layout.cr`
+# asks Clay where things go, `clay_render.cr` executes what Clay emits.
+# `app.cr` requires it on its own account too, since `App` includes
+# `ClayRender::Target`.
+require "./burl_ui/clay_render"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
+require "./burl_ui/note_ref"
 require "./burl_ui/clipboard"
+require "./burl_ui/platform"
+require "./burl_ui/external_links"
 require "./burl_ui/app"
+require "./burl_ui/app_actions"
+require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_shader_offer"
 require "./burl_ui/app_shader_icons"
@@ -13,12 +25,15 @@ require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
 require "./burl_ui/app_todotxt"
+require "./burl_ui/app_table_cell"
 require "./burl_ui/app_settings"
+require "./burl_ui/app_theme_editor"
 require "./burl_ui/app_footer"
 require "./burl_ui/app_context_pane"
 require "./burl_ui/app_attachments"
 require "./burl_ui/app_empty_state"
 require "./burl_ui/app_find"
+require "./burl_ui/app_tasks"
 require "./burl_ui/app_link_picker"
 require "./burl_ui/app_regions"
 require "./burl_ui/app_manifest"
@@ -26,19 +41,27 @@ require "./burl_ui/app_context_menu"
 require "./burl_ui/app_icon_picker"
 require "./burl_ui/app_spell_menu"
 require "./burl_ui/app_file_menu"
+require "./burl_ui/app_conflicts"
+require "./burl_ui/app_merge_editor"
 require "./burl_ui/app_rich_text"
+require "./burl_ui/app_reflow"
+require "./burl_ui/app_code"
+require "./burl_ui/app_todo_context"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
 # the render-harness manifest -- lives in `Burl::UI::App` and its
-# reopened-class files (`burl_ui/app_draw.cr`, `burl_ui/app_body.cr`,
+# reopened-class files (`burl_ui/app_actions.cr`,
+# `burl_ui/app_script.cr`, `burl_ui/app_draw.cr`, `burl_ui/app_body.cr`,
 # `burl_ui/app_structured_view.cr`, `burl_ui/app_markdown.cr`,
 # `burl_ui/app_todotxt.cr`, `burl_ui/app_settings.cr`,
+# `burl_ui/app_theme_editor.cr`,
 # `burl_ui/app_footer.cr`, `burl_ui/app_context_pane.cr`,
 # `burl_ui/app_attachments.cr`,
 # `burl_ui/app_empty_state.cr`, `burl_ui/app_find.cr`,
 # `burl_ui/app_manifest.cr`, `burl_ui/app_context_menu.cr`,
-# `burl_ui/app_rich_text.cr`),
+# `burl_ui/app_rich_text.cr`, `burl_ui/app_reflow.cr`,
+# `burl_ui/app_code.cr`, `burl_ui/app_todo_context.cr`),
 # split apart specifically because Crystal does not share
 # top-level local variables across `require`d files (checked, not
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
@@ -69,9 +92,9 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
     With a FILE, burl works against it directly, creating and seeding it
     with a small demo tree if it does not exist yet. With no FILE, burl
     opens an in-memory database that is never written anywhere on its
-    own: ☰ > Save a copy... writes a snapshot, but the session stays in
-    memory afterwards, so edits made after that snapshot are not in it.
-    Pass a path to work against a real file.
+    own: ☰ > Save as... gives it a file and carries on editing there, so
+    an in-memory session can become a real one at any point.
+    Pass a path to work against a real file from the start.
 
       -v, --version   print the version and exit
       -h, --help      print this and exit
@@ -264,6 +287,40 @@ Raylib.set_window_min_size(500, 300)
 # whole process exited before the next frame ever drew.
 Raylib.set_exit_key(Raylib::KeyboardKey::Null)
 
+# BURL_UI_NO_LAUNCH stops burl from starting other programs, and the
+# render harness sets it (ticket #156).
+#
+# Every scenario in `spec/render/scenarios.tsv` runs the *real* binary,
+# and since #156 a scripted `click:x:y` on an `http` URL in a note body
+# really does reach `Platform.open_url`. In the hermetic nix check that
+# is harmless -- there is no `xdg-open` in the sandbox and the rescue
+# handles it -- but `nix run .#verify-render` runs on a developer's own
+# machine, where it would open a browser tab per scenario. A test suite
+# does not get to do that.
+#
+# It is set here rather than inside `App` on purpose, and it stubs the
+# **launcher** rather than the gesture. Everything a scenario is
+# actually asserting still runs for real: which link the click resolved
+# to, whether the `http`/`https` allowlist accepted it, whether the
+# click was consumed by the follow or fell through to the editor. The
+# only thing that does not happen is the `execve`, which is the one part
+# no headless frame could observe anyway -- exactly the line
+# `expect/attachment-opened.rules` already draws about `xdg-open`, and
+# the reason the live xdotool pass is that item's primary proof and this
+# one's too.
+#
+# Not keyed on `BURL_UI_SCRIPT` being set, which would have been one
+# fewer variable: a person scripting a run by hand may well want the
+# launch, and a script step that silently means something different from
+# the keystroke it names is the "no back door" rule this file's
+# neighbours are built around. The harness opts in; nothing else does.
+if ENV["BURL_UI_NO_LAUNCH"]?
+  Burl::UI::Platform.launcher = ->(command : String, args : Array(String)) : Nil {
+    STDERR.puts "burl: BURL_UI_NO_LAUNCH set, not running #{command} #{args.join(' ')}"
+    nil
+  }
+end
+
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
 # without an interactive user -- see Burl::UI::App#run_script.
@@ -280,7 +337,7 @@ until Raylib.close_window? || app.quit_requested?
   app.update
 
   Raylib.begin_drawing
-  Raylib.clear_background(Burl::UI::App::BACKGROUND)
+  Raylib.clear_background(Burl::UI::Palette.background)
   app.draw
   Raylib.end_drawing
 

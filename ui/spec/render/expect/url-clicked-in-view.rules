@@ -1,0 +1,29 @@
+# A plain left click on an `http` URL in the read-only structural view
+# follows it (ticket #156).
+#
+# **`mode Tree` is the gesture.** Following a URL leaves the app exactly
+# where it was -- unlike a `[[wikilink]]`, which navigates and gives the
+# frame a different note to photograph -- so the observable difference
+# between "the click was consumed by the follow" and "the click was an
+# ordinary click" is entirely the mode: the ordinary one puts the caret
+# in the body and the app in `EditBody`. `url-refused-clicked-in-view`
+# is that other frame, from the same fixture at the same coordinates.
+#
+# `body_link_covers` is what stops this being an assertion about a click
+# that simply missed: it says (483, 21) is inside a recorded box for
+# this address, so a build whose hit test had drifted a row would fail
+# here rather than pass by doing nothing.
+#
+# What no headless frame can say is that a browser started, and nothing
+# here pretends otherwise -- the harness sets BURL_UI_NO_LAUNCH and the
+# `execve` is stubbed (see ui/src/ui.cr). The allowlist, the hit test
+# and the gesture all ran for real; the live xdotool pass is this
+# item's proof of the last step, the same division
+# `attachment-opened.rules` already makes about `xdg-open`.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+format markdown
+body_links https://ex.test/a
+body_link_covers 483 21 https://ex.test/a

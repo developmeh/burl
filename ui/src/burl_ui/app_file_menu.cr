@@ -55,7 +55,6 @@ module Burl
       enum BrowsePurpose
         OpenDatabase
         NewDatabase
-        SaveCopy
         ExportSql
         ExportMarkdown
 
@@ -74,23 +73,47 @@ module Burl
         # previous five purposes needed.
         AttachFile
 
-        # "Save as...": write the session here *and keep working in it*,
-        # which is the whole difference from `SaveCopy` beside it. An
-        # in-memory session (launched with no path) had no way to become
-        # a file-backed one before this existed, so Ctrl+S silently did
-        # nothing and "Save a copy..." snapshotted a session that then
-        # went on diverging from the snapshot.
+        # "Save as...": write the session here *and keep working in it*.
+        # An in-memory session (launched with no path) had no way to
+        # become a file-backed one before this existed, so Ctrl+S
+        # silently did nothing.
+        #
+        # **`SaveCopy` used to sit beside this** and the two differed
+        # only in which file you were editing afterwards -- a distinction
+        # worth a menu row in a menu that had not outgrown its window
+        # (#191), and worth deleting in one that has (#196). The verb is
+        # the desktop one now: after *Save as...*, you are editing the
+        # file you just named, and the path you came from is left as it
+        # was. `Database#save_copy_to` is still the library call a backup
+        # wants; it just no longer has a row of its own.
         SaveAs
 
-        # Which files this purpose's browser lists. Exhaustive, so an
-        # eighth purpose fails to compile here rather than silently
+        # #149: pick a published copy of *this* database and drain its
+        # changes back in. A file-picking purpose, so it lists databases
+        # exactly as `OpenDatabase` does -- and the resemblance stops
+        # there, which is worth saying because the two rows end up inches
+        # apart in the menu. Opening *replaces* the session; importing
+        # keeps it and writes into it.
+        #
+        # Nothing here validates the pick, and nothing here should:
+        # `Burl::Import`'s preconditions are the authority on what may be
+        # drained (a file that is not a copy of this lineage, a copy
+        # already consumed at this exact state, a source from a newer
+        # schema), they refuse by name, and the refusal lands in the
+        # panel's hint line with the browser still open on the list the
+        # user is already looking at. A second, weaker check here could
+        # only ever disagree with them.
+        ImportCopy
+
+        # Which files this purpose's browser lists. Exhaustive, so a
+        # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
-        def listing : FileBrowser::Listing
+        def listing : RaylibWidgets::FileBrowser::Listing
           case self
-          in OpenDatabase then FileBrowser::Listing::Databases
-          in AttachFile   then FileBrowser::Listing::AnyFile
-          in NewDatabase, SaveCopy, SaveAs, ExportSql, ExportMarkdown, ExportHtml
-            FileBrowser::Listing::Directories
+          in OpenDatabase, ImportCopy then RaylibWidgets::FileBrowser::Listing::Databases
+          in AttachFile               then RaylibWidgets::FileBrowser::Listing::AnyFile
+          in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml
+            RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
 
@@ -144,14 +167,30 @@ module Burl
       FILE_BROWSER_HINT_H     = 22
       FILE_BROWSER_BUTTON_H   = 28
       FILE_BROWSER_BUTTON_GAP =  8
-      # Title bar + the button row + the hint line, i.e. everything in the
-      # panel that is not the scrolling list. *Summed* rather than stated
-      # as a single number, which is what it used to be: the list's
-      # height is `h - CHROME_H`, so a constant that drifted from the
-      # parts above it would silently overlap the buttons or leave a band
-      # of nothing above them.
-      FILE_BROWSER_CHROME_H = FILE_BROWSER_TITLE_H + FILE_BROWSER_HINT_H +
-                              FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+      # How many lines a hint may take before it starts truncating again.
+      # A hint that can grow without limit is a message that eats the
+      # list it is telling you to pick from, so there is a cap (#197).
+      #
+      # **Three, not two.** Two was sized against the refusals that
+      # existed when this was written, and #195's replaced them with
+      # longer ones that hit the cap and lost their second half —
+      # exactly the failure this wrap was built to end, caught by the
+      # `import-refusal-wrapped` frame. Those refusals are short enough
+      # again now, and the third line is the headroom that keeps the
+      # next one from re-opening the bug: every refusal is prefixed with
+      # `could not use <basename>: `, and a basename is as long as
+      # somebody's filename.
+      HINT_MAX_LINES = 3
+
+      # Title bar + the button row + the hint, i.e. everything in the
+      # panel that is not the scrolling list, used to be the constant
+      # `FILE_BROWSER_CHROME_H` here. It is `#file_browser_chrome_h` now,
+      # for the reason the old comment gave for summing the parts rather
+      # than stating a number: the list's height is `h - chrome`, so a
+      # chrome that drifted from what is drawn would silently overlap the
+      # buttons or leave a band of nothing above them. The hint's height
+      # became a per-frame question when a refusal was allowed to wrap,
+      # and a constant cannot answer one.
 
       # The panel's border and its ordinary hint text. `DARKGRAY` for
       # both, the same pair the settings panel outlines itself with --
@@ -211,8 +250,9 @@ module Burl
       # Ctrl+, dispatches to, and "Save" is the same `"save"` Ctrl+S
       # does, with no menu-specific logic anywhere in this file.
       #
-      # Order follows the mockup: create/open, then save, then export,
-      # then settings, then quit. What the mockup has and this does not:
+      # Order follows the mockup: create/open, then save, then the views
+      # (find, settings), then export, then quit. What the mockup has and
+      # this does not:
       #
       #   * **Separators.** `PopupMenu` draws a flat list of labelled
       #     rows and has no separator entry; adding one would mean an
@@ -250,7 +290,65 @@ module Burl
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Save", "save"),
           RaylibWidgets::PopupMenu::Entry.new("Save as...", "save-as"),
-          RaylibWidgets::PopupMenu::Entry.new("Save a copy...", "save-copy"),
+          # Reintegration (#149), directly under the row that produces
+          # the thing it consumes. "Save as..." writes a `.burl` stamped
+          # with this database's lineage and fork point; this drains one
+          # of those back in.
+          #
+          # It is *directly* under it now that there is one copy-out
+          # rather than two (#196), which matters more than tidiness:
+          # before #195 the row above wrote a file this row would always
+          # refuse, and the two sitting together made that read as a
+          # broken feature rather than a missing stamp.
+          #
+          # **`...` and not the `Import >` the ticket names.** `>` in
+          # this menu means one specific thing -- the row replaces the
+          # menu with a list of its own, which is what "Open recent >"
+          # does -- and `...` means it opens the file browser. This opens
+          # the file browser. A `>` here would promise a submenu, and the
+          # submenu would today hold exactly one row, so the suffix would
+          # be describing a surface built to justify the punctuation. If
+          # a second import source ever lands (the git merge driver
+          # #149 sketches is the obvious one) this becomes `Import >` and
+          # the two sources become its rows; until then the honest
+          # spelling is the one that says where the click goes.
+          RaylibWidgets::PopupMenu::Entry.new("Import from a copy...", "import-copy"),
+          # "Find" (ticket #151), beside "Settings" rather than in a block
+          # of its own, because it is the same *kind* of row: both leave
+          # this menu for a mode (`Mode::Find`, `Mode::Settings`) that
+          # Escape returns from. Before find had a row, a chord was the
+          # only way to know it existed at all -- and a feature with no
+          # visible affordance is one most people never learn they have.
+          #
+          # No `...` and no `>`, and both omissions are the same
+          # decision. Every `...` in this menu opens the **file browser**
+          # specifically, and `Open recent >` earned its `>` by replacing
+          # the menu with a list of its own; find does neither -- it takes
+          # over the outline column. Borrowing either suffix would be
+          # promising a surface that is not the one that appears. Bare,
+          # it matches "Settings" exactly, which is the row it is most
+          # like and the only other one that opens a view.
+          #
+          # The chord is deliberately *not* right-aligned in the row: no
+          # entry here shows one, `PopupMenu::Entry` is a label and an
+          # action, and a second column is a change to a widget with two
+          # consumers. Left where the rest of the menu left it.
+          RaylibWidgets::PopupMenu::Entry.new("Find", "find"),
+          # "Tasks" (#180), beside "Find" because it is the same kind of
+          # row for the same reason that one is: both leave this menu for
+          # a mode that takes over the outline column and that Escape
+          # comes back from. Bare, with neither `...` nor `>`, on "Find"'s
+          # own argument -- every `...` here opens the file browser, `>`
+          # means "this menu with other rows in it", and this is neither.
+          #
+          # This row is what keeps Ctrl+T from being the only way to know
+          # the feature exists, which #150 named as the condition for a
+          # chord not being a feature's whole affordance. It costs one
+          # entry of the menu's upward height budget
+          # (`#open_recent_menu!` does that arithmetic): twelve rows is
+          # 264px, still inside the 280 a 500x300 window leaves above the
+          # footer, and the `file-menu-open` golden is the record of it.
+          RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
@@ -271,8 +369,10 @@ module Burl
       #
       # Inlining loses on arithmetic before taste gets a say: the menu
       # opens *upward* from the footer, so its top edge is
-      # `footer_y - entries.size * 22`, and ten fixed entries plus eight
-      # recents is 396px in a window whose minimum height is 300.
+      # `footer_y - entries.size * 22`, and eleven fixed entries plus
+      # eight recents is 418px in a window whose minimum height is 300.
+      # (Ten and 396px when this was written; the "Find" row of #151 made
+      # the arithmetic worse, not different.)
       #
       # A second panel loses on everything it drags in behind it. A new
       # `Mode` for its input (and every `case @mode` that would then have
@@ -296,7 +396,30 @@ module Burl
         # edge, so the y it opens at is that minus its own height. Both
         # pages of the menu land here, so there is still exactly one
         # place that decides where this menu appears.
-        @file_menu.open_at(FILE_MENU_X, footer_y - entries.size * FILE_MENU_ROW_H, entries)
+        # Clamped at 0 (#149). The arithmetic above is a subtraction, so
+        # a menu taller than the space above the footer opens at a
+        # *negative* y and its first rows are drawn off the top of the
+        # window -- silently, because nothing measures a popup against
+        # the window it is in.
+        #
+        # That was already reachable before this row existed and is
+        # worth being exact about rather than quietly fixing: the
+        # window's minimum is 500x300, of which 280px is content, so
+        # twelve rows (264px) is the ceiling `Settings::MAX_RECENT_PATHS`
+        # was sized against. The fixed menu is now twelve rows on its
+        # own and thirteen with "Open recent >" present, so at the
+        # smallest window size the top row or two are already off-screen
+        # and this row makes it one worse.
+        #
+        # The clamp turns "invisible rows at the top" into "the bottom
+        # rows tuck under the footer", which is the better failure of the
+        # two -- the menu still opens where the eye expects, and the rows
+        # it hides are the ones a user is not reaching for at a 300px
+        # window. It is *not* the fix. The fix is a menu that scrolls or
+        # a real menu bar, and that is its own ticket; what this stops is
+        # a row silently not existing.
+        top = {footer_y - entries.size * FILE_MENU_ROW_H, 0}.max
+        @file_menu.open_at(FILE_MENU_X, top, entries)
       end
 
       # The recent list as menu rows. Row *n* is `open-recent:n`, with
@@ -443,7 +566,7 @@ module Burl
         # `.burl`), and it is still the honest default: burl has no
         # last-used-directory memory yet, and inventing a hardcoded
         # ~/Documents would be guessing rather than knowing.
-        @file_browser = FileBrowser.new(File.dirname(File.expand_path(@db.path)),
+        @file_browser = RaylibWidgets::FileBrowser.new(File.dirname(File.expand_path(@db.path)),
           listing: purpose.listing)
         # A fresh scrollbar per opening, not a cleared one: the offset it
         # is holding is an index into the *previous* browser's listing,
@@ -465,9 +588,9 @@ module Burl
       # contract this no longer has to keep.
       private def browse_title : String
         case @browse_purpose
+        in BrowsePurpose::ImportCopy     then "Import from a copy"
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
         in BrowsePurpose::NewDatabase    then "New database"
-        in BrowsePurpose::SaveCopy       then "Save a copy"
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export SQL"
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
@@ -481,9 +604,9 @@ module Burl
       # should fail to compile, not silently render a blank button.
       private def browse_confirm_label : String
         case @browse_purpose
+        in BrowsePurpose::ImportCopy     then "Import"
         in BrowsePurpose::OpenDatabase   then "Open"
         in BrowsePurpose::NewDatabase    then "Create"
-        in BrowsePurpose::SaveCopy       then "Save copy"
         in BrowsePurpose::SaveAs         then "Save as"
         in BrowsePurpose::ExportSql      then "Export"
         in BrowsePurpose::ExportMarkdown then "Export"
@@ -498,20 +621,21 @@ module Burl
       # rather than asked for, because there is nowhere to ask -- see
       # `FileBrowser#directories_only?`.
       private def destination_name : Tuple(String, String)?
-        base = File.basename(@db.path, FileBrowser::EXTENSION)
+        base = File.basename(@db.path, RaylibWidgets::FileBrowser::EXTENSION)
         case @browse_purpose
-        # The two purposes that pick a file that already exists write
+        # The three purposes that pick a file that already exists write
         # nothing and so name nothing.
+        in BrowsePurpose::ImportCopy     then nil
         in BrowsePurpose::OpenDatabase   then nil
         in BrowsePurpose::AttachFile     then nil
-        in BrowsePurpose::NewDatabase    then {"untitled", FileBrowser::EXTENSION}
-        in BrowsePurpose::SaveCopy       then {"#{base}-copy", FileBrowser::EXTENSION}
-        # No `-copy` suffix, unlike `SaveCopy` directly above: this is
-        # the session getting its real name, and for the case that
+        in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
+        # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
+        # (#196). This is the session getting its real name, and for the
+        # case that
         # motivates it (a never-saved session, whose `@db.path` is
         # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
         # exactly the right proposal, "untitled".
-        in BrowsePurpose::SaveAs         then {base, FileBrowser::EXTENSION}
+        in BrowsePurpose::SaveAs         then {base, RaylibWidgets::FileBrowser::EXTENSION}
         in BrowsePurpose::ExportSql      then {base, ".sql"}
         # A directory, not a file: "Export Markdown" writes one `.md`
         # per note (`Database#export_markdown`), so the thing being
@@ -595,6 +719,13 @@ module Burl
           in BrowsePurpose::OpenDatabase
             open_database!(path)
             close_file_browser!
+          in BrowsePurpose::ImportCopy
+            # The one arm here that decides for itself whether the panel
+            # closes. A drain with nothing to do leaves the browser open
+            # with the reason in its hint line, because the next move is
+            # almost certainly to pick a different file out of the list
+            # already on screen. See `#import_copy!`.
+            import_copy!(path)
           in BrowsePurpose::AttachFile
             attach_file!(path)
             close_file_browser!
@@ -602,7 +733,7 @@ module Burl
             # `#reset_to!`, attaching leaves the app exactly where it was
             # -- so this is the one that has to put the mode back itself.
             @mode = Mode::Tree
-          in BrowsePurpose::NewDatabase, BrowsePurpose::SaveCopy,
+          in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
              BrowsePurpose::ExportHtml
@@ -638,9 +769,9 @@ module Burl
         begin
           flush_body! if @body_autosaver.dirty?
           case @browse_purpose
+          in BrowsePurpose::ImportCopy     then return
           in BrowsePurpose::OpenDatabase   then return
           in BrowsePurpose::NewDatabase    then new_database!(path)
-          in BrowsePurpose::SaveCopy       then @db.save_copy_to(path)
           in BrowsePurpose::SaveAs         then save_as!(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
@@ -686,7 +817,57 @@ module Burl
       private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, y, w, h = file_browser_bounds
         {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H,
-         w - 2 * FILE_BROWSER_PAD, {h - FILE_BROWSER_CHROME_H, 0}.max}
+         w - 2 * FILE_BROWSER_PAD, {h - file_browser_chrome_h, 0}.max}
+      end
+
+      # Everything in the panel that is not the scrolling list, for this
+      # frame. A method rather than `FILE_BROWSER_CHROME_H` because the
+      # hint is no longer one line tall (#197): a refusal wraps to as
+      # many as it needs, and the list gives up exactly that much room.
+      #
+      # The list shrinking is the point, not a side effect. The other two
+      # ways to fit a long refusal are to clip it -- which is the bug --
+      # or to grow the panel, which moves the buttons out from under the
+      # cursor that is on its way to them.
+      private def file_browser_chrome_h : Int32
+        FILE_BROWSER_TITLE_H + browse_hint_lines.size * FILE_BROWSER_HINT_H +
+          FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+      end
+
+      # The hint, wrapped to the panel's width.
+      #
+      # Ordinary hints are short and come back as one line, so nothing
+      # about the common case changes. A refusal is the case this exists
+      # for: `#activate_browser_selection` deliberately leaves the
+      # browser *open* on a refusal because the message says what to do
+      # instead, and a message clipped at "not a published copy.." says
+      # the opposite of what it knows.
+      #
+      # Capped at `HINT_MAX_LINES`, and the last line still truncates.
+      # An unbounded hint would be a message that can eat the list it is
+      # describing -- and the refusals worth reading are two lines.
+      private def browse_hint_lines : Array(String)
+        _, _, w, _ = file_browser_bounds
+        avail = w - 2 * FILE_BROWSER_PAD
+        wrapped = [] of String
+        current = ""
+        browse_hint.split(' ').each do |word|
+          candidate = current.empty? ? word : "#{current} #{word}"
+          if current.empty? || measure_text(candidate, MENU_FONT_SIZE) <= avail
+            current = candidate
+          else
+            wrapped << current
+            current = word
+          end
+        end
+        wrapped << current
+        return wrapped if wrapped.size <= HINT_MAX_LINES
+
+        kept = wrapped[0, HINT_MAX_LINES - 1]
+        kept << Footer.truncate(wrapped[(HINT_MAX_LINES - 1)..].join(' '), avail) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
+        kept
       end
 
       # How many rows fit. Recomputed per frame rather than fixed: the
@@ -859,8 +1040,8 @@ module Burl
       # A trailing "/" marks a directory apart from a file at a glance,
       # the `ls -F` convention. ".." is left alone -- ".." already reads
       # as "up", and "../" reads as a typo.
-      private def entry_label(entry : FileBrowser::Entry) : String
-        entry.directory && entry.name != FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
+      private def entry_label(entry : RaylibWidgets::FileBrowser::Entry) : String
+        entry.directory && entry.name != RaylibWidgets::FileBrowser::PARENT_NAME ? "#{entry.name}/" : entry.name
       end
 
       # The panel itself, drawn last of everything in `#draw` so it sits
@@ -900,10 +1081,10 @@ module Burl
 
         # Filled first: this floats over the tree and the body text, and
         # a transparent panel would be unreadable against them.
-        # `BACKGROUND`, not a panel grey -- the whole point of the port
+        # `Palette.background`, not a panel grey -- the whole point of the port
         # is that this is the app's own paper with the app's own font on
         # it, rather than a second toolkit's idea of a window.
-        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
         Raylib.draw_rectangle_lines(x, y, w, h, FILE_BROWSER_BORDER)
 
         # The title bar: the purpose's own name, and a rule under it.
@@ -954,7 +1135,7 @@ module Burl
       # it would make the browser's goldens unrecordable rather than
       # merely ugly (see `scenarios.tsv`), and entry names plus ".." are
       # enough to navigate by until the harness can pin a directory.
-      private def draw_file_browser_list(browser : FileBrowser) : Nil
+      private def draw_file_browser_list(browser : RaylibWidgets::FileBrowser) : Nil
         lx, ly, lw, lh = file_browser_list_bounds
         return if lh <= 0
         if browser.entries.empty?
@@ -976,17 +1157,41 @@ module Burl
         end
       end
 
+      # The band the hint's lines occupy, however many there are.
+      #
+      # Anchored to the button row and stacked *upward*, so the last
+      # line sits where the only line used to and a two-line refusal
+      # grows into the room `#file_browser_chrome_h` just took off the
+      # list. Anchoring at the top instead would leave a one-line hint
+      # floating a line above the buttons.
+      #
+      # A method for the reason `#file_browser_bounds` is one: two
+      # places need these numbers and they must not each derive them.
+      # `#draw_file_browser_hint` below paints into it, and
+      # `app_manifest.cr` reports it for the render rule that asks
+      # whether anything reached those pixels (#200) -- a rule doing its
+      # own arithmetic would agree with the drawing right up until one
+      # of these constants moved, and then assert ink in a band nothing
+      # draws into.
+      def file_browser_hint_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, h = file_browser_bounds
+        count = browse_hint_lines.size
+        {x + FILE_BROWSER_PAD,
+         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - count * FILE_BROWSER_HINT_H,
+         w - 2 * FILE_BROWSER_PAD,
+         count * FILE_BROWSER_HINT_H}
+      end
+
       # The line under the list: an error in red, or what this panel is
       # about to do in the chrome grey.
       private def draw_file_browser_hint : Nil
-        x, y, w, h = file_browser_bounds
-        hint_y = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - FILE_BROWSER_HINT_H
-        text = Footer.truncate(browse_hint, w - 2 * FILE_BROWSER_PAD) do |s|
-          measure_text(s, MENU_FONT_SIZE)
+        hx, top, _, _ = file_browser_hint_bounds
+        colour = @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
+        browse_hint_lines.each_with_index do |line, i|
+          draw_text(line, hx,
+            top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,
+            MENU_FONT_SIZE, colour)
         end
-        draw_text(text, x + FILE_BROWSER_PAD,
-          hint_y + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-          @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL)
       end
     end
   end

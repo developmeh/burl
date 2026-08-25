@@ -1,0 +1,387 @@
+require "./app"
+
+module Burl
+  module UI
+    # `#run_script` and `#run_script_step`: the `BURL_UI_SCRIPT` replay
+    # that lets a render scenario reach a specific view with no
+    # interactive user (ADR-0013). Reopens `App` on the pattern
+    # `app_context_menu.cr`, `app_markdown.cr` and `app_draw.cr` set --
+    # a step is dispatched against live `App` state, and most steps are
+    # a lookup in `#build_actions`' table (now `app_actions.cr`) rather
+    # than anything this file implements.
+    #
+    # That lookup is the property worth not losing sight of while
+    # reading these two files apart: **a scripted step can only do what
+    # a keypress can**, because both resolve the same name in the same
+    # table. The exceptions are the steps that take arguments and so
+    # cannot be zero-argument table entries -- `click:x:y`,
+    # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
+    # `drag-hover:`, `split-drag:`, `type:`, `clipboard:`, `wait:`,
+    # `attach:`, `open-attachment:`, `remove-attachment:` -- each of
+    # which calls the same handler a real mouse or keyboard would
+    # reach.
+    #
+    # **This is file organisation, not encapsulation.** Crystal's
+    # reopened classes share private methods per *type*, not per file
+    # (`app_body.cr` makes the same note about `#body_hidden_runs`), so
+    # `#run_script_step` is exactly as private and exactly as reachable
+    # as it was inside `app.cr`. What moving it bought is a smaller
+    # `app.cr` and fewer three-way conflicts in the second-hottest merge
+    # region in the repo, since every ticket that adds an action tends
+    # to add the scripted step alongside it. Nothing became isolated.
+    #
+    # Move-only (ticket #167): all 133 render scenarios reported
+    # `0 pixel(s) differ` afterwards, with no golden re-recorded.
+    class App
+      # Replays a comma-separated action list before the first frame is
+      # drawn, which is how a render scenario reaches a specific view
+      # without an interactive user. Safe to call before the window even
+      # opens: these mutate widget state only, and `#draw` is a pure
+      # function of that state. `"click:x:y"` steps call
+      # `handle_tree_click` directly rather than going through `actions`
+      # -- everything else here is zero-argument by design, and a click
+      # fundamentally isn't. Colon, not comma, between x and y -- the
+      # outer script itself splits on comma, so a step containing one
+      # would silently fragment into two garbage steps instead of one
+      # click. Found by running it: the first attempt used "click:x,y"
+      # and the harness caught it immediately as an IndexError, not a
+      # comment that would have caught it first.
+      def run_script(script : String) : Nil
+        script.split(',').each do |step|
+          step = step.strip
+          next if step.empty?
+          # One step stands in for one frame's input, so the body/
+          # selection sync `#update` runs before dispatching a frame's
+          # input has to run before dispatching a step's too -- otherwise
+          # a scripted "down, then edit-body" would open the body of the
+          # row that *was* selected. `run_script` runs before the first
+          # `#update` (see `ui.cr`), so there is no earlier sync to lean
+          # on here.
+          #
+          # The layout goes first, for one step further along the same
+          # argument: a hit test has to resolve against the pane width,
+          # row count and wrap column count the frame this step is
+          # setting up will actually be drawn with, or a scripted click
+          # lands where no real click could. See `#recompute_layout!`,
+          # which is this problem written down.
+          recompute_layout!
+          sync_body_to_selection!
+          # ...and the two lists `#update` refreshes right after that
+          # sync, for exactly the same reason one step down: the CONTEXT
+          # column's own geometry is a function of how many backlinks
+          # there are, and its clicks and its `open-attachment:n` /
+          # `remove-attachment:n` steps resolve against
+          # `@attachments`. Without these, a script would hit-test a
+          # column with no rows in it and index an array that is still
+          # empty -- every attachment step would silently do nothing,
+          # which is the quietest possible way for a harness to pass.
+          refresh_backlinks
+          refresh_links_out
+          refresh_attachments
+          # ...and the wikilink dropdown (ticket #41), for exactly the
+          # reason the three above are here: a step *is* a frame's input,
+          # and this is the one thing a real frame does between one
+          # keystroke and the next that decides whether the list is up.
+          # Without it `"type:see [[note"` would leave the picker closed
+          # and the `"link-picker-down"` step after it would silently do
+          # nothing -- which is the quietest possible way for a harness to
+          # pass. Gated on the mode because that is what
+          # `#update_after_layout` gates the real call on.
+          sync_link_picker! if @mode == Mode::EditBody
+          # ...and the rich-text spans, which is the last thing a real
+          # frame does *after* a keystroke that a script step did not
+          # (ticket #62).
+          #
+          # `#update_edit_body` re-maps `@rich_spans` across whatever the
+          # frame's input did to the buffer, by comparing the text before
+          # and after. A script step is that frame's input, so without
+          # the same compare here a scripted `"type:"` into a richtext
+          # note leaves every span at the offset it had before the
+          # insertion -- the note draws with its colours on the wrong
+          # words, and the harness photographs a state the running app
+          # cannot be in. Which is the exact failure mode HANDOFF.md
+          # warns scripted scenarios have: they are only evidence about
+          # the real path where they take it.
+          #
+          # The dispatch moved into `#run_script_step` to make room for
+          # this: it leaves through a dozen early exits, and inside the
+          # loop those were `next`es that would have jumped straight past
+          # any line written after them.
+          #
+          # Guarded on the note not having changed under us: `escape` and
+          # a click-away both flush and hand the caret back to the tree,
+          # and diffing the old note's text against the new note's would
+          # shift the *new* note's spans by the difference between two
+          # unrelated bodies. `#update_edit_body` cannot meet that case
+          # (it is the branch that returns early); this can.
+          #
+          # Deliberately *not* `@body_autosaver.edited`, the other half
+          # of the pair `#update_edit_body` runs these two as. That one
+          # is about the footer's save state, which every scenario here
+          # pins on purpose, and adding it would re-record two dozen
+          # goldens to assert nothing this ticket is about.
+          note_before = @body_note_id
+          text_before = body_text
+          run_script_step(step)
+          sync_rich_spans!(text_before, body_text) if @body_note_id == note_before
+        end
+      end
+
+      # One step of the list `#run_script` replays, dispatched.
+      #
+      # Its own method only so that the per-step bookkeeping above
+      # reads as a sequence rather than as an `ensure` wrapped round
+      # two hundred lines: every branch here leaves through a bare
+      # `return`, and a bare `return` in the middle of a loop body
+      # cannot be followed by anything.
+      private def run_script_step(step : String) : Nil
+        if step.starts_with?("click:")
+          x_s, y_s = step[6..].split(':')
+          handle_click(x_s.to_i, y_s.to_i)
+          return
+        end
+        # "drag:x1:y1:x2:y2" -- picks up whatever's at (x1,y1) and drops
+        # it at (x2,y2), computed the same way a real mouse-down/move/up
+        # would (`tree_item_at` + `TreeView#drop_target` +
+        # `commit_drag`), just without needing intermediate frames the
+        # way a real drag's threshold detection does -- there's no
+        # partial-drag state to script here, only the outcome.
+        if step.starts_with?("drag:")
+          x1_s, y1_s, x2_s, y2_s = step[5..].split(':')
+          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+            @tree.select_item(item_id)
+            target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
+            commit_drag(target)
+          end
+          return
+        end
+        # "drag-hover:x1:y1:x2:y2" -- same pickup/target math as "drag:"
+        # but leaves the drag in progress (`@drag_item_id`/`@drag_target`
+        # set, nothing committed) for the captured frame instead of
+        # releasing it -- the only way to render the actual
+        # insertion-line/dashed-row/highlighted-parent visual, since
+        # every other scripted mutation captures the frame *after* it
+        # lands, not mid-gesture.
+        if step.starts_with?("drag-hover:")
+          x1_s, y1_s, x2_s, y2_s = step[11..].split(':')
+          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+            @drag_item_id = item_id
+            @tree.select_item(item_id)
+            @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
+          end
+          return
+        end
+        # "split-drag:x" -- moves the tree/body divider to x, the way a
+        # real mouse moves it: press near the divider where it currently
+        # is, move to x while held, release. Three calls to
+        # `Splitter#update` because that widget is a press-drag-release
+        # state machine and a real drag is three frames of exactly these
+        # arguments (`App#update` makes the same call once per frame with
+        # the live pointer) -- notably *not* `@splitter.position =`,
+        # which does not exist and should not: a step that could put the
+        # divider outside `min`/`max` would photograph a layout no user
+        # can reach, and the clamp is the whole subject of ticket #174.
+        #
+        # Argument-taking, so it cannot be a zero-argument entry in
+        # `@actions` -- the same fact `"click:x:y"` and `"type:"` live
+        # with. `recompute_layout!` afterwards because every number a
+        # later step hit-tests against is a function of the divider, and
+        # `#run_script` only recomputes on the way *into* a step: without
+        # this, `"split-drag:200,click:100:200"` would resolve its click
+        # against the 380px layout the drag just replaced.
+        if step.starts_with?("split-drag:")
+          x = step[11..].to_i
+          @splitter.update(@splitter.position, true)
+          @splitter.update(x, true)
+          @splitter.update(x, false)
+          recompute_layout!
+          return
+        end
+        # "right-click:x:y" -- opens the tree context menu on the row
+        # at (x,y), through the very same `open_context_menu_at` a real
+        # right-click in `#handle_tree_mouse` calls. Same shape and same
+        # reason as `"click:x:y"` above: a coordinate-taking gesture
+        # can't be a zero-argument entry in `@actions`, but it still
+        # gets exactly one implementation. What this step deliberately
+        # does *not* do is fake a mouse event: it reaches the open
+        # menu, not an entry inside it. Choosing an entry is still
+        # `#update_context_menu` reading `MouseButton::Left.pressed?`
+        # on a real frame -- the half a scripted run cannot manufacture
+        # (which is what the live xdotool pass this landed with was
+        # for). That half is no longer *unreachable* now the menu is a
+        # `PopupMenu` whose rows are plain geometry, since a hit test
+        # on plain geometry is something a step could drive; it simply
+        # has no step yet.
+        if step.starts_with?("right-click:")
+          x_s, y_s = step[12..].split(':')
+          handle_right_click(x_s.to_i, y_s.to_i)
+          return
+        end
+        # "open-attachment:n" / "remove-attachment:n" -- the CONTEXT
+        # column's ATTACHMENTS rows by index into `@attachments` (the
+        # order `Attachments#list` returns, which is `ORDER BY
+        # filename` across all three storage shapes, so `n` means the
+        # same row on every run).
+        #
+        # Index-taking rather than zero-argument, which is what keeps
+        # them out of `@actions` -- the same fact `"click:x:y"` and
+        # `"add-cursor:x:y"` live with. They call the very methods a
+        # mouse press calls (`app_attachments.cr`'s `#open_attachment`/
+        # `#remove_attachment`), one layer below the hit test rather
+        # than around it: `"click:x:y"` already exercises the hit test
+        # itself through `#handle_click`, so between the two nothing on
+        # the real path goes unscripted and nothing is reimplemented
+        # for the harness. Adding the *bytes* half is the point of
+        # having them at all -- `remove-attachment:0` is a mutation a
+        # golden can photograph the result of, and `open-attachment:0`
+        # is how the extract-and-launch path gets exercised at all
+        # outside a live pass.
+        if step.starts_with?("open-attachment:")
+          open_attachment(step[16..].to_i)
+          return
+        end
+        if step.starts_with?("remove-attachment:")
+          remove_attachment(step[18..].to_i)
+          return
+        end
+        # "attach:/path/to/file" -- the whole remainder is the path,
+        # unsplit, since a path may legitimately contain a colon (it
+        # may not contain a comma: the outer script splits on that, the
+        # same limitation every step here has). Goes through
+        # `#attach_file!`, which is exactly what confirming the file
+        # browser calls, so a scenario reaches the real
+        # `Attachments#add_file` with the real settings threshold
+        # rather than a harness-only insert.
+        if step.starts_with?("attach:")
+          attach_file!(step[7..])
+          return
+        end
+        # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
+        # body pane, which is two calls to the very same
+        # `#position_body_cursor` a real press and the frames of hold
+        # that follow it make (see `#update_edit_body`: a drag is
+        # nothing more than "move with extending: true"). Not a new
+        # capability, and not a call into `TextEditor`'s selection
+        # internals -- there was simply no way to reach a *selected
+        # range* from a script before, which left the one thing the
+        # rich-text toolbar acts on unscriptable.
+        if step.starts_with?("select:")
+          x1_s, y1_s, x2_s, y2_s = step[7..].split(':')
+          position_body_cursor(x1_s.to_i, y1_s.to_i, extending: false)
+          position_body_cursor(x2_s.to_i, y2_s.to_i, extending: true)
+          return
+        end
+        # "add-cursor:x:y" -- Ctrl+click, through the same
+        # `#add_body_cursor` a real Ctrl+click in the body pane goes
+        # through (see `#update_edit_body`). Same colon-separated
+        # shape as "click:x:y", and for the same reason: the outer
+        # script splits on comma.
+        if step.starts_with?("add-cursor:")
+          x_s, y_s = step[11..].split(':')
+          add_body_cursor(x_s.to_i, y_s.to_i)
+          return
+        end
+        # "type:hello" -- one `#type_char` per character, which is
+        # literally the body of the real `GetCharPressed` drain loop
+        # in `#update_edit_body`. It used to call
+        # `TextEditor#insert_char` here directly; that was the same
+        # thing only for as long as there could be one cursor, and a
+        # scripted "type" that fed a single hardcoded cursor while
+        # the real keyboard fed every one of them would be a harness
+        # verifying a path no user takes. `#type_char` is the no-op
+        # outside EditBody mode now, so this step behaves like a real
+        # keypress in Tree/Rename too (nothing listens for chars).
+        if step.starts_with?("type:")
+          step[5..].each_char { |c| type_char(c) }
+          return
+        end
+        # "clipboard:some text" -- puts text on the clipboard, which is
+        # the one thing a paste scenario needs and the one thing no
+        # action in this table can be: the text is an argument, exactly
+        # like `"type:"`'s is, so it cannot be a zero-argument entry
+        # (the same fact `"click:x:y"` and `"attach:path"` live with).
+        #
+        # This step is deliberately *not* a back door into the paste
+        # path -- it plays the part of the **other application**, the
+        # one that did the copying, and the paste itself still goes
+        # through `@actions["paste"]` like a real Ctrl+V. It writes
+        # through `RaylibWidgets::Clipboard.write`, so under the render
+        # harness (which runs against a real Xvfb) it goes out to
+        # raylib/GLFW and comes back in through the same
+        # `Raylib.get_clipboard_text` binding a real paste reads --
+        # including the `Char*`-to-`UInt8*` cast that #8 records as its
+        # own bug. Installing a fake provider here would be simpler and
+        # would stop exercising precisely that.
+        #
+        # The cost, stated rather than hidden: on a machine with a real
+        # `DISPLAY` (`nix run .#verify-render`) this replaces the
+        # developer's system clipboard for the length of the run. `env
+        # -u DISPLAY` avoids it, which is already the recipe for
+        # recording goldens.
+        #
+        # A literal `\n` means a real newline. The script format is one
+        # comma-separated line, so a multi-line clipboard is otherwise
+        # inexpressible -- and a multi-line clipboard is the whole
+        # point of the paste rule (`#clipboard_single_line`). Same
+        # escape, and same reasoning, as `rules.cr`'s `body_text`.
+        if step.starts_with?("clipboard:")
+          RaylibWidgets::Clipboard.write(step[10..].gsub("\\n", "\n"))
+          return
+        end
+        # "wait:5" -- advances the autosave clocks by that many
+        # seconds of *synthetic* time, without acting on the result.
+        # The next `#update` ticks them again with a real frame's `dt`,
+        # finds the save due, and announces it exactly as if the user
+        # had stopped typing for five seconds.
+        #
+        # Synthetic rather than a real sleep because that is precisely
+        # what `Autosaver` was built for (see its own comment: explicit
+        # elapsed-time ticks, no clock of its own), and because a
+        # scenario that slept five seconds per capture would add
+        # minutes to every render run. Same family as
+        # `"drag-hover:"` above: a primitive whose only purpose is
+        # reaching a state the app really passes through but that
+        # nothing else can hold still long enough to photograph.
+        if step.starts_with?("wait:")
+          seconds = step[5..].to_f
+          @body_autosaver.tick(seconds)
+          @tail_autosaver.tick(seconds)
+          return
+        end
+        unless action = @actions[step]?
+          STDERR.puts "burl: unknown script action #{step.inspect}"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
+          Raylib.close_window
+          @db.close
+          exit 2
+        end
+        action.call
+      end
+
+      # `@actions`' keys for the "you meant one of these" line, with
+      # each indexed family collapsed to one `name:0..N` entry.
+      #
+      # Four families are registered by index now -- `open-recent`,
+      # `spell-suggest`, `theme-slot` and #176's `todo-toggle` -- and
+      # the last of them alone is 512 names. Listed one per name they
+      # bury the forty entries somebody scanning this line is actually
+      # looking for, which turns the one diagnostic a mistyped scenario
+      # gets into something nobody reads. The range says strictly more
+      # than the names did anyway: it is the *bound*, which is the half
+      # of an indexed action a caller can get wrong.
+      private def known_action_names : Array(String)
+        families = Hash(String, Int32).new
+        plain = [] of String
+        @actions.each_key do |name|
+          if (colon = name.rindex(':')) && (index = name[(colon + 1)..].to_i?)
+            stem = name[0...colon]
+            families[stem] = {families[stem]? || 0, index}.max
+          else
+            plain << name
+          end
+        end
+        (plain + families.map { |stem, max| "#{stem}:0..#{max}" }).sort
+      end
+    end
+  end
+end

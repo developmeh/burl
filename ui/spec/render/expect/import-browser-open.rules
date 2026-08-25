@@ -1,0 +1,35 @@
+# File > Import from a copy... (#149).
+#
+# The same modal panel `open-database-browser` photographs, in the sixth
+# `BrowsePurpose`. Structurally identical, which is exactly the risk: the
+# two menu rows sit inches apart and do opposite things to the session --
+# "Open database..." replaces it, this one writes a second database's
+# changes *into* it -- and the only thing distinguishing the panels is
+# the title and the button label. The golden is what checks those; these
+# rules check that nothing behind the panel moved and that opening it
+# drained nothing.
+#
+# `mode FileBrowser` and not a mode of its own, and that is the design
+# rather than an accident of implementation: one browser, one mode, one
+# panel, and `@browse_purpose` says which verb it is serving. A seventh
+# purpose adds a title and a confirm label and nothing else.
+rows 2
+selected 0
+mode FileBrowser
+row 0 title Welcome
+body_text Start here.
+# Opening the picker is not a drain. Asserted rather than assumed,
+# because the whole failure this feature could have is doing something
+# on the way *in* to a panel the user is still deciding in.
+conflicts_queued 0
+conflict_index -1
+# The tree and footer are untouched: nothing has been written, so the
+# file is the same size it was and still holds its six notes.
+footer_file scenario.burl - 254.1 KB - 6 notes
+footer_chip nav
+
+# The hint, before it is wrapped (#200) -- the ordinary one-line case,
+# with this purpose's own confirm verb in it. Its `..`-free twin is the
+# point: `import-refusal-wrapped` is the same panel after the same
+# picker returned a message that has to fit.
+hint Double-click, Enter or Import to choose, Esc to cancel

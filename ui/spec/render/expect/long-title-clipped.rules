@@ -1,0 +1,32 @@
+# A note whose title is far wider than the outline column.
+#
+# The point of the scenario is the one rule at the bottom. Everything
+# above it establishes that the frame really is the state the rule is
+# about -- a committed rename, on a real row, back in Tree mode -- so
+# that a future change breaking the *script* fails here rather than
+# quietly leaving `pane_gap_clear` asserting something about a frame
+# where no long title was ever drawn.
+#
+# `Tree`, capitalised: `mode` compares against the enum member's own
+# name as the manifest spells it. Lowercase here cost a full
+# `nix flake check` to find, because the golden records fine either way
+# -- the frame is correct, it is the assertion that is wrong.
+mode Tree
+
+# Three rows: the two demo roots, plus the sibling this scenario made.
+# `create-sibling` inserts after the selected row, so the new one is
+# row 1 and the second root shifts down.
+rows 3
+selected 1
+row 1 title Quarterly planning notes for the distributed systems working group
+row 1 depth 0
+
+# **The rule this scenario exists for.** Derived from the manifest's own
+# `tree` and `body` rectangles rather than hardcoded, so it follows the
+# splitter rather than pinning it.
+#
+# Measured, not assumed: with the scissor removed and this same frame
+# re-rendered, the strip carries real glyph ink (#4A4A4A plus its
+# antialiasing) and the whole frame moves by 1358 pixels. With it, the
+# strip is 7310 pixels of background and nothing else.
+pane_gap_clear

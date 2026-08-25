@@ -1,0 +1,1825 @@
+require "db"
+require "uuid"
+require "./database"
+require "./merkle"
+require "./merkle_diff"
+require "./diff3"
+require "./sort_key"
+require "./device_id"
+require "./notes"
+require "./migrate"
+
+module Burl
+  # The reintegration engine (#149, ADR-0026): drain a published copy's
+  # changes back into the database that published it.
+  #
+  # ## The shape of a drain
+  #
+  # Both copy-out verbs stamp both files with a `copy_id`, a
+  # `published_copies` row each, and a `fork:<copy_id>` pin on the root
+  # they parted at. A drain of such a copy never guesses its base: it is
+  # the pinned fork root on the first drain, and the recorded
+  # `consumed_root` on every drain after — the state of *theirs* that the
+  # previous drain consumed, which is the last state both sides provably
+  # agreed on.
+  #
+  # ## Which lineage, when theirs claims several (#218, #219)
+  #
+  # A copy is a `VACUUM INTO` of its source, so it inherits every
+  # `published_copies` row the source held and `Database.mark_as_copy`
+  # flips only the newly-minted id. A copy of a copy therefore says
+  # `is_copy = 1` about *two* lineages, and both are true — it really is
+  # the copy in both. Home does not have to pick between them, and
+  # `ambiguous source` (which is what this used to refuse with) was
+  # never home's question anyway. Home asks the only one it can answer
+  # from its own rows: **which of these did I publish** — its own
+  # `published_copies` at `is_copy = 0`. What is left over is a sibling
+  # or a stranger, and goes to `.discover_base` below like any other
+  # unstamped bytes.
+  #
+  # The `is_copy = 0` half is load-bearing on its own (#219). Home's row
+  # for a lineage can be its own `is_copy = 1` row — the record of home
+  # being somebody *else's* copy — and every `published_copies` lookup
+  # and update here has to say which side it means, or a drain writes
+  # home-side bookkeeping onto home's copy-side row: `consumed_root`
+  # stamped and `fork:<copy_id>` advanced onto the pin that is home's
+  # only link back to the database that published it. That failure is
+  # silent at the time and refuses a drain weeks later.
+  #
+  # ## The base when nothing stamped one (#195)
+  #
+  # A `.burl` copied outside burl — `cp`, a file manager, a sync folder —
+  # carries no stamp, and refusing it said the wrong thing: how the bytes
+  # were copied is not something the file records, and it is not what
+  # makes a base knowable. So the stamp is a **fast path**, not the
+  # precondition. With no `copy_id` that resolves here, `.discover_base`
+  # takes the newest tree both files *name* — `merkle_roots` against
+  # `theirs.merkle_roots`, root hashes and nothing else — and refuses
+  # only when that is genuinely empty.
+  #
+  # Two things that follow are worth stating where they are easy to
+  # break. The discovery reads root hashes **before** the adoption
+  # below, because a refusal must not be a write. And a discovered drain
+  # has no id to key a re-drain on, so it keys on the tree: the apply
+  # pins theirs' drained root, which is then a root both files name, and
+  # the next drain of the same bytes discovers *it* and stops at
+  # `nothing_to_do`.
+  #
+  # What discovery does not reach is stated with it, because it is the
+  # honest shape of the feature: both files must still *name* the tree
+  # they parted at. A copy whose divergence is pure edits and creates
+  # retains nothing (retention fires on destructive writes, #153), and
+  # then neither file names the fork tree even though both stores still
+  # hold the object — measured, and left refusing.
+  #
+  # ## Which *file*, once the lineage is settled (#224)
+  #
+  # The join above settles a lineage, correctly. It does not settle a
+  # **file**, and the stamped fast path is about a file: home's record
+  # says where *the copy it published* stands, and since #218 a lineage
+  # is a set of files — the copy, every `VACUUM INTO` of it, every `cp`
+  # of it, all carrying the same row, the same `fork:<copy_id>` pin, and
+  # after a drain the same `consumed_root` home wrote back. Whatever
+  # home stamps into a file is copied along with the file, so **home
+  # cannot prove which file it published.** Two byte-identical `.burl`
+  # files are the same file, and `cp` makes two of them.
+  #
+  # What home can prove is which trees a file holds, and that is enough,
+  # because the stamp only ever mattered as a claim about trees. Two
+  # gates in `.read_source`, one per claim the stamp makes: theirs must
+  # not be provably a *descendant* of the copy (it claims to be the copy
+  # in a lineage home holds no row for, which only a copy-out downstream
+  # of home could have minted), and theirs must **name** the tree home
+  # recorded this lineage standing at. Failing either is not a refusal —
+  # `copy_id` drops and the drain becomes a discovery, which is the
+  # mechanism #195 already built for a file home did not stamp.
+  #
+  # Both halves matter and neither is redundant. The first catches the
+  # generation-2 copy before home's record is ever falsified; the second
+  # catches the `cp` sibling, which is *not* detectable and whose drain
+  # therefore does advance home's record — and stops the next drain of
+  # the real copy from reading a root it has never held, diffing from
+  # it, and reverting everything the sibling contributed. That was #224,
+  # and it was silent at both ends.
+  #
+  # The source is opened by copying it to a scratch file and attaching
+  # *that*: the original is never opened writable by the merge itself
+  # (ADR-0017 makes published copies read-only to their consumers), and
+  # the scratch is also where an older-schema source is migrated forward
+  # before being read. Theirs' `objects`/`object_edges` are adopted into
+  # the home store wholesale — content-addressed, so `INSERT OR IGNORE`
+  # is exact — which both lets `Merkle::Diff` run entirely inside one
+  # store and keeps every hash a queued conflict names resolvable at
+  # home. Theirs' `notes` and `blocks` **rows** are buffered besides,
+  # because note objects deliberately carry no ordinals and the block
+  # pass needs theirs' ordinals for the blocks it inserts.
+  #
+  # ## What merges, what queues (the tiers)
+  #
+  # Tree first, matched by stable id: a note changed on one side takes
+  # that side's fields; fields changed on both sides merge per field; a
+  # scalar field (title, parent, format, icon, note-level rich spans,
+  # sort key) changed differently on both sides keeps **mine** and
+  # queues theirs, with the *note's* stable id standing in
+  # `block_stable_id` — a documented convention, safe because both
+  # namespaces are UUID hex and cannot collide. Deletion loses to edit,
+  # in both directions, at both the tree and the block level: ADR-0016
+  # §6 states the rule for trees, and the block rule is kept identical
+  # here rather than deciding the same question twice.
+  #
+  # Bodies merge block by block (blocks are lines, #40): a block changed
+  # on one side takes that side; changed on both, `Diff3` merges
+  # character regions within the line, and an overlap — or a rich-spans
+  # carve-out, where either side carries formatting whose spans no text
+  # merge could reposition — queues the block with **mine kept in
+  # place**. A conflict never blocks the drain: the queue is the
+  # resolution surface, and a second import while conflicts are pending
+  # simply queues more rows under its own import id (`UNIQUE (import_id,
+  # block_stable_id)` is why the queue is keyed on both).
+  #
+  # ## The pin advance, and the trap it steps around
+  #
+  # After a drain the fork pin advances to **theirs' drained root** —
+  # `consumed_root` — and deliberately *not* to the merged root. The
+  # merged root is not an ancestor of theirs: diffing the next drain
+  # against it would read every home-side change since the fork as a
+  # theirs-side deletion, and the second drain would quietly delete this
+  # database's own work. Theirs' state at this drain is in home already
+  # (conflicts parked in the queue aside), so it is the true last-agreed
+  # state and the only correct base for the next drain.
+  #
+  # "The next drain" means the next drain *of this file*, and #224 is
+  # what happens when that goes unsaid: the pin and `consumed_root` name
+  # a lineage, several files can present one, and the state one of them
+  # drained from is not a state the others ever held. The advance stays
+  # exactly as it is — home has no way to know it is talking to a
+  # different file, and refusing every drain it cannot place would break
+  # `cp` (#195) for a case that is usually not happening. What changed is
+  # that the record is *checked against the file in front of it* before
+  # it is read, in `.read_source`'s second gate.
+  #
+  # Every hash a queued conflict names stays reachable: mine via the
+  # `history` root the apply retains before touching a row (which is
+  # also what makes the whole import revertible, see `Checkout`), and
+  # base and theirs via two import-tied pins written only when the
+  # import queued anything. Revert removes them with the import's queue;
+  # a future resolution surface retires them when the last conflict
+  # resolves.
+  #
+  # ## The dry run
+  #
+  # `.report` answers "what would this do" without writing to either
+  # file, and it answers it by **doing the drain on a throwaway mirror of
+  # home and looking at what happened**. That is the whole design, and it
+  # is a deliberate rejection of the obvious alternative: a second differ
+  # that re-derives the tiers above and reports its own opinion. Such a
+  # differ would agree with `.apply!` on the day it was written and drift
+  # from it on the first tier anybody edited, and a preview that
+  # disagrees with the drain it previews is worse than no preview — a
+  # person acts on it.
+  #
+  # So the two verbs share every decision: the same `.check_source_file!`
+  # and `.prepare` gates, the same `.plan`, the same `Pass#apply!`. What
+  # `.report` adds is a before/after snapshot of `notes` and of the
+  # blocks the plan touches, and a plain row comparison over the two —
+  # which cannot drift, because it observes the result rather than
+  # predicting it. What it skips is bookkeeping that changes nothing
+  # about *what* the merge does: the retained history root, the `imports`
+  # row, the rebuild, the pin advance, the consumed records, and the
+  # post-commit `sync_links!` (which reconciles the `links` table only —
+  # it never rewrites a body, so the rows the report describes are the
+  # rows the apply lands).
+  #
+  # The mirror is made with `VACUUM INTO`, the same read-only
+  # whole-database copy `Database#save_copy_to` is built on: home is only
+  # ever read, and every write the dry run makes — the object adoption
+  # included, which is a write and is why running this against home
+  # itself was never an option — lands in a file that is deleted before
+  # `.report` returns.
+  module Import
+    class Error < Exception
+    end
+
+    # A precondition refused before anything was written. The message
+    # names the gate; nothing about the database changed.
+    class Refused < Error
+    end
+
+    # What a drain did. `nothing_to_do` is the friendly non-event — the
+    # copy is already consumed at exactly this state — and `detail` then
+    # names the import that consumed it.
+    record Result,
+      import_id : String?,
+      merged_root : String?,
+      conflict_count : Int32,
+      nothing_to_do : Bool = false,
+      detail : String? = nil
+
+    # One note a drain would touch, in the vocabulary of the tree rather
+    # than of the merge — this is read by a person deciding whether to
+    # drain, not by anything that has to act on it.
+    #
+    # `kind` is one of:
+    #
+    # - `"created"` — the note is not here and would arrive (theirs added
+    #   it, or theirs edited one mine deleted and edit beats deletion).
+    # - `"deleted"` — theirs' deletion stands and the note goes away.
+    # - `"moved"` — its place changed: a new parent, or a new sort key
+    #   among the same siblings. One kind for both because a reorder and
+    #   a re-parent are the same sentence to a reader ("it is somewhere
+    #   else now"), and `Merkle::Diff::Change` already splits them for
+    #   anyone who needs the distinction.
+    # - `"renamed"` — its title changed. burl's verb for that is
+    #   `Notes#rename` and this is the same event.
+    # - `"retitled"` — its title *line* changed some other way: icon,
+    #   format, extension, or the note-level rich spans that style the
+    #   title. Grouped rather than given a kind each because they are one
+    #   thing to a reader — how the note presents itself in the tree —
+    #   and because none of them is worth a line of its own in a preview.
+    #
+    # A note that changed in several of these ways gets several rows: the
+    # kinds are facts about the note, not a classification of it, and
+    # collapsing "moved and renamed" into one row would have to pick
+    # which half to drop.
+    record NoteChange,
+      stable_id : String,
+      title : String,
+      kind : String
+
+    # One block a drain would touch, and — for `"conflict"` — one row it
+    # would queue.
+    #
+    # `kind` is one of `"added"`, `"removed"`, `"merged"` (the block ends
+    # up with text neither side had, or with theirs' text taken cleanly —
+    # either way nobody has to answer anything), and `"conflict"` (the
+    # drain would keep mine in place and park theirs in the queue).
+    #
+    # A `"conflict"` row is deliberately *not* also a `"merged"` row: the
+    # engine leaves mine's text exactly where it was, so as far as the
+    # blocks table is concerned nothing changed, and the row exists to
+    # say a question would be waiting.
+    #
+    # `block_stable_id` carries `Import`'s documented convention for a
+    # note-scalar conflict, which has nowhere block-shaped to point at
+    # and so parks the *note's* stable id there (see `Conflicts`). Such a
+    # row's `preview` names the fields that disagree rather than quoting
+    # text, because there is no block text to quote.
+    record BlockChange,
+      note_stable_id : String,
+      note_title : String,
+      block_stable_id : String,
+      kind : String,
+      preview : String
+
+    # What a drain would do, having done none of it.
+    #
+    # `base_root` and `theirs_root` are here because they are the two
+    # facts that make the rest of the report checkable: the state both
+    # sides last agreed on, and the state of theirs being drained. A
+    # report that listed changes without saying what it diffed could not
+    # be argued with.
+    record Report,
+      copy_id : String?,
+      base_root : String,
+      theirs_root : String,
+      nothing_to_do : Bool,
+      detail : String?,
+      notes : Array(NoteChange),
+      blocks : Array(BlockChange),
+      conflict_count : Int32 do
+      # Nothing would queue. Deliberately not "nothing would change":
+      # most drains change a great deal and ask nothing, which is the
+      # answer somebody hovering over the menu item wants.
+      def clean? : Bool
+        conflict_count.zero?
+      end
+
+      # Nothing would change at all. Weaker than `nothing_to_do`, and the
+      # gap between them is real: theirs' root can have moved (so the
+      # copy is not "already consumed") while every change on it is one
+      # home already has or one mine's deletion outranks, and then there
+      # is genuinely nothing to apply.
+      def empty? : Bool
+        notes.empty? && blocks.empty? && conflict_count.zero?
+      end
+    end
+
+    # Theirs' rows, buffered while the scratch copy is attached. Note
+    # objects carry everything else; these carry what they cannot —
+    # block ordinals — plus the note rows keyed for parent-chain walks.
+    record TheirNote,
+      stable_id : String,
+      parent_stable_id : String?,
+      sort_key : String,
+      title : String,
+      format : String,
+      icon : String?,
+      rich_spans : String?
+
+    record TheirBlock,
+      stable_id : String,
+      ordinal : String,
+      text : String,
+      rich_spans : String?
+
+    # One block row the apply will write.
+    record BlockRow,
+      stable_id : String,
+      ordinal : String,
+      text : String,
+      rich_spans : String?
+
+    # One queued conflict, before it has an import id.
+    #
+    # `preview` is the odd one out: it is never written to
+    # `merge_conflicts`, which stores hashes precisely so that a row goes
+    # on describing something as the blocks under it keep being edited
+    # (see `Conflicts`). It is carried here because the queue's *author*
+    # is the only place that has theirs' text and the differing field
+    # names already in hand, and the dry-run report would otherwise have
+    # to resolve three hashes back through the store to say one line —
+    # for a row it is not going to write anyway. Nothing but `.report`
+    # reads it.
+    record Conflict,
+      note_stable_id : String,
+      block_stable_id : String,
+      base_hash : String?,
+      mine_hash : String?,
+      theirs_hash : String,
+      preview : String = ""
+
+    # One note's hashed fields as a row, for the dry run's before/after
+    # comparison. `Merkle::NoteObject`'s field set minus the child and
+    # block hash lists, because those are the tree and the body and both
+    # are reported by other means.
+    record NoteState,
+      stable_id : String,
+      parent_stable_id : String?,
+      sort_key : String,
+      title : String,
+      format : String,
+      extension : String?,
+      icon : String?,
+      rich_spans : String?
+
+    # Everything read out of the source while its scratch was attached.
+    #
+    # `copy_id` is nil for a source burl did not stamp — bytes somebody
+    # copied with `cp`, a file manager or a sync folder — and then
+    # `discovered_base` holds the root the two stores were found to
+    # share instead (#195). Exactly one of the two is ever set: a stamp
+    # home cannot vouch for is dropped in `.read_source` rather than
+    # carried alongside a discovered base, because a `copy_id` this
+    # database never issued keys nothing here.
+    record Source,
+      copy_id : String?,
+      claimed_fork_root : String?,
+      theirs_root : String,
+      pin : String?,
+      notes : Hash(String, TheirNote),
+      blocks : Hash(String, Array(TheirBlock)),
+      discovered_base : String? = nil
+
+    # The scalar note fields the tree pass merges per field. `body` is
+    # deliberately absent — bodies merge as blocks — and the vocabulary
+    # must track `Merkle::Diff.differing_fields`'.
+    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans]
+
+    NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+    # Drain `source_path` into `db`. Raises `Refused` when a
+    # precondition fails (nothing written), returns a `nothing_to_do`
+    # result when the copy is already consumed at this exact state, and
+    # otherwise applies the merge in one transaction and reports what it
+    # did.
+    def self.apply!(db : Database, source_path : String,
+                    device : String = DeviceId.current) : Result
+      check_source_file!(db.path, source_path)
+      prepared = prepare(db, source_path)
+      source = prepared.source
+      base = prepared.base
+      if detail = prepared.consumed_detail
+        return Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
+      end
+
+      import_id = UUID.random.hexstring
+      conflicts = [] of Conflict
+      merged_root = ""
+
+      db.db.using_connection do |conn|
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          store = Merkle.new(conn)
+          require_base!(conn, base)
+
+          home_live = store.root_hash
+          store.retain!("import #{import_id}", home_live)
+          conn.exec(<<-SQL, import_id, source.copy_id, base, source.theirs_root, home_live)
+            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
+            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
+            SQL
+
+          pass = plan(conn, store, source, base, home_live, device, import_id)
+          pass.apply!
+          conflicts = pass.conflicts
+
+          merged_root = store.rebuild!
+          conn.exec(<<-SQL, merged_root, import_id)
+            UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
+            WHERE import_id = :import_id
+            SQL
+
+          # The pin advance — to theirs' drained root, never the merged
+          # root; the module comment carries the argument. A conflicted
+          # import additionally pins base and theirs under its own name,
+          # so all three sides of every queued row survive this pin
+          # moving again on the next drain.
+          if copy_id = source.copy_id
+            store.pin!("fork:#{copy_id}", source.theirs_root)
+          else
+            # A discovered source has no id, so `published_copies` has
+            # nowhere to record what was consumed — the tree has to be
+            # the key instead (#195). This pin is that record: it names
+            # theirs' drained root here, which makes it a root both files
+            # name, so the next discovery over the same bytes finds it,
+            # and `.prepare` answers `nothing_to_do` rather than
+            # replaying the merge. It is also what keeps that tree alive
+            # to be found. `import:<id>:theirs` rather than a name of its
+            # own because `Checkout.unwind_imports` already retires that
+            # one, and a reverted import has to become re-drainable
+            # exactly the way a stamped one does.
+            store.pin!("import:#{import_id}:theirs", source.theirs_root)
+          end
+          unless conflicts.empty?
+            store.pin!("import:#{import_id}:base", base)
+            store.pin!("import:#{import_id}:theirs", source.theirs_root)
+          end
+          if copy_id = source.copy_id
+            # `AND is_copy = 0`: the home-side row of the lineage, never
+            # home's record of being somebody else's copy (#219). An
+            # unscoped update here is what let one sibling drain stamp a
+            # copy's own row consumed and sever it from its publisher.
+            conn.exec(<<-SQL, source.theirs_root, copy_id)
+              UPDATE published_copies
+              SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
+              WHERE copy_id = :copy_id AND is_copy = 0
+              SQL
+          end
+          conn.exec "COMMIT"
+        rescue ex
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # A failure that already aborted the transaction leaves
+            # nothing to roll back; the original exception is the
+            # interesting one and must not be replaced by this.
+          end
+          raise ex
+        end
+      end
+
+      # Links after commit, titles all in place first — the ordering
+      # ADR-0016 §6 requires of any merge-shaped write, and the same
+      # discipline `Checkout.revert!` follows. Every note rather than a
+      # computed subset: a renamed note changes which *other* bodies
+      # resolve to it, so the honest touched-set is the file.
+      notes = Notes.new(db.db)
+      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+
+      # Only a stamped copy gets a consumed record written back into it:
+      # there is no row to update in a file burl did not stamp, and
+      # minting one would be this database writing its bookkeeping into
+      # somebody else's file to key a drain the home side already keys
+      # on the tree.
+      if copy_id = source.copy_id
+        record_consumption_on_copy(source_path, copy_id, source.theirs_root)
+      end
+
+      Result.new(import_id, merged_root, conflicts.size)
+    end
+
+    # What draining `source_path` into `home` **would** do, having
+    # written to neither file. The module comment's "The dry run" section
+    # carries the design; the short version is that this drains onto a
+    # mirror of home and reports what the drain did, so there is no
+    # second differ to disagree with `.apply!`.
+    #
+    # The preconditions are the real ones, because they are literally the
+    # same code: a source that is not a copy of this lineage, or is a
+    # newer schema, raises `Refused` with the message the drain would
+    # have raised, and a copy already consumed at this exact state comes
+    # back as `nothing_to_do` with the same `detail` sentence rather than
+    # as an exception. Previewing a refusal has to *be* a refusal — a
+    # preview that said "nothing would happen" where the drain says
+    # "refused, and here is why" would be the one lie this method exists
+    # to prevent.
+    def self.report(home : Database, source_path : String,
+                    device : String = DeviceId.current) : Report
+      # Asked of the real database before anything is copied. It is the
+      # one gate that is about *which file this is*, and the mirror below
+      # has a different path, so it cannot be asked down there.
+      check_source_file!(home.path, source_path)
+
+      mirror_path = File.tempname("burl-dry-run", ".burl")
+      begin
+        # `VACUUM INTO` rather than `File.copy`: `wal_autocheckpoint=0`
+        # (see `Database.connect`) means home's WAL routinely holds
+        # committed pages the main file does not, so copying the bytes
+        # of `home.path` would mirror a database missing whatever has
+        # not been checkpointed — including, quite likely, the changes
+        # somebody is asking about. `VACUUM INTO` runs from a read
+        # transaction on the live connection and sees all of it.
+        #
+        # Not `Database#save_copy_to`, which is the same statement plus a
+        # lean tail: the tail is a markdown export of every note in the
+        # file, and this mirror is deleted a few milliseconds from now.
+        home.db.exec "VACUUM INTO :path", mirror_path
+        mirror = Database.open(mirror_path)
+        begin
+          report_on(mirror, source_path, device)
+        ensure
+          mirror.close
+        end
+      ensure
+        # `-journal` beside the WAL pair: `VACUUM INTO` writes a database
+        # in SQLite's default rollback-journal mode and `Database.open`
+        # flips it, so both shapes of sidecar can have existed here.
+        {mirror_path, "#{mirror_path}-wal", "#{mirror_path}-shm",
+         "#{mirror_path}-journal"}.each do |leftover|
+          File.delete(leftover) if File.exists?(leftover)
+        end
+      end
+    end
+
+    # The dry run, on a database that is already a throwaway: prepare,
+    # plan, snapshot, apply, snapshot, compare.
+    #
+    # `Pass#apply!` really runs. That is not laziness about a preview —
+    # it is the only way to get two of the answers right. `Pass#update`
+    # can queue a conflict the *planning* pass never sees (mine moved an
+    # ancestor under a note theirs moved under that ancestor: whether
+    # that closes a cycle depends on the parent chain as earlier updates
+    # this apply have already left it), and `Pass#create` fills in the
+    # block rows of a note that arrives whole. A report that stopped
+    # after planning would undercount conflicts in exactly the case a
+    # person most needs warning about.
+    private def self.report_on(mirror : Database, source_path : String,
+                               device : String) : Report
+      prepared = prepare(mirror, source_path)
+      source = prepared.source
+      if detail = prepared.consumed_detail
+        return Report.new(source.copy_id, prepared.base, source.theirs_root,
+          nothing_to_do: true, detail: detail,
+          notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0)
+      end
+
+      notes = [] of NoteChange
+      blocks = [] of BlockChange
+      conflicts = [] of Conflict
+      after_notes = {} of String => NoteState
+
+      import_id = UUID.random.hexstring
+
+      mirror.db.using_connection do |conn|
+        store = Merkle.new(conn)
+        require_base!(conn, prepared.base)
+        home_live = store.root_hash
+        pass = plan(conn, store, source, prepared.base, home_live, device, import_id)
+
+        # Both snapshots are taken over the same note set — the one the
+        # *plan* names — rather than over whatever `@rewrites` holds
+        # afterwards: `Pass#create` adds a created note's rows to it as
+        # it inserts them, and a created note's blocks arrive with the
+        # note rather than as changes to one.
+        rewritten = pass.rewritten_notes
+        before_notes = note_snapshot(conn)
+        before_blocks = block_snapshot(conn, rewritten)
+
+        conn.exec "BEGIN IMMEDIATE"
+        begin
+          # The `imports` row, on a mirror that will never be read
+          # again. Not bookkeeping this could skip: `merge_conflicts`
+          # holds a foreign key to it, so a drain that queues anything
+          # needs its import to exist first, and skipping the row here
+          # would make the dry run fail on exactly the drains it is
+          # most needed for. Everything else the real apply writes
+          # around the pass — the retained history root, the pin
+          # advance, the rebuild, the consumed records — is left out,
+          # because none of it changes what the pass does.
+          conn.exec(<<-SQL, import_id, source.copy_id, prepared.base, source.theirs_root, home_live)
+            INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
+            VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
+            SQL
+          pass.apply!
+          conn.exec "COMMIT"
+        rescue ex
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # Same reasoning as `.apply!`'s: an already-aborted
+            # transaction has nothing to roll back and the original
+            # exception is the one worth raising.
+          end
+          raise ex
+        end
+
+        after_notes = note_snapshot(conn)
+        notes = describe_notes(before_notes, after_notes)
+        blocks = describe_blocks(after_notes, before_blocks,
+          block_snapshot(conn, rewritten))
+        conflicts = pass.conflicts
+      end
+
+      # Conflicts last, after the blocks that would simply change: a
+      # reader scanning the list wants the questions at the end, where a
+      # queue is.
+      conflicts.each do |conflict|
+        blocks << BlockChange.new(
+          conflict.note_stable_id,
+          after_notes[conflict.note_stable_id]?.try(&.title) || "",
+          conflict.block_stable_id, "conflict", excerpt(conflict.preview))
+      end
+
+      # `conflicts.size`, not the number of rows `merge_conflicts` would
+      # end up with. `Pass#insert_conflicts` writes `OR IGNORE` against
+      # `UNIQUE (import_id, block_stable_id)`, so a note that hit both
+      # the scalar and the cycle path collapses to one row — but
+      # `Result#conflict_count` counts the list, and a report that
+      # disagreed with the result it predicts would fail its own test.
+      Report.new(source.copy_id, prepared.base, source.theirs_root,
+        nothing_to_do: false, detail: nil,
+        notes: notes, blocks: blocks, conflict_count: conflicts.size)
+    end
+
+    # ------------------------------------------------------------------
+    # Shared between the drain and the dry run
+    # ------------------------------------------------------------------
+
+    # The gates that are about the source *file*, asked before anything
+    # is copied or attached. Split out of `.apply!` so `.report` can ask
+    # them of the real home path while everything after runs against a
+    # mirror.
+    private def self.check_source_file!(home_path : String, source_path : String) : Nil
+      if File.expand_path(source_path) == File.expand_path(home_path)
+        raise Refused.new("#{source_path} is this database, not a copy of it")
+      end
+      raise Refused.new("#{source_path} does not exist") unless File.exists?(source_path)
+      # "At rest" is a precondition, not a hope: a non-empty WAL beside
+      # the source means somebody has it open mid-write, and a byte-wise
+      # scratch copy of just the main file would silently miss whatever
+      # that WAL holds.
+      wal = "#{source_path}-wal"
+      if File.exists?(wal) && !File.size(wal).zero?
+        raise Refused.new("#{source_path} is not at rest (its WAL is not empty) -- close it and retry")
+      end
+    end
+
+    # Everything both verbs must establish before either can say a word
+    # about the merge: theirs' rows in hand, the lineage proven, the base
+    # resolved — and, when there is nothing to drain, the sentence naming
+    # the import that already took it.
+    #
+    # `db` is the home database for `.apply!` and a mirror of it for
+    # `.report`, which is why every gate here asks the database and none
+    # of them asks the path.
+    record Prepared,
+      source : Source,
+      base : String,
+      consumed_detail : String?
+
+    private def self.prepare(db : Database, source_path : String) : Prepared
+      scratch = File.tempname("burl-import", ".burl")
+      source =
+        begin
+          File.copy(source_path, scratch)
+          read_source(db, scratch)
+        ensure
+          {scratch, "#{scratch}-wal", "#{scratch}-shm"}.each do |leftover|
+            File.delete(leftover) if File.exists?(leftover)
+          end
+        end
+
+      if copy_id = source.copy_id
+        base = stamped_base(db, source_path, source, copy_id)
+      else
+        # Discovered in `.read_source`, before adoption and from root
+        # hashes alone. Nothing else is asked of it here: the stamped
+        # gates below it are all *about* the stamp, and there is no
+        # weaker version of them a shared root has not already answered.
+        base = source.discovered_base.not_nil!
+      end
+
+      if source.theirs_root == base
+        detail =
+          if copy_id = source.copy_id
+            db.db.query_one?(<<-SQL, copy_id, as: String)
+              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
+              FROM imports WHERE copy_id = :copy_id AND finished_at IS NOT NULL
+              ORDER BY finished_at DESC LIMIT 1
+              SQL
+          else
+            # The re-drain key for a source with no id: the tree, not the
+            # copy. `.apply!` pins theirs' drained root, so draining the
+            # same `cp` twice finds that pin as the newest shared root
+            # and lands here rather than replaying the merge.
+            db.db.query_one?(<<-SQL, source.theirs_root, as: String)
+              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
+              FROM imports
+              WHERE copy_id IS NULL AND theirs_root = :root AND finished_at IS NOT NULL
+              ORDER BY finished_at DESC LIMIT 1
+              SQL
+          end
+        return Prepared.new(source, base,
+          detail || (source.copy_id ? "the copy has not changed since it was published"
+                                    : "that file holds no tree this database is missing"))
+      end
+
+      Prepared.new(source, base, nil)
+    end
+
+    # The stamped half of `.prepare`: home's own record of the fork, and
+    # the pin gates that make it a proof rather than a claim. Unchanged
+    # by #195 — a resolving `copy_id` is still the strongest evidence
+    # there is, and it costs one indexed lookup.
+    #
+    # Since #224 a `copy_id` only *reaches* here having cleared the two
+    # file-level gates in `.read_source`, the second of which is that
+    # theirs names the base this method is about to return. That is what
+    # makes `consumed_root` usable at all: home's record is about a
+    # lineage, a lineage can be several files, and a root the file in
+    # front of us never held is not its base however faithfully home
+    # recorded it.
+    private def self.stamped_base(db : Database, source_path : String,
+                                  source : Source, copy_id : String) : String
+      home_fork_root = nil.as(String?)
+      consumed_root = nil.as(String?)
+      # `AND is_copy = 0` for the reason `.read_source`'s join carries at
+      # length (#219): home's row for a lineage can be its own
+      # `is_copy = 1` row — the record of home being somebody else's
+      # copy — and that row's `fork_root`/`consumed_root` describe the
+      # *other* side of the lineage. Reading it here would hand the
+      # merge a base home never agreed to. `.read_source` already
+      # scopes the selection, so this cannot fire today; it is scoped
+      # anyway because the two queries are asked for different reasons
+      # (that one chooses a lineage, this one reads the base out of it)
+      # and a gate that only holds because of its caller is not a gate.
+      db.db.query_one?(<<-SQL, copy_id) do |rs|
+        SELECT fork_root, consumed_root FROM published_copies
+        WHERE copy_id = :copy_id AND is_copy = 0
+        SQL
+        home_fork_root = rs.read(String)
+        consumed_root = rs.read(String?)
+      end
+      unless home_fork_root
+        raise Refused.new(
+          "no common root: #{source_path} (copy #{copy_id}) was not published from this database")
+      end
+      base = consumed_root || home_fork_root.not_nil!
+
+      home_pin = db.merkle.root_hash_named("fork:#{copy_id}")
+      raise Refused.new("the fork pin fork:#{copy_id} is missing here") unless home_pin
+      raise Refused.new("the copy carries no fork pin -- not a published copy of this lineage") unless source.pin
+      unless home_pin == base
+        raise Refused.new(
+          "the fork pin here names #{home_pin[0, 12]}..., not the recorded base #{base[0, 12]}...")
+      end
+      if consumed_root.nil? && source.pin != base
+        # First drain: the verbatim requirement — the fork pin, present
+        # and equal in both files, or no merge. After a drain the copy's
+        # own pin only advances best-effort (the file may be read-only),
+        # so a re-drain's equivalent proof is that theirs' store still
+        # holds the consumed root — `read_source` adopted theirs' store,
+        # and the base-presence check inside the transaction covers it.
+        raise Refused.new(
+          "fork pins disagree: here #{base[0, 12]}..., in the copy #{source.pin.not_nil![0, 12]}... -- no common root")
+      end
+      base
+    end
+
+    # The base tree must be producible here — the fork pin has kept it
+    # reachable since the publish, so a miss means a damaged store, never
+    # a gate to skip.
+    private def self.require_base!(conn : DB::Connection, base : String) : Nil
+      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
+        raise Refused.new("the base #{base[0, 12]}... is not in this store -- no common root to merge from")
+      end
+    end
+
+    # The classification itself: both sides diffed from the base, and
+    # every theirs-side change planned against what mine did to the same
+    # note. Returns the `Pass` unapplied — planning writes nothing, which
+    # is what lets the dry run stop here and look at it.
+    private def self.plan(conn : DB::Connection, store : Merkle, source : Source,
+                          base : String, home_live : String, device : String,
+                          import_id : String) : Pass
+      mine_changes = Merkle::Diff.between_roots(store, base, store, home_live)
+      theirs_changes = Merkle::Diff.between_roots(store, base, store, source.theirs_root)
+      pass = Pass.new(conn, store, source, device, import_id,
+        mine_changes.index_by(&.stable_id))
+      theirs_changes.each { |change| pass.plan(change) }
+      pass
+    end
+
+    # ------------------------------------------------------------------
+    # The dry run's before/after comparison
+    # ------------------------------------------------------------------
+
+    # Every note's hashed scalar fields, keyed by stable id, in row
+    # order. The whole table rather than the plan's touched set, because
+    # a drain moves notes the plan never names — `Pass#reparent_survivors`
+    # lifts *mine's* children out from under a note theirs deleted, and
+    # that is a change somebody previewing a drain should be told about.
+    private def self.note_snapshot(conn : DB::Connection) : Hash(String, NoteState)
+      snapshot = {} of String => NoteState
+      conn.query(<<-SQL) do |rs|
+        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
+               n.extension, n.icon, n.rich_spans
+        FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+        ORDER BY n.id
+        SQL
+        rs.each do
+          state = NoteState.new(
+            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
+            sort_key: rs.read(String), title: rs.read(String),
+            format: rs.read(String), extension: rs.read(String?),
+            icon: rs.read(String?), rich_spans: rs.read(String?))
+          snapshot[state.stable_id] = state
+        end
+      end
+      snapshot
+    end
+
+    # The block rows of the named notes. Bounded by the plan rather than
+    # the file: `blocks` is every line of every note, and the only ones a
+    # drain can change are the ones it plans to rewrite.
+    private def self.block_snapshot(conn : DB::Connection,
+                                    note_sids : Array(String)) : Hash(String, Array(BlockRow))
+      snapshot = {} of String => Array(BlockRow)
+      note_sids.each do |sid|
+        rows = [] of BlockRow
+        conn.query(<<-SQL, sid) do |rs|
+          SELECT b.stable_id, b.ordinal, b.text, b.rich_spans
+          FROM blocks b JOIN notes n ON n.id = b.note_id
+          WHERE n.stable_id = :sid ORDER BY b.ordinal
+          SQL
+          rs.each do
+            rows << BlockRow.new(rs.read(String), rs.read(String),
+              rs.read(String), rs.read(String?))
+          end
+        end
+        snapshot[sid] = rows
+      end
+      snapshot
+    end
+
+    private def self.describe_notes(before : Hash(String, NoteState),
+                                    after : Hash(String, NoteState)) : Array(NoteChange)
+      changes = [] of NoteChange
+      after.each do |sid, now|
+        was = before[sid]?
+        if was.nil?
+          changes << NoteChange.new(sid, now.title, "created")
+          next
+        end
+        if was.parent_stable_id != now.parent_stable_id || was.sort_key != now.sort_key
+          changes << NoteChange.new(sid, now.title, "moved")
+        end
+        changes << NoteChange.new(sid, now.title, "renamed") if was.title != now.title
+        if was.format != now.format || was.extension != now.extension ||
+           was.icon != now.icon || was.rich_spans != now.rich_spans
+          changes << NoteChange.new(sid, now.title, "retitled")
+        end
+      end
+      # Deletions last, and reported under the title they still have
+      # here: there is no after-state to name them by, and "Child would
+      # be deleted" is the only sentence available.
+      before.each do |sid, was|
+        changes << NoteChange.new(sid, was.title, "deleted") unless after.has_key?(sid)
+      end
+      changes
+    end
+
+    # Block rows, by identity rather than by position: a block that moved
+    # up the note because the one above it went away is not a change to
+    # *it*, and ordinals are not something a reader of this report has
+    # ever seen.
+    private def self.describe_blocks(after_notes : Hash(String, NoteState),
+                                     before : Hash(String, Array(BlockRow)),
+                                     after : Hash(String, Array(BlockRow))) : Array(BlockChange)
+      changes = [] of BlockChange
+      before.each do |sid, was_rows|
+        # The note itself went away, or never existed here; either way
+        # its `NoteChange` is the whole story and enumerating the lines
+        # of a note that is arriving or leaving whole is noise.
+        note = after_notes[sid]? || next
+        now_rows = after[sid]? || [] of BlockRow
+        was_by = was_rows.index_by(&.stable_id)
+        now_by = now_rows.index_by(&.stable_id)
+
+        now_rows.each do |row|
+          if old = was_by[row.stable_id]?
+            next if old.text == row.text && old.rich_spans == row.rich_spans
+            changes << BlockChange.new(sid, note.title, row.stable_id,
+              "merged", excerpt(row.text))
+          else
+            changes << BlockChange.new(sid, note.title, row.stable_id,
+              "added", excerpt(row.text))
+          end
+        end
+        was_rows.each do |row|
+          next if now_by.has_key?(row.stable_id)
+          changes << BlockChange.new(sid, note.title, row.stable_id,
+            "removed", excerpt(row.text))
+        end
+      end
+      changes
+    end
+
+    # How much of a line a preview shows. Long enough that the todo.txt
+    # and outline lines burl is mostly made of arrive whole, short enough
+    # that a report of forty changes still reads as a list.
+    EXCERPT_LIMIT = 72
+
+    # Blocks are lines (#40), so an excerpt is a prefix — but a line
+    # pasted in from elsewhere can still carry a tab or a stray newline,
+    # and one wrapped row would break the shape of the whole report.
+    # Collapsed first, then cut.
+    private def self.excerpt(text : String) : String
+      flat = text.gsub(/\s+/, " ").strip
+      return flat if flat.size <= EXCERPT_LIMIT
+      "#{flat[0, EXCERPT_LIMIT - 1].rstrip}..."
+    end
+
+    # Attach a scratch copy of the source, refuse or migrate its schema,
+    # prove it is a published copy, adopt its objects, and buffer its
+    # rows. The scratch is attached read-write and thrown away; the
+    # original is never touched.
+    private def self.read_source(db : Database, scratch : String) : Source
+      version = db.db.using_connection do |conn|
+        conn.exec "ATTACH DATABASE ? AS theirs", scratch
+        begin
+          conn.scalar("PRAGMA theirs.user_version").as(Int64)
+        ensure
+          conn.exec "DETACH theirs"
+        end
+      end
+      if version > Migrate::CURRENT_VERSION
+        raise Refused.new(
+          "the source is schema v#{version}, newer than this binary's v#{Migrate::CURRENT_VERSION} -- " \
+          "there is no downgrade path; upgrade burl instead")
+      end
+      if version < Migrate::CURRENT_VERSION
+        # Forward is fine: the scratch takes the same `Migrate` path
+        # every opened file takes, and the original stays as it was
+        # (ADR-0017 keeps the source read-only; the scratch is ours).
+        Database.open(scratch).close
+      end
+
+      db.db.using_connection do |conn|
+        conn.exec "ATTACH DATABASE ? AS theirs", scratch
+        begin
+          # **Lineage before adoption, and the order is the whole point.**
+          #
+          # `#prepare` asks the stamped half of this question again below
+          # and raises the same refusal, so as a *gate* that half is
+          # redundant. What it is not redundant about is when it runs.
+          # The adoption a few lines down copies every object out of the
+          # source into this store, and until this check moved up here it
+          # ran first — so a `.burl` that is a published copy of somebody
+          # *else's* database would clear the `is_copy` gate, have its
+          # notes adopted, and only then be refused for having no common
+          # root, leaving another database's note text inside this one.
+          #
+          # It is collectable (nothing roots it, so `garbage_count`
+          # reports it and `#gc!` frees it), which is what makes this
+          # hygiene rather than a leak. But collectable is not gone:
+          # until somebody compacts, those bytes are in the file and they
+          # travel with the next `publish_copy_to` or export. **A
+          # refusal must not be a write.**
+          #
+          # #195 widened what counts as proof and did not move it: the
+          # discovery below reads `theirs.merkle_roots.hash` and nothing
+          # else — root hashes, no note, no block, no body — and it still
+          # runs before a byte is adopted. `burl_merge_report` is the
+          # surface that depends on that, and `import_spec.cr` asserts it
+          # by counting objects *and* grepping for the stranger's text.
+          #
+          # ## Which lineage, out of everything theirs claims (#218, #219)
+          #
+          # `published_copies` carries two different facts under one
+          # primary key: `is_copy = 0` is "I published this copy",
+          # `is_copy = 1` is "I *am* this copy". A `.burl` copy is a
+          # `VACUUM INTO` of its source and `Database.mark_as_copy`
+          # flips only the newly-minted id, so a copy inherits every
+          # `is_copy = 1` row its source already carried. A
+          # generation-2 copy therefore claims two lineages — its
+          # grandparent's and its parent's — and **both claims are
+          # true**.
+          #
+          # This used to read one row and refuse `ambiguous source` on
+          # a second, which was the wrong frame: nothing about the file
+          # is ambiguous, and the file is not the one being asked. The
+          # question is home's — *which of the lineages you claim did I
+          # publish* — and the answer is the join: theirs' `is_copy = 1`
+          # rows against **home's `is_copy = 0`** ones. Scoping that
+          # second half is #219. A row home holds at `is_copy = 1` is
+          # the record of home being somebody else's copy; it is not
+          # home's to drain against, and resolving it here made a
+          # sibling's drain advance home's own `fork:<copy_id>` pin and
+          # stamp `consumed_root` on home's own copy-side row —
+          # severing home from the database that published *it*.
+          #
+          # `main.published_copies` rather than an unqualified name for
+          # the same reason the old comment gave: the source's own row
+          # is the `t.` half, and a file claiming a lineage is exactly
+          # the thing that must not be taken at its word.
+          #
+          # `ORDER BY` is totality, not policy. At most one row can ever
+          # match: a file's `is_copy = 1` set is one id per generation
+          # of its own copy chain (each `mark_as_copy` flips exactly
+          # one), so two of them being ids *home* minted would put home
+          # on two branches at once. The ordering keeps that argument
+          # out of the control flow rather than resting on it. It keys
+          # on home's own `COALESCE(consumed_at, created_at)` because
+          # that is the clock beside the state that becomes the base
+          # (`consumed_root || fork_root`, see `.stamped_base`) and
+          # because both halves are home's clock — the same reason
+          # `.discover_base` orders on home's `created_at`. There is no
+          # ancestry to order by instead: `merkle_roots` is a set of
+          # named trees with no parent links, so "whose fork root is
+          # further along history" is not a question this schema can
+          # answer without walking objects, and containment is not
+          # sequence.
+          copy_id = nil.as(String?)
+          claimed = nil.as(String?)
+          conn.query(<<-SQL) do |rs|
+            SELECT t.copy_id, t.fork_root
+            FROM theirs.published_copies t
+            JOIN main.published_copies h
+              ON h.copy_id = t.copy_id AND h.is_copy = 0
+            WHERE t.is_copy = 1
+            ORDER BY COALESCE(h.consumed_at, h.created_at) DESC, h.copy_id DESC
+            LIMIT 1
+            SQL
+            rs.each do
+              copy_id = rs.read(String)
+              claimed = rs.read(String)
+            end
+          end
+
+          theirs_root = conn.query_one?(
+            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
+                        raise Refused.new("the source has no live merkle root to drain")
+
+          # ## Which *file*, once the lineage is settled (#224)
+          #
+          # The join above answers a question about lineages, and it
+          # answers it correctly. It does not answer the one the stamped
+          # fast path below actually rests on, which is about a **file**:
+          # is this the copy home published, or merely a file that
+          # inherited that copy's row? A `.burl` copy is a `VACUUM INTO`
+          # of its source and a `cp` is not even that, so *every*
+          # descendant of the copy carries the row, the `fork:<copy_id>`
+          # pin, and — after a drain — the `consumed_root` home wrote
+          # back. Whatever home stamps into a file gets copied along with
+          # the file, so **home cannot prove which file it published**.
+          # There is no identity to appeal to: two byte-identical `.burl`
+          # files are the same file, and `cp` makes two of them.
+          #
+          # What home *can* prove is which trees a file holds, and that
+          # is enough, because the stamp only ever mattered as a claim
+          # about trees. So the fast path keeps two gates, one per claim
+          # the stamp makes, and failing either is not a refusal — it
+          # drops `copy_id` and the drain becomes a discovery, which is
+          # the mechanism #195 already built for a file home did not
+          # stamp. A `cp` sibling has to keep draining (#195); what must
+          # stop is what it does to home's bookkeeping on the way past.
+          #
+          # **Gate one: theirs must not be provably a descendant of the
+          # copy.** Only a copy-out mints a `published_copies` row, and
+          # `Database.mark_as_copy` flips exactly the newly-minted one to
+          # `is_copy = 1`. So a file saying "I am the copy in lineage X"
+          # for an X home holds no row for at all was written by a
+          # copy-out that happened *downstream* of home — it is a
+          # grandchild, not the child. (Home's own `is_copy = 1` rows
+          # count as rows here: a copy inherits those from its source, so
+          # the real copy of a home that is itself somebody's copy
+          # carries them and must not trip this.) The test is sound in
+          # one direction only, which is the honest half of it: a `cp`
+          # leaves no trace whatsoever and is caught by gate two, later,
+          # or not at all.
+          #
+          # **Gate two: theirs must *name* the tree home recorded as this
+          # lineage's base** (`consumed_root || fork_root`). This is
+          # `.discover_base`'s test with a single candidate, and it is
+          # sound for exactly the same reason: a tree both files name is
+          # a tree both files held, and nothing weaker makes a base
+          # honest. Home's record is about a lineage, and since #218 a
+          # lineage is a *set* of files — so a root one of them drained
+          # from is not a root the others ever held, and using it as
+          # their base reads everything the first one contributed as a
+          # theirs-side deletion and reverts it. Silently. That is #224.
+          #
+          # Named and not merely present in `objects`, for the reason
+          # `.discover_base` measures at length: a store holds a root for
+          # every state it passed *through*, so presence would let an
+          # imposter's root pass whenever it happened to coincide with
+          # one.
+          if copy_id
+            recorded = recorded_base(conn, copy_id)
+            if recorded.nil? || descendant_of_copy?(conn) ||
+               !names_root?(conn, recorded)
+              copy_id = nil
+              claimed = nil
+            end
+          end
+
+          discovered = nil.as(String?)
+          if copy_id.nil?
+            # No lineage home published, so there is no stamp worth
+            # anything here and the roots have to answer instead: a copy
+            # of a stranger's database, a copy of a copy of *this* one
+            # whose only claims are lineages somebody else published,
+            # and bytes copied with `cp` all arrive here and are judged
+            # the same way — as does, since #224, a file carrying a
+            # lineage home *did* publish that cannot stand where home
+            # recorded that lineage standing. Since #195 that is the
+            # general mechanism and not a fallback of last resort.
+            discovered = discover_base(conn, theirs_root)
+          end
+
+          pin = copy_id ? conn.query_one?(
+            "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
+            "fork:#{copy_id}", as: String) : nil
+
+          # Adoption: the whole reason the rest of the engine runs in
+          # one store. Content-addressed, so OR IGNORE is exact; objects
+          # land before edges so `object_edges.parent_hash`'s foreign
+          # key always has its target.
+          conn.exec "BEGIN IMMEDIATE"
+          begin
+            conn.exec <<-SQL
+              INSERT OR IGNORE INTO objects (hash, kind, size, body)
+              SELECT hash, kind, size, body FROM theirs.objects
+              SQL
+            conn.exec <<-SQL
+              INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash)
+              SELECT parent_hash, seq, child_hash FROM theirs.object_edges
+              SQL
+            conn.exec "COMMIT"
+          rescue ex
+            begin
+              conn.exec "ROLLBACK"
+            rescue
+            end
+            raise ex
+          end
+
+          notes = {} of String => TheirNote
+          conn.query(<<-SQL) do |rs|
+            SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format, n.icon, n.rich_spans
+            FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id
+            SQL
+            rs.each do
+              note = TheirNote.new(
+                stable_id: rs.read(String), parent_stable_id: rs.read(String?),
+                sort_key: rs.read(String), title: rs.read(String),
+                format: rs.read(String), icon: rs.read(String?),
+                rich_spans: rs.read(String?))
+              notes[note.stable_id] = note
+            end
+          end
+
+          blocks = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
+          conn.query(<<-SQL) do |rs|
+            SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
+            FROM theirs.blocks b JOIN theirs.notes n ON n.id = b.note_id
+            ORDER BY b.note_id, b.ordinal
+            SQL
+            rs.each do
+              note_sid = rs.read(String)
+              blocks[note_sid] << TheirBlock.new(
+                stable_id: rs.read(String), ordinal: rs.read(String),
+                text: rs.read(String), rich_spans: rs.read(String?))
+            end
+          end
+
+          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered)
+        ensure
+          conn.exec "DETACH theirs"
+        end
+      end
+    end
+
+    # Home's own record of where a lineage stands: the state the last
+    # drain consumed, or the fork point if there has not been one.
+    #
+    # `AND is_copy = 0` is #219's scope — home's row for a lineage can be
+    # its own `is_copy = 1` row, whose `fork_root`/`consumed_root`
+    # describe the *other* side. `.stamped_base` computes the identical
+    # `consumed_root || fork_root` from the same row and deliberately
+    # reads the two columns apart, because it needs to know *which* of
+    # them answered: the first drain's verbatim pin gate applies only
+    # when `consumed_root` is still null. The two must agree, and the
+    # `COALESCE` here is written to be read next to that one.
+    private def self.recorded_base(conn : DB::Connection, copy_id : String) : String?
+      conn.query_one?(<<-SQL, copy_id, as: String)
+        SELECT COALESCE(consumed_root, fork_root) FROM main.published_copies
+        WHERE copy_id = :copy_id AND is_copy = 0
+        SQL
+    end
+
+    # Does the attached source claim to *be* the copy in a lineage this
+    # database holds no row for at all? (#224, gate one.)
+    #
+    # Only a copy-out mints a `published_copies` row, and
+    # `Database.mark_as_copy` flips exactly the newly-minted id to
+    # `is_copy = 1` inside the bytes it just wrote. So an `is_copy = 1`
+    # row for an id home has never seen was minted by a copy-out that
+    # happened somewhere downstream of home — the file in front of us is
+    # a descendant of the copy home published, not that copy.
+    #
+    # `NOT EXISTS` over *all* of home's rows rather than the `is_copy = 0`
+    # ones: a copy inherits its source's whole table, so the real copy of
+    # a home that is itself somebody else's copy carries home's own
+    # `is_copy = 1` rows and would trip a narrower test.
+    #
+    # True is proof; false is not. `cp` mints nothing and leaves nothing
+    # to find, which is why this is one of two gates and not the fix.
+    private def self.descendant_of_copy?(conn : DB::Connection) : Bool
+      !conn.query_one?(<<-SQL, as: Int64).nil?
+        SELECT 1 FROM theirs.published_copies t
+        WHERE t.is_copy = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM main.published_copies h WHERE h.copy_id = t.copy_id)
+        LIMIT 1
+        SQL
+    end
+
+    # Does the attached source **name** this tree? (#224, gate two — and
+    # `.discover_base`'s whole test, narrowed to one candidate.) Named
+    # rather than held in `objects`, for the reason measured under
+    # `.discover_base`.
+    private def self.names_root?(conn : DB::Connection, hash : String) : Bool
+      !conn.query_one?(
+        "SELECT 1 FROM theirs.merkle_roots WHERE hash = :hash LIMIT 1",
+        hash, as: Int64).nil?
+    end
+
+    # The base for a source burl never stamped: the newest tree this
+    # database and `theirs.` **both name** (#195).
+    #
+    # ## Why a shared name and not a shared object
+    #
+    # `objects` is content-addressed and never forgets: every `touch!`
+    # on the way to a save stores the intermediate root it computed, so
+    # a store holds a root object for every state it passed *through*,
+    # not just the states it stood at. Measured on a four-note fixture —
+    # seed Alpha, Beta, Parent, Child; `cp`; delete Child on the copy —
+    # the copy's new live root was already in home's `objects`, because
+    # deleting Child lands on exactly the tree home held after creating
+    # Parent and before creating Child. Had presence-in-`objects` been
+    # the test, that drain would have picked the copy's own live root as
+    # the base, concluded `nothing_to_do`, and silently dropped the
+    # delete.
+    #
+    # A row in `merkle_roots` is a different claim: a tree a side
+    # deliberately *named* — its live root, a fork pin, a retention
+    # snapshot. Both sides naming the same non-trivial tree is shared
+    # history, because a note's hash covers its stable id and those are
+    # UUIDs; two databases do not arrive at one by coincidence.
+    #
+    # ## The one tree they can share by coincidence
+    #
+    # The empty forest. Every `.burl` passes through it, its hash is the
+    # same in every file that ever existed, and a copy-out *pins* it —
+    # so two unrelated databases that were each copied while empty both
+    # name it for good (measured: `eaf2756442d3e863…` in both). Taking
+    # it as a base would union two strangers' files without a word, so
+    # it is skipped, and if it was the only thing shared the refusal
+    # says so in those terms rather than claiming no root was found.
+    #
+    # ## Ordering
+    #
+    # Newest first by *home's* `created_at`, which is what `Merkle#roots`
+    # already orders by. Home's, not theirs': the two files agree on
+    # `created_at` only for rows that existed when the bytes were copied
+    # — a retention snapshot each side takes of the same tree afterwards
+    # is a different row with a different random name and its own clock —
+    # so there is no shared timestamp to appeal to, and home's own record
+    # of when it last named a tree is the half this database can vouch
+    # for. Within home it is monotone: `retain!` names the live tree just
+    # before the write that would orphan it, `pin!` names it at
+    # copy-out, and `publish_root!` restamps `live` on every save.
+    #
+    # It is a *quality* choice, not a correctness one, and that is worth
+    # being explicit about: every candidate here is a tree both files
+    # genuinely held, so any of them is a legitimate three-way base. An
+    # older one costs a bigger diff and more conflicts, never a wrong
+    # merge. The known way to pick badly is a conflicted import's
+    # `import:<id>:base` pin, whose `created_at` is the *import's* clock
+    # over an *older* tree — it can outrank a newer shared root and make
+    # the next discovered drain do more work than it had to.
+    # Refuses rather than returning nil, so the two empty answers keep
+    # their own sentences: "you have no history in common" and "the only
+    # thing you have in common is the tree every database starts at" are
+    # different situations and want different next steps.
+    private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
+      shared = [] of String
+      conn.query(<<-SQL) do |rs|
+        SELECT hash FROM merkle_roots
+        WHERE hash IN (SELECT hash FROM theirs.merkle_roots)
+        ORDER BY created_at DESC, name DESC
+        SQL
+        rs.each { shared << rs.read(String) }
+      end
+      store = Merkle.new(conn)
+      if base = shared.find { |hash| !store.root_children(hash).empty? }
+        return base
+      end
+      # **Both of these are written to a length budget**, which is not
+      # fussiness. They are drawn in the file browser's hint line; that
+      # line wraps to `HINT_MAX_LINES` and then truncates; and a refusal
+      # cut mid-sentence loses exactly the half that says what to do
+      # instead, which is the bug #197 exists for. The frame
+      # `import-refusal-wrapped` caught the first drafts of these doing
+      # it again -- ending "agreed on t..".
+      #
+      # Two lines hold about 140 characters at the panel's inner width,
+      # and `.apply!` prefixes "could not use <basename>: " before
+      # anyone reads it. So keep these near 100 and let a long filename
+      # spend the rest.
+      #
+      # This budget is no longer only a comment: since #200 the render
+      # harness compares the hint's *drawn* lines against the whole
+      # string on every frame that opens the browser, so a refusal
+      # rewritten past it fails `nix flake check` and names itself. The
+      # budget is still the thing to respect -- the rule tells you the
+      # message no longer fits, not what it should have said.
+      unless shared.empty?
+        raise Refused.new(
+          "no common root: the only tree in common is the empty one, " \
+          "which every database passes through")
+      end
+      raise Refused.new(
+        "no common root: this database names no tree that file also " \
+        "names, so there is nothing to merge from")
+    end
+
+    # The copy-side consumed record, strictly best-effort and strictly
+    # after the home side committed: the home record is authoritative
+    # (ADR-0026), and a source on read-only media simply keeps its old
+    # stamp. On success the copy's own fork pin advances too — so a copy
+    # that keeps living re-passes the pin gate on its next drain — and
+    # `save` restores the polyglot tail these writes invalidated.
+    private def self.record_consumption_on_copy(source_path : String,
+                                                copy_id : String,
+                                                consumed_root : String) : Nil
+      # Asked before opening, not discovered by failing: SQLite gives a
+      # WAL database it cannot write `-shm`/`-wal` sidecars that inherit
+      # the file's read-only permissions and outlive the attempt — left
+      # beside the copy, they wedge the next *writable* open. Skipping
+      # is the documented behaviour anyway.
+      return unless File::Info.writable?(source_path)
+      copy = Database.open(source_path)
+      begin
+        # `AND is_copy = 1` — the mirror of the home-side scope in
+        # `.apply!` (#219). This writes into somebody else's file, so
+        # the statement says which side of the lineage it means rather
+        # than trusting that `.read_source` picked a row that is the
+        # copy's own; the row it means is the one that made this file a
+        # copy in the first place.
+        copy.db.exec(<<-SQL, consumed_root, copy_id)
+          UPDATE published_copies
+          SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
+          WHERE copy_id = :copy_id AND is_copy = 1
+          SQL
+        copy.merkle.pin!("fork:#{copy_id}", consumed_root)
+        copy.save
+      ensure
+        copy.close
+      end
+    rescue
+      # Read-only, locked, or gone between the drain and here: all
+      # fine — the home-side record above is the authoritative one.
+    end
+
+    # One drain's working state: the classification of every theirs-side
+    # change, then its application in `checkout.cr`'s proven order —
+    # creates parents-first, scalar updates, survivor re-parenting,
+    # deletes, then blocks in a file-wide two-phase, then the queue.
+    private class Pass
+      getter conflicts = [] of Conflict
+
+      # stable id -> rowid for every home note, kept current as creates
+      # mint rows.
+      @ids = {} of String => Int64
+      # notes to insert wholesale from theirs: theirs-added, plus
+      # mine-deleted-but-theirs-edited resurrections.
+      @creates = [] of String
+      @created = Set(String).new
+      # sid -> field -> the theirs-side value to write.
+      @updates = {} of String => Hash(String, String?)
+      # sids whose home row is to be deleted.
+      @delete_set = Set(String).new
+      # sid -> the full block row set the note ends up with.
+      @rewrites = {} of String => Array(BlockRow)
+
+      def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
+                     @device : String, @import_id : String,
+                     @mine_by_sid : Hash(String, Merkle::Diff::Change))
+        @conn.query("SELECT stable_id, id FROM notes") do |rs|
+          rs.each { @ids[rs.read(String)] = rs.read(Int64) }
+        end
+      end
+
+      # The notes whose block rows this plan would rewrite. Asked by
+      # `.report_on` between planning and applying, which is the only
+      # window in which the answer is "the notes whose bodies change"
+      # rather than "those, plus every note arriving whole".
+      def rewritten_notes : Array(String)
+        @rewrites.keys
+      end
+
+      # Classify one theirs-side change against what mine did to the
+      # same note. Every branch here is one line of the tier table in
+      # the module comment.
+      def plan(change : Merkle::Diff::Change) : Nil
+        sid = change.stable_id
+        mine = @mine_by_sid[sid]?
+        case change.kind
+        in .added?
+          if mine.nil?
+            @creates << sid
+            @created << sid
+          else
+            # Both sides created one stable id — only reachable through
+            # something re-planting ids, but the generic per-field merge
+            # with an empty base answers it without a special case.
+            plan_both_modified(sid, nil, mine.other.not_nil!, change.other.not_nil!)
+          end
+        in .removed?
+          @delete_set << sid if mine.nil?
+          # mine removed it too: already gone. mine modified it:
+          # deletion loses to edit, theirs' delete drops on the floor.
+        in .modified?
+          if mine.nil?
+            take_theirs(sid, change)
+          elsif mine.kind.removed?
+            # Deletion loses to edit in the other direction: theirs
+            # edited what mine deleted, so theirs' version comes back
+            # whole.
+            @creates << sid
+            @created << sid
+          else
+            plan_both_modified(sid, change.base, mine.other.not_nil!, change.other.not_nil!)
+          end
+        end
+      end
+
+      # ----------------------------------------------------------------
+      # Planning
+      # ----------------------------------------------------------------
+
+      # Theirs changed it, mine did not: theirs' changed fields apply
+      # as-is, and a changed body is theirs' block rows wholesale.
+      private def take_theirs(sid : String, change : Merkle::Diff::Change) : Nil
+        fields = @updates[sid] ||= {} of String => String?
+        theirs_obj = change.other.not_nil!
+        change.fields.each do |field|
+          next if field == "body"
+          fields[field] = field_of(theirs_obj, field)
+        end
+        @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
+      end
+
+      # Both sides changed the note: merge field by field, then the body
+      # block by block. Scalars that collide keep mine and queue the
+      # note itself under its own stable id.
+      private def plan_both_modified(sid : String, base_obj : Merkle::NoteObject?,
+                                     mine_obj : Merkle::NoteObject,
+                                     theirs_obj : Merkle::NoteObject) : Nil
+        fields = @updates[sid] ||= {} of String => String?
+        colliding = [] of String
+        SCALAR_FIELDS.each do |field|
+          mine_v = field_of(mine_obj, field)
+          theirs_v = field_of(theirs_obj, field)
+          next if mine_v == theirs_v
+          base_v = base_obj.try { |b| field_of(b, field) }
+          if base_obj && base_v == mine_v
+            fields[field] = theirs_v
+          elsif base_obj && base_v == theirs_v
+            # mine's edit stands, theirs never moved this field
+          else
+            colliding << field
+          end
+        end
+        unless colliding.empty?
+          # The preview names the fields rather than quoting a value: a
+          # note object is not one string, which is the same reason
+          # `Conflicts` *renders* a scalar row instead of storing text.
+          queue(sid, sid, base_obj.try(&.hash), mine_obj.hash, theirs_obj.hash,
+            colliding.join(", "))
+        end
+
+        theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
+        return unless theirs_body
+        mine_body = base_obj.nil? || base_obj.blocks != mine_obj.blocks
+        if mine_body
+          merge_blocks(sid, base_obj)
+        else
+          @rewrites[sid] = theirs_rows(sid)
+        end
+      end
+
+      # The block tiers, over one note both sides edited. Kept-mine and
+      # merged blocks keep mine's ordinals, theirs-new blocks arrive
+      # with theirs' — device-suffixed fractional keys interleave
+      # deterministically, and the one same-device collision that can
+      # still happen is re-keyed below rather than left to the UNIQUE
+      # constraint to veto.
+      private def merge_blocks(sid : String, base_obj : Merkle::NoteObject?) : Nil
+        base_by = {} of String => Merkle::BlockObject
+        base_obj.try &.blocks.each do |hash|
+          block = @store.block_object(hash)
+          base_by[block.stable_id] = block
+        end
+        mine_rows = [] of BlockRow
+        if id = @ids[sid]?
+          @conn.query(<<-SQL, id) do |rs|
+            SELECT stable_id, ordinal, text, rich_spans FROM blocks
+            WHERE note_id = :id ORDER BY ordinal
+            SQL
+            rs.each do
+              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
+                rs.read(String), rs.read(String?))
+            end
+          end
+        end
+        their_rows = @source.blocks[sid]? || [] of TheirBlock
+        theirs_by = their_rows.index_by(&.stable_id)
+        mine_by = mine_rows.index_by(&.stable_id)
+
+        kept = [] of BlockRow
+        mine_rows.each do |mine|
+          base = base_by[mine.stable_id]?
+          if theirs = theirs_by[mine.stable_id]?
+            if mine.text == theirs.text && mine.rich_spans == theirs.rich_spans
+              kept << mine
+            elsif base && base.text == mine.text && base.rich_spans == mine.rich_spans
+              kept << BlockRow.new(mine.stable_id, mine.ordinal, theirs.text, theirs.rich_spans)
+            elsif base && base.text == theirs.text && base.rich_spans == theirs.rich_spans
+              kept << mine
+            elsif mine.rich_spans || theirs.rich_spans
+              # The carve-out: formatting on either side skips the text
+              # merge entirely — no span survives a merge it cannot see.
+              queue_block(sid, mine.stable_id, base, mine, theirs)
+              kept << mine
+            elsif base && (merged = Diff3.merge(base.text, mine.text, theirs.text))
+              kept << BlockRow.new(mine.stable_id, mine.ordinal, merged, nil)
+            else
+              queue_block(sid, mine.stable_id, base, mine, theirs)
+              kept << mine
+            end
+          elsif base.nil?
+            kept << mine # mine added it, theirs never saw it
+          elsif mine.text == base.text && mine.rich_spans == base.rich_spans
+            # theirs deleted an untouched block: the delete wins
+          else
+            kept << mine # deletion loses to edit
+          end
+        end
+        their_rows.each do |theirs|
+          next if mine_by.has_key?(theirs.stable_id)
+          base = base_by[theirs.stable_id]?
+          if base.nil? || base.text != theirs.text || base.rich_spans != theirs.rich_spans
+            # theirs added it, or edited what mine deleted (edit wins).
+            kept << BlockRow.new(theirs.stable_id, theirs.ordinal, theirs.text, theirs.rich_spans)
+          end
+        end
+        @rewrites[sid] = rekey_collisions(kept)
+      end
+
+      private def theirs_rows(sid : String) : Array(BlockRow)
+        (@source.blocks[sid]? || [] of TheirBlock).map do |block|
+          BlockRow.new(block.stable_id, block.ordinal, block.text, block.rich_spans)
+        end
+      end
+
+      # Two files edited by the *same* device can mint the same
+      # fractional key for two different new blocks (`key_between` is
+      # deterministic on purpose). `blocks` holds `UNIQUE (note_id,
+      # ordinal)`, so a duplicate is re-keyed just after its twin rather
+      # than left to abort the whole apply.
+      private def rekey_collisions(rows : Array(BlockRow)) : Array(BlockRow)
+        sorted = rows.sort_by { |row| {row.ordinal, row.stable_id} }
+        seen = Set(String).new
+        sorted.map_with_index do |row, index|
+          if seen.includes?(row.ordinal)
+            following = sorted[index + 1..].find { |other| other.ordinal != row.ordinal }
+            fresh = SortKey.key_between(row.ordinal, following.try(&.ordinal), @device)
+            seen << fresh
+            BlockRow.new(row.stable_id, fresh, row.text, row.rich_spans)
+          else
+            seen << row.ordinal
+            row
+          end
+        end
+      end
+
+      private def queue_block(note_sid : String, block_sid : String,
+                              base : Merkle::BlockObject?, mine : BlockRow,
+                              theirs : TheirBlock) : Nil
+        queue(note_sid, block_sid,
+          base.try(&.hash),
+          Merkle.digest(Merkle.serialize_block(block_sid, mine.text, mine.rich_spans)),
+          Merkle.digest(Merkle.serialize_block(block_sid, theirs.text, theirs.rich_spans)),
+          # Theirs', not mine's: mine is what stays in the note and can
+          # be read there, and the queued row exists to carry the side
+          # that did *not* land.
+          theirs.text)
+      end
+
+      private def queue(note_sid : String, key_sid : String, base_hash : String?,
+                        mine_hash : String?, theirs_hash : String,
+                        preview : String) : Nil
+        conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
+          theirs_hash, preview)
+      end
+
+      # ----------------------------------------------------------------
+      # Application
+      # ----------------------------------------------------------------
+
+      def apply! : Nil
+        @creates.each { |sid| create(sid) }
+        @updates.each { |sid, fields| update(sid, fields) }
+        reparent_survivors
+        @delete_set.each do |sid|
+          if id = @ids[sid]?
+            @conn.exec "DELETE FROM notes WHERE id = :id", id
+          end
+        end
+        write_blocks
+        insert_conflicts
+      end
+
+      # Insert one theirs note (and, through `resolve_parent`, any of
+      # its ancestors that are also being created), body empty — the
+      # block pass fills it and the materialising triggers do the rest.
+      private def create(sid : String) : Int64
+        if id = @ids[sid]?
+          return id
+        end
+        note = @source.notes[sid]? ||
+               raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
+        parent_id = resolve_parent(note.parent_stable_id)
+        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, sid)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :rich_spans, :stable_id)
+          SQL
+        id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        @ids[sid] = id
+        @rewrites[sid] = theirs_rows(sid) unless @rewrites.has_key?(sid)
+        id
+      end
+
+      # A theirs-side parent, as a home rowid: the parent itself when it
+      # survives here, else the nearest ancestor along *theirs'* chain
+      # that does — a note theirs filed under something mine deleted
+      # (and whose deletion stands) climbs out rather than dying with
+      # it, mirroring the survivor rule `reparent_survivors` applies to
+      # mine's notes.
+      private def resolve_parent(parent_sid : String?) : Int64?
+        while parent_sid
+          return create(parent_sid) if @created.includes?(parent_sid)
+          if !@delete_set.includes?(parent_sid) && (id = @ids[parent_sid]?)
+            return id
+          end
+          parent_sid = @source.notes[parent_sid]?.try(&.parent_stable_id)
+        end
+        nil
+      end
+
+      private def update(sid : String, fields : Hash(String, String?)) : Nil
+        id = @ids[sid]? || return
+        fields.each do |field, value|
+          if field == "parent"
+            parent_id = resolve_parent(value)
+            if creates_cycle?(id, parent_id)
+              # Mine moved an ancestor under this note while theirs
+              # moved this note under that ancestor: no tree holds both.
+              # Mine's move stands and theirs queues, exactly as any
+              # other scalar collision does; theirs' root stands in for
+              # the note object hash no diff change carries on this
+              # path.
+              queue(sid, sid, nil, @store.hash_of(id), @source.theirs_root, "parent")
+            else
+              @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
+            end
+          else
+            column = SCALAR_FIELDS.includes?(field) ? field : raise Error.new("unknown field #{field.inspect}")
+            @conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
+          end
+        end
+      end
+
+      # Would putting `id` under `parent_id` make `id` its own ancestor?
+      # Walked over live rows, because earlier updates this apply
+      # already made may be part of the loop.
+      private def creates_cycle?(id : Int64, parent_id : Int64?) : Bool
+        current = parent_id
+        while current
+          return true if current == id
+          current = @conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", current, as: Int64?)
+        end
+        false
+      end
+
+      # A home note that survives (mine created or edited it) but whose
+      # parent is going away climbs to its nearest surviving ancestor
+      # *before* the deletes run, so the `ON DELETE CASCADE` can only
+      # ever reach notes that are themselves condemned — the same
+      # ordering argument `Checkout.apply!` makes.
+      private def reparent_survivors : Nil
+        @delete_set.each do |sid|
+          doomed_id = @ids[sid]? || next
+          children = [] of {Int64, String}
+          @conn.query("SELECT id, stable_id FROM notes WHERE parent_id = :id", doomed_id) do |rs|
+            rs.each { children << {rs.read(Int64), rs.read(String)} }
+          end
+          children.each do |(child_id, child_sid)|
+            next if @delete_set.includes?(child_sid)
+            @conn.exec("UPDATE notes SET parent_id = :parent_id WHERE id = :id",
+              surviving_ancestor(sid), child_id)
+          end
+        end
+      end
+
+      private def surviving_ancestor(sid : String) : Int64?
+        current = sid.as(String?)
+        while current
+          if !@delete_set.includes?(current) && (id = @ids[current]?)
+            return id
+          end
+          id = @ids[current]? || return nil
+          current = @conn.query_one?(<<-SQL, id, as: String?)
+            SELECT p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+            WHERE n.id = :id
+            SQL
+        end
+        nil
+      end
+
+      # Blocks land in two phases across every rewritten note, never
+      # note by note: `blocks.stable_id` is UNIQUE file-wide, and a
+      # block that moved between two rewritten notes would collide with
+      # its old row if inserts started before every delete had run — the
+      # trap `Checkout.apply!` documents, met here for the same reason.
+      private def write_blocks : Nil
+        @rewrites.each_key do |sid|
+          next unless id = @ids[sid]?
+          @conn.exec "DELETE FROM blocks WHERE note_id = :id", id
+        end
+        @rewrites.each do |sid, rows|
+          next unless id = @ids[sid]?
+          rows.each do |row|
+            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
+              INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+              SQL
+          end
+        end
+      end
+
+      # `OR IGNORE` against `UNIQUE (import_id, block_stable_id)`: one
+      # import queues one row per block, and a note that hit both the
+      # scalar and the cycle path must not abort the apply over saying
+      # so twice.
+      private def insert_conflicts : Nil
+        sql = <<-SQL
+          INSERT OR IGNORE INTO merge_conflicts
+            (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash)
+          VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash)
+          SQL
+        conflicts.each do |conflict|
+          @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
+            conflict.base_hash, conflict.mine_hash, conflict.theirs_hash)
+        end
+      end
+
+      private def field_of(note : Merkle::NoteObject, field : String) : String?
+        case field
+        when "parent"     then note.parent_stable_id
+        when "sort_key"   then note.sort_key
+        when "title"      then note.title
+        when "format"     then note.format
+        when "extension"  then note.extension
+        when "icon"       then note.icon
+        when "rich_spans" then note.rich_spans
+        else                   raise Error.new("unknown scalar field #{field.inspect}")
+        end
+      end
+    end
+  end
+end

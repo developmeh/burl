@@ -141,11 +141,13 @@ module Burl
         # Find mode".
         clear_drawn_regions
 
-        # The outline column has exactly two possible contents, and this
-        # is where that is decided: the tree, or -- while `Mode::Find` is
-        # up -- the query field, the scope chips and the results
-        # (`app_find.cr`, mockup rev 2 frame 4). A *replacement*, not an
-        # overlay, which is why it is a branch here rather than another
+        # The outline column has exactly three possible contents, and
+        # this is where that is decided: the tree; while `Mode::Find` is
+        # up, the query field, the scope chips and the results
+        # (`app_find.cr`, mockup rev 2 frame 4); and while `Mode::Tasks`
+        # is up, the task list and its tag chips (`app_tasks.cr`, #180).
+        # Both of the latter are a *replacement*, not an
+        # overlay, which is why they are branches here rather than another
         # `draw_*_if_mode` line below beside the three panels that float
         # over the tree: the rows underneath are not drawn at all, so
         # there is nothing for the manifest to call `occluded`.
@@ -159,8 +161,42 @@ module Burl
         # that leaves one mode missing the footer.
         if @mode == Mode::Find
           draw_find_panel
+        elsif @mode == Mode::Tasks
+          # #180's aggregate, on exactly the terms above: a *replacement*
+          # for the column's contents, not an overlay, so it is a second
+          # arm of this one branch rather than another `draw_*_if_mode`
+          # line below. Everything after it -- the divider, the overlays,
+          # the body pane, the footer -- is untouched, which is the whole
+          # reason the branch is here and not an early return with a copy
+          # of the tail after it.
+          draw_tasks_panel
         else
+          # Clipped to the outline column, for the same reason the body
+          # pane below is clipped to its own -- and it is the same bug,
+          # found from the other side of the divider. A row's title is
+          # drawn at its full length, with nothing anywhere measuring it
+          # against the column it has to fit in, so a note named longer
+          # than the pane is wide ran straight over the divider and into
+          # the body pane's text. Whoever drew last won, which for a
+          # title is the body: the overshoot did not even reliably
+          # paint, it interleaved.
+          #
+          # A scissor rather than a truncation with an ellipsis, because
+          # those are different features: this one is about ink staying
+          # inside its pane and costs nothing to be sure of, and the
+          # ellipsis is a decision about *what the user reads* on a row
+          # too narrow for its title -- which also has to answer the
+          # rename field, the hit test, and what `#measure_text` means
+          # afterwards. The splitter makes the column wider, which is
+          # the affordance that already exists for reading the rest.
+          #
+          # The rectangle is exactly the one `app_manifest.cr` emits as
+          # the `"tree"` region, so that region stays a true statement
+          # about where this pass's ink can be rather than an
+          # approximate one.
+          Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
           draw_tree_column
+          Raylib.end_scissor_mode
           # With no rows at all, the loop above drew nothing and the body
           # pane below will draw nothing either (there is no selection to
           # show a body for) -- so both panes get their placeholder
@@ -171,10 +207,19 @@ module Burl
           # Gated on the same `@mode != Mode::Find` the manifest's own
           # region declaration uses, not just on `empty_tree?`: a
           # database with zero notes can still have Find open (nothing
-          # stops Ctrl-K), and that column is the find panel's, already
+          # stops Ctrl+F), and that column is the find panel's, already
           # showing its own "no results yet" state -- drawing the
           # outline's placeholder text underneath/instead would be
           # asserting two different things occupy the same pixels.
+          #
+          # Outside the scissor above, and it has to be: this is the one
+          # thing in this branch that is *not* the outline column's ink.
+          # `#draw_empty_state` is two halves -- `#draw_empty_outline` in
+          # the tree pane and `#draw_empty_body` in the body pane -- so
+          # clipping it to the tree throws the right-hand half away
+          # entirely. Caught by the harness rather than by reading: with
+          # it inside, `empty-state` failed its own `ink ratio` rule at
+          # 0.0 and 393 pixels differed from the golden.
           draw_empty_state if empty_tree?
         end
 
@@ -189,6 +234,22 @@ module Burl
         # its own mode: nothing here owes a toolkit a per-frame teardown
         # that would force an unconditional draw (ADR-0018).
         draw_settings_panel if @mode == Mode::Settings
+        # #166's editor, in the tree pane and gated on its own mode the
+        # same way. Inside the tree pane rather than over the body,
+        # which is the whole design: the note beside it is the live
+        # preview (`app_theme_editor.cr`).
+        draw_theme_editor if @mode == Mode::ThemeEditor
+        # #149's resolver, same gating and the same pane. Drawn after
+        # the theme editor purely to keep this list in the order the
+        # modes were added; the two can never be open at once.
+        draw_conflicts if @mode == Mode::Conflicts
+        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
+        # "Edit..." opens. Drawn after `#draw_conflicts` for the same
+        # "list order matches when each mode was added" reason as
+        # everything above it -- the two are mutually exclusive (this
+        # mode leaves back to `Conflicts`, never overlaps it), so ordering
+        # between them is arbitrary and this just picks one.
+        draw_merge_editor if @mode == Mode::MergeEditor
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
         # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
@@ -266,7 +327,7 @@ module Burl
         rows = @tree.visible_rows
         selected = @tree.selected
         # A modal panel drawn on top of the tree (currently only the file
-        # browser -- the settings panel paints itself in `BACKGROUND` and
+        # browser -- the settings panel paints itself in `Palette.background` and
         # so hides nothing the render rules can see). Rows underneath it
         # are still *drawn*, they are simply invisible afterwards, and the
         # manifest has to say so or the rules will fail them for having no
@@ -570,8 +631,9 @@ module Burl
 
       # Whichever modal panel is currently covering the tree, or `nil`.
       #
-      # All four are listed, not just the file browser, even though the
-      # two `PopupMenu` panels fill themselves with `BACKGROUND` and the
+      # Every one of them is listed, not just the file browser, even
+      # though the
+      # `PopupMenu` panels fill themselves with `Palette.background` and the
       # settings panel is narrow enough that row text still peeks out
       # from under it today. "A panel is drawn over this row, so the
       # row's own ink rules don't apply to it" is either true of a
@@ -600,7 +662,7 @@ module Burl
         when Mode::IconPicker
           # Listed for the reason this method's comment insists every
           # covering panel is listed regardless of whether it visually
-          # hides anything: the picker paints `BACKGROUND` over the tree
+          # hides anything: the picker paints `Palette.background` over the tree
           # rows behind it, so those rows really are covered and a rule
           # asserting their own ink would be asserting the panel is
           # see-through.
@@ -611,6 +673,19 @@ module Burl
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
           settings_panel_bounds
+        when Mode::Conflicts
+          # A fixed box with nothing overhanging it, so like the theme
+          # editor and unlike the settings panel it needs no open-list
+          # arithmetic.
+          conflict_panel_bounds
+        when Mode::MergeEditor
+          # :ditto: -- ADR-0027 (#215).
+          merge_editor_panel_bounds
+        when Mode::ThemeEditor
+          # A fixed box with nothing overhanging it -- there is no
+          # dropdown in this panel -- so unlike the settings arm above
+          # it needs no open-list arithmetic.
+          theme_panel_bounds
         end
       end
 
@@ -643,9 +718,9 @@ module Burl
         Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
       end
 
-      # Both `PopupMenu` consumers draw identically -- a `BACKGROUND` box,
+      # Both `PopupMenu` consumers draw identically -- a `Palette.background` box,
       # a border, one label per entry -- so this is that drawing, once.
-      # The `BACKGROUND` fill is load-bearing beyond looks: it means a
+      # The `Palette.background` fill is load-bearing beyond looks: it means a
       # panel over the tree adds no ink of its own where a row's text
       # used to be, which is why the settings panel (and now the File
       # dropdown) need no occlusion handling the way the file browser
@@ -704,7 +779,7 @@ module Burl
 
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
-        Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, BACKGROUND)
+        Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Palette.background)
         Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
         draw_popup_entries(menu)
       end

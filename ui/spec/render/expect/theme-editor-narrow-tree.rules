@@ -1,0 +1,32 @@
+# The theme editor with the divider dragged to the splitter's minimum
+# (ticket #174), and the frame that shows what the fix *costs*.
+#
+# 302 wide starting at x=39 is 341, against a tree pane ending at 200 and
+# a body pane starting at 220: roughly the leftmost third of the note is
+# behind this panel. That is not an oversight being photographed, it is
+# the trade being photographed. The swatch grid measures 277 and raygui's
+# colour picker 266 against the 284 the panel leaves between its padding
+# (`THEME_SWATCH_W`, `THEME_PICKER_W`), so there is no version of this
+# panel that fits a 200px column, and the shape that would fit -- one
+# swatch at a time, no grid -- is the one thing a palette editor cannot
+# be. (#173 made the grid seventeen swatches wide in two uneven rows
+# and it is still 277: the panel could not grow, so the swatches got
+# narrower. See `THEME_SWATCH_W` for that arithmetic.)
+# The alternative on the table was raising the splitter's minimum to
+# 340, which would have spent a permanent layout freedom on a panel that
+# is up for four seconds.
+#
+# So the panel floats and says so, and the live preview `app_theme_editor.cr`
+# calls the feature degrades here rather than disappearing: the note keeps
+# drawing from x=341 to the CONTEXT column. Anyone who wants to argue for
+# clamping the width instead can look at this frame and see both halves of
+# what they would be trading.
+#
+# `theme burl` for the reason `theme-editor-open` gives: opening the
+# editor forks nothing, and a divider drag is not an edit either.
+mode ThemeEditor
+theme burl
+theme_slot 0 #f5f5f5
+region tree 0 0 200 430
+region body 220 0 390 430
+region theme_editor 39 23 302 252

@@ -99,6 +99,70 @@ describe Burl::UI::Settings do
     end
   end
 
+  # --- the fill column (#158), which is not the wrap setting -----------
+  #
+  # These two numbers look alike and are opposites: `wrap_at` moves where
+  # the pane draws its soft wrap and touches nothing, `fill_columns` is
+  # what a `reflow-fill` writes into the buffer. The specs below are
+  # about keeping them separate, which is the ticket's stated rule.
+  describe "fill_columns" do
+    it "defaults to 72 and is independent of wrap_at" do
+      with_temp_path do |path|
+        settings = Burl::UI::Settings.load(path)
+        settings.fill_columns.should eq(Burl::UI::Settings::DEFAULT_FILL_COLUMNS)
+        settings.fill_columns.should eq(72)
+        # The default is a constant, not a reading of the view
+        # preference: seeding it from `wrap_at` would make choosing
+        # "80 columns" in Settings change what a later Apply writes.
+        settings.wrap_at.should eq("window")
+        settings.wrap_columns.should be_nil
+      end
+    end
+
+    it "does not move when the wrap setting does" do
+      settings = Burl::UI::Settings.new
+      settings.set_wrap_at_index!(2)
+      settings.wrap_at.should eq("80")
+      settings.fill_columns.should eq(72)
+    end
+
+    it "round-trips through the JSON file" do
+      with_temp_path do |path|
+        Burl::UI::Settings.new(wrap_at: "100", fill_columns: 64).save(path)
+        reloaded = Burl::UI::Settings.load(path)
+        reloaded.fill_columns.should eq(64)
+        reloaded.wrap_at.should eq("100")
+      end
+    end
+
+    it "clamps rather than cycling, unlike the wrap list" do
+      settings = Burl::UI::Settings.new
+      settings.set_fill_columns!(Burl::UI::Settings::MIN_FILL_COLUMNS - 1)
+      settings.fill_columns.should eq(Burl::UI::Settings::MIN_FILL_COLUMNS)
+      settings.set_fill_columns!(Burl::UI::Settings::MAX_FILL_COLUMNS + 1)
+      settings.fill_columns.should eq(Burl::UI::Settings::MAX_FILL_COLUMNS)
+    end
+
+    # Clamped on read as well, because `.load` puts JSON straight onto
+    # the property: a hand-edited `"fill_columns": 0` would otherwise
+    # reach `Reflow.fill` as a zero-width budget.
+    it "clamps a value that arrived from a hand-edited file" do
+      with_temp_path do |path|
+        File.write(path, %({"font_size":14,"fill_columns":0}))
+        settings = Burl::UI::Settings.load(path)
+        settings.fill_columns_clamped.should eq(Burl::UI::Settings::MIN_FILL_COLUMNS)
+      end
+    end
+
+    it "loads a settings file written before it existed" do
+      with_temp_path do |path|
+        File.write(path, %({"font_size":14,"wrap_at":"80"}))
+        settings = Burl::UI::Settings.load(path)
+        settings.fill_columns.should eq(Burl::UI::Settings::DEFAULT_FILL_COLUMNS)
+      end
+    end
+  end
+
   # The upgrade path, which is the one that would break silently: every
   # settings.json written before this item holds `font_size` and nothing
   # else, and `JSON::Serializable` raises on a missing key unless the
@@ -133,9 +197,12 @@ describe Burl::UI::Settings do
     settings.font_size.should eq(Burl::UI::Settings::MIN_FONT_SIZE)
   end
 
-  # `wrap_columns` is what `App#update` reads to decide
-  # `body_wrap_columns`: `nil` keeps the measure-the-pane estimate burl
-  # has always used, an integer replaces it outright.
+  # `wrap_columns` is what `App#recompute_layout!` reads to decide
+  # `App#body_wrap`: `nil` wraps on the pane's measured pixel width
+  # (ticket #209), an integer replaces that with a column count
+  # outright. "80 columns" means 80 columns and deliberately does not
+  # follow the window, which is the whole reason this short-circuit
+  # exists.
   it "reads wrap_at as a column count, or nil for the window" do
     Burl::UI::Settings.new(wrap_at: "window").wrap_columns.should be_nil
     Burl::UI::Settings.new(wrap_at: "80").wrap_columns.should eq(80)

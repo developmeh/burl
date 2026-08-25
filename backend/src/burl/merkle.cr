@@ -1,5 +1,6 @@
 require "digest/sha256"
 require "db"
+require "uuid"
 require "./blocks"
 
 module Burl
@@ -87,7 +88,38 @@ module Burl
     # the reader is strict and the migration rehashes: v1 objects sit in
     # the store beside the v2 ones until the collector, which has never
     # been able to parse either, frees them for being unreachable.
-    NOTE_TAG  = "burl-note-v2"
+    #
+    # ## v3 (ticket #169)
+    #
+    # `extension` joins the hashed fields, **immediately after `format`**,
+    # and the position is the argument rather than an accident of where
+    # there was room. `format` is already hashed and it is *how the body
+    # is meant to be read*; for a `'code'` note `extension` is a
+    # refinement of exactly that and of nothing else -- it is the only
+    # thing in the file that says which language the body is in. Hashing
+    # one and not the other means "markdown vs todotxt changes what this
+    # note is, Crystal vs SQL does not", which is not a position anybody
+    # would defend once it is written down. So the two sit adjacent and a
+    # reader meets them as the one concept they are. Field order is
+    # permanent -- it is inside the hash -- so this is the last chance to
+    # put it anywhere.
+    #
+    # Ticket #160 left it out deliberately and said so; #169 is that gap
+    # closed. It lands **before** reintegration (#149) rather than as part
+    # of it, for a reason that only holds today: nothing syncs, so no peer
+    # holds a hash anybody has to agree with, and the bump costs one local
+    # rehash. The identical change after #149 costs a rehash coordinated
+    # across peers that disagree about what they hold.
+    #
+    # **There is no `user_version` bump beside this**, and that is not an
+    # omission. The serialisation version lives *in the hashed bytes* --
+    # which is what the tag is for, and why it is the first field -- while
+    # `PRAGMA user_version` is the schema's number, and this changes no
+    # schema. `Burl::Migrate`'s rehash step reads the tag off the live
+    # tree instead of trusting a number, which is the guard shape ticket
+    # #160 argued for; here it costs nothing to have, because the answer
+    # is already written down in the place that cannot drift from it.
+    NOTE_TAG  = "burl-note-v3"
     ROOT_TAG  = "burl-tree-v1"
     BLOCK_TAG = "burl-block-v1"
 
@@ -109,6 +141,7 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
+      extension : String?,
       icon : String?,
       rich_spans : String?
 
@@ -125,6 +158,7 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
+      extension : String?,
       icon : String?,
       rich_spans : String?,
       blocks : Array(String),
@@ -218,6 +252,12 @@ module Burl
         net(io, row.sort_key)
         net(io, row.title)
         net(io, row.format)
+        # Since `burl-note-v3` (ticket #169), and here rather than at the
+        # end because it refines the field above it -- see `NOTE_TAG`.
+        # `opt` rather than `net` because the column is nullable, and the
+        # `+`/`-` marker is what keeps "no extension" a different hash
+        # from `""` the way it already does for `icon` below.
+        opt(io, row.extension)
         opt(io, row.icon)
         opt(io, row.rich_spans)
         net(io, blocks.size.to_s)
@@ -326,13 +366,14 @@ module Burl
       sort_key = reader.net
       title = reader.net
       format = reader.net
+      extension = reader.opt
       icon = reader.opt
       rich_spans = reader.opt
       blocks = read_children(reader)
       children = read_children(reader)
       reader.done!
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, icon, rich_spans, blocks, children)
+        format, extension, icon, rich_spans, blocks, children)
     end
 
     def self.parse_block(hash : String, text : String) : BlockObject
@@ -522,22 +563,55 @@ module Burl
       text = Merkle.serialize_root(children)
       hash = store(Blob.new(Merkle.digest(text), "root", text, children))
       @db.exec(<<-SQL, LIVE_ROOT, hash)
-        INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
         ON CONFLICT(name) DO UPDATE
           SET hash = excluded.hash,
               created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         SQL
+      # ADR-0026's proposed fourth kind (ticket #195): every save that
+      # moves the live root also names a `'checkpoint'` for it, so a
+      # `cp`'d file that only ever gets edited afterward -- never deleted
+      # from, never copied out again -- still has something new for
+      # `Import.discover_base` to find on both sides. Both call sites of
+      # `#publish_root!` (`#touch!`, on every note edit, and
+      # `#update_root!`) get this for free: there is exactly one place
+      # the live root is written, and this is it.
+      checkpoint!(hash)
       hash
+    end
+
+    # Name `hash` as a checkpoint, unless it is identical to the most
+    # recently named checkpoint's hash -- a run of no-op saves, or
+    # autosave ticks with nothing changed, must not grow this table.
+    # `#publish_root!` is the only caller, immediately after it writes
+    # `hash` as `'live'`.
+    #
+    # Opaque name, `created_at` the human-readable half, for the same
+    # reason `#retain!`'s comment gives.
+    private def checkpoint!(hash : String) : Nil
+      latest = @db.query_one?(<<-SQL, as: String)
+        SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'
+        ORDER BY created_at DESC, name DESC LIMIT 1
+        SQL
+      return if latest == hash
+      name = "checkpoint:#{UUID.random.hexstring}"
+      @db.exec(<<-SQL, name, hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'checkpoint')
+        SQL
     end
 
     # Pin the current tree under `name`, so garbage collection keeps every
     # object it reaches. This is how a sync peer records a fork point and
     # how history is kept at all: an object nothing names is garbage by
     # definition.
+    #
+    # `kind = 'pin'` (ADR-0026): a fork point somebody will *retire* when
+    # the apply that uses it advances -- as against `#retain!` below,
+    # whose rows are pruned by policy instead. GC treats both identically.
     def pin!(name : String, hash : String = root_hash) : Nil
       raise Error.new("cannot pin over the live root") if name == LIVE_ROOT
       @db.exec(<<-SQL, name, hash)
-        INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
         ON CONFLICT(name) DO UPDATE
           SET hash = excluded.hash,
               created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -547,6 +621,150 @@ module Burl
     def unpin!(name : String) : Nil
       raise Error.new("cannot unpin the live root") if name == LIVE_ROOT
       @db.exec("DELETE FROM merkle_roots WHERE name = :name", name)
+    end
+
+    # Name the tree at `hash` (the live tree, by default) as a retention
+    # snapshot, and return the name (ticket #153, ADR-0026).
+    #
+    # This is the whole of history capture: the objects are already in
+    # the store -- every `#touch!` wrote them -- and what a destructive
+    # operation is about to orphan stays reachable exactly as long as a
+    # row here names it. Callers are the destructive operations
+    # themselves (`Notes#delete`, `Checkout.revert!`, and eventually
+    # #149's import apply), each *before* it writes anything.
+    #
+    # The name is opaque on purpose; `created_at` is the human-readable
+    # half and lives outside the hash for the same reason
+    # `serialize_note` excludes wall clocks. `reason` is annotation for a
+    # future browse surface, never an identifier.
+    def retain!(reason : String? = nil, hash : String = root_hash) : String
+      name = "history:#{UUID.random.hexstring}"
+      @db.exec(<<-SQL, name, hash, reason)
+        INSERT INTO merkle_roots (name, hash, kind, reason)
+        VALUES (:name, :hash, 'history', :reason)
+        SQL
+      name
+    end
+
+    # Drop retention snapshots past policy: keep the newest `keep`, and
+    # nothing older than `max_age_days`. Returns how many rows went.
+    #
+    # Only `kind = 'history'` is ever touched -- the live root and sync
+    # pins have owners with their own retirement rules. Dropping a row
+    # frees nothing by itself; it makes objects *collectable*, and
+    # `Database#compact!` calls this immediately before `#gc!` so the
+    # two compose the same way `gc!` and `VACUUM` do.
+    def prune_history!(keep : Int32, max_age_days : Int32) : Int64
+      @db.exec(<<-SQL, max_age_days, keep).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'history'
+          AND (created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+               OR name NOT IN (SELECT name FROM merkle_roots
+                               WHERE kind = 'history'
+                               ORDER BY created_at DESC, name DESC
+                               LIMIT :keep))
+        SQL
+    end
+
+    # Thin `kind = 'checkpoint'` rows into three tiers instead of
+    # expiring them outright (ADR-0026's proposed fourth kind, ticket
+    # #195): every checkpoint younger than `dense_hours`, unthinned; past
+    # that, one survivor per calendar day for `daily_keep_days`; past
+    # that, one survivor per calendar month for `monthly_keep_days`;
+    # anything older than all three is dropped outright. Returns how
+    # many rows went in total, matching `#prune_history!`'s convention.
+    #
+    # **Collapse, not drop, for the first two tiers** -- the property
+    # that makes this different from `#prune_history!`. A checkpoint's
+    # rows are fungible within a closed bucket (any one of a day's saves
+    # is as good a merge base as any other), so each pass keeps the
+    # *newest* survivor in every bucket that has fully closed rather than
+    # deleting by count or age alone. Two independently-thinning
+    # databases that inherited byte-identical rows for a bucket before
+    # they diverged pick the identical survivor for it, with no
+    # coordination -- the whole argument the ADR amendment measures
+    # against a real multi-month fixture.
+    #
+    # **Order is load-bearing.** The daily pass has no upper age bound
+    # beyond its own cutoff, so it also thins whatever the monthly pass
+    # is about to look at; the monthly pass then collapses those
+    # already-daily rows further, one per month; the ceiling drop runs
+    # last and only ever removes rows the other two already left
+    # standing. Three separate statements rather than one, because each
+    # tier's bucket expression (`date(...)` vs. `strftime('%Y-%m', ...)`)
+    # and cutoff differ, and folding them into one query would mean
+    # partitioning by a bucket that does not describe every row it
+    # covers.
+    def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
+                            monthly_keep_days : Int32) : Int64
+      dropped = @db.exec(<<-SQL, dense_hours).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+          AND name NOT IN (
+            SELECT name FROM (
+              SELECT name, ROW_NUMBER() OVER (
+                       PARTITION BY date(created_at) ORDER BY created_at DESC) rn
+              FROM merkle_roots
+              WHERE kind = 'checkpoint'
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
+            ) WHERE rn = 1
+          )
+        SQL
+      dropped += @db.exec(<<-SQL, daily_keep_days).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          AND name NOT IN (
+            SELECT name FROM (
+              SELECT name, ROW_NUMBER() OVER (
+                       PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC) rn
+              FROM merkle_roots
+              WHERE kind = 'checkpoint'
+                AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+            ) WHERE rn = 1
+          )
+        SQL
+      dropped += @db.exec(<<-SQL, monthly_keep_days).rows_affected
+        DELETE FROM merkle_roots
+        WHERE kind = 'checkpoint'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+        SQL
+      dropped
+    end
+
+    record Root,
+      name : String,
+      hash : String,
+      kind : String,
+      reason : String?,
+      created_at : String
+
+    # Every named root, newest first, optionally filtered by kind --
+    # what a history browser lists, and what the specs read back.
+    def roots(kind : String? = nil) : Array(Root)
+      rows = [] of Root
+      sql = String.build do |io|
+        io << "SELECT name, hash, kind, reason, created_at FROM merkle_roots"
+        io << " WHERE kind = :kind" if kind
+        io << " ORDER BY created_at DESC, name DESC"
+      end
+      if kind
+        @db.query(sql, kind) { |rs| rs.each { rows << read_root(rs) } }
+      else
+        @db.query(sql) { |rs| rs.each { rows << read_root(rs) } }
+      end
+      rows
+    end
+
+    private def read_root(rs : DB::ResultSet) : Root
+      Root.new(
+        name: rs.read(String),
+        hash: rs.read(String),
+        kind: rs.read(String),
+        reason: rs.read(String?),
+        created_at: rs.read(String),
+      )
     end
 
     # The stored hash for a note, hashing its whole subtree first if it has
@@ -632,7 +850,7 @@ module Burl
       end
     end
 
-    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, icon, rich_spans"
+    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans"
 
     private def note_row(note_id : Int64) : Row?
       @db.query_one?(<<-SQL, note_id) { |rs| read_row(rs) }
@@ -648,6 +866,7 @@ module Burl
         sort_key: rs.read(String),
         title: rs.read(String),
         format: rs.read(String),
+        extension: rs.read(String?),
         icon: rs.read(String?),
         rich_spans: rs.read(String?),
       )
@@ -796,8 +1015,24 @@ module Burl
         computed.note_hashes.each do |note_id, hash|
           @db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)", note_id, hash
         end
+        # `kind` is named here, and the reason it once was not is worth
+        # keeping. This INSERT used to run inside `Migrate.to_v5` --
+        # before the step that adds the column -- so naming it would have
+        # failed every 0.x-to-current migration, and the step's backfill
+        # `CASE` stamped the `'live'` name afterwards instead. Ticket
+        # #169 moved the tree rebuild to the end of `Migrate.run`, and
+        # the step that adds `kind` now runs before it, so both callers
+        # reach this line with the column already there: the migration
+        # last, `Checkout` at runtime.
+        #
+        # Naming it is not merely now-safe, it is *required*. The
+        # backfill only fires on a table the step is rebuilding, so on
+        # every file where that step is skipped as already-done, an
+        # unnamed INSERT takes the column DEFAULT and publishes the live
+        # tree as a `'pin'`. `migrate_spec.cr`'s fresh-vs-migrated
+        # comparison is what caught it.
         @db.exec(<<-SQL, LIVE_ROOT, computed.root_hash)
-          INSERT INTO merkle_roots (name, hash) VALUES (:name, :hash)
+          INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
                 created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -862,8 +1097,63 @@ module Burl
       )
       SQL
 
-    # Bytes the collector would hand back — the serialisations of every
-    # object no root reaches.
+    # Storage a single `object_edges` row occupies, table and index
+    # together: two 64-character hex hashes and a small integer, in a
+    # fixed-width record plus its `(parent_hash, seq)` autoindex entry.
+    #
+    # A constant rather than a measurement because the row genuinely is
+    # fixed width -- there is no body in it, and a hash is 64 bytes
+    # whatever it hashes. Two unrelated `.burl` files agree to within a
+    # byte: 146.4 and 145.4 bytes of table, 88.9 and 88.5 of index.
+    # Rounded *down* from that ~235 on purpose; see `#garbage_bytes`.
+    EDGE_ROW_BYTES = 230_i64
+
+    # Storage an `objects` row occupies beyond the body that `size`
+    # already counts: the 64-character hash in the row, again in the
+    # primary-key autoindex, and again in `objects_size_idx`.
+    #
+    # Less stable than `EDGE_ROW_BYTES` above, because how well bodies
+    # pack into pages depends on how big they are -- the same two files
+    # measure 220.9 and 270.5. Rounded down to under the smaller.
+    OBJECT_ROW_OVERHEAD = 210_i64
+
+    # Bytes the collector would hand back: the serialisations of every
+    # object no root reaches, **plus the rows that go with them**.
+    #
+    # ## Why the rows are not a rounding error
+    #
+    # `#gc!` deletes from `objects` and `object_edges` follows by
+    # `ON DELETE CASCADE`, so counting body bytes alone measures a
+    # fraction of what a collection frees. Since the v2 serialisation
+    # (ADR-0016 part 3, ticket #40) it is not a large fraction: a note
+    # object stopped carrying its body and started carrying its blocks'
+    # hashes, so a note with N blocks writes N edge rows *per version*.
+    # On this repo's own notes that is 134 edges per note object, and
+    # `object_edges` plus its index is the biggest thing in the file --
+    # larger than `objects` itself.
+    #
+    # What that costs is the gate rather than the number.
+    # `Database#needs_compaction?` requires the reclaimable share to
+    # clear `COMPACT_MIN_RATIO`, and on a 7.4 MB `burl.burl` the
+    # body-only phrasing reported 1.17 MB -- 15.8%, under the threshold
+    # -- where `gc!` plus `VACUUM` actually returned 5.38 MB, or 71% of
+    # the file. Under-reporting by 4.6x meant the gate never fired and
+    # the store grew without bound: exactly the silent failure
+    # `#needs_compaction?`'s own docstring warns about for the freelist,
+    # in the one term that docstring did not cover (ticket #194).
+    #
+    # ## Why constants rather than a real measurement
+    #
+    # The honest number lives in `dbstat`, which walks every page in the
+    # database -- affordable never, let alone on every autosave tick.
+    # These two multiply a *count* instead, which the same query already
+    # computes, and both are rounded down so the estimate under-promises.
+    # That direction is deliberate: a gate that fires slightly late costs
+    # nothing, where one that fires early spends a whole-database
+    # rewrite. Against the 5.38 MB the `VACUUM` above actually returned,
+    # this phrasing predicts 5.10 MB.
+    #
+    # ## Why the subtraction, still
     #
     # **Everything minus what is reachable**, rather than the anti-join
     # the question is literally asking. That phrasing is not style: an
@@ -875,13 +1165,27 @@ module Burl
     # same subtraction over `LENGTH(body)`) and 3.9 ms (this one, over the
     # `size` column and its index). `Database#needs_compaction?` asks this
     # on every autosave tick, which is what makes the difference matter.
+    #
+    # The two counts below join that same `reachable` set and keep the
+    # shape; on `burl.burl` they take the query from 7 ms to 16 ms, which
+    # is still once-per-autosave work and not per-frame work.
     def garbage_bytes : Int64
-      @db.scalar(<<-SQL).as(Int64)
-        #{REACHABLE_CTE}
-        SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
-             - (SELECT COALESCE(SUM(o.size), 0)
-                FROM reachable r JOIN objects o ON o.hash = r.hash)
-        SQL
+      body_bytes, object_rows, edge_rows =
+        @db.query_one(<<-SQL, as: {Int64, Int64, Int64})
+          #{REACHABLE_CTE}
+          SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
+               - (SELECT COALESCE(SUM(o.size), 0)
+                  FROM reachable r JOIN objects o ON o.hash = r.hash),
+                 (SELECT COUNT(*) FROM objects)
+               - (SELECT COUNT(*)
+                  FROM reachable r JOIN objects o ON o.hash = r.hash),
+                 (SELECT COUNT(*) FROM object_edges)
+               - (SELECT COUNT(*) FROM object_edges e
+                  JOIN reachable r ON e.parent_hash = r.hash)
+          SQL
+      body_bytes +
+        object_rows * OBJECT_ROW_OVERHEAD +
+        edge_rows * EDGE_ROW_BYTES
     end
 
     # Same subtraction, same reason.

@@ -1,0 +1,17 @@
+# Two `theme-next` steps from `theme-default` (ticket #205).
+#
+# The third of the three, and the one where a golden is least able to
+# help: Solarized Light's page is `#fdf6e3` and One Light's is
+# `#fafafa`, so the two frames this and `theme-solarized-light` record
+# are separated by a few units of yellow across a background nobody
+# reads. A diff says they are not the same picture. Only the id says
+# which is which -- and a mapping that applied the wrong scheme's slots
+# would produce two frames that still differ from each other and from
+# the control.
+mode Tree
+theme one-light
+rows 6
+selected 2
+format markdown
+body_lines 12
+body_links Getting started, Getting started

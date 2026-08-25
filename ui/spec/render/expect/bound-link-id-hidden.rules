@@ -1,0 +1,30 @@
+# A bound link typed into the editing view, id and all (ticket #205).
+#
+# **The buffer keeps the id and the screen does not**, and both halves
+# have to be asserted or the rule passes on the wrong fix. `body_text`
+# is the stored text with all thirty-four characters of
+# `::0123456789abcdef0123456789abcdef` still in it -- hiding is a
+# display projection, and an implementation that deleted the id on the
+# way in would render this frame perfectly and lose the binding.
+#
+# `body_lines 2` is the display half, and it is the measurement rather
+# than a restatement of the picture. The pane wraps at about 28 columns
+# here: `see [[Getting started]]Start here.` is two rows, and the raw
+# sixty-nine-character buffer is three. So a frame that drew the id
+# fails this line by counting, without anybody having to read the
+# hexadecimal.
+#
+# `links_out none` is the documented latency and not an oversight --
+# `@dangling_links` refreshes on selection change and body flush, and
+# this text has not been flushed yet (`App#refresh_dangling_links!`,
+# "two lists, one clock"). `bound-link-id-hidden-in-view` is the same
+# body one `escape` later, where the column has caught up; asserting the
+# empty list here is what makes that pair legible as a clock rather than
+# as one of them being wrong.
+mode EditBody
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Start here.
+body_lines 2
+body_links Getting started
+links_out none
+format markdown
+footer_chip src

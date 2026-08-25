@@ -111,6 +111,27 @@ describe Burl::UI::Footer do
     end
   end
 
+  # Ticket #154's acknowledgement. The clipboard leaves no other mark on
+  # screen, so this string is the entire difference between the menu
+  # entry working and the menu entry doing nothing.
+  describe ".copied_note_ref" do
+    it "names the note it copied and the id it copied" do
+      Burl::UI::Footer.copied_note_ref(2_i64, "Getting started")
+        .should eq(%(copied reference to "Getting started" - note 2))
+    end
+
+    # The separator is `SEPARATOR`, not `DASH`: the id is a second field
+    # of the same message, not a qualifier on a state, which is the
+    # distinction those two constants exist to keep (see `.save_state`'s
+    # `unsaved -- never written`).
+    it "separates the id as a field rather than as a qualifier" do
+      Burl::UI::Footer.copied_note_ref(41_i64, "x")
+        .should contain(Burl::UI::Footer::SEPARATOR)
+      Burl::UI::Footer.copied_note_ref(41_i64, "x")
+        .should_not contain(Burl::UI::Footer::DASH)
+    end
+  end
+
   describe ".chips" do
     it "lights the tree chip and shows src beside it" do
       Burl::UI::Footer.chips(Burl::UI::Footer::NAV)

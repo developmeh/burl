@@ -1,0 +1,88 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="burl-merge-reduction" name="The merge reduction">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1340" pageHeight="880" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="&lt;b&gt;The merge reduction&lt;/b&gt; — &lt;font face=&quot;monospace&quot;&gt;Merkle::Diff.between_roots&lt;/font&gt; descends only where hashes differ" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="800" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="baseroot" value="&lt;b&gt;base&lt;/b&gt; root&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;hash 9f2a…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="120" y="70" width="140" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="theirroot" value="&lt;b&gt;theirs&lt;/b&gt; root&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;hash 41c7…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="420" y="70" width="140" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-roots" value="≠ → descend" style="edgeStyle=none;html=1;strokeColor=#b85450;fontSize=11;fontColor=#b85450;fontStyle=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;endArrow=none;startArrow=none;dashed=1;" edge="1" parent="1" source="baseroot" target="theirroot"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="basen1" value="note P&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;77d0…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontSize=11;fontColor=#777777;" vertex="1" parent="1">
+          <mxGeometry x="60" y="170" width="110" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="basen2" value="&lt;b&gt;note Q&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;c3ee…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="190" y="170" width="110" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="theirn1" value="note P&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;77d0…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontSize=11;fontColor=#777777;" vertex="1" parent="1">
+          <mxGeometry x="380" y="170" width="110" height="48" as="geometry"/>
+        </mxCell>
+        <mxCell id="theirn2" value="&lt;b&gt;note Q&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;08b1…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="510" y="170" width="110" height="48" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e-b-n1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#999999;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="baseroot" target="basen1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-b-n2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#82b366;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="baseroot" target="basen2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-t-n1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#999999;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="theirroot" target="theirn1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-t-n2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#82b366;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="theirroot" target="theirn2"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="skipnote" value="&lt;b&gt;same hash on both sides&lt;/b&gt;&lt;br&gt;skipped whole — never read, never parsed. The whole subtree under it, too." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=8;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontSize=11;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="60" y="252" width="220" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-skip" style="edgeStyle=none;html=1;strokeColor=#999999;dashed=1;endArrow=open;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="skipnote" target="basen1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="baseblk" value="block x&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;5a09…&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;dashed=1;fontSize=11;fontColor=#777777;" vertex="1" parent="1">
+          <mxGeometry x="440" y="252" width="100" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="theirblk" value="&lt;b&gt;block y&lt;/b&gt;&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;≠&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="560" y="252" width="100" height="44" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-q-bx" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#999999;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="theirn2" target="baseblk"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-q-by" value="descend" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;fontSize=10;fontColor=#555555;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="theirn2" target="theirblk"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="matchrule" value="&lt;b&gt;Notes are matched by stable_id&lt;/b&gt;, never by position or rowid — a reparent is one &lt;font face=&quot;monospace&quot;&gt;Modified&lt;/font&gt; carrying &quot;parent&quot;, not a delete plus an unrelated create." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=8;fillColor=#ffffff;strokeColor=#999999;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="360" width="560" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="tombstone" value="&lt;b&gt;Deletes need no tombstone&lt;/b&gt;: absent here, present in base = removed." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=8;fillColor=#ffffff;strokeColor=#999999;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="436" width="560" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="tier1" value="&lt;b&gt;Tier 1 — the tree, note by note (by stable_id)&lt;/b&gt;&lt;br&gt;&lt;br&gt;changed on one side → take that side&lt;br&gt;changed on both → merge per field&lt;br&gt;a scalar (title, parent, format, icon, note-level rich spans, sort key) changed &lt;i&gt;differently&lt;/i&gt; on both →&lt;br&gt;&lt;b&gt;keep mine, queue theirs&lt;/b&gt; — the note&#39;s stable id standing in &lt;font face=&quot;monospace&quot;&gt;block_stable_id&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="700" y="70" width="580" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="tier2" value="&lt;b&gt;Tier 2 — deletion loses to edit&lt;/b&gt;&lt;br&gt;&lt;br&gt;in both directions, at both the tree level and the block level&lt;br&gt;&lt;i&gt;not a stage between the other two — a rule that fires inside both&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="700" y="230" width="580" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="tier3" value="&lt;b&gt;Tier 3 — bodies, block by block&lt;/b&gt;&lt;br&gt;&lt;br&gt;changed on one side → take that side&lt;br&gt;changed on both → &lt;font face=&quot;monospace&quot;&gt;Diff3&lt;/font&gt; merges character regions &lt;i&gt;within the line&lt;/i&gt;&lt;br&gt;an overlap — or a rich-spans carve-out where formatting cannot be repositioned →&lt;br&gt;&lt;b&gt;queue the block, mine kept in place&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;align=left;spacing=12;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="700" y="336" width="580" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-t1-t2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#6c8ebf;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="tier1" target="tier2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-t2-t3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#6c8ebf;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="tier2" target="tier3"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="queue" value="&lt;b&gt;merge_conflicts&lt;/b&gt; — the queue&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;see: conflict resolution&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="920" y="500" width="220" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-t1-q" value="queue theirs" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;fontSize=10;fontColor=#b85450;exitX=1;exitY=0.5;entryX=1;entryY=0.25;" edge="1" parent="1" source="tier1" target="queue"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="1320" y="135"/><mxPoint x="1320" y="515"/></Array></mxGeometry></mxCell>
+        <mxCell id="e-t3-q" value="queue the block" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#b85450;fontSize=10;fontColor=#b85450;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="tier3" target="queue"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="twodiffs" value="&lt;b&gt;This picture is one of two diffs.&lt;/b&gt; The drain runs &lt;font face=&quot;monospace&quot;&gt;between_roots&lt;/font&gt; twice from the &lt;i&gt;same&lt;/i&gt; base — base→mine and base→theirs — and then plans every theirs-side change against what mine did to the same note. That second diff is what makes &quot;changed on one side&quot; and &quot;changed on both&quot;, over on the right, answerable at all." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="60" y="496" width="560" height="86" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="spine" value="&lt;b&gt;A conflict never blocks the drain.&lt;/b&gt; Every queued row is the residue of a drain that completed — with mine kept in place, and theirs waiting in the queue." style="rounded=1;whiteSpace=wrap;html=1;spacing=10;fillColor=#ffffff;strokeColor=#b85450;strokeWidth=2;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="60" y="600" width="1220" height="56" as="geometry"/>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

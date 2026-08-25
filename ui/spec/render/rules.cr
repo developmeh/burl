@@ -96,6 +96,28 @@ class Frame
   # Zero means nothing was drawn there; near one means the region is
   # solid something-else (a filled block, or every glyph rendered as
   # tofu).
+  # The right-most x in the rectangle that has any non-background pixel,
+  # or nil when the whole rectangle is background.
+  #
+  # Written for `body_right_margin` (burl ticket #209), which is a
+  # question about a *margin* and so is a question about where ink stops
+  # rather than how much of it there is. The scan runs right-to-left per
+  # row and stops at the first hit, so the common case -- a row whose
+  # text ends well before the edge -- costs the width of the gutter and
+  # not the width of the pane.
+  def rightmost_ink(x, y, w, h, background : RGB) : Int32?
+    right = nil
+    (y...(y + h)).each do |py|
+      (x + w - 1).downto(x) do |px|
+        next unless in_bounds?(px, py)
+        next if at(px, py) == background
+        right = px if right.nil? || px > right.not_nil!
+        break
+      end
+    end
+    right
+  end
+
   def ink_ratio(x, y, w, h, background : RGB) : Float64
     total = 0
     inked = 0
@@ -174,6 +196,11 @@ class Manifest
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
   getter format : String
+  # The selected note's `notes.extension` (ticket #160). Empty for a
+  # manifest that predates the field, for every note that has never been
+  # given one, and for any frame with no note selected -- which is what
+  # all three of those frames meant.
+  getter extension : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -199,6 +226,17 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The file browser's hint line (ticket #200): the message in full,
+  # the lines it was drawn as, and the band those lines went into.
+  # Empty on every frame the browser is shut, and for any manifest that
+  # predates the field -- which is what those frames meant.
+  #
+  # Two spellings of one string, and the gap between them is the point:
+  # the wrap truncates, so `hint_lines` is what a reader gets and
+  # `hint_full` is what the app meant to say.
+  getter hint_full : String
+  getter hint_lines : Array(String)
+  getter hint_bbox : Array(Int32)
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -206,6 +244,24 @@ class Manifest
   getter find_query : String
   getter find_scope : String
   getter find_results : Int32
+  # The resolver's snapshot (#149). `conflict_index` is -1 whenever the
+  # panel is shut, so a rule naming a side is only ever meaningful in a
+  # scenario that actually opened it.
+  getter conflicts_queued : Int32
+  getter conflict_index : Int32
+  getter conflict_note : String
+  getter conflict_scalar : Bool
+  getter conflict_base : String
+  getter conflict_mine : String
+  getter conflict_theirs : String
+  # The top-level task list's model side (ticket #180): which chip is
+  # lit, how many tasks that chip selected, and the tag vocabulary the
+  # chips were derived from. A manifest that predates it reads as "no
+  # filter, no tasks, no tags", which is what those frames meant --
+  # nothing had scanned.
+  getter tasks_filter : String
+  getter tasks_count : Int32
+  getter tasks_tags : Array(String)
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -242,6 +298,27 @@ class Manifest
   # what the row lets you do.
   getter settings_shader_message : String
   getter settings_shader_button : String
+  # The live palette, and the theme editor's selection (ticket #166).
+  # `theme_slot` is -1 and `theme_hex` empty on every frame the editor
+  # is not up, which is the same "empty means it was not there"
+  # convention `format` and `extension` use.
+  #
+  # This is the one thing that can say *which* colour a frame is
+  # drawing in. A theme is all colour, so two frames under two schemes
+  # are the same glyphs in the same places -- a golden proves the pixels
+  # moved and cannot say what moved them, or that the hex a scenario
+  # typed is the hex that landed.
+  getter theme_id : String
+  getter theme_slots : Array(String)
+  getter theme_slot : Int32
+  getter theme_hex : String
+  # The settings panel's rows as values (ticket #205), name => value,
+  # stringified so one rule can name any of them and a future row costs
+  # a line in `app_manifest.cr` rather than a branch here. Empty for a
+  # manifest that predates the field -- which is what those frames
+  # meant, and which a rule naming a setting then fails on rather than
+  # passing vacuously.
+  getter settings : Hash(String, String)
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -257,6 +334,7 @@ class Manifest
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
+    @extension = j["extension"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -266,10 +344,28 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    hint = j["browse_hint"]?
+    @hint_full = hint.try(&.["full"].as_s) || ""
+    @hint_lines = hint.try(&.["lines"].as_a.map(&.as_s)) || [] of String
+    @hint_bbox = hint.try(&.["bbox"].as_a.map(&.as_i)) || [] of Int32
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
     @find_results = find.try(&.["results"].as_i) || 0
+    # Absent in every manifest written before #149, which read as "no
+    # queue" -- which is what those frames meant.
+    conflicts = j["conflicts"]?
+    @conflicts_queued = conflicts.try(&.["queued"].as_i) || 0
+    @conflict_index = conflicts.try(&.["index"].as_i) || -1
+    @conflict_note = conflicts.try(&.["note"]?.try(&.as_s)) || ""
+    @conflict_scalar = conflicts.try(&.["scalar"]?.try(&.as_bool)) || false
+    @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
+    @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
+    @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    tasks = j["tasks"]?
+    @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
+    @tasks_count = tasks.try(&.["count"].as_i) || 0
+    @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -279,6 +375,13 @@ class Manifest
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
+    theme = j["theme"]?
+    @theme_id = theme.try(&.["id"].as_s) || ""
+    @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
+    @theme_slot = theme.try(&.["slot"].as_i) || -1
+    @theme_hex = theme.try(&.["hex"].as_s) || ""
+    @settings = {} of String => String
+    j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     settings_row = j["shaders"]?.try(&.["settings_row"]?)
@@ -373,8 +476,19 @@ class Rules
     # below rather than as an `if`/`elsif` pair, which is what that
     # independence actually looks like in code.
     empty_state = m.regions.find { |r| r.name == "empty_state" }
+    # The two modes that *replace* the outline column's contents rather
+    # than floating over them: find-as-you-type and, since #180, the
+    # top-level task list. Both legitimately have nothing to list -- an
+    # unasked query, a file with no todo.txt notes in it, a filter that
+    # matches nothing -- and both are the same fact as far as the row
+    # rules below are concerned. `App#draw`'s own `if/elsif/else` and
+    # `#write_manifest`'s `empty_state` guard are the other two places
+    # this one decision is written; all three have to agree or a frame
+    # can be asked to be both an empty database screen and an open
+    # panel at once.
     find_mode = m.mode == "Find"
-    empty_results = find_mode && m.rows.empty?
+    tasks_mode = m.mode == "Tasks"
+    empty_results = (find_mode || tasks_mode) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -430,6 +544,25 @@ class Rules
       # this size. A find frame that drew nothing scores 0.
       check "find panel has visible content (ink ratio #{find_ratio.round(4)})" do
         find_ratio > 0.01
+      end
+    end
+
+    # The same replacement for #180's task list, and stricter than the
+    # row rules for the same reason: the claim "the column is not
+    # silently blank" still has to hold for a frame whose list is
+    # legitimately empty, so it goes to the pixels.
+    #
+    # A lower bar than find's 0.01, and measured rather than guessed:
+    # find always draws a bordered box the full width of the panel,
+    # which is most of that number on its own. The worst case here is a
+    # file with no todo.txt notes at all -- one header, one `all` chip,
+    # one line of placeholder -- which is real text and nowhere near
+    # 1% of a 372x420 column. A frame that drew nothing still scores 0.
+    if tasks_mode && (tree = m.regions.find { |r| r.name == "tree" })
+      tx, ty, tw, th = tree.bbox
+      tasks_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
+      check "task list has visible content (ink ratio #{tasks_ratio.round(4)})" do
+        tasks_ratio > 0.001
       end
     end
 
@@ -648,6 +781,60 @@ class Rules
       end
     end
 
+    # Ticket #200: the file browser's hint is the one line in this app
+    # whose entire job is to be read. It is where a refusal says what
+    # to do instead, and `#browse_hint_lines` wraps it to the panel and
+    # then truncates -- so a message that outgrew its budget draws a
+    # frame that is valid in every other respect and says the opposite
+    # of what it knows, ending `agreed on t..` with the actionable half
+    # gone. That is not hypothetical: it is what #195 did to #197's fix
+    # three commits later, from another file, for another ticket.
+    #
+    # An invariant rather than a rule an expectations file opts into,
+    # and that is the point rather than a convenience. The regression
+    # reached master through the frames nobody had thought to write an
+    # expectation for; a rule that must be remembered fails in exactly
+    # the same way, on exactly the next panel somebody adds. Nor is
+    # there anything here to waive: unlike a filename in a narrow list,
+    # which is *meant* to clip, a hint that does not fit is a hint that
+    # lies. Frames with the browser shut report no hint and skip it.
+    #
+    # Compared against the untruncated `#browse_hint` rather than
+    # sniffed for `Footer.truncate`'s `..` tail. The tail is cheaper and
+    # would have caught the known bug, but it tests a symptom: it says
+    # nothing when the truncation lands on a word boundary, nothing when
+    # `Footer.truncate` gives up and returns "" because not even two
+    # dots fit, and it would fire on a message that legitimately ended
+    # in an ellipsis. Comparing the two strings asks the question the
+    # ticket actually asks -- is the hint on screen the hint.
+    #
+    # Whitespace-normalised on both sides, because the wrapper splits on
+    # spaces and rejoins on single ones. That is a fact about the wrap,
+    # not a thing worth failing a frame over.
+    unless m.hint_lines.empty?
+      hint_drawn = m.hint_lines.join(" ").split.join(" ")
+      hint_whole = m.hint_full.split.join(" ")
+      # The failure message is the deliverable here: whoever sees this
+      # has to decide between shortening the message and giving the
+      # panel more room, so it prints what was lost and what it was
+      # lost from rather than merely that they differ.
+      check "file browser hint is drawn in full -- #{m.hint_lines.size} line(s) " \
+            "hold #{hint_drawn.size} of #{hint_whole.size} characters, ending " \
+            "#{m.hint_lines.last.inspect}; the hint is #{hint_whole.inspect}" do
+        hint_drawn == hint_whole
+      end
+      # And the display half of the same claim: the manifest would
+      # report a perfectly untruncated hint for a panel that drew it in
+      # the background colour, or off the bottom of itself.
+      if m.hint_bbox.size == 4
+        hx, hy, hw, hh = m.hint_bbox
+        hint_ratio = f.ink_ratio(hx, hy, hw, hh, m.background)
+        check "file browser hint has visible ink (ratio #{hint_ratio.round(4)})" do
+          hint_ratio > 0.0
+        end
+      end
+    end
+
     # The footer is drawn on every frame in every mode, so it is always
     # assertable -- and it is the one surface whose entire content is
     # text, which makes "did anything reach the framebuffer" the exact
@@ -705,6 +892,8 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   body_lines 2
+  #   setting font_size 20
   #   format todotxt
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
@@ -714,6 +903,7 @@ class Rules
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   menu Open database..., Quit
+  #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
   #   body_selection 2
@@ -721,10 +911,14 @@ class Rules
   #   find_query one
   #   find_scope .re
   #   find_results 2
+  #   tasks_filter +burl
+  #   tasks_count 2
+  #   tasks_tags +burl, +family, @errands
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
   #   link_picker_rows A nested note - Welcome / Examples, Create note "note"
+  #   region tree 0 0 200 430
   #   row 2 title Examples
   #   row 2 depth 1
   #   row 2 marker v
@@ -753,6 +947,143 @@ class Rules
         want = parts[1]
         check "expected mode #{want}, got #{@manifest.mode}" do
           @manifest.mode == want
+        end
+      when "conflicts_queued", "conflict_index"
+        conflict_n_want = parts[1].to_i
+        conflict_n_got = parts[0] == "conflicts_queued" ? @manifest.conflicts_queued : @manifest.conflict_index
+        check "#{parts[0]}: expected #{conflict_n_want}, got #{conflict_n_got}" do
+          conflict_n_got == conflict_n_want
+        end
+      when "conflict_scalar"
+        conflict_scalar_want = parts[1] == "true"
+        check "conflict_scalar: expected #{conflict_scalar_want}, got #{@manifest.conflict_scalar}" do
+          @manifest.conflict_scalar == conflict_scalar_want
+        end
+      when "conflict_note", "conflict_base", "conflict_mine", "conflict_theirs"
+        # Rest of line, unquoted, for `footer_file`'s reason: these are
+        # lines out of somebody's note and contain spaces by nature.
+        # Asserting them is the difference between "the resolver is open
+        # on some conflict" and "it is open on *this* block, showing what
+        # each side actually wrote" -- which the golden cannot say,
+        # because three sides of a merge look alike at 800x450.
+        #
+        # A multi-line side is written with a literal `\n` in the rules
+        # file and unescaped here, a rule being one line by construction.
+        # That is the note-scalar case, whose sides are one
+        # `field: value` per differing field.
+        conflict_text_want = (line.split(' ', 2)[1]? || "").gsub("\\n", "\n")
+        conflict_text_got = case parts[0]
+                            when "conflict_note" then @manifest.conflict_note
+                            when "conflict_base" then @manifest.conflict_base
+                            when "conflict_mine" then @manifest.conflict_mine
+                            else                      @manifest.conflict_theirs
+                            end
+        check "#{parts[0]}: expected #{conflict_text_want.inspect}, got #{conflict_text_got.inspect}" do
+          conflict_text_got == conflict_text_want
+        end
+      when "region"
+        # `region <name> <x> <y> <w> <h>` -- one declared region, by
+        # name, with the rectangle it claimed.
+        #
+        # The global "nothing is drawn outside the declared regions"
+        # invariant only ever reads the *union* of these, so it is
+        # satisfied equally well by an honest declaration and by a
+        # generous box drawn around whatever was going wrong. This is
+        # what makes a declaration cost something: the numbers are in the
+        # expectation file, so widening a region to make a failure go
+        # away shows up as an edit here rather than as silence.
+        #
+        # Added with ticket #174, whose whole subject is a panel that was
+        # *assumed* to be inside a region rather than declared to be.
+        # Its three scenarios use it twice each -- once on `tree`, which
+        # is how a frame proves the divider really is at the splitter's
+        # minimum, and once on the panel, whose right edge past the tree
+        # region's is the crossing itself, written as a number.
+        want_name = parts[1]
+        want_bbox = parts[2..5].map(&.to_i)
+        got_region = @manifest.regions.find { |r| r.name == want_name }
+        got_desc = if region = got_region
+                     region.bbox.to_s
+                   else
+                     "no such region (have: #{@manifest.regions.map(&.name).join(", ")})"
+                   end
+        check "expected region #{want_name} at #{want_bbox}, got #{got_desc}" do
+          !got_region.nil? && got_region.not_nil!.bbox == want_bbox
+        end
+      when "pane_gap_clear"
+        # **Nothing reaches the strip between the outline column and the
+        # body pane.** Every other rule in this file asserts that ink
+        # *is* somewhere; this is the only one that asserts ink is
+        # *not*, which is what a clipping bug needs.
+        #
+        # The strip is derived from the manifest rather than written
+        # into the expectation file, so it stays true when the splitter
+        # moves: from two pixels past the `tree` region's right edge
+        # (the divider rasterises into that last column -- the
+        # empty-state check above documents the same two-pixel inset and
+        # for the same reason) up to the `body` region's left edge.
+        #
+        # Deliberately not a check that runs on every scenario. The
+        # modal overlays -- settings, the file browser, the context menu
+        # -- are floating surfaces that legitimately span both panes and
+        # cross this strip, so a global version would have to carry a
+        # list of exempt modes, and a list like that goes stale
+        # silently. Naming it per scenario keeps it honest.
+        tree = @manifest.regions.find { |r| r.name == "tree" }
+        body = @manifest.regions.find { |r| r.name == "body" }
+        if tree && body
+          tx, _, tw, th = tree.bbox
+          bx, _, _, _ = body.bbox
+          gap_x = tx + tw + 1
+          gap_w = bx - gap_x
+          if gap_w > 0
+            ratio = @frame.ink_ratio(gap_x, 0, gap_w, th, @manifest.background)
+            check "pane gap x=#{gap_x}..#{gap_x + gap_w - 1} should be clear (ink ratio #{ratio.round(4)})" do
+              ratio == 0.0
+            end
+          else
+            check "pane gap has positive width (got #{gap_w})" { false }
+          end
+        else
+          check "pane_gap_clear needs both the tree and body regions" { false }
+        end
+      when "body_right_margin"
+        # `body_right_margin <max_gap>` -- **the body's text reaches its
+        # pane's right edge**, to within `max_gap` pixels.
+        #
+        # Burl ticket #209's acceptance criterion, as a measurement of
+        # the frame rather than a claim about the code. What it catches
+        # is the bug that ticket was filed for: the editing view divided
+        # the pane width by an *average* glyph width and wrapped on the
+        # quotient as a column count, so a paragraph of ordinary
+        # lowercase prose -- narrower per character than that average --
+        # ran out of columns while its pixels were still a sixth of the
+        # pane short of the edge. The result was a right margin several
+        # times the left one, with nothing in the manifest to say so:
+        # every line break was where the layout said it should be, and
+        # the layout was wrong.
+        #
+        # The measurement is the right-most inked pixel anywhere in the
+        # `body` region, i.e. the *longest* row rather than every row.
+        # That is the only form the assertion can honestly take. Greedy
+        # word wrap always leaves the width of the next word unused at
+        # the end of a row, so no individual row is obliged to reach the
+        # edge -- but across a paragraph of short words at least one
+        # will get close, and under the old estimate none of them could.
+        # Choose the scenario's text accordingly, and choose `max_gap`
+        # from the longest word in it.
+        body = @manifest.regions.find { |r| r.name == "body" }
+        if body
+          bx, by, bw, bh = body.bbox
+          max_gap = parts[1].to_i
+          right = @frame.rightmost_ink(bx, by, bw, bh, @manifest.background)
+          gap = right ? (bx + bw - 1 - right) : bw
+          check "body ink should stop within #{max_gap}px of the pane's right edge " \
+                "(x=#{bx + bw - 1}), stopped #{gap}px short" do
+            gap <= max_gap
+          end
+        else
+          check "body_right_margin needs the body region" { false }
         end
       when "rename_text"
         # Rest of line unquoted, and "none" for the empty field, the same
@@ -808,6 +1139,105 @@ class Rules
         want_format = parts[1] == "none" ? "" : parts[1]
         check "expected format #{want_format.inspect}, got #{@manifest.format.inspect}" do
           @manifest.format == want_format
+        end
+      when "extension"
+        # The selected note's `notes.extension` (ticket #160). One
+        # token, and `extension none` spells "this note has none" -- the
+        # same convention `format none`, `body_text` and `row N marker`
+        # use for their empty value.
+        #
+        # This is the assertion a golden cannot make on its own, and for
+        # a sharper reason than `format`'s: an extension changes which
+        # keyword table coloured the buffer and nothing else, so two
+        # frames that differ only in `.py` versus `.cr` are the same
+        # glyphs in the same places with a handful of them a different
+        # colour. A rule that names the value says which language was
+        # asked for; the pixels only say that something was.
+        want_extension = parts[1] == "none" ? "" : parts[1]
+        check "expected extension #{want_extension.inspect}, got #{@manifest.extension.inspect}" do
+          @manifest.extension == want_extension
+        end
+      when "theme"
+        # `theme <id>` -- which scheme the frame drew in (ticket #164),
+        # and `custom` for one edited in #166's editor.
+        want_theme = parts[1]
+        check "expected theme #{want_theme}, got #{@manifest.theme_id}" do
+          @manifest.theme_id == want_theme
+        end
+      when "theme_slot"
+        # `theme_slot <n> [#rrggbb]` -- which of the sixteen the theme
+        # editor is pointed at, and optionally what colour is in it.
+        #
+        # **This is the whole of what a theme golden cannot say.** A
+        # scheme is nothing but colour: a frame under a changed slot is
+        # the same glyphs in the same places, so the PNG proves that
+        # *something* moved and this proves *which slot* and *to what*.
+        # It is also the only assertion available for a slot burl draws
+        # nothing with -- five of the sixteen -- where the pixels of the
+        # note beside the panel do not change at all.
+        want_slot = parts[1].to_i
+        check "expected theme slot #{want_slot}, got #{@manifest.theme_slot}" do
+          @manifest.theme_slot == want_slot
+        end
+        if want_hex = parts[2]?
+          got = @manifest.theme_slots[want_slot]? || "none"
+          check "expected slot #{want_slot} to be #{want_hex}, got #{got}" do
+            got == want_hex
+          end
+        end
+      when "theme_hex"
+        # `theme_hex <text>` -- what is in the editor's hex field, which
+        # is *not* the same statement as `theme_slot N #rrggbb`: a
+        # half-typed `#c62` is a field with three characters in it and a
+        # slot that has not moved, and telling those two apart is the
+        # only way to assert that the field applies on the seventh
+        # character rather than on the first.
+        want_hex_field = parts[1]? == "none" ? "" : (parts[1]? || "")
+        check "expected hex field #{want_hex_field.inspect}, got #{@manifest.theme_hex.inspect}" do
+          @manifest.theme_hex == want_hex_field
+        end
+      when "setting"
+        # `setting <name> <value>` -- one row of the settings panel, as
+        # the frame's own preferences record holds it (ticket #205).
+        # Values are compared as text, so `setting save_on_close false`
+        # and `setting wrap_at 60` are the same rule.
+        #
+        # **This is the whole of what a settings golden cannot say**,
+        # and it is a sharper case than `theme`'s. A changed preference
+        # moves one control: `settings-autosave-interval` and
+        # `settings-attachment-threshold` each differ from
+        # `settings-open` by 87 pixels in an 8x12 box -- a single digit
+        # in a spinner -- so the photograph proves a digit moved and has
+        # no way to say what it moved to, and a raygui or font bump
+        # re-records it without anybody reading the number.
+        #
+        # Worth stating on any frame whose subject is the value, and on
+        # `settings-open` itself, which is the baseline the other six
+        # are read as deltas from: every row at its default is what
+        # makes "this one moved" legible at all.
+        setting_key = parts[1]
+        setting_want = parts[2..].join(' ')
+        setting_got = @manifest.settings[setting_key]?
+        setting_desc = setting_got ||
+                       "no such setting (have: #{@manifest.settings.keys.join(", ")})"
+        check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
+          setting_got == setting_want
+        end
+      when "body_lines"
+        # How many wrapped lines the body pane laid the note out as.
+        #
+        # The invariant above only asks that there is at least one, which
+        # is the "did it draw anything" question. This is the *where did
+        # it break* question, and it is the only assertion available for
+        # a wrap setting doing its job away from the panel: at this
+        # window and font the pane measures ~40 columns, so
+        # `body-wrapped-at-fixed-columns` wrapping at 60 is visible in
+        # the frame as one fewer line and a first row that runs off the
+        # pane's right edge and is clipped. Same text either way -- the
+        # line count is the difference, which makes it the claim.
+        body_lines_want = parts[1].to_i
+        check "expected #{body_lines_want} wrapped body line(s), got #{@manifest.body_lines}" do
+          @manifest.body_lines == body_lines_want
         end
       when "rich_spans"
         # The rich-text spans the app is holding, as JSON, exactly as
@@ -918,6 +1348,55 @@ class Rules
         got = parts[0] == "find_query" ? @manifest.find_query : @manifest.find_scope
         check "#{parts[0]}: expected #{find_want.inspect}, got #{got.inspect}" do
           got == find_want
+        end
+      when "tasks_count"
+        # How many tasks the lit chip selected -- the number the panel's
+        # own header prints, and the only thing that can say a filter
+        # actually filtered. Deliberately not the drawn-row count: a
+        # note header is a row on screen and is not a task, exactly as a
+        # find section header is not a result.
+        want = parts[1].to_i
+        check "expected #{want} task(s), got #{@manifest.tasks_count}" do
+          @manifest.tasks_count == want
+        end
+      when "tasks_filter"
+        # Which chip is lit, as its label (`all`, `+burl`, `@errands`).
+        # Rest of line, unquoted, like `find_query` -- a tag is whatever
+        # somebody typed and may contain anything but whitespace, and
+        # the same latitude costs nothing.
+        #
+        # This is the assertion no golden can make: a tag view and the
+        # unfiltered list are the same rows drawn the same way with
+        # fewer of them, so a photograph cannot tell "filtered to +burl"
+        # from "this file has two tasks in it".
+        tasks_want = line.split(' ', 2)[1]? || ""
+        check "tasks_filter: expected #{tasks_want.inspect}, got #{@manifest.tasks_filter.inspect}" do
+          @manifest.tasks_filter == tasks_want
+        end
+      when "tasks_tags"
+        # The whole derived vocabulary, comma-separated and in drawing
+        # order -- the same shape `menu` uses, and asserted in full for
+        # the same reason: this list is the one part of the feature that
+        # is a *computation* rather than a layout, and the claim worth
+        # making is that the chips came out of the file's own text.
+        # Order is part of it (projects, then contexts, each sorted).
+        #
+        # Split on `", "` and not on `','` like `menu`/`backlinks`
+        # above, and that is this list's own hazard rather than a
+        # style choice: a todo.txt tag is `\S+`, so `@desk,` is a legal
+        # tag *ending in a comma* -- the demo fixture contains one, and
+        # a bare comma split turned it into `@desk` plus an empty
+        # string. Whitespace is exactly what a tag cannot contain, so
+        # comma-space is unambiguous where comma is not.
+        tags_raw = line.split(' ', 2)[1]? || ""
+        # `tasks_tags none` for a file with no tags in it, the same
+        # spelling `menu`/`backlinks`/`links_out` use for their empty
+        # case -- a bare key with nothing after it is too easy to read
+        # as an unfinished line.
+        tags_raw = "" if tags_raw == "none"
+        tags_want = tags_raw.split(", ").map(&.strip).reject(&.empty?)
+        check "expected tags #{tags_want.inspect}, got #{@manifest.tasks_tags.inspect}" do
+          @manifest.tasks_tags == tags_want
         end
       when "link_picker_open"
         # The wikilink dropdown (ticket #41). Worth its own rule because
@@ -1076,6 +1555,27 @@ class Rules
         expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
         check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
           @manifest.menu == expected_menu
+        end
+      when "hint"
+        # The file browser's hint line, as the panel holds it *before*
+        # wrapping: `hint could not use scenario.burl: no common root...`.
+        # Rest of line, unquoted, like `footer_file` above.
+        #
+        # The invariant already fails if what was drawn is not this in
+        # full, so this is the other half of the same subject: *which*
+        # message the panel is showing. Worth stating on a frame whose
+        # point is the message -- a golden proves some grey text of
+        # about that shape is in the panel, and only this says the
+        # refusal is the no-common-root one rather than the empty-forest
+        # one beside it, or that the "Attach file" panel names its own
+        # button rather than telling the user to press "Open".
+        #
+        # It is also what makes a rewrite of those strings show up as an
+        # edit somebody makes on purpose. #195 rewrote them from another
+        # file without anything saying so.
+        hint_want = line.split(' ', 2)[1]? || ""
+        check "hint: expected #{hint_want.inspect}, got #{@manifest.hint_full.inspect}" do
+          @manifest.hint_full == hint_want
         end
       when "selected"
         want = parts[1].to_i

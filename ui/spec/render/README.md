@@ -10,6 +10,7 @@ expect/*.rules    per-scenario expectations — what should be on screen
 golden/*.png      committed reference frames — what it looked like
 harness.sh        renders, checks rules, compares goldens
 rules.cr          the rule checker (no raylib, no GPU, no display)
+census.sh         the three files above agree, before anything renders
 ```
 
 ```
@@ -51,7 +52,7 @@ Each catches what the others structurally cannot.
 | Region rules | manifest rectangles vs pixels | invisible, clipped, overdrawn, blank, tofu, undeclared panes | yes |
 | Goldens | committed PNG vs frame | anything nobody wrote a rule for | no |
 
-102 scenarios today — count it with
+169 scenarios today — count it with
 `grep -cvE '^\s*#|^\s*$' scenarios.tsv` rather than trusting this line,
 which has been wrong three times: tree navigation (D2), editing — create,
 delete, indent, undo, rename (D3) — the body editor pane, opened from
@@ -94,7 +95,16 @@ both fail, the rules are what you read.
    `ui/src/ui.cr` — **the same table the keyboard bindings dispatch
    through**, so a scenario exercises the real path. Adding a binding
    there is what makes it scriptable.
-2. Write `expect/<name>.rules` (see the DSL below).
+2. Write `expect/<name>.rules` (see the DSL below). **Not optional**, and
+   not a style rule: `rules.cr` reads an expectations file only
+   `if File.exists?`, so a scenario without one is checked against the
+   invariants and nothing else and reports `ok` forever. `census.sh`
+   refuses that — from `just render`, `just goldens` and
+   `checks.burl-render-census` — and it refuses a file with nothing but
+   comments in it too, which is the same gap one file later. There is
+   deliberately no way to mark a scenario as needing none; ticket #205
+   walked the seventeen that had none, expecting to find some, and found
+   that every single one of them was simply unfinished.
 3. `nix run .#update-render-golden`, then **look at the image** before
    committing it. A golden nobody reviewed asserts only that the renderer
    agrees with itself.
@@ -112,7 +122,34 @@ row 2 text v Examples       # the full drawn string, markers and indent included
 row 2 depth 1               # nesting depth
 row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
 row 2 rendered_as occluded  # how the row was drawn (see below)
+region tree 0 0 200 430     # one declared region, by name and rectangle
+hint Double-click, Enter or Open to choose, Esc to cancel
+setting font_size 20        # one row of the settings panel, as a value
+body_lines 2                # how many wrapped lines the body pane drew
 ```
+
+`setting` names any row of the settings panel — `font_size`,
+`autosave_interval_seconds`, `save_on_close`, `wrap_at`,
+`attachment_link_threshold_mb`, `spellcheck` — compared as text, so
+`setting save_on_close false` and `setting wrap_at 60` are one rule.
+It exists because a changed preference moves exactly one control:
+`settings-autosave-interval` and `settings-attachment-threshold` each
+differ from `settings-open` by **87 pixels in an 8x12 box**, one digit
+in a spinner, which is a difference a font or raygui bump re-records
+without anybody reading the number. The theme is deliberately not one
+of these — `theme` above reports the *live* palette, which is the
+stronger claim.
+
+`body_lines` is the *where did it wrap* question, where the invariant
+below only asks whether the pane drew anything at all. It is the only
+assertion available for a wrap setting doing its job away from the
+panel, and for a display projection that shortens text: hiding a bound
+link's 34-character id takes `bound-link-id-hidden`'s body from three
+laid-out lines to two.
+
+`hint` is the file browser's hint line as the panel holds it, *before*
+wrapping — which message is up, not whether it fits. Whether it fits is
+an invariant (below) and needs no rule.
 
 `rendered_as` is the odd one out: it asserts nothing about the note, only
 about how the frame treated the row — `text`, `text_box` (being renamed),
@@ -141,24 +178,65 @@ Never restate these in an expectations file:
   band is the panel's, and asserting otherwise asserts that a modal panel
   is see-through
 - rows are drawn top to bottom in index order
-- exactly one row is selected, and its band is actually painted the
-  highlight colour (for a row being renamed, that it is at least not the
-  page background — the exact shade is raygui's theme, not ours)
+- at least one row was drawn, and exactly one row is selected, and its
+  band is actually painted the highlight colour (for a row being renamed,
+  that it is at least not the page background — the exact shade is
+  raygui's theme, not ours). All three step aside for a frame with no
+  rows that is *entitled* to have none: the empty-database screen, and
+  the two modes that replace the outline column's contents (`Find`, and
+  `Tasks` since #180), where an empty list is a state the feature is
+  expected to sit in — an unasked query, a file with no todo.txt notes, a
+  filter that matches nothing. What stands in for them there is stricter
+  rather than weaker: an ink-ratio check over the whole column, so "the
+  column is silently blank" still fails
 - the pane divider is actually drawn
 - in `EditBody` mode: a body region is declared, it contains real ink,
   and the editor reports at least one wrapped line
+- on any frame with the file browser open: the hint lines it drew,
+  rejoined, are the untruncated hint — and there is ink where it drew
+  them (#200). A hint is the one string in this app whose whole job is
+  to be read, and `#browse_hint_lines` wraps it and then truncates, so a
+  refusal that outgrew the panel draws a frame that is valid in every
+  other respect and says the opposite of what it knows. Deliberately an
+  invariant and not a rule to opt into: the regression that motivated it
+  went through the frames nobody had written an expectation for, and a
+  rule that has to be remembered fails the same way on the next panel
+  somebody adds. There is nothing to waive either — unlike a filename in
+  a narrow list, which is *meant* to clip, a hint that does not fit lies
 - **nothing is drawn outside the declared regions**, reported with
   coordinates
 
 ## Regions
 
 The manifest declares which rectangles the frame was allowed to draw
-into — `tree`, `divider`, and `body` when the editor is open. The
+into. `tree`, `divider`, `footer` and `context` unconditionally, `body`
+whenever a note is selected, and one per floating overlay that is up:
+`empty_state`, `file_browser`, `settings_panel`, `theme_editor`. The
 last invariant tests against their union rather than one panel.
 
 This is deliberate pressure on future work: **a new pane that forgets to
 declare itself fails the rule.** Regions are a claim about the layout,
 and the pixels are what audits the claim.
+
+**The pressure only works while the claims stay tight.** The invariant
+reads the union, so it is satisfied just as well by an honest rectangle
+as by a generous one drawn around whatever was going wrong — which is
+what the `region <name> <x> <y> <w> <h>` rule is for (ticket #174). It
+puts a region's numbers in an expectation file, so widening one shows up
+as an edit somebody has to justify rather than as silence. Use it where a
+region is the subject of the scenario; the invariant covers the rest.
+
+#174 is also the worked example of how this fails. The settings panel was
+placed at x=40 w=300 with a written argument that 340 is left of the
+divider's 380, so it was inside `tree` and needed no region — true of the
+*default* divider, and the divider is draggable to 200. At the minimum
+the panel hung 141px past the pane, over the divider and over the
+`DIVIDER_GAP` strip below, and the invariant that would have said so was
+never asked because no scenario moved the splitter. Both panels declare
+themselves now, and `settings-narrow-tree`,
+`settings-narrow-tree-dropdown-open` and `theme-editor-narrow-tree` are
+the frames that ask. `split-drag:x` is the step that moves the divider,
+through `Splitter#update` and therefore through the widget's own clamp.
 
 The divider region is 2px wide for a 1px line, because
 `draw_line(380, …)` measurably rasterises at x=379 here and which side of

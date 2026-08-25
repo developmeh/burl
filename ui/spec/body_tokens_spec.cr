@@ -13,11 +13,299 @@ describe Burl::UI::BodyTokens do
       # stated as a test: with the fence out of the window, line 3 is
       # still code.
       lines = Burl::UI::BodyTokens.for_lines(["```", "not a *heading*", "# not a heading", "```", "after"])
-      lines[1].map(&.kind).should eq [:code]
-      lines[2].map(&.kind).should eq [:code]
+      # Lines 2 and 3 used to be asserted as a bare `[:code]` each.
+      # Since ticket #157 the contents of a fence go through
+      # `tokenize_code`, so they come back as the runs that tokenizer
+      # finds -- `not` is a keyword in the shared set, and `#` opens a
+      # comment in every language that has one. What these two lines
+      # prove is unchanged (neither is emphasis, neither is a heading);
+      # the kinds they prove it with are now the code tokenizer's, which
+      # is precisely what the reading view has drawn there since #85.
+      lines[1].map(&.kind).should eq [:keyword, :code]
+      lines[2].map(&.kind).should eq [:comment]
       lines[0].map(&.kind).should eq [:code]
       lines[3].map(&.kind).should eq [:code]
       lines[4].map(&.kind).should_not eq [:code]
+    end
+
+    # Ticket #157's first half, and the reason it was a ticket: the
+    # colour was never the question. `TOKEN_COLORS` was shared already;
+    # what differed was that only one of the two views ran the *code*
+    # tokenizer over the lines between the fences.
+    describe "a fenced block's contents" do
+      it "runs the code tokenizer over the lines inside a fence" do
+        lines = Burl::UI::BodyTokens.for_lines(["```crystal", "def greet", "end", "```"])
+        # `def` and `end` blue, `greet` still the block's own green --
+        # the same three runs `markdown-palette-reading` photographs.
+        lines[1].map(&.kind).should eq [:keyword, :code]
+        lines[1].map { |t| {t.start_col, t.end_col} }.should eq [{0, 3}, {3, 9}]
+        lines[2].map(&.kind).should eq [:keyword]
+      end
+
+      it "tiles the whole line, so the uncoloured parts stay code and not prose" do
+        # `App#token_runs` fills any gap with `:plain`, which is body-text
+        # grey. Leaving one would put the *background* of a fenced line in
+        # the wrong colour, which is the bug this ticket is about, only
+        # inverted.
+        tokens = Burl::UI::BodyTokens.for_lines(["```", %(x = "hi" # why), "```"])[1]
+        tokens.map(&.kind).should eq [:code, :string, :code, :comment]
+        tokens.first.start_col.should eq 0
+        tokens.each_cons(2) { |(a, b)| a.end_col.should eq b.start_col }
+        tokens.last.end_col.should eq %(x = "hi" # why).size
+      end
+
+      it "leaves a line with nothing to colour as one whole-line :code token" do
+        Burl::UI::BodyTokens.for_lines(["```", "foo.bar(baz)", "```"])[1]
+          .map(&.kind).should eq [:code]
+      end
+    end
+
+    # Ticket #160's other half: a note that *is* a source file. The
+    # profile arrives from `notes.extension` (through
+    # `App#code_language`) instead of from a fence line, and everything
+    # downstream of that is the machinery #157 already built.
+    describe "a code note" do
+      it "tokenizes every line as code, with no fence anywhere" do
+        lines = Burl::UI::BodyTokens.for_lines(
+          ["def greet", "  puts 1", "end"],
+          RaylibWidgets::SyntaxHighlighter::CRYSTAL)
+        lines[0].map(&.kind).should eq [:keyword, :code]
+        lines[2].map(&.kind).should eq [:keyword]
+      end
+
+      it "reads `#` as a comment and not as a heading" do
+        # **The one that says a code note is not markdown-with-a-hint.**
+        # Run the markdown lexer first and this line is an h1; run it as
+        # Python and it is a comment. Every `#` in a shell script, a Nix
+        # expression and a Python file is on the wrong side of that.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["# not a heading"], RaylibWidgets::SyntaxHighlighter::PYTHON)[0]
+        tokens.map(&.kind).should eq [:comment]
+      end
+
+      it "reads a line of three backticks as three backticks" do
+        # A code note has no fences to open or close, so a line that
+        # looks like one is source. Anything else would make a note
+        # containing a markdown example uncolourable from that line on.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["```", "def greet", "```"], RaylibWidgets::SyntaxHighlighter::CRYSTAL)
+        # Still tokenized as code either side of it -- no state was
+        # entered and none was left.
+        tokens[1].map(&.kind).should eq [:keyword, :code]
+        tokens[0].map(&.kind).should eq [:code]
+        tokens[2].map(&.kind).should eq [:code]
+      end
+
+      it "tiles every line, so nothing falls back to prose grey" do
+        # `App#token_runs` fills a gap with `:plain`, which is body-text
+        # grey. The whole buffer is inside the block here, so a gap
+        # anywhere would draw a stripe of prose through a source file.
+        line = %(x = "hi" # why)
+        tokens = Burl::UI::BodyTokens.for_lines([line], RaylibWidgets::SyntaxHighlighter::PYTHON)[0]
+        tokens.first.start_col.should eq 0
+        tokens.each_cons(2) { |(a, b)| a.end_col.should eq b.start_col }
+        tokens.last.end_col.should eq line.size
+      end
+
+      it "gives an unknown or absent extension exactly the shared rules" do
+        # The degradation promise, asserted by comparing against the
+        # profile itself rather than by describing it: a note whose
+        # extension is `.wombat` -- or which has none -- is coloured as
+        # `SHARED`, which is byte-for-byte what every fenced block got
+        # before any of this landed.
+        line = %(x = "hi" # why)
+        shared = Burl::UI::BodyTokens.for_lines([line], RaylibWidgets::SyntaxHighlighter::SHARED)
+        Burl::UI::BodyTokens.for_lines(
+          [line], RaylibWidgets::SyntaxHighlighter.language(".wombat")).should eq(shared)
+        Burl::UI::BodyTokens.for_lines(
+          [line], RaylibWidgets::SyntaxHighlighter.language(nil)).should eq(shared)
+      end
+
+      it "reaches the same profile from an extension as from a fence tag" do
+        # `.cr` and ```` ```crystal ```` are one question asked by two
+        # callers, and the answer has to be one answer -- a note whose
+        # extension is `.cr` and a block tagged `crystal` had better look
+        # the same.
+        body = ["def greet", "  puts 1", "end"]
+        from_extension = Burl::UI::BodyTokens.for_lines(
+          body, RaylibWidgets::SyntaxHighlighter.language(".cr"))
+        fenced = Burl::UI::BodyTokens.for_lines(["```crystal"] + body + ["```"])
+        from_extension.should eq(fenced[1, body.size])
+      end
+
+      it "drops a wikilink inside a code note, the way a fence already does" do
+        # Not a new rule and not a special case: `#code_tokens` tiles the
+        # line, and `#with_link_tokens` drops any link that overlaps an
+        # existing token. A `[[link]]` in a source file is text in a
+        # source file.
+        tokens = Burl::UI::BodyTokens.for_lines(
+          ["see [[Getting started]]"], RaylibWidgets::SyntaxHighlighter::CRYSTAL)[0]
+        tokens.map(&.kind).should_not contain :link
+      end
+
+      it "is the markdown walk again when no language is given" do
+        # `nil` is every format that is not `code`, and it has to be the
+        # old behaviour untouched -- this is the same assertion the
+        # fence examples above make, restated as "the new parameter
+        # defaults to doing nothing".
+        lines = ["# a heading", "```crystal", "def greet", "```"]
+        Burl::UI::BodyTokens.for_lines(lines, nil)
+          .should eq(Burl::UI::BodyTokens.for_lines(lines))
+      end
+
+      it "highlights a fence with no language tag, because the reading view does" do
+        # #157's decision, and the half of it ticket #160 did not
+        # change: an untagged fence is highlighted rather than left
+        # flat, because `app_markdown.cr` highlights it, and matching
+        # the reading view is the entire point.
+        #
+        # What #160 changed is *why* the two lines below are equal. It
+        # used to be that the tag was never consulted at all; it is now
+        # that `ruby` is not in `SyntaxHighlighter::LANGUAGES`, so it
+        # resolves to `SHARED` -- which is exactly the language-less rule
+        # set this comparison used to be about. That is the degradation
+        # promise stated as an assertion: an unrecognised tag colours a
+        # block the way every tag did before #160.
+        tagged = Burl::UI::BodyTokens.for_lines(["```ruby", "def f", "```"])[1]
+        untagged = Burl::UI::BodyTokens.for_lines(["```", "def f", "```"])[1]
+        untagged.should eq tagged
+        untagged.map(&.kind).should eq [:keyword, :code]
+      end
+
+      it "colours a fence by its tag when the tag names a language it knows" do
+        # The other side of #160, and the one that would have been
+        # impossible to write before it: `--` is a comment in SQL and
+        # prose in the fallback, so the same line inside two differently
+        # tagged fences is two different colourings. If this ever comes
+        # back equal, the editing view has stopped reading the tag and
+        # the reading view has not -- which is #157's drift again, one
+        # ticket later.
+        sql = Burl::UI::BodyTokens.for_lines(["```sql", "-- a note", "```"])[1]
+        bare = Burl::UI::BodyTokens.for_lines(["```", "-- a note", "```"])[1]
+        sql.map(&.kind).should eq [:comment]
+        bare.map(&.kind).should eq [:code]
+        sql.should_not eq bare
+      end
+
+      it "takes the tag off the fence line, which is all the editor has" do
+        # The reading view gets its tag from cmark's `fence_info`; there
+        # is no parse tree here, so it comes off the opening fence line
+        # itself. Both funnel into `SyntaxHighlighter.language`, so an
+        # indented fence and a tag with a modifier after it have to reach
+        # the same profile the parser would have found.
+        indented = Burl::UI::BodyTokens.for_lines(["  ```sql linenos", "-- a note", "```"])[1]
+        indented.map(&.kind).should eq [:comment]
+      end
+
+      it "resolves each fence's tag separately down one buffer" do
+        # The profile is threaded like `in_code_block` is, so a second
+        # block must not inherit the first one's language. Two fences,
+        # the same line, opposite answers.
+        lines = Burl::UI::BodyTokens.for_lines(
+          ["```sql", "-- a note", "```", "", "```", "-- a note", "```"])
+        lines[1].map(&.kind).should eq [:comment]
+        lines[5].map(&.kind).should eq [:code]
+      end
+
+      it "leaves the fence lines themselves as one :code run" do
+        # Opening and closing both belong to the block, and neither is
+        # source; `tokenize_code` would find a keyword in ```` ```end ````.
+        lines = Burl::UI::BodyTokens.for_lines(["```end", "x", "```"])
+        lines[0].map(&.kind).should eq [:code]
+        lines[2].map(&.kind).should eq [:code]
+      end
+
+      it "still drops a wikilink written inside a fence" do
+        # `#with_link_tokens` drops a link that overlaps an existing
+        # token, and the tiling above keeps every column covered -- so a
+        # fenced `[[link]]` is drawn verbatim and is not clickable,
+        # matching `app_markdown.cr`'s code-block branch.
+        lines = Burl::UI::BodyTokens.for_lines(["```", "see [[Getting started]]", "```"])
+        lines[1].map(&.kind).should_not contain :link
+      end
+
+      it "leaves a blank line inside a fence with no tokens at all" do
+        Burl::UI::BodyTokens.for_lines(["```", "", "```"])[1].should be_empty
+      end
+    end
+
+    # #157's second half. The rule and its one ambiguous case live in
+    # `SyntaxHighlighter` and are asserted there; what this pins is that
+    # the state reaches it -- a caller that forgot to thread
+    # `Result#paragraph` would turn every setext underline into a rule.
+    describe "thematic breaks" do
+      it "marks a rule standing on its own" do
+        lines = Burl::UI::BodyTokens.for_lines(["above", "", "---", "", "below"])
+        lines[2].map(&.kind).should eq [:marker]
+      end
+
+      it "leaves a setext heading's underline alone" do
+        lines = Burl::UI::BodyTokens.for_lines(["A title", "---", "", "---"])
+        lines[1].should be_empty
+        lines[3].map(&.kind).should eq [:marker]
+      end
+
+      it "is not a rule inside a fence" do
+        Burl::UI::BodyTokens.for_lines(["```", "---", "```"])[1]
+          .map(&.kind).should eq [:code]
+      end
+
+      it "is code inside an indented block, which is what it always was" do
+        # #157 left `    ---` uncoloured because the lexer could not
+        # prove it was not inside an indented block. #161 gave it the
+        # proof, and the answer the reading view has always drawn: a
+        # code block containing three dashes.
+        Burl::UI::BodyTokens.for_lines(["above", "", "    ---"])[2]
+          .map(&.kind).should eq [:code]
+      end
+    end
+
+    # Ticket #161, and the same shape as the fenced block above it: the
+    # colour was never the question. cmark reports a four-space block as
+    # a code block, so the reading view has run the code tokenizer over
+    # one since #85 while this side had no rule for it at all.
+    describe "an indented block's contents" do
+      it "runs the code tokenizer over an indented block" do
+        lines = Burl::UI::BodyTokens.for_lines(["Above.", "", "    def greet", "", "after"])
+        # `def` blue and `greet` the block's own green -- the same runs
+        # a fenced block gets, because the reading view gives both the
+        # same treatment under the same `SHARED` profile. The indent is
+        # the extra run a fenced line does not have, and it is `:code`
+        # for the reason the tiling exists at all: it is inside the
+        # block, and body grey there would be the bug this fixes.
+        lines[2].map(&.kind).should eq [:code, :keyword, :code]
+        lines[2].map { |t| {t.start_col, t.end_col} }.should eq [{0, 4}, {4, 7}, {7, 13}]
+        lines[4].should be_empty
+      end
+
+      it "tiles the whole line, indent included" do
+        # The leading spaces are part of the block in the reading view
+        # and are `Palette::CODE` there; a gap here would be `:plain`
+        # body grey, which is the bug this ticket is about.
+        tokens = Burl::UI::BodyTokens.for_lines(["", "    foo.bar(baz)"])[1]
+        tokens.map(&.kind).should eq [:code]
+        tokens.first.start_col.should eq 0
+        tokens.last.end_col.should eq "    foo.bar(baz)".size
+      end
+
+      it "leaves an indented line inside a list item as prose" do
+        # The case the lexer refuses, asserted rather than assumed:
+        # four spaces under a bullet is the item's hanging indent and
+        # the reading view draws it as the item's text.
+        lines = Burl::UI::BodyTokens.for_lines(["- item", "", "    still the item"])
+        lines[2].should be_empty
+      end
+
+      it "does not colour the markup inside the block" do
+        lines = Burl::UI::BodyTokens.for_lines(["", "    # not a heading", "", "    - not a bullet"])
+        # `#` opens a comment in the shared profile, exactly as it does
+        # inside a bare fence; what it is not is a `:heading`.
+        lines[1].map(&.kind).should eq [:code, :comment]
+        # `not` is a keyword in the shared set; what the bullet is not
+        # is a `:marker`, and the run starting at column 0 covers it.
+        lines[3].map(&.kind).should eq [:code, :keyword, :code]
+        lines[3].first.start_col.should eq 0
+      end
     end
 
     it "returns one entry per logical line, in order" do
@@ -26,6 +314,30 @@ describe Burl::UI::BodyTokens do
 
     it "tokenises an empty buffer's single empty line" do
       Burl::UI::BodyTokens.for_lines([""]).should eq [[] of Burl::UI::BodyTokens::Token]
+    end
+
+    it "carries #155's new kinds through to the editing view" do
+      # `:strong` apart from `:emphasis`, and `:marker` at all. The
+      # split is asserted in the shard's own spec; what this pins is
+      # that it survives the trip through here -- `App#draw_body_pane`
+      # looks each kind up in `TOKEN_COLORS`, and a kind this function
+      # dropped or merged would silently fall back to `:plain` and
+      # repaint the editing view in the palette #155 removed.
+      lines = Burl::UI::BodyTokens.for_lines([
+        "# Heading",
+        "a **strong** and *emphasis*",
+        "- an item",
+      ])
+      lines[0].map(&.kind).should eq [:heading]
+      lines[1].map(&.kind).should eq [:strong, :emphasis]
+      lines[2].map(&.kind).should eq [:marker]
+    end
+
+    it "keeps a wikilink out of a list marker's way" do
+      # Two kinds on one line from two different scanners, and the
+      # merge drops only tokens that *overlap*. A bullet never does.
+      lines = Burl::UI::BodyTokens.for_lines(["- see [[Getting started]]"])
+      lines[0].map(&.kind).should eq [:marker, :link]
     end
   end
 
@@ -76,6 +388,58 @@ describe Burl::UI::BodyTokens do
       # content-keyed cache's granularity is wrong too.
       lines = Burl::UI::BodyTokens.for_lines(["start [[Open", "close]] end"])
       lines.each { |t| t.map(&.kind).should_not contain :link }
+    end
+  end
+end
+
+# Ticket #156: an `http`/`https` URL is a `:link` run too, so the source
+# view colours it and `App`'s draw loop records and follows it through
+# the one path it already had.
+describe Burl::UI::BodyTokens do
+  describe ".with_link_tokens with URLs" do
+    it "adds a :link token spanning a bare URL" do
+      line = "see https://example.com/a then"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.size.should eq 1
+      tokens[0].kind.should eq :link
+      line[tokens[0].start_col...tokens[0].end_col].should eq "https://example.com/a"
+    end
+
+    it "gives a wikilink and a URL on the same line one token each" do
+      line = "[[Target]] and https://x.test"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.map(&.kind).should eq [:link, :link]
+      line[tokens[0].start_col...tokens[0].end_col].should eq "[[Target]]"
+      line[tokens[1].start_col...tokens[1].end_col].should eq "https://x.test"
+    end
+
+    # The precedence `App#source_link_at` resolves a click by, asserted
+    # here because this is where the *colour* is decided -- if the two
+    # ever disagree, the pane draws one run blue and follows a different
+    # one.
+    it "lets the wikilink win when a URL is inside one" do
+      line = "[[see https://x.test]]"
+      tokens = Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+      tokens.size.should eq 1
+      line[tokens[0].start_col...tokens[0].end_col].should eq "[[see https://x.test]]"
+    end
+
+    it "drops a URL that overlaps a markdown token rather than splitting it" do
+      existing = [Burl::UI::BodyTokens::Token.new(0, 26, :heading)]
+      tokens = Burl::UI::BodyTokens.with_link_tokens("# see https://example.com/", existing)
+      tokens.map(&.kind).should eq [:heading]
+    end
+
+    it "leaves a line with neither an opener nor a scheme untouched" do
+      existing = [Burl::UI::BodyTokens::Token.new(0, 3, :heading)]
+      Burl::UI::BodyTokens.with_link_tokens("# a", existing).same?(existing).should be_true
+    end
+
+    it "does not colour a scheme burl would refuse to open" do
+      ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"].each do |line|
+        Burl::UI::BodyTokens.with_link_tokens(line, [] of Burl::UI::BodyTokens::Token)
+          .map(&.kind).should_not contain :link
+      end
     end
   end
 end

@@ -1,0 +1,10 @@
+# Three hard-wrapped lines joined into one logical line. Markdown makes
+# this safe for prose -- a softbreak is a space, so the joined and
+# unjoined forms render identically -- and the assertion is the buffer,
+# not the picture: the pane soft-wraps whatever it is given, so a golden
+# alone cannot tell one long line from three short ones.
+rows 6
+selected 2
+mode EditBody
+format markdown
+body_text Markdown source in the wild is hard-wrapped and this repo's own prose sits at seventy-two columns.

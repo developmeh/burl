@@ -1,0 +1,25 @@
+# The other half of the pair. Same three lines, same everything, one
+# extension different -- see `code-extension-python.rules` for the
+# line-by-line reading of why each of them disagrees with itself across
+# the two frames.
+#
+# Under SQL:
+#
+#   - `# select the notes` is ordinary text. `#` is not a comment marker
+#     in this profile, so the line the Python frame greys out is lit here
+#     -- `select` and `notes` are both keywords, case-insensitively,
+#     which is a thing exactly one profile in the table is.
+#   - `SELECT ... FROM ... WHERE` are keywords and `'code'` is a string.
+#   - `-- and the ones that are not` is a whole-line comment, which takes
+#     the `not` the Python frame coloured as a keyword.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format code
+extension .sql
+
+# Byte-identical to `code-extension-python.rules`' line, deliberately.
+# That the two frames share a buffer is the whole claim; if this line
+# ever stops matching that one, the pair has stopped being a comparison.
+body_text # select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not

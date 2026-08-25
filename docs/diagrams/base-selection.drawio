@@ -1,0 +1,72 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="burl-base-selection" name="Base selection">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1240" pageHeight="900" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="&lt;b&gt;Base selection&lt;/b&gt; — a drain never guesses its base" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="600" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="start" value="&lt;b&gt;Drain&lt;/b&gt;: home.burl ← theirs.burl&lt;br&gt;which base?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="240" y="66" width="280" height="56" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="d-stamped" value="&lt;b&gt;does theirs prove&lt;br&gt;this lineage?&lt;/b&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;a published_copies join,&lt;br&gt;then two gates (#224)&lt;/font&gt;" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="270" y="150" width="220" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-start-d1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="start" target="d-stamped"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="d-first" value="first drain&lt;br&gt;of this copy?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="160" y="300" width="160" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-d1-d2" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;fontSize=11;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="d-stamped" target="d-first"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="b-pin" value="&lt;font face=&quot;monospace&quot;&gt;published_copies&lt;br&gt;.fork_root&lt;/font&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;the fork point, written at publish time — cross-checked against the &lt;font face=&quot;monospace&quot;&gt;fork:&amp;lt;copy_id&amp;gt;&lt;/font&gt; pin in &lt;i&gt;both&lt;/i&gt; files, which must agree or the drain refuses&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="240" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-d2-pin" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;fontSize=11;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="d-first" target="b-pin"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="b-consumed" value="&lt;font face=&quot;monospace&quot;&gt;published_copies&lt;br&gt;.consumed_root&lt;/font&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;where the last drain of this copy left off&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="310" y="430" width="220" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-d2-consumed" value="no — drained before" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;fontSize=11;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="d-first" target="b-consumed"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="420" y="410"/></Array></mxGeometry></mxCell>
+
+        <mxCell id="b-discover" value="&lt;b&gt;discover_base&lt;/b&gt;: intersect the two files&#39;&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;merkle_roots.hash&lt;/font&gt; sets →&lt;br&gt;the newest tree &lt;b&gt;both files name&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="600" y="300" width="280" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-d1-discover" value="no — no lineage row, &lt;b&gt;or either gate fails&lt;/b&gt;:&lt;br&gt;plain cp&#39;d bytes, a sibling, a copy of a copy" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;fontSize=11;exitX=1;exitY=0.5;entryX=0.5;entryY=0;" edge="1" parent="1" source="d-stamped" target="b-discover"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="740" y="205"/></Array></mxGeometry></mxCell>
+
+        <mxCell id="diff" value="&lt;b&gt;Both sides diffed from the base&lt;/b&gt; → the drain&lt;br&gt;&lt;font face=&quot;monospace&quot; size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;Merkle::Diff.between_roots(base → mine)&lt;br&gt;Merkle::Diff.between_roots(base → theirs)&lt;/font&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;see: the merge reduction&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="240" y="556" width="400" height="86" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-pin-diff" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;entryX=0.25;entryY=0;" edge="1" parent="1" source="b-pin" target="diff"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-consumed-diff" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="b-consumed" target="diff"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-discover-diff" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;entryX=0.85;entryY=0;" edge="1" parent="1" source="b-discover" target="diff"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="740" y="540"/></Array></mxGeometry></mxCell>
+
+        <mxCell id="advance" value="&lt;b&gt;After the drain: the fork pin advances to theirs&#39; drained root&lt;/b&gt; — deliberately &lt;b&gt;not&lt;/b&gt; the merged root" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="200" y="670" width="480" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-diff-advance" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#666666;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="diff" target="advance"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="why" value="&lt;b&gt;Why not the merged root:&lt;/b&gt; it is not an ancestor of theirs. Pinned as base, the next drain would read every home-side change as a theirs-side deletion — and quietly delete home&#39;s own work." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="200" y="756" width="480" height="72" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="gates" value="&lt;b&gt;The two gates (#224)&lt;/b&gt;&lt;br&gt;&lt;br&gt;A stamp is a &lt;i&gt;claim about trees&lt;/i&gt;, and the file presenting it is checked. Home resolves the lineage by joining theirs&#39; &lt;font face=&quot;monospace&quot;&gt;is_copy&amp;nbsp;=&amp;nbsp;1&lt;/font&gt; rows against its own &lt;font face=&quot;monospace&quot;&gt;is_copy&amp;nbsp;=&amp;nbsp;0&lt;/font&gt; ones — then requires &lt;b&gt;both&lt;/b&gt;:&lt;br&gt;&lt;br&gt;&lt;b&gt;1.&lt;/b&gt; theirs is not a &lt;i&gt;descendant&lt;/i&gt; copy — it carries no &lt;font face=&quot;monospace&quot;&gt;is_copy&amp;nbsp;=&amp;nbsp;1&lt;/font&gt; row for a lineage home holds nothing for;&lt;br&gt;&lt;b&gt;2.&lt;/b&gt; theirs &lt;b&gt;names&lt;/b&gt; the root home recorded this lineage standing at — &lt;font face=&quot;monospace&quot;&gt;consumed_root&amp;nbsp;||&amp;nbsp;fork_root&lt;/font&gt;, and &lt;i&gt;named&lt;/i&gt; in &lt;font face=&quot;monospace&quot;&gt;merkle_roots&lt;/font&gt;, not merely present in &lt;font face=&quot;monospace&quot;&gt;objects&lt;/font&gt;.&lt;br&gt;&lt;br&gt;Failing either &lt;b&gt;drops to discovery — it does not refuse.&lt;/b&gt; Home cannot prove &lt;i&gt;which file&lt;/i&gt; it published; it can only check which trees that file names." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="900" y="60" width="310" height="340" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="pubcopies" value="&lt;b&gt;published_copies — one key, two facts&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;is_copy = 0&lt;/font&gt;&amp;nbsp; &quot;I published this copy&quot; — home&#39;s row&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;is_copy = 1&lt;/font&gt;&amp;nbsp; &quot;I am this copy&quot; — the copy&#39;s row&lt;br&gt;&lt;br&gt;A row only means anything next to the database it sits in. Resolving a lineage joins theirs&#39; &lt;font face=&quot;monospace&quot;&gt;is_copy&amp;nbsp;=&amp;nbsp;1&lt;/font&gt; rows against home&#39;s own &lt;font face=&quot;monospace&quot;&gt;is_copy&amp;nbsp;=&amp;nbsp;0&lt;/font&gt; ones (#218), and every lookup is scoped to the pair — a sibling&#39;s drain cannot advance your pin (#219)." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="900" y="430" width="310" height="205" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="nodag" value="Pins and roots are &lt;font face=&quot;monospace&quot;&gt;merkle_roots&lt;/font&gt; rows — named snapshots, no parent edges, no commit DAG (ADR-0026)." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="900" y="665" width="310" height="70" as="geometry"/>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

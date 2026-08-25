@@ -10,9 +10,9 @@ module Burl
     # a ~60-page specification with genuinely hostile corner cases (nested
     # emphasis delimiter runs, lazy continuation lines, link reference
     # definitions), and GFM adds tables, task lists, strikethrough and
-    # autolinks on top. `ui/src/burl_ui/todotxt.cr` next door *is* hand
-    # rolled, and the contrast is the point: todo.txt is one flat regex-
-    # shaped line grammar, markdown is not.
+    # autolinks on top. `backend/src/burl/todotxt.cr` *is* hand rolled,
+    # and the contrast is the point: todo.txt is one flat regex-shaped
+    # line grammar, markdown is not.
     #
     # This module's only dependency is `cmark` — no raylib, no raylib-cr, no
     # GPU, no display — so `ui/spec/markdown_spec.cr` runs under a bare
@@ -133,6 +133,55 @@ module Burl
         # separate member), so the type alone can no longer tell a
         # header row from a body row — this flag is what survives that.
         getter? table_header_row : Bool
+        # `TableRow` only: the 1-based source line this row was parsed
+        # from. 0 for every other node, the same zero-value convention
+        # the fields around it follow.
+        #
+        # **The one source position anything in this tree carries, and
+        # it is narrow on purpose** (#213). `url`'s comment just below
+        # states the rule this breaks -- "burl's `Node` carries no
+        # source positions, so there is nothing to re-scan the body
+        # with" -- and editing a rendered table cell is exactly the
+        # feature that rule made impossible. A cell has to be written
+        # back into the `|`-delimited line it came from; cmark is
+        # one-way; and the delimiter row that would let a caller count
+        # rows into the source by hand is consumed by the parser and
+        # never appears here at all. So a row's line number is read
+        # while the C node is still alive, on the same terms as
+        # `table_columns` above it.
+        #
+        # Scoped to `TableRow` rather than filled in for every node, for
+        # the reason `#snapshot` states about itself: it calls only the
+        # accessors a node's type can answer, once per node on a tree
+        # with tens of thousands of them. A row is the only thing #213
+        # has to map back, and a general `start_line` would be a field
+        # every future caller could reach for without any of them having
+        # argued for the coupling. `Burl::UI::TableSource` does the
+        # other half of the mapping -- line to characters -- with no
+        # parser at all.
+        getter table_row_line : Int32
+        # `Link` and `Image` only: the destination, exactly as cmark
+        # resolved it (ticket #156). Empty for everything else, the same
+        # zero-value convention every other field here follows.
+        #
+        # Copied out during the snapshot rather than reachable later,
+        # for the reason the whole module comment above is about: the C
+        # tree is freed inside `.parse`, and `cmark_node_get_url` returns
+        # a pointer into it. This is the *only* thing that knows where a
+        # rendered link goes -- burl's `Node` carries no source
+        # positions, so there is nothing to re-scan the body with (see
+        # `ExternalLinks` for what the source view does instead).
+        #
+        # It is deliberately **not** filtered here. `javascript:alert(1)`
+        # and `file:///etc/passwd` are legal cmark destinations and this
+        # hands them on untouched: a parser's job is to say what the
+        # document contains, and the decision about what may be handed to
+        # the operating system belongs at the boundary that does the
+        # handing (`Platform.openable_url?`). Filtering in both places
+        # would be two allowlists to keep in agreement, and filtering
+        # *only* here would leave a renderer unable to tell a refused
+        # link from an ordinary span of text.
+        getter url : String
 
         def initialize(@type : Cmark::NodeType,
                        @literal : String,
@@ -145,7 +194,9 @@ module Burl
                        @children : Array(Node),
                        @table_columns : Int32 = 0,
                        @table_alignments : Array(Alignment) = EMPTY_ALIGNMENTS,
-                       @table_header_row : Bool = false)
+                       @table_header_row : Bool = false,
+                       @table_row_line : Int32 = 0,
+                       @url : String = "")
         end
       end
 
@@ -230,6 +281,8 @@ module Burl
         table_columns = 0
         table_alignments = EMPTY_ALIGNMENTS
         table_header_row = false
+        table_row_line = 0
+        url = ""
 
         case type
         when .heading?
@@ -252,6 +305,21 @@ module Burl
           fence_info = info_p.null? ? "" : String.new(info_p)
         when .text?, .code?, .html_block?, .html_inline?
           literal = literal_of(p)
+        when .link?, .image?
+          # A destination is a URL for a link and a source for an image,
+          # and cmark keeps both on the same accessor. Read only for
+          # these two types, on the same "only the accessors a node's
+          # type can answer" rule the branches above follow --
+          # `cmark_node_get_url` returns NULL off anything else.
+          #
+          # Every GFM autolink lands here too, which is what makes bare
+          # `https://example.com` and `<https://example.com>` followable
+          # without a line of extra code: the autolink extension is on
+          # (`EXTENSIONS`), and it produces an ordinary `link` node whose
+          # destination is the address and whose child text is the same
+          # characters. Checked with `cmark-gfm -e autolink -t xml`, not
+          # assumed from the extension's name.
+          url = url_of(p)
         when .table?
           # The GFM table extension keeps the column count and the
           # per-column alignment on the table node's `opaque` payload,
@@ -278,15 +346,32 @@ module Burl
         when .table_row?
           table_header_row =
             Cmark::LibCmark.cmark_gfm_extensions_get_table_row_is_header(p) != 0
+          # #213's write-back anchor -- see `Node#table_row_line` for
+          # why it is read here and nowhere else. Checked against
+          # cmark-gfm rather than assumed, and the check mattered: a
+          # body row's line is *not* the header's line plus its index,
+          # because the delimiter row sits between them and never
+          # appears in this tree, and a table need not start at the top
+          # of the note either.
+          table_row_line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i
         end
 
         Node.new(type, literal, heading_level, list_type, list_start,
           fence_info, tasklist_item, tasklist_item_checked, children,
-          table_columns, table_alignments, table_header_row)
+          table_columns, table_alignments, table_header_row, table_row_line, url)
       end
 
       private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String
         result = Cmark::LibCmark.cmark_node_get_literal(p)
+        result.null? ? "" : String.new(result)
+      end
+
+      # `#literal_of`'s twin for a link's destination -- a separate
+      # accessor in cmark, and a separate copy here, both for the same
+      # reason: `String.new` over the C pointer while the tree is still
+      # alive, so nothing of cmark's outlives `.parse`.
+      private def self.url_of(p : Cmark::LibCmark::CmarkNode*) : String
+        result = Cmark::LibCmark.cmark_node_get_url(p)
         result.null? ? "" : String.new(result)
       end
 
@@ -397,6 +482,71 @@ module Burl
 
       def self.table_cell?(node : Node) : Bool
         node.type.table_cell?
+      end
+
+      # How many columns a table occupies **on screen**: the delimiter
+      # row's declaration, or a wider body row if there is one.
+      #
+      # `max` of the two because GFM tolerates a ragged body row. In
+      # practice cmark truncates the excess cells of an over-long row
+      # rather than handing them over (checked against cmark-gfm), so
+      # the `max` is defensive rather than load-bearing today -- but it
+      # is the number `App#append_table` has laid its grid out with
+      # since #84, and #213 numbers cells against that same grid.
+      #
+      # One function rather than the same `max` written at both call
+      # sites, and that is the whole reason it exists: the renderer and
+      # the thing that resolves a click into `(table, row, column)` must
+      # not be able to disagree about how many columns a row has, or a
+      # click focuses a cell that is not the one under the pointer.
+      def self.table_grid_columns(node : Node) : Int32
+        return 0 unless table?(node)
+        rows = node.children.select { |row| table_row?(row) }
+        return 0 if rows.empty?
+        widest = rows.max_of { |row| row.children.count { |cell| table_cell?(cell) } }
+        {table_columns(node), widest}.max
+      end
+
+      # Every table in `node`'s subtree, in document order, however
+      # deeply nested (#213).
+      #
+      # `.blocks` next door is deliberately *not* recursive -- it hands
+      # a renderer the top-level blocks and lets it recurse itself,
+      # which is how `App#append_block` walks a list item's contents. A
+      # table inside a block quote or a list item is a real table on
+      # screen and so has to be a real table to the ordinal scheme #213
+      # identifies cells with, or a note with one would number every
+      # cell after it wrongly. Depth-first pre-order, which is the same
+      # order `#append_block` reaches them in and the same order they
+      # appear in the source; the identity of a cell is where its table
+      # comes in that sequence, so the two walks agreeing is the whole
+      # contract.
+      def self.tables(node : Node) : Array(Node)
+        found = [] of Node
+        collect_tables(node, found)
+        found
+      end
+
+      private def self.collect_tables(node : Node, found : Array(Node)) : Nil
+        found << node if table?(node)
+        # A cell's inlines cannot contain a table, so this never
+        # recurses into one -- but stopping at the table node is a
+        # decision rather than an optimisation: a nested table would be
+        # a second table with its own ordinal, and GFM has no such
+        # thing.
+        return if table?(node)
+        node.children.each { |child| collect_tables(child, found) }
+      end
+
+      # The 1-based source line a table row was parsed from, or nil for
+      # anything that is not a table row (#213). The accessor a caller
+      # should reach for rather than reading `Node#table_row_line`
+      # directly, on `.heading_level`'s rule: a paragraph's line number
+      # here is 0, and 0 is not a line.
+      def self.table_row_line(node : Node) : Int32?
+        return nil unless table_row?(node)
+        line = node.table_row_line
+        line > 0 ? line : nil
       end
 
       # The single header row GFM requires of every table. Always the

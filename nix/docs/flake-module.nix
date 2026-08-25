@@ -15,10 +15,21 @@
 # Nothing special -- ordinary `#` comments immediately above a
 # definition, Markdown inside, backtick references like `Notes#set_body`
 # auto-linked to the entity they name. So this repo's house style was
-# already feeding the doc generator before anything here existed: at the
-# time this landed, `backend` had 252 documented public entities and
-# `raylib-widgets` 66, with **zero** undocumented between them. Nothing
-# was rewritten to get that.
+# already feeding the doc generator before anything here existed: when
+# this module landed, `backend` had a couple of hundred documented public
+# entities and `raylib-widgets` a few dozen, with **zero** undocumented
+# between them. Nothing was rewritten to get that.
+#
+# **The exact numbers used to be written here and are not any more.**
+# This module landed on two branches independently and the two copies of
+# this sentence said 252 and 236, each true of its own tree and neither
+# checkable — nothing reads them, `crystal docs` prints no count, and the
+# merge that brought the branches together could not reproduce either
+# figure by any counting rule it could think of. A number nobody can
+# re-derive is not a measurement, it is a claim that ages. The property
+# worth stating is the one that has stayed true through both lineages:
+# zero undocumented, without anybody having written a doc comment to
+# please a tool.
 #
 # Two consequences to be aware of rather than surprised by:
 #

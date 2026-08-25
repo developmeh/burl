@@ -378,17 +378,21 @@ module Burl
 
       # --- hit testing --------------------------------------------------
       #
-      # Full-width bands (`x >= @context_pane_x`) rather than the
-      # measured text width, because a 170px column of short filenames
-      # would otherwise be mostly dead space between clickable words.
-      # Both refuse a row the drawing refused, on the same `content_h`
-      # test, so a click can never land on a row that is not on screen --
-      # the same guard `#handle_tree_click` carries against the footer,
-      # for the same reason.
+      # Full-width bands (`@panes.context.contains_x?(px)`) rather than
+      # the measured text width, because a 170px column of short
+      # filenames would otherwise be mostly dead space between clickable
+      # words. The x test asks the pane Clay placed (#217) rather than
+      # `@context_pane_x` directly, but the y bound below it stays
+      # hand-rolled: each row's top depends on which index it is, which
+      # a single `Rect#contains_y?` cannot express. Both refuse a row the
+      # drawing refused, on the same `content_h` test, so a click can
+      # never land on a row that is not on screen -- the same guard
+      # `#handle_tree_click` carries against the footer, for the same
+      # reason.
 
       private def attachment_row_at(px : Int32, py : Int32) : Int32?
         return nil if @attachments.empty?
-        return nil if px < @context_pane_x
+        return nil unless @panes.context.contains_x?(px)
         top = attachment_row_y(0)
         return nil if py < top
         index = (py - top) // ROW_HEIGHT
@@ -398,7 +402,7 @@ module Burl
       end
 
       private def in_add_attachment_row?(px : Int32, py : Int32) : Bool
-        return false if px < @context_pane_x
+        return false unless @panes.context.contains_x?(px)
         y = add_attachment_row_y
         return false if y + ROW_HEIGHT > content_h
         py >= y && py < y + ROW_HEIGHT
@@ -432,6 +436,22 @@ module Burl
           disarm_attachment!
           return
         end
+        # #158's REFLOW buttons (`app_reflow.cr`), which are a fourth row
+        # grid in this column and are disjoint from the other three -- so
+        # the order between them is arbitrary, exactly as it is for the
+        # link sections below.
+        return if handle_reflow_click(px, py)
+        # #160's EXTENSION buttons (`app_code.cr`), which occupy the same
+        # band REFLOW does and can never be visible at the same time --
+        # so asking both in turn is one question, not an ordering.
+        return if handle_extension_click(px, py)
+        # #178's TODO controls (`app_todo_context.cr`), in the same band
+        # again and mutually exclusive with both by format -- so asking
+        # all three in turn is one question, not an ordering. This one
+        # also swallows a click while its calendar or one of its
+        # dropdowns is open, which is why it is asked before the row
+        # grids below: an open list is over them.
+        return if handle_todo_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return
@@ -576,35 +596,26 @@ module Burl
         path
       end
 
-      # `Process.new`, not `Process.run`: `run` waits for the child, and
-      # while `xdg-open` usually forks and returns immediately, several
-      # of the desktop-specific openers it delegates to (and `xdg-open`'s
-      # own generic fallback) `exec` the application and stay in the
-      # foreground for as long as it runs. `run` would therefore freeze
-      # burl's frame loop for the lifetime of whatever the user just
-      # opened, which is a hang, not a delay. An unwaited `Process` is
-      # reaped by Crystal's own SIGCHLD handling, so this leaves no
-      # zombie behind either.
+      # Hands the path to the desktop's opener -- through
+      # `Burl::UI::Platform` since ticket #94, which is the whole of what
+      # changed here.
       #
-      # stderr is inherited so `xdg-open`'s own complaints (no handler
-      # for this type, no display) reach the terminal burl was launched
-      # from; stdin and stdout are closed, since a GUI opener has no use
-      # for either and a child inheriting stdout can interleave with
-      # burl's own diagnostics.
+      # Everything this method used to say -- `Process.new` rather than
+      # `Process.run` so the frame loop is not held for the lifetime of
+      # whatever the user opened, stdin/stdout closed, stderr inherited,
+      # a rescue for the opener simply not being installed -- is still
+      # true and now lives in `platform.cr`, stated once for both call
+      # sites. The second call site is ticket #156's: an `http` URL in a
+      # note body. The reason it went through here rather than growing
+      # its own `Process.new` is the reason #94 exists.
       #
-      # The rescue is for the one failure that is not the child's:
-      # `xdg-open` not being installed at all raises here rather than
-      # exiting nonzero over there. It reports and returns -- a missing
-      # desktop utility is not a reason to take down an editor with an
-      # unsaved note in it, and there is nowhere in the CONTEXT column to
-      # put a message that a 170px row could carry.
+      # `.open_path`, not `.open_url`: the allowlist that method enforces
+      # is about strings that came out of a *note body*, and this is a
+      # file burl itself just wrote to a temp directory or one the user
+      # picked in burl's own browser. Passing an attachment through a
+      # URL-scheme check would refuse every one of them.
       private def launch_with_default_handler(path : String) : Nil
-        Process.new("xdg-open", [path],
-          input: Process::Redirect::Close,
-          output: Process::Redirect::Close,
-          error: Process::Redirect::Inherit)
-      rescue ex
-        STDERR.puts "burl: could not run xdg-open for #{path}: #{ex.message}"
+        Platform.open_path(path)
       end
 
       # Detaches an attachment and refreshes the list.

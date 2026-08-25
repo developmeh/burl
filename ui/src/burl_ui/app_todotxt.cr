@@ -1,7 +1,9 @@
 require "./app"
 require "./app_structured_view"
+require "burl-backend/burl"
 require "./body_display"
-require "./todotxt"
+require "./palette"
+require "./task_list"
 
 module Burl
   module UI
@@ -13,24 +15,159 @@ module Burl
     # ticket #92 anyway -- the alternative was leaving it in with
     # markdown, where its only relationship to the four hundred lines
     # around it was having been written on the same afternoon.
-    # `todotxt.cr` beside it is the raylib-free parser, the pairing
-    # `app_rich_text.cr`/`rich_text.cr` set.
+    # The raylib-free parser it consumes used to sit beside this file,
+    # the pairing `app_rich_text.cr`/`rich_text.cr` still set. Ticket
+    # #175 moved it one shard down to
+    # `backend/src/burl/todotxt.cr` -- a cross-note task reader (#179)
+    # and `burl-mcp`'s task tools (#181) need it too, and `ui/` already
+    # depends on `burl-backend`. `Burl::UI` sits inside `Burl`, so the
+    # unqualified `Todotxt.parse` below still resolves, now to
+    # `Burl::Todotxt`.
     class App
-      TODO_TEXT     = Raylib::DARKGRAY
-      # A completed task stays legible but recedes -- the todo.txt
-      # equivalent of a strikethrough, which no font face can draw --
-      # a strike is a rule over the glyphs, not a weight.
+      # **This view names no colour of its own** (#173). It had six
+      # constants until then -- `TODO_TEXT`, `TODO_DONE`, `TODO_BOX`,
+      # `TODO_PRIORITY`, `TODO_PROJECT`, `TODO_CONTEXT` -- and every one
+      # of them collided with a `Palette` value under `Theme::BURL`
+      # without any of the collisions being meant. They were six more
+      # reaches into raylib's small box of names, made here for how they
+      # read against each other on a task line, with no reference to
+      # what markdown or a code fence does.
       #
-      # Ticket #86 gave markdown a real one (`StyledSpan#strike`), so
-      # this line *could* have it now and deliberately does not: a whole
-      # dimmed line already reads as done, and striking it as well would
-      # say the same thing twice. Recorded because "todo.txt has no
+      # It took three tickets to get from there to six roles, and what
+      # each of them added is worth knowing, because the shape recurs:
+      #
+      #   * **#163** recorded the collisions and refused to rename
+      #     anything. Calling `TODO_CONTEXT` "`MARKER`" because both
+      #     were `DARKBLUE` would have asserted a relationship nobody
+      #     had decided on -- which is the state #163 existed to get out
+      #     of, not an example of it.
+      #   * **#164** read them as roles with all sixteen base16 slots in
+      #     view, got four of the six answered, and hit a wall on the
+      #     other two.
+      #   * **#173** is the wall. It was a *format* question, and the
+      #     answer is `theme.cr`'s seventeenth slot.
+      #
+      # ## What each of the six is now
+      #
+      #   * `[ ]`/`[x]` is **`marker`** (`base0F`). This format's
+      #     structural punctuation, exactly as a bullet is markdown's --
+      #     ink that says "this is the notation" rather than "this is
+      #     what you wrote". `DARKGRAY` becomes `DARKBLUE`: the box
+      #     stops being the colour of the words beside it and joins the
+      #     bullets and fence lines it has always been a sibling of.
+      #   * `(A)` is **`strong`** (`base0A`, "Markup Bold"). `(A)` is
+      #     todo.txt's bold, and it was already `MAROON` for the same
+      #     reason `**strong**` is.
+      #   * A task's words are **`text`** (`base05`). Not "the same
+      #     colour as" -- the same thing. Body prose in a note that
+      #     happens to be a task list.
+      #   * A completed line is **`muted`** (`base03`, "Comments,
+      #     **Invisibles**"). Same value, and #173's rename is what made
+      #     the name honest: `Palette` spelled that slot `code_comment`,
+      #     which a finished errand cannot truthfully be called, so the
+      #     *role* was renamed rather than this view borrowing a name
+      #     that did not fit. See `Palette.muted`.
+      #   * `+project` is **`link`** (`base08`, "Markup Link Text"). It
+      #     names a thing -- an outcome with its own list, which a burl
+      #     note could *be* -- and a tag you would click to see every
+      #     task carrying it is what a `[[wiki link]]` is. `DARKGREEN`
+      #     becomes `BLUE`.
+      #   * `@context` is **`qualifier`** (`burl00`), and it is the one
+      #     the format had to grow for. A context is not a name you can
+      #     follow; it is a condition on doing -- `@phone` is a fact
+      #     about *when* a task can be advanced. base16 has a slot for
+      #     the first idea and no word at all for the second, and all
+      #     eight of its accents were already spent. `Palette.qualifier`
+      #     carries the argument, `theme.cr` carries the format
+      #     decision, and `DARKBLUE` is unchanged because `Theme::BURL`
+      #     carries `burl00` rather than deriving it.
+      #
+      # **Two of the six moved under the default, and that was the
+      # ticket's whole cost.** #164's constraint was that burl's own
+      # scheme keeps looking like burl, and it does: no new pigment
+      # entered `Theme::BURL`, the ten are the ten, and every golden
+      # that draws prose, markdown or code is still. What moved is
+      # the two frames drawing a task list, deliberately, because a box
+      # that is markup and a project that is a link are two claims this
+      # view now makes and did not before.
+      #
+      # ## The dimming rule, unchanged
+      #
+      # A completed task recedes *whole* -- its priority and its tags
+      # dim with its text rather than staying bright inside a greyed-out
+      # line. Looked at rather than reasoned about: the first recorded
+      # golden kept "@errands" bright blue on a done line, and the
+      # finished task was the loudest thing in the pane.
+      #
+      # A completed task stays legible but recedes -- the todo.txt
+      # equivalent of a strikethrough, which no font face can draw; a
+      # strike is a rule over the glyphs, not a weight. Ticket #86 gave
+      # markdown a real one (`StyledSpan#strike`), so this line *could*
+      # have it now and deliberately does not: a whole dimmed line
+      # already reads as done, and striking it as well would say the
+      # same thing twice. Recorded because "todo.txt has no
       # strikethrough" stopped being a limitation and became a choice.
-      TODO_DONE     = Raylib::GRAY
-      TODO_BOX      = Raylib::DARKGRAY
-      TODO_PRIORITY = Raylib::MAROON
-      TODO_PROJECT  = Raylib::DARKGREEN
-      TODO_CONTEXT  = Raylib::DARKBLUE
+
+      # --- ticket #176: the box is a control ----------------------------
+
+      # How many of a note's tasks get a clickable box.
+      #
+      # An index in an action name needs a bound, and this file's
+      # neighbours say why: `#build_actions` holds zero-argument entries
+      # and registers `open-recent:n` up front *because* that list is
+      # capped at `Settings::MAX_RECENT_PATHS`, giving "N named actions"
+      # a fixed, small, statically known size. A note's task count has
+      # no such cap, so one had to be chosen rather than derived, and
+      # choosing one is honest work rather than a formality.
+      #
+      # 512 is not a claim about the format. It is the point past which
+      # a single todo.txt note has stopped being a thing a person
+      # maintains by hand -- the whole reason this view exists -- and it
+      # costs 512 closures built once at startup, which is the same
+      # order as the sixteen theme slots and the five spell suggestions
+      # registered beside them.
+      #
+      # Past it the boxes are still **drawn** and are simply not
+      # interactive: `#todotxt_lines` does not put a name on a span it
+      # cannot register, so nothing is ever looked up and missed. That
+      # is a real limitation, stated here rather than left to be
+      # discovered -- a note with a 513th task can still tick it in the
+      # editing view, which is where every task could be ticked before
+      # this ticket.
+      MAX_TODO_TOGGLES = 512
+
+      # The completion date `#toggle_todo!` stamps, pinned.
+      #
+      # `App::CLOCK_OVERRIDE` one axis over, and not optional decoration
+      # for the same reason: a real date in a committed expectation file
+      # expires at midnight. It is the *body text* rather than the
+      # pixels here -- this view never draws a date, so a golden of a
+      # ticked task is date-free either way -- but `expect/*.rules` can
+      # assert `body_text`, and asserting the write is the only way the
+      # harness sees what this ticket is about rather than just that a
+      # box changed shape.
+      #
+      # Unvalidated on purpose. It is the same trust the harness's other
+      # `BURL_UI_*` hooks are given, and a malformed value writes a
+      # malformed date and reaches nothing else -- `Todotxt` keeps date
+      # fields as strings precisely because a file can already contain
+      # `2026-13-45`.
+      #
+      # #178 needs it for a second reason that is not decoration either:
+      # the due-date picker draws a marker on today and opens on today's
+      # month when the line has no due date, so a real wall clock would
+      # make every committed calendar golden expire at midnight and
+      # change shape monthly.
+      TODAY_OVERRIDE = ENV["BURL_UI_TODAY"]?
+
+      # The named action a click on the `index`-th task's box resolves
+      # to. A helper rather than the string spelled at both call sites,
+      # on `App.theme_slot_action`'s pattern and for its reason: the
+      # producer that writes the name onto a span and the table that
+      # registers it must not be able to disagree about it.
+      def self.todo_toggle_action(index : Int32) : String
+        "todo-toggle:#{index}"
+      end
 
       # A todo.txt body: one line per task, `Todotxt.parse` having
       # already dropped blank lines and stripped the structural prefixes.
@@ -45,41 +182,218 @@ module Burl
         # change here, because `Todotxt.parse` indexes into the text it
         # is given and nothing downstream needs an offset back into the
         # body.
-        Todotxt.parse(BodyDisplay.strip(source)).each do |todo|
-          spans = [] of StyledSpan
-          # A completed task recedes *whole*: its priority and its tags
-          # dim along with its text rather than staying bright inside a
-          # greyed-out line. Looked at rather than reasoned about -- the
-          # first recorded golden kept "@errands" bright blue on a done
-          # line, and the finished task was the loudest thing in the
-          # pane.
-          done = todo.done
-          spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? TODO_DONE : TODO_BOX, size)
-          if priority = todo.priority
-            spans << StyledSpan.new("(#{priority}) ", done ? TODO_DONE : TODO_PRIORITY, size)
-          end
-          rest = done ? TODO_DONE : TODO_TEXT
-          # `TodoLine#text` keeps its +project/@context tokens in place
-          # (see todotxt.cr) and the parsed arrays are an index into it,
-          # so membership -- not a bare leading `+`/`@` -- is what makes
-          # a token a tag here. That is what keeps "C++" and an email
-          # address out of the highlighted set for free.
-          todo.text.split(' ').each_with_index do |token, i|
-            spans << StyledSpan.new(" ", rest, size) unless i.zero?
-            color = if done
-                      rest
-                    elsif token.starts_with?('+') && todo.projects.includes?(token[1..])
-                      TODO_PROJECT
-                    elsif token.starts_with?('@') && todo.contexts.includes?(token[1..])
-                      TODO_CONTEXT
-                    else
-                      rest
-                    end
-            spans << StyledSpan.new(token, color, size)
-          end
-          append_wrapped(lines, spans, 0)
+        Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
+          append_wrapped(lines, todo_spans(todo, size, index), 0)
         end
         lines
+      end
+
+      # One parsed task as coloured runs: the checkbox, the priority, and
+      # the text with its tags picked out.
+      #
+      # Extracted from `#todotxt_lines` above for ticket #180's aggregate
+      # (`app_tasks.cr`), which draws task lines in the outline column
+      # and must draw them the *same* way the body pane does -- a second
+      # copy of this loop would be two answers to "what does a task look
+      # like", and the one that drifted would be whichever nobody had a
+      # golden of. Move-only: the body pane's own frames did not change
+      # a pixel when this became a method.
+      #
+      # `BodyDisplay.strip` on the text rather than at the one call site
+      # that already did it. `#todotxt_lines` strips the whole body
+      # *before* parsing (ticket #42, so a bound `[[Text::id]]` does not
+      # show its id), and this is a no-op on text that came through
+      # there. The aggregate cannot do the same: `Burl::Tasks` parses the
+      # body as it is stored, because `Task#line` has to index the real
+      # body and a strip that removed characters would still be counting
+      # the real *lines* but handing back text the file does not contain.
+      # So the id is hidden here, at the one point that is about drawing.
+      # `toggle_index` is what makes the checkbox clickable (#176), and
+      # **the aggregate deliberately does not pass one.** #180 is a
+      # read-only view over notes that own their text, so its rows draw
+      # the identical spans with no action on them: read-only is a
+      # property of the caller here rather than a second renderer, which
+      # is the whole reason this method is shared.
+      private def todo_spans(todo : Todotxt::TodoLine, size : Int32,
+                             toggle_index : Int32? = nil) : Array(StyledSpan)
+        spans = [] of StyledSpan
+        # A completed task recedes *whole*: its priority and its tags
+        # dim along with its text rather than staying bright inside a
+        # greyed-out line. Looked at rather than reasoned about -- the
+        # first recorded golden kept "@errands" bright blue on a done
+        # line, and the finished task was the loudest thing in the
+        # pane.
+        done = todo.done
+        muted = Palette.muted
+        # The one clickable thing in this view (#176). The action is a
+        # *name* the click resolves in `#build_actions`, which is what
+        # keeps a mouse press and a scripted `todo-toggle:2` the same
+        # code path -- and `#place_structured` is what makes the
+        # rectangle it is hit-tested in the rectangle it is drawn in.
+        # Only the box carries it, so a click in the sentence still
+        # reaches whatever is under it.
+        #
+        # **This is what re-recorded twelve goldens**, and it is worth
+        # knowing why rather than blaming drift. A *done* line draws its
+        # box and its words in the same `Palette.muted`, so `#coalesce`
+        # used to merge `[x] ` into the sentence after it and draw the
+        # whole thing as one `draw_text`. `action` joins the merge key,
+        # so it no longer can -- and `#measure_text` rounds to whole
+        # pixels, which is `#coalesce`'s own stated reason for existing:
+        # one string measured in two pieces is not the same width as
+        # that string measured whole.
+        #
+        # Measured, not assumed: in `todotxt-view` exactly one row moved
+        # -- the done one -- and every other row, and the tree, context
+        # and footer regions, differ by 0 pixels. The open rows are
+        # untouched because #173 made the box `marker` and the words
+        # `text`, two roles, so they were already two spans. Before #173
+        # both were `DARKGRAY` and this would have moved every row.
+        toggle = toggle_index
+        spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size,
+          action: toggle && toggle < MAX_TODO_TOGGLES ? App.todo_toggle_action(toggle) : nil)
+        if priority = todo.priority
+          spans << StyledSpan.new("(#{priority}) ", done ? muted : Palette.strong, size)
+        end
+        rest = done ? muted : Palette.text
+        # `TodoLine#text` keeps its +project/@context tokens in place
+        # (see backend/src/burl/todotxt.cr) and the parsed arrays are
+        # an index into it, so membership -- not a bare leading
+        # `+`/`@` -- is what makes a token a tag here. That is what
+        # keeps "C++" and an email address out of the highlighted set
+        # for free.
+        #
+        # `TaskList.tag_of_token` since #180, and it is the same test
+        # this loop used to spell out inline: the aggregate resolves a
+        # *click* on one of these tokens to the tag it names, and the
+        # word that is drawn as a tag and the word that filters as one
+        # have to be the same word.
+        BodyDisplay.strip(todo.text).split(' ').each_with_index do |token, i|
+          spans << StyledSpan.new(" ", rest, size) unless i.zero?
+          tag = TaskList.tag_of_token(todo, token)
+          color = if done || tag.nil?
+                    rest
+                  elsif tag.kind.project?
+                    Palette.link
+                  else
+                    Palette.qualifier
+                  end
+          spans << StyledSpan.new(token, color, size)
+        end
+        spans
+      end
+
+      # The buffer row holding the `index`-th task, or nil when there is
+      # no such task -- the note is shorter than the view that named it,
+      # which a stale scripted step or a note edited by the MCP server
+      # under a running app can both produce.
+      private def todo_row_at(index : Int32) : Int32?
+        seen = 0
+        @body_editor.line_count.times do |row|
+          next if @body_editor.line(row).blank?
+          return row if seen == index
+          seen += 1
+        end
+        nil
+      end
+
+      # Tick, or un-tick, the `index`-th task of the note on screen
+      # (#176). The whole of what a click on a `[ ]` does.
+      #
+      # ## It is a write, not a display state
+      #
+      # `Todotxt::TodoLine#toggled` produces the new line and the buffer
+      # takes it, so what changes is the note's *text* -- `x 2026-08-23`
+      # appears in front of the task, the editing view shows it, an
+      # export has it, and another todo.txt tool reading the file agrees
+      # with burl about which tasks are done. A `done` flag kept beside
+      # the body would have been none of that.
+      #
+      # ## Two guards, and both of them are the same rule
+      #
+      # A named action must not be able to do what the gesture behind it
+      # cannot -- `#build_actions`' "no back door", which
+      # `#apply_spell_suggestion!` states as its own reason for gating
+      # on the mode.
+      #
+      #   * **The format**, because a `[ ]` is only drawn for a todotxt
+      #     note. A `todo-toggle:0` scripted at a markdown note would
+      #     otherwise rewrite its first non-blank line as a todo.txt
+      #     task, which is a corruption no click can produce.
+      #   * **The editing view**, which is the ticket's own open
+      #     question and the answer is *nothing happens*. The box is
+      #     drawn by the structural producer and `#structured_body_lines`
+      #     returns nil while `#editing_body?`, so with the caret in the
+      #     body there is no box on screen, no span carrying an action,
+      #     and a click at those pixels puts the caret between two
+      #     characters of `x 2026-08-01` exactly as it always has. This
+      #     line is what stops a *scripted* step reaching past that into
+      #     a state the mouse cannot.
+      #
+      # ## Which line is the `index`-th task
+      #
+      # `Todotxt.parse` drops blank lines, so `index` counts non-blank
+      # lines and not rows of the buffer -- the same walk, done again
+      # here over the real buffer rather than over the display text
+      # `#todotxt_lines` parsed. That is the ticket #42 split those two
+      # methods live either side of: the view parses
+      # `BodyDisplay.strip(source)` so a bound link's `::id` is not on
+      # screen, and the edit happens in the buffer that still has it.
+      # The two agree about *which* line because `BodyDisplay.strip`
+      # rewrites lines without adding or removing any, and cannot turn a
+      # non-blank line blank -- it only ever removes the `::id` from
+      # inside a `[[Text::id]]`, which leaves the brackets and the text.
+      #
+      # ## Why it flushes rather than leaving it to the autosaver
+      #
+      # This edit happens in `Mode::Tree`, and `#sync_body_to_selection!`
+      # deliberately only flushes a body the caret was in: "in `Tree`
+      # mode the pane is a read-only view that cannot have diverged from
+      # the database". Ticking a box is exactly what makes that sentence
+      # stop being true for one frame, so the tick has to close the gap
+      # itself -- otherwise clicking a box and then a tree row would
+      # discard the write, silently, with the box drawn ticked right up
+      # until the selection moved.
+      def toggle_todo!(index : Int32) : Nil
+        return unless @body_format == "todotxt"
+        return if editing_body?
+        return unless @body_note_id
+
+        row = todo_row_at(index)
+        return unless row
+        source = @body_editor.line(row)
+        # `Time.local`, not `Time.utc`: a task ticked at 11pm is done
+        # today, in the timezone of the person who ticked it.
+        #
+        # `#completed`/`#reopened` and not a `copy_with` here -- the two
+        # transitions set the layout as well as the fields, and doing it
+        # by hand at a call site is how a completed line ends up spelled
+        # `x (A) 2026-08-23 …`, which burl reads back perfectly and no
+        # other todo.txt tool does. See those methods.
+        today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
+        task = Todotxt.parse_line(source)
+        toggled = (task.done ? task.reopened : task.completed(on: today)).to_line
+        return if toggled == source
+
+        # `TextEditor` has no line-replace, so this is the idiom
+        # `#replace_word!` and `#insert_link_at_caret!` already use:
+        # park every cursor at the end of the run, delete backwards over
+        # it, insert. Exactly `source.size` deletions from column
+        # `source.size`, so the loop stops at column zero and can never
+        # eat the newline above -- which would join this task onto the
+        # one before it.
+        before = body_text
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
+        source.size.times { @body_editor.delete_backward }
+        @body_editor.insert_text(toggled)
+        after = body_text
+        # A todotxt note has no rich spans of its own, but one switched
+        # here from `richtext` keeps them (`#set_selected_format!`), and
+        # a line getting eleven characters longer moves every offset
+        # after it. Same call and same reason as `#replace_word!`'s.
+        sync_rich_spans!(before, after)
+        @body_autosaver.edited
+        flush_body!
       end
     end
   end

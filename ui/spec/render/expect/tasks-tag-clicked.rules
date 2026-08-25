@@ -1,0 +1,26 @@
+# The third way to a tag view: clicking the tag *inside a task row*.
+# (290,134) is the `@desk,` token on the third task.
+#
+# This is the affordance `app_todotxt.cr` argued for when it called
+# `TODO_PROJECT`/`TODO_CONTEXT` cross-references -- "a tag you would want
+# to click to see every task carrying it, which is what a `[[wiki link]]`
+# is". A tag inside a row wins over selecting the row, which is ticket
+# #17's gesture rule for the body pane applied again: a click on a link
+# follows it, anything else in the same rectangle means the ordinary
+# thing.
+#
+# `TaskList.tag_of_token` decides which words are tags, and it is the
+# same method `#todo_spans` colours with -- so the word drawn in context
+# blue is exactly the word that filters, and an email address is neither
+# in both places at once.
+mode Tasks
+footer_chip tasks
+
+# `@desk,` with the comma, because that is the token in the file and
+# `Burl::Tasks` matches exactly. One task carries it.
+tasks_filter @desk,
+tasks_count 1
+rows 1
+row 0 title [ ] Write the +burl design addendum @desk, see [..
+tasks_tags +burl, +family, @desk,, @errands, @phone
+selected 1

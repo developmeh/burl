@@ -1,0 +1,20 @@
+# #213: Escape abandons the edit and leaves the source untouched.
+#
+# The frame shows the caret in `second` -- a *second* focus, taken after
+# the first was abandoned -- while row 1 still reads `first`. One frame
+# rather than two because "the table, unchanged" is the `markdown-table`
+# golden again under another name, which `todotxt-view`'s comment in
+# scenarios.tsv argues against recording.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+
+# ` ripe` was typed and is nowhere in this. That is the whole of
+# Escape's contract, and it is only checkable here: the cell's buffer is
+# thrown away by `#cancel_table_cell!` without ever reaching
+# `#commit_table_cell!`, so there is no intermediate state for anything
+# else to observe.
+body_text | Column | Rows | Notes |\n| --- | --- | --- |\n| first | 1 | a plain cell |\n| second | 22 | another one |\n
+body_links none

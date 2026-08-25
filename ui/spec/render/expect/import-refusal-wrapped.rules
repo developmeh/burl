@@ -1,0 +1,69 @@
+# File > Import from a copy..., pointed at a database sharing nothing
+# but the empty forest with this one -- the refusal that survives #195's
+# discovery, and the only frame in this suite where the browser hint is
+# more than one line (#197).
+#
+# Every database now names a checkpoint for its own empty tree the
+# moment `Database.create` runs (ADR-0026's fourth kind, ticket #195,
+# shipped 2026-08-23), so two databases that never shared anything else
+# still name that one hash in common. `Import.discover_base` already
+# skipped it on purpose -- two strangers copied while empty is the one
+# way to share a root by coincidence rather than lineage -- and the
+# refusal below is the specific message for exactly that case, not the
+# fully-generic "shares nothing at all" one this frame used to draw
+# before checkpoints existed.
+#
+# This file used to say "read the golden, not these rules" for the thing
+# the scenario is named after, because `rules.cr` read the hint line
+# nowhere and every rule here passed just as well against a hint clipped
+# back to one. #200 closed that: the drawn lines are compared against
+# the untruncated hint on every frame that draws one, this frame
+# included, so a message that outgrows the panel now fails here rather
+# than waiting for someone to look at the picture. What the rules below
+# still do is pin the panel *around* the hint, so a golden difference
+# reads as "the hint changed" rather than "something moved".
+mode FileBrowser
+rows 1
+selected 0
+row 0 title New note
+row 0 depth 0
+
+# One row where the rest of this suite renders six, and a footer naming
+# `untitled.burl`: the session is the unrelated database `new-database`
+# just created and switched into, which is why the picked file shares no
+# *usable* named root with it -- only the empty-forest checkpoint both
+# sides name for free. Against the seeded demo database this same pick
+# is `import-nothing-to-drain` and draws one line.
+footer_file untitled.burl - 216.8 KB - 1 note
+footer_chip nav
+
+# A refusal must not be a write (`Import` reads both files' root hashes
+# before it adopts a single object, deliberately), so the queue is
+# untouched and no conflict is pending.
+conflicts_queued 0
+conflict_index -1
+
+# **The two-line hint came out of the list, not out of the window.** Of
+# the three ways to fit a refusal that does not fit -- clip it, grow the
+# panel, shrink the list -- growing the panel is the one that moves the
+# buttons out from under a cursor already travelling toward them, and
+# this rule is what rules it out. Byte-identical numbers to
+# `import-nothing-to-drain`'s one-line panel beside it, while the hint
+# inside is a line taller: that difference is `#file_browser_chrome_h`
+# being a per-frame question instead of the constant it used to be.
+region file_browser 159 64 482 302
+
+# The refusal in full, before it wraps (#200) -- the string
+# `Import.discover_base` raises when the only shared root is the empty
+# forest, with `#activate_browser_selection`'s `could not use <file>: `
+# prefix on the front. Against the roughly 140 characters two lines hold
+# at this panel's width, which is the budget the comment beside that
+# `raise` is written to.
+#
+# The invariant is what fails when it stops fitting; this line is what
+# fails when it stops *being this message*. #195 rewrote both refusals
+# from another file for another ticket and nothing said so; the
+# checkpoint amendment (still #195) changed which of the two this frame
+# draws, from the fully-generic one to this one, without touching either
+# string.
+hint could not use scenario.burl: no common root: the only tree in common is the empty one, which every database passes through

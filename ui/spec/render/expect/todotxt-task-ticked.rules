@@ -1,0 +1,24 @@
+# Ticket #176: a click on the first task's `[ ]`, with the caret nowhere
+# near the body. The frame shows `[x]` and the whole line dimmed to
+# `Palette.muted` -- priority and tags included, which is `#todotxt_lines`'
+# "a completed task recedes whole".
+#
+# `mode Tree` is the assertion that carries the ticket. The click landed
+# in the body pane, and every click in that pane before this ticket
+# handed the caret to the editor; if the checkbox arm of `#handle_click`
+# ever stops matching, this scenario does not fail on a pixel, it fails
+# here, saying the app is in the editor instead.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+
+# The write, which is the actual feature -- the view draws no dates, so
+# the golden image cannot show this and only the manifest can. `x` and
+# the completion date in front, priority left where it was, and the
+# other three tasks untouched to the byte.
+#
+# The date is `BURL_UI_TODAY` (harness.sh), not a real clock: see
+# App::TODAY_OVERRIDE for why a committed expectation cannot contain
+# whatever day it is.
+body_text x 2026-08-23 (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

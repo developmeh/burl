@@ -2,6 +2,7 @@ require "sqlite3"
 require "db"
 require "digest/sha256"
 require "uri"
+require "file_utils"
 require "./zip_writer"
 require "./sql_export"
 require "./html_export"
@@ -67,7 +68,23 @@ module Burl
     # not a second one beside it. See `#needs_compaction?` and `#compact!`.
     getter merkle : Merkle
 
-    private def initialize(@path, @db)
+    # Is this the `.in_memory` session — a real database whose `path`
+    # names where it *would* go rather than where it is?
+    #
+    # Deliberately a flag set by the one constructor that can know,
+    # rather than `File.exists?(@path)` asked at the point of use. Those
+    # two questions look interchangeable and are not: `.in_memory`'s path
+    # is `$PWD/untitled.burl` (`App.untitled_path`), and a file can
+    # perfectly well already be sitting there — yesterday's session's, or
+    # another window's. Anything answering "is any of this on disk?" by
+    # looking would read a stranger's file as this database's own.
+    #
+    # `#save_copy_to` is the one caller today (#220), and it asks because
+    # the answer decides whether there is a home to keep the other half
+    # of a lineage in.
+    getter? in_memory : Bool
+
+    private def initialize(@path, @db, @in_memory = false)
       @merkle = Merkle.new(@db)
     end
 
@@ -162,7 +179,7 @@ module Burl
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
                    "&checkout_timeout=0.5&retry_attempts=0")
       apply_schema_to(db)
-      database = new(path, db)
+      database = new(path, db, in_memory: true)
       database.merkle.update_root! # see `.create` for why an empty tree still gets one
       database
     end
@@ -220,6 +237,41 @@ module Burl
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file { |file| rebuild_lean_tail(file) }
+    end
+
+    # Is there committed state that the `.burl` at `@path`, **on its
+    # own**, does not carry? Then a `#save` is owed before this handle
+    # goes away (#220).
+    #
+    # `wal_autocheckpoint=0` (see `.connect`) is what makes this a real
+    # question rather than a theoretical one. Nothing checkpoints
+    # implicitly here, so every committed page sits in `<path>-wal` until
+    # `#save` flushes it — and SQLite's own checkpoint-on-last-close only
+    # runs when this *is* the last connection. Under ADR-0015 it often is
+    # not: burl and `burl-mcp` on one file is the configuration that
+    # design exists for, and there the WAL simply stays.
+    #
+    # That is not "slightly stale". ADR-0010's promise is a single
+    # portable file, and a `.burl` copied, mailed or synced while its WAL
+    # holds committed pages is missing them. Measured on the case that
+    # named this: *Save as…* writes the `published_copies` row and the
+    # `fork:<copy_id>` pin into the parent, and with a second writer
+    # attached the parent file was still 2005421 bytes with 16512 bytes
+    # of WAL beside it — the fork stamp nowhere in the `.burl` itself, so
+    # a copy of it could never absorb the child it had just published.
+    #
+    # Deliberately about *committed* state rather than about what this
+    # session did: it is answered by looking at the file, so it is
+    # equally true of the other writer's commits, and flushing those on
+    # the way out is right for the same reason.
+    #
+    # Cheap on purpose — one `stat`, no tail build, no query — because
+    # the callers ask it at close and swap time where a wrong answer
+    # costs a file and a right one costs nothing.
+    def unflushed? : Bool
+      return false unless File.exists?(@path)
+      wal = "#{@path}-wal"
+      File.exists?(wal) && !File.size(wal).zero?
     end
 
     # The cross-process mutex ADR-0015 puts around every sequence that
@@ -481,6 +533,30 @@ module Burl
     # small files, the ratio stops expensive work on large ones.
     COMPACT_MIN_RATIO = 0.25
 
+    # Retention policy (ticket #153, ADR-0026): how many 'history' roots
+    # `#compact!` keeps, and how old the oldest may be. Both bounds, not
+    # either -- the count stops a delete-happy afternoon pinning the
+    # whole store forever, the age stops two hundred ancient snapshots
+    # surviving on count alone. Retained history is *reachable*, so
+    # `garbage_bytes` never counted it and these bounds are the only
+    # thing standing between a `.burl` and monotonic growth.
+    HISTORY_KEEP_COUNT    = 200
+    HISTORY_KEEP_MAX_DAYS = 90
+
+    # Checkpoint tiering (ADR-0026's proposed fourth kind, ticket #195):
+    # how long a `kind = 'checkpoint'` root stays dense before being
+    # thinned to one-per-day, how long it stays daily before being
+    # thinned again to one-per-month, and the outer ceiling past which a
+    # month's lone survivor is dropped outright. Unlike `HISTORY_KEEP_*`
+    # above, these bound a *cascade* rather than a single delete -- see
+    # `Merkle#prune_checkpoints!`. Starting numbers rather than measured
+    # ones (48 hours to hold a fork day open for an exact-match drain
+    # without needing convergence, a year of daily granularity, a decade
+    # of monthly), overridable per call exactly as `HISTORY_KEEP_*` are.
+    CHECKPOINT_DENSE_HOURS       =   48
+    CHECKPOINT_DAILY_KEEP_DAYS   =  365
+    CHECKPOINT_MONTHLY_KEEP_DAYS = 3650
+
     # Pages SQLite has freed but kept -- a removed attachment's blob,
     # mostly -- expressed as the bytes they occupy in the file.
     #
@@ -501,6 +577,12 @@ module Burl
     # These are not on the freelist -- they are live rows -- so
     # `#reclaimable_bytes` above cannot see them, and `#compact!` gives
     # them back only because it collects them first.
+    #
+    # "Rows", not "bodies", and the distinction is what ticket #194 was:
+    # the `object_edges` that cascade away with those objects outweigh
+    # their bodies on a block-heavy file, and while this counted only
+    # bodies the gate below under-reported by 4.6x and never fired. See
+    # `Merkle#garbage_bytes`.
     def garbage_bytes : Int64
       @merkle.garbage_bytes
     end
@@ -602,13 +684,99 @@ module Burl
     # the file from 17.2 MB to 1.6 MB. That is roughly 100 us per object
     # freed, so the cost is proportional to the garbage rather than to the
     # database -- which is why the gate above measures the garbage.
-    def compact! : Nil
+    # History pruning sits immediately before the collection, inside the
+    # same lock, because dropping a `'history'` root frees nothing by
+    # itself -- it makes objects collectable, `gc!` makes them freelist
+    # pages, and the `VACUUM` makes those pages bytes. Three steps, one
+    # composition, each useless without the next (ADR-0026; the
+    # gc!/VACUUM half of that argument is ADR-0014's, above).
+    #
+    # Checkpoint pruning composes into the identical explanation and sits
+    # right beside history pruning for it: `Merkle#prune_checkpoints!`
+    # also only drops or collapses *names*, so it is exactly as useless
+    # without the `gc!`/`VACUUM` that follow, and exactly as safe to run
+    # before them -- collapsing a bucket to its newest survivor never
+    # touches the live root or a sync pin, the same way history pruning
+    # never does (ADR-0026's proposed fourth-kind amendment, ticket
+    # #195).
+    def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
+                 history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS,
+                 checkpoint_dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
+                 checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
+                 checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
+        @merkle.prune_history!(history_keep, history_max_age_days)
+        @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
+          checkpoint_monthly_keep_days)
         @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)
       end
+    end
+
+    # Rewrite the tree to match the root named `name` — a retained
+    # `'history'` snapshot or a sync pin — returning the name of the
+    # snapshot taken of the tree it replaced, so a revert is itself
+    # always revertible. The verb of ticket #153; `Burl::Checkout` owns
+    # the mechanics and the guarantees.
+    #
+    # An ordinary write from the file's point of view: the autosave/save
+    # cycle owns the WAL and the lean tail afterwards, exactly as it does
+    # for any other mutation.
+    def revert_to!(name : String) : String
+      Checkout.revert!(self, name)
+    end
+
+    # Drain a published copy's changes back into this database — the
+    # reintegration verb of ticket #149. `Burl::Import` owns the
+    # preconditions, the merge tiers and the conflict queue; see its
+    # module comment for the whole story.
+    #
+    # An ordinary write from the file's point of view, exactly as
+    # `#revert_to!` is: the autosave/save cycle owns the WAL and the
+    # lean tail afterwards.
+    def import_from!(source_path : String) : Import::Result
+      Import.apply!(self, source_path)
+    end
+
+    # What `#import_from!` *would* do, having done none of it (#149).
+    #
+    # Not a write at all from this file's point of view — no WAL, no
+    # save, no lean tail — which is the one property the whole method
+    # exists for. `Burl::Import.report` gets there by draining onto a
+    # `VACUUM INTO` mirror of this database and describing what happened
+    # there; see its module comment for why that rather than a second
+    # differ.
+    #
+    # Here beside `#import_from!` for that method's reason: a caller
+    # holding a `Database` should not have to know which module
+    # implements a verb.
+    def import_report(source_path : String) : Import::Report
+      Import.report(self, source_path)
+    end
+
+    # The conflict queue a drain left behind, and the two verbs over it
+    # (#149). `Burl::Conflicts` owns the reasoning; these are here for
+    # the same reason `#import_from!` is, which is that the UI and the
+    # MCP server hold a `Database` and should not have to know which
+    # module implements a verb.
+    #
+    # `#pending_conflict_count` is a COUNT and `#pending_conflicts` is
+    # not: the footer asks how many every frame, and answering that by
+    # building the list would resolve three store objects per row, per
+    # frame, to render one number.
+    def pending_conflicts : Array(Conflicts::Pending)
+      Conflicts.pending(self)
+    end
+
+    def pending_conflict_count : Int32
+      Conflicts.pending_count(self)
+    end
+
+    def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution,
+                           edited_text : String? = nil) : Nil
+      Conflicts.resolve!(self, id, resolution, edited_text)
     end
 
     # Writes the whole database out to a second path, leaving this one
@@ -646,9 +814,102 @@ module Burl
     # what turns that into burl's own error rather than a raw SQLite
     # one). `#publish_copy_to` is the sibling that *does* replace, for
     # the one case where repeatedly overwriting one path is the point.
-    def save_copy_to(path : String) : Nil
+    #
+    # A refusal to overwrite is only worth having if a failed attempt
+    # leaves nothing to refuse over, which until #223 it did not: a raise
+    # anywhere past the `VACUUM INTO` left the half-written file at the
+    # destination, and the retry the user then made at the same path was
+    # turned away by this very check, on the strength of the wreck the
+    # first attempt had left there. `#write_polyglot_copy` unmakes what
+    # it could not finish; see it for why the fix is that and not the
+    # temporary-then-rename its sibling uses.
+    #
+    # **Stamps a fork point, like its sibling** (#195). It did not, and
+    # that made the copy this menu entry produces the one kind of `.burl`
+    # reintegration refuses: every drain needs an agreed base, only a
+    # stamp recorded one, and only `#publish_copy_to` stamped — which
+    # nothing outside the specs and `play.cr` calls. So *Save a copy...*
+    # wrote a file that could never be drained back, and said so with a
+    # message about `is_copy` rows that no user could act on.
+    #
+    # The stamp is not bookkeeping for its own sake. Measured on this
+    # repo's own `burl.burl`: **one** row in `merkle_roots`, the live
+    # one. Nothing names the tree a copy forked from, so once both sides
+    # move on the fork tree is an unnamed object waiting for the next
+    # `#compact!` — and a base that may or may not still exist is not a
+    # base. Naming it is what makes the drain a promise rather than a
+    # race, and it costs one root: the *intermediate* trees stay
+    # collectable, which is the whole reason `#compact!`'s history policy
+    # exists.
+    #
+    # ## …except from a session with no home (#220)
+    #
+    # `nil` back, and a plain unstamped `.burl`, when this is the
+    # `.in_memory` session. A lineage has two halves and they have to
+    # outlive each other: the `is_copy = 1` row in the copy, and the
+    # `is_copy = 0` row plus the `fork:<copy_id>` pin *here*. An
+    # in-memory database cannot keep its half — the UI's *Save as…* is
+    # what calls this, and it closes the session moments later
+    # (`App#save_as!` → `#open_database!` → `#close`), taking the row and
+    # the pin with it. Nothing is left that could ever be the other end
+    # of the drain.
+    #
+    # What that cost, before this returned early: the file the user is
+    # now working in — their main `.burl`, born from the empty-state
+    # session `burl` opens with when launched with no argument — carries
+    # `is_copy = 1` for an orphan lineage **for the rest of its life**,
+    # and `VACUUM INTO` copies that row into everything ever saved from
+    # it. So the *next* Save as… produces a file with two rows claiming
+    # to be the copy, and draining it home is refused with
+    # `ambiguous source: 2 rows claim to be the copy` while the other
+    # direction still works through `.discover_base` — one Save as… from
+    # the user's point of view, and reintegration already asymmetric.
+    #
+    # Not a raise, because *Save as…* on a never-saved session is the
+    # ordinary way an in-memory session gets a file and must keep
+    # working. Nothing is lost by the missing stamp: the session does not
+    # stay behind to be drained into, it *becomes* the file.
+    def save_copy_to(path : String) : String?
       raise AlreadyExistsError.new(path) if File.exists?(path)
-      write_polyglot_copy(path)
+      return write_polyglot_copy(path) if in_memory?
+      stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
+    end
+
+    # Mint a copy id, record the fork point, pin the tree it names, and
+    # let the caller write the bytes. Shared by `#save_copy_to` and
+    # `#publish_copy_to` so that "burl produced this file" means exactly
+    # one thing to `Import` no matter which verb produced it.
+    #
+    # Row and pin are written *before* the block so the copy carries both
+    # inside itself; both are rolled back if the write fails, because a
+    # home claiming a copy that never existed holds a pin nothing can
+    # ever retire — the unreachable-forever leak ADR-0026 warns about.
+    #
+    # **Both callers must have a home that outlives the copy**, which is
+    # the mirror of that rule and what #220 was: a row and a pin written
+    # into a `.in_memory` database are gone the moment it closes, leaving
+    # the copy stamped for a lineage with no other end. `#save_copy_to`
+    # checks `in_memory?` and declines rather than passing through here.
+    # `#publish_copy_to` does not check, and today it cannot need to —
+    # nothing reaches it from an in-memory session (`play.cr` is its only
+    # caller outside the specs, on a file it just created) — so the guard
+    # would be a claim about a call that does not exist. If one appears,
+    # it belongs here rather than in a second copy of the check.
+    private def stamp_fork!(path : String, &) : String
+      copy_id = UUID.random.hexstring
+      fork_root = @merkle.root_hash
+      @db.exec(<<-SQL, copy_id, fork_root)
+        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+        SQL
+      @merkle.pin!("fork:#{copy_id}", fork_root)
+      begin
+        yield copy_id
+      rescue ex
+        @merkle.unpin!("fork:#{copy_id}")
+        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        raise ex
+      end
+      copy_id
     end
 
     # The same complete copy, published *over* whatever is at `path`, and
@@ -688,20 +949,143 @@ module Burl
     # One-way, and only as far as the bytes: this publishes a copy for
     # something else to carry. Copying a `.burl` *back* over a live one is
     # not sync and is not made safe by any of this (ADR-0016).
-    def publish_copy_to(path : String) : Nil
+    #
+    # ## The fork stamp (#149, ADR-0026)
+    #
+    # Every publication is also the start of a lineage the reintegration
+    # engine can later drain, so it mints a `copy_id` and stamps three
+    # things before returning it:
+    #
+    # - a `published_copies` row *here* (`is_copy = 0`): the home-side
+    #   record of the lineage and the root it forked from;
+    # - a `fork:<copy_id>` pin on that root, which both keeps the fork
+    #   tree reachable across `compact!` and names the merge base a
+    #   drain will diff against — found, never guessed;
+    # - the same row inside the copy, flipped to `is_copy = 1` in the
+    #   temporary *before* the rename, so the published artifact is born
+    #   complete — that flag is what later *proves* a file is a published
+    #   copy rather than somebody's live database, because nothing else
+    #   in a `.burl` says.
+    #
+    # Row and pin are written before the `VACUUM INTO` so the copy
+    # carries both inside itself. The other writer (ADR-0015) can commit
+    # between the pin and the copy; that leaves the copy slightly ahead
+    # of its own fork pin, which the drain reads back as ordinary
+    # theirs-side changes — consistent, just not simultaneous.
+    def publish_copy_to(path : String) : String
       if File.expand_path(path) == File.expand_path(@path)
         raise ArgumentError.new("#{path} is this database; publish elsewhere")
       end
 
       temp = File.join(File.dirname(path),
         ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
-      begin
-        write_polyglot_copy(temp)
-        File.rename(temp, path)
-      rescue ex
-        File.delete(temp) if File.exists?(temp)
-        raise ex
+      # The rollback that used to live here — unpin, delete the row — is
+      # `#stamp_fork!`'s now, because a failed publish and a failed
+      # *Save a copy...* leave home wrong in exactly the same way: it
+      # claims a copy that never existed, holding a pin nothing can ever
+      # retire.
+      stamp_fork!(path) do |copy_id|
+        begin
+          write_polyglot_copy(temp, mark_copy: copy_id)
+          File.rename(temp, path)
+        rescue ex
+          # Narrower than it looks since #223: `#write_polyglot_copy`
+          # removes its own partial output now, whichever path it was
+          # given, so what is left for this line is the window between a
+          # *complete* temporary and the rename that was supposed to
+          # consume it.
+          File.delete(temp) if File.exists?(temp)
+          raise ex
+        end
       end
+    end
+
+    # One row of `published_copies` as a person would need to read it.
+    record PublishedCopy,
+      copy_id : String,
+      fork_root : String,
+      consumed_at : String?,
+      created_at : String do
+      def consumed? : Bool
+        !consumed_at.nil?
+      end
+    end
+
+    # Every copy this database has published and not forgotten, newest
+    # first. The list `#forget_copy!` is meant to be chosen from.
+    def published_copies : Array(PublishedCopy)
+      rows = [] of PublishedCopy
+      @db.query(<<-SQL) do |rs|
+        SELECT copy_id, fork_root, consumed_at, created_at
+        FROM published_copies WHERE is_copy = 0
+        ORDER BY created_at DESC
+        SQL
+        rs.each do
+          rows << PublishedCopy.new(rs.read(String), rs.read(String),
+            rs.read(String?), rs.read(String))
+        end
+      end
+      rows
+    end
+
+    # Forget a published copy: drop its fork pin and its row. Returns
+    # false if this database never published that copy.
+    #
+    # ## The question this answers
+    #
+    # ADR-0026 asks it directly and leaves it open: *who removes a pin
+    # once a reintegration is finished?* Nothing did. `#publish_copy_to`
+    # mints `fork:<copy_id>`, every drain **advances** it (deliberately —
+    # that is what lets a copy be drained again next week), and no code
+    # path ever retired one. So a fork pin is a root that lives forever,
+    # and a root keeps a whole tree reachable: publish ten copies over a
+    # year and this database carries ten pinned trees it can never free.
+    # `garbage_bytes` reports none of it, because reachable is the
+    # definition of not-garbage. That is the slow leak the ADR names.
+    #
+    # ## Why this is a verb and not a policy
+    #
+    # The obvious alternative was retention, the way `'history'` roots
+    # already work (`#compact!` prunes by count and age). It was rejected,
+    # and not on effort: an age policy would silently destroy the ability
+    # to drain a copy that still exists. The USB stick in a drawer is the
+    # whole point of reintegration, and "burl refuses my file" three
+    # months later — with the reason being a background sweep nobody
+    # watched — is precisely the failure #149 rejected when it chose to
+    # let a consumed copy keep living rather than refusing it on sight.
+    #
+    # A copy stops mattering when the person says so, because only they
+    # know whether the stick is still in the drawer.
+    #
+    # ## What forgetting costs
+    #
+    # It is not reversible and it is not meant to be: the stamp is gone,
+    # so a later drain of that copy is judged as a stranger's file would
+    # be, and once home has moved off the tree they forked at nothing
+    # names it any more and the drain refuses with "no common root".
+    #
+    # **What it stopped promising, since #195.** It used to say *never
+    # drained again*, full stop, and that was true while a resolving
+    # `copy_id` was the only route to a base. `Import` discovers one from
+    # the two stores' shared roots now, and this verb cannot un-share a
+    # tree something else still names — most obviously home's own live
+    # root, when home has not written since the copy went out. That
+    # residue is a fast-forward of the copy's work onto an unchanged
+    # home, not the accident the warning is about; the accident is a
+    # stale stick landing on a database that moved on, and moving on is
+    # exactly what takes the last name off the fork tree.
+    #
+    # The objects the pin was holding are not deleted here, only
+    # unrooted. They become ordinary garbage, `garbage_bytes` starts
+    # reporting them, and the next `#compact!` frees them — which is the
+    # point: the leak was that they could never *become* garbage.
+    def forget_copy!(copy_id : String) : Bool
+      return false unless @db.query_one?(
+                            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
+                            copy_id, as: Int64)
+      @merkle.unpin!("fork:#{copy_id}")
+      @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      true
     end
 
     # A whole `.burl` at `path`, built from the live connection: the
@@ -746,14 +1130,142 @@ module Burl
     #   for exactly that reason: a pool decides for itself when its
     #   connections close, and here the close has to be an event this
     #   method can order against.
-    private def write_polyglot_copy(path : String) : Nil
+    #
+    # ## All of it, or none of it (#223)
+    #
+    # Everything after the `VACUUM INTO` can fail — a full disk, a quota,
+    # a stick pulled out of the socket — and until this rescue existed
+    # the failure left the half-written database exactly where it was
+    # being written. That is a real reachable state, not a theoretical
+    # one: under `RLIMIT_FSIZE` set between the database image and the
+    # end of the tail, the append raises `IO::Error: File too large` and
+    # leaves a file one byte short of complete. It opens as a SQLite
+    # database and as a `Burl::Database`, and `unzip` refuses it (exit 9,
+    # "cannot find zipfile directory") — a `.burl` whose two halves
+    # disagree, which is the one thing ADR-0011 asks this file not to
+    # produce. Worse, `.mark_as_copy` has already run by then, so what is
+    # left claims to be the published copy of a lineage whose home-side
+    # row `#stamp_fork!` has just rolled back: a stamp naming a home that
+    # never heard of it.
+    #
+    # So the bookkeeping half of a failed copy cleans up after itself and
+    # the file half now does too, in the same shape and for the same
+    # reason.
+    #
+    # **Delete-in-place rather than `#publish_copy_to`'s
+    # temporary-then-rename**, and the two verbs stay different verbs.
+    # Rename is the primitive for *replacing* a path, and its atomicity
+    # buys a reader nothing here, because `#save_copy_to`'s destination
+    # by contract did not exist a moment ago — there is no old version
+    # anybody could be reading. What it would cost is the refusal
+    # itself: `rename(2)` clobbers unconditionally, so a file that
+    # appeared between the `File.exists?` check and the rename would be
+    # silently destroyed by the one method whose contract is that it
+    # never overwrites anything. Writing at the destination keeps
+    # `VACUUM INTO`'s own "output file already exists" as a second,
+    # kernel-side enforcement of that contract, minted at the moment of
+    # creation rather than a check away from it. (`link(2)`, which fails
+    # with `EEXIST` and would give both properties, was considered and
+    # rejected: it is unsupported on precisely the removable filesystems
+    # — exFAT, FAT32 — that a *Save as…* is most often aimed at, so
+    # it would trade a rare orphan for a common refusal.)
+    #
+    # What that trade genuinely gives up is the crash: `SIGKILL` or a
+    # power cut in the middle of the block below still leaves a partial
+    # file at the destination, where the temporary-and-rename shape would
+    # leave a partial hidden sibling instead. No rescue clause in any
+    # language covers that, and the honest scope of this one is *raises*,
+    # not *deaths*.
+    #
+    # ## Only what this call made
+    #
+    # Deleting a file at a path the user chose is destructive, so the
+    # rescue removes only files that were not there when it started. The
+    # `VACUUM INTO` is the line that creates `path`, and it refuses to
+    # write a path that already exists — so reaching the `begin` below at
+    # all proves the file there is this call's own. The sidecars need the
+    # explicit census: SQLite derives their names from `path` and a
+    # crash long ago could have left one, and someone else's debris is
+    # not ours to tidy.
+    #
+    # A failed `VACUUM INTO` needs nothing from us. It cleans up its own
+    # partial output — measured, not assumed: with the limit set below
+    # the database image, it raises `disk I/O error` and there is no file
+    # at `path` afterwards.
+    private def write_polyglot_copy(path : String, mark_copy : String? = nil) : Nil
+      strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
+
       @db.exec "VACUUM INTO :path", path
-      Database.enter_wal_mode_on_new_file(path)
-      File.open(path, "a") do |f|
-        f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
-        f.flush
-        f.fsync
+
+      begin
+        Database.mark_as_copy(path, mark_copy) if mark_copy
+        Database.enter_wal_mode_on_new_file(path)
+        File.open(path, "a") do |f|
+          f.write(ZipWriter.build(tail_entries, at: tail_timestamp))
+          f.flush
+          f.fsync
+        end
+      rescue ex
+        discard_partial_copy(path, except: strangers)
+        raise ex
       end
+    end
+
+    # A copy under construction, and every name it can occupy: the file
+    # itself, plus the three sidecars SQLite derives from it. All four are
+    # reachable in the seconds `#write_polyglot_copy` takes — the
+    # `VACUUM INTO` output is a rollback-journal database, so
+    # `.mark_as_copy`'s `UPDATE` opens a `-journal` beside it, and
+    # `.enter_wal_mode_on_new_file` then makes the `-wal`/`-shm` pair.
+    # Each is unlinked by the close that follows it, unless the close is
+    # what failed. `Import.report`'s throwaway mirror lists the same four
+    # names for the same reason.
+    COPY_ARTIFACTS = {"", "-wal", "-shm", "-journal"}
+
+    # Unmake a copy that could not be finished, leaving `except`
+    # untouched — see `#write_polyglot_copy` for why that list is the
+    # difference between cleaning up and deleting somebody's file.
+    #
+    # Best effort, and deliberately silent: this runs inside a rescue
+    # whose whole job is to re-raise the exception that got it here, and
+    # a directory that will not let us delete is a worse thing to report
+    # than the full disk that caused it.
+    private def discard_partial_copy(path : String, except keep : Array(String)) : Nil
+      COPY_ARTIFACTS.each do |suffix|
+        leftover = path + suffix
+        next if keep.includes?(leftover)
+        begin
+          File.delete?(leftover)
+        rescue
+        end
+      end
+    end
+
+    # Flip the copy's own `published_copies` row to `is_copy = 1` — the
+    # one byte of the stamp that must differ between the two files, and
+    # it happens in the temporary, before the WAL flip and the tail, so
+    # no observer ever sees a published copy that does not yet know it is
+    # one. Raw `LibSQLite3` for the same close-ordering reason
+    # `enter_wal_mode_on_new_file` gives below; the id is a UUID
+    # hexstring minted two statements ago, which is why inlining it into
+    # the SQL is not an injection surface.
+    protected def self.mark_as_copy(path : String, copy_id : String) : Nil
+      handle = uninitialized LibSQLite3::SQLite3
+      code = LibSQLite3.open_v2(path, pointerof(handle),
+        SQLite3::Flag::READWRITE, nil)
+      raise SQLite3::Exception.new(handle) unless code.zero?
+
+      begin
+        code = LibSQLite3.exec(handle,
+          "UPDATE published_copies SET is_copy = 1 WHERE copy_id = '#{copy_id}';",
+          nil, nil, nil)
+        raise SQLite3::Exception.new(handle) unless code.zero?
+      rescue ex
+        LibSQLite3.close(handle)
+        raise ex
+      end
+
+      raise SQLite3::Exception.new(handle) unless LibSQLite3.close(handle).zero?
     end
 
     # `PRAGMA journal_mode=WAL` on a database nobody else has open, with
@@ -807,12 +1319,19 @@ module Burl
     # The README that shares the tail with those notes is not written
     # out: it explains the polyglot `.burl` format, which is exactly the
     # thing a directory of markdown files no longer is.
+    #
+    # Built in a hidden sibling and renamed in (#229): see
+    # `#write_export_tree` for why this one *cannot* take
+    # `#save_copy_to`'s write-in-place-then-delete shape, the way
+    # `#export_sql` does.
     def export_markdown(directory : String) : Nil
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
-      notes_as_markdown.each do |name, body|
-        path = File.join(directory, markdown_export_path(name))
-        Dir.mkdir_p(File.dirname(path))
-        File.write(path, body)
+      write_export_tree(directory, "markdown") do |temp|
+        notes_as_markdown.each do |name, body|
+          path = File.join(temp, markdown_export_path(name))
+          Dir.mkdir_p(File.dirname(path))
+          File.write(path, body)
+        end
       end
     end
 
@@ -857,7 +1376,9 @@ module Burl
     # must not disagree about -- what a note *is* -- comes from the same
     # `notes` rows either way.
     #
-    # Refuses to overwrite, the same call `#export_markdown` makes.
+    # Refuses to overwrite, the same call `#export_markdown` makes, and
+    # for the same reason built in a hidden sibling and renamed in
+    # (#229) -- see `#write_export_tree`.
     def export_html(directory : String, root_id : Int64? = nil,
                     depth : Int32 = HTML_EXPORT_MAX_DEPTH) : Nil
       raise AlreadyExistsError.new(directory) if File.exists?(directory)
@@ -870,7 +1391,87 @@ module Burl
         else
           notes.all
         end
-      HtmlExport.write(selected, directory, title: File.basename(@path))
+      write_export_tree(directory, "html") do |temp|
+        HtmlExport.write(selected, temp, title: File.basename(@path))
+      end
+    end
+
+    # ## A directory export, whole or not at all (#229)
+    #
+    # `#export_markdown` and `#export_html` both refuse to overwrite
+    # `directory` and then, until this, wrote straight into it -- one
+    # `File.write` per note, with nothing between the first of those and
+    # the last that would undo them if a later one raised. A full disk,
+    # an exceeded quota or a yanked stick partway through leaves however
+    # many pages had landed sitting at exactly the path the user chose,
+    # and the refusal above then turns away the retry on the strength of
+    # the wreck the first attempt left. #223 is the identical shape one
+    # level up, for the single file `#save_copy_to` writes.
+    #
+    # **Not #223's shape**, though, and deliberately not: that fix writes
+    # `#save_copy_to`'s destination in place and deletes it on failure,
+    # which is safe there because `VACUUM INTO` itself refuses to write a
+    # path that already exists -- reaching the write at all is kernel-side
+    # proof the file is this call's own. `Dir.mkdir_p` has no such
+    # refusal; it is `mkdir -p`, silently content with a directory that
+    # is already there. Without that proof, a write-in-place-then-delete
+    # shape here would have nothing behind it but the `File.exists?`
+    # check above, and deleting a whole tree on that alone risks
+    # unmaking a directory that only *happened* to be empty -- the
+    # sharper version of the ticket's warning that this rescue is an
+    # `rm_rf` at a path someone typed.
+    #
+    # So this writes into a hidden sibling instead -- unguessable
+    # (pid plus six random hex bytes, `#publish_copy_to`'s own naming),
+    # so a failure's cleanup needs no census of what was already there;
+    # it is *all* ours by construction -- and `File.rename`s it onto
+    # `directory` only once every page has landed. The sibling shares
+    # `directory`'s parent, so the rename stays inside one filesystem and
+    # is atomic there: an outside reader sees no `directory`, or the
+    # complete one, never a partial tree under that name. And because
+    # `rename(2)` itself refuses to replace a non-empty directory
+    # (`ENOTEMPTY`/`EEXIST`/`ENOTDIR`, platform-dependent), the final
+    # step recovers the kernel-side refusal `Dir.mkdir_p` does not have --
+    # the same property #223 got from `VACUUM INTO` for free, arrived at
+    # here by a different route because the write itself does not offer
+    # it.
+    #
+    # What this still cannot cover is what #223 already named as out of
+    # scope: a `SIGKILL` or a power cut mid-write. That leaves the hidden
+    # sibling behind rather than `directory` itself, which is strictly
+    # better than the wreck this ticket exists to remove -- the retry
+    # sees no file at the name it asked for -- but the sibling is not
+    # self-cleaning across process death, only across a raise this
+    # method catches.
+    private def write_export_tree(directory : String, tag : String, &) : Nil
+      temp = File.join(File.dirname(directory),
+        ".#{File.basename(directory)}.#{tag}-#{Process.pid}-#{Random::Secure.hex(6)}")
+      begin
+        yield temp
+        rename_export_into_place(temp, directory)
+      rescue ex
+        # Best effort and silent, like `#discard_partial_copy`: `temp` is
+        # ours alone, nothing else could have named it, so there is no
+        # census to take here -- and this already runs inside a rescue
+        # whose job is to re-raise the exception that got it here, not
+        # to replace it with whatever unlinking a stubborn directory
+        # entry raises instead. `FileUtils.rm_rf` already swallows
+        # `File::Error` on its own.
+        FileUtils.rm_rf(temp)
+        raise ex
+      end
+    end
+
+    # The one rename `#write_export_tree` makes, with the three errnos a
+    # directory already standing at `directory` can raise it as folded
+    # into the same refusal the check at the top of each export method
+    # makes -- so a race that slips past that check is still caught,
+    # just later and by the kernel instead of by us.
+    private def rename_export_into_place(temp : String, directory : String) : Nil
+      File.rename(temp, directory)
+    rescue ex : File::Error
+      raise AlreadyExistsError.new(directory) if {Errno::EEXIST, Errno::ENOTEMPTY, Errno::ENOTDIR}.includes?(ex.os_error)
+      raise ex
     end
 
     # The whole SQL text of this database (schema + rows) at `path` --
@@ -879,9 +1480,27 @@ module Burl
     #
     # Refuses to overwrite, the same call `#save_copy_to` makes for the
     # same reason.
+    #
+    # **Deletes what it wrote if `SqlExport.write` cannot finish (#229)**,
+    # `#save_copy_to`'s shape and not `#export_markdown`'s: one file,
+    # opened once, with the `File.exists?` check immediately above as
+    # the only proof needed that reaching `File.open` at all means this
+    # call is the file's sole author -- there is no directory tree
+    # underneath it that a second actor could have been populating in
+    # the meantime, which is the distinction the directory exporters
+    # could not make. The same narrow TOCTOU window `#save_copy_to`
+    # accepted for `VACUUM INTO` -- something else creating `path`
+    # between the check and the write -- applies here too and is no
+    # wider than it already was; this only adds cleanup for the raise,
+    # not a stronger guarantee against the race.
     def export_sql(path : String) : Nil
       raise AlreadyExistsError.new(path) if File.exists?(path)
-      File.open(path, "w") { |f| SqlExport.write(@db, f) }
+      begin
+        File.open(path, "w") { |f| SqlExport.write(@db, f) }
+      rescue ex
+        File.delete(path) if File.exists?(path)
+        raise ex
+      end
     end
 
     # The lean tail's contents: the README, then every note as markdown.

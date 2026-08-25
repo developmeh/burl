@@ -142,7 +142,14 @@ module Burl
         # not this placeholder -- declaring the region without drawing
         # into it (or the reverse) is exactly the "manifest disagrees with
         # the pixels" case this whole idea exists to prevent.
-        if empty_tree? && @mode != Mode::Find
+        #
+        # `Mode::Tasks` (#180) joins that guard rather than getting one of
+        # its own: it replaces the same column on the same terms, and a
+        # zero-note database can have the task list open (nothing stops
+        # Ctrl+T) exactly as it can have Find open. `#draw`'s own
+        # `if/elsif/else` already makes this true on the pixel side; this
+        # is the same one decision written on the manifest side.
+        if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks
           ex, ey, ew, eh = empty_state_bounds
           emit.call("empty_state", ex, ey, ew, eh)
         end
@@ -158,6 +165,59 @@ module Burl
         if @mode == Mode::FileBrowser
           bx, by, bw, bh = file_browser_bounds
           emit.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
+        end
+        # The settings panel and the theme editor (ticket #174), on
+        # exactly the file browser's terms above -- and the correction of
+        # a claim `SETTINGS_PANEL_X` used to make.
+        #
+        # That claim was "40 + 300 = 340 is left of the divider's 380, so
+        # these pixels are already inside `tree` and need no region of
+        # their own". It is true of the *default* divider and only of it:
+        # `App#initialize` builds the splitter with `min: 200`, so a user
+        # who drags the divider left leaves a 340px-wide panel hanging
+        # 140px past a 200px pane -- across the divider, across the
+        # `DIVIDER_GAP` strip that belongs to no region, and over the body
+        # pane's first column of text. No golden caught it because no
+        # scenario dragged the splitter; two now do
+        # (`settings-narrow-tree`, `theme-editor-narrow-tree`).
+        #
+        # So these are floating overlays that *may* cross, said out loud,
+        # rather than column-bound panels that happen not to at one
+        # divider position. Which is what the panels already were:
+        # `pane_gap_clear` has named the settings panel as a legitimate
+        # crosser since it was written, `#modal_overlay_bounds` has had an
+        # arm for each since #164 and #166, and both are dismissed by
+        # clicking away like every other modal here.
+        #
+        # Bounds from the very methods `#modal_overlay_bounds` uses, not a
+        # second guess at the layout -- so the settings region grows with
+        # an open dropdown exactly as the occlusion bookkeeping does, and a
+        # panel that grew a row cannot outgrow its own declaration. The
+        # 1px of slack is the panels' own `draw_rectangle_lines` border and
+        # the same rasterisation allowance the divider region above
+        # documents.
+        #
+        # That last sentence is the one ADR-0023 leans on. The settings
+        # panel grew a row here -- the shader-trust row, ticket #128 --
+        # and it needed no edit at this line, because the bounds come from
+        # the panel rather than from a number written down beside it.
+        if @mode == Mode::Settings
+          sx, sy, sw, sh = settings_panel_bounds
+          emit.call("settings_panel", sx - 1, sy - 1, sw + 2, sh + 2)
+        end
+        if @mode == Mode::ThemeEditor
+          tx, ty, tw, th = theme_panel_bounds
+          emit.call("theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
+        end
+        if @mode == Mode::Conflicts
+          cx, cy, cw, ch = conflict_panel_bounds
+          emit.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
+        end
+        # ADR-0027 (#215): same "bounds from the method that actually
+        # draws it" reasoning as every arm above.
+        if @mode == Mode::MergeEditor
+          mx, my, mw, mh = merge_editor_panel_bounds
+          emit.call("merge_editor_panel", mx - 1, my - 1, mw + 2, mh + 2)
         end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on

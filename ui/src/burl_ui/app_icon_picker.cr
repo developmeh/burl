@@ -521,10 +521,10 @@ module Burl
         return if @icon_picker_entries.empty?
         x, y, w, h = icon_picker_bounds
 
-        # Filled, then outlined. `BACKGROUND` rather than white so it
+        # Filled, then outlined. `Palette.background` rather than white so it
         # stays the app's own paper colour, the same as the link picker's
         # box and the settings panel's.
-        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
         Raylib.draw_rectangle_lines(x, y, w, h, ICON_PICKER_BORDER)
 
         # The title strip: what this panel is, and which note it is about.

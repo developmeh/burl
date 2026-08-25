@@ -472,9 +472,9 @@ module Burl
 
         # Filled, then outlined: this floats over the user's own
         # paragraph, and a transparent list would be unreadable against
-        # the text it covers. `BACKGROUND` rather than white so it stays
+        # the text it covers. `Palette.background` rather than white so it stays
         # the app's own paper colour.
-        Raylib.draw_rectangle(x, y, w, h, BACKGROUND)
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
         Raylib.draw_rectangle_lines(x, y, w, h, LINK_PICKER_BORDER)
 
         each_visible_list_row(rows, @link_picker_scroll, y + LINK_PICKER_PAD,
@@ -520,20 +520,26 @@ module Burl
       # has been scrolled out of the body pane.
       #
       # The same three calls `#draw_body_pane`'s own caret loop makes --
-      # `wrapped_lines`, `visual_index_of`, and `measure_text` of the
+      # `wrapped_lines`, `visual_index_of`, and `#prefix_width` of the
       # line's prefix -- because a dropdown anchored by any other
       # arithmetic would drift away from the caret it is completing,
       # which is the exact bug this codebase already had to find by hand
       # once for clicks (`App#visual_column_for_pixel`).
+      #
+      # `#prefix_width` and not a bare `#measure_text` since ticket
+      # #155: completing a `[[` on a heading line puts the caret past
+      # glyphs drawn in the bold atlas, and a picker anchored on the
+      # regular face's width would sit several pixels to the left of the
+      # caret it belongs to.
       private def link_picker_caret_pixel : Tuple(Int32, Int32)?
-        wrapped = @body_editor.wrapped_lines(@body_wrap_columns)
+        wrapped = @body_editor.wrapped_lines(@body_wrap)
         cursor = @body_editor.cursor
         return nil unless visual = @body_editor.visual_index_of(cursor, wrapped)
         return nil unless wl = wrapped[visual]?
         screen_row = visual - @body_scroll.offset
         return nil if screen_row < 0 || screen_row >= body_visible_rows
         col = (cursor.col - wl.start_col).clamp(0, wl.text.size)
-        { @body_pane_x + measure_text(wl.text[0, col], @settings.font_size),
+        { @body_pane_x + prefix_width(wl.text, segment_bold_ranges(wl), col),
           screen_row * ROW_HEIGHT + body_text_top }
       end
     end

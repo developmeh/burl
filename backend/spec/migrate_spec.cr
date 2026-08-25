@@ -6,14 +6,25 @@ require "./spec_helper"
 # pass or fail depending on where it was run from.
 SCHEMA_V0_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v0.sql") }}
 
+# `notes` as it stood before ticket #160, for the examples about a file
+# another lineage has already stamped. Read the same way and for the same
+# reason as `SCHEMA_V0_SQL` above.
+NOTES_PRE_160_SQL = {{ read_file("#{__DIR__}/fixtures/notes_pre_extension.sql") }}
+
 # And the schema as it shipped at version 6 — the last release before
 # `shaders`, read the same way and for the same reason.
 #
 # A second fixture rather than more examples over the first one, because
 # the two files ask different questions. `schema_v0.sql` proves the whole
 # ladder still runs; this one is the file actually on somebody's disk when
-# they upgrade, and it is the only fixture that reaches `to_v7` with
+# they upgrade, and it is the only fixture that reaches `to_v12` with
 # `user_version` genuinely reading 6 rather than 0.
+#
+# It is still called v6 rather than being rewritten to v11, and that is
+# deliberate: it is a *historical artifact*, the schema a real release
+# shipped, and the thing it proves is that such a file migrates. A
+# fixture edited to keep pace with `CURRENT_VERSION` would be a fixture
+# nobody ever had.
 SCHEMA_V6_SQL = {{ read_file("#{__DIR__}/fixtures/schema_v6.sql") }}
 
 # A `.burl` on the old schema with something of every kind in it: notes in
@@ -80,39 +91,61 @@ private def with_v0_db(&)
   end
 end
 
-# A real version-6 `.burl`: a file created by the previous release and
-# then *used*, which is a stronger fixture than a schema with rows poked
-# into it.
+# A `.burl` from before shaders: everything a *used* file has -- blocks
+# for every note, a complete Merkle tree, an FTS index, a note wearing an
+# icon -- and no `shaders` table, stamped 6.
 #
-# The rows go in through `Burl::Notes` rather than through `INSERT`
-# statements, and that is the whole point of the helper. A v6 file on
-# somebody's disk has blocks for every note, a complete Merkle tree and
-# an FTS index, all built by the code that shipped — and a `to_v7` that
-# disturbed any of them would leave a fixture of bare `INSERT`s looking
-# perfectly fine, because there would have been nothing there to disturb.
+# **The technique changed when this branch merged, and the reason is
+# worth stating because the obvious version no longer compiles.** What
+# stood here replayed `schema_v6.sql` and then seeded it through
+# `Burl::Notes`, on the argument that a fixture of bare `INSERT`s has
+# nothing for a migration to disturb. That argument still holds; the
+# implementation cannot. `Notes#create` names `notes.extension` in its
+# INSERT since #160, and a v6 `notes` has no such column -- which is
+# `#to_v3`'s rule arriving one level up: **a migration step is a
+# historical artifact and `Notes` is not.** There is one `Notes` in the
+# binary and it speaks the current schema.
 #
-# One note deliberately wears an icon naming a shader that this file has
-# no table to hold, which is what the version *before* shaders looks like
-# and is the case a foreign key would have made impossible to migrate
-# into.
+# So the file is built the way `with_foreign_lineage_db` and
+# `with_pre_checkpoint_db` build theirs: migrate the 0.x fixture all the
+# way forward with the shipping code, so every derived thing is real and
+# was made by the code that makes it, then wind back exactly the one
+# thing v12 is about. Everything except `shaders` stays what the current
+# migration produces, so an example that fails afterwards has failed
+# about `shaders` and nothing else.
+#
+# `SCHEMA_V6_SQL` is therefore no longer read by this helper. It stays as
+# a fixture on `migrate_spec.cr`'s own terms -- see the constant.
+#
+# The `VACUUM` is not tidiness. ADR-0011's lean tail is bytes appended
+# past the SQLite database, and `#to_v12` has to rebuild it; the example
+# that asserts so needs the file to genuinely *not* have one first, and
+# "the DROP probably shrank the file past it" is not a fixture. A VACUUM
+# rewrites the database from scratch, which is also exactly what a plain
+# `sqlite3` session would leave behind.
 private def with_v6_db(&)
-  path = File.tempname("burl-spec-v6", ".burl")
-  replay_sql_script(SCHEMA_V6_SQL, into: path)
+  with_v0_db do |path|
+    db = Burl::Database.open(path)
+    begin
+      notes = Burl::Notes.new(db.db)
+      # One note deliberately wears an icon naming a shader the file has
+      # no table to hold, which is what the version *before* shaders
+      # looks like and is the case a `notes.icon REFERENCES
+      # shaders(name)` would have made impossible to migrate into.
+      wearer = notes.all.find { |n| n.title == "Later" }.not_nil!
+      notes.set_icon(wearer.id, "diamond")
+      db.save
+    ensure
+      db.close
+    end
 
-  db = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?foreign_keys=1")
-  begin
-    notes = Burl::Notes.new(db)
-    root = notes.create(nil, "Welcome", body: "Start here.\n\nSecond paragraph.")
-    notes.create(root.id, "Wears an icon", body: "A note about pelicans.", icon: "diamond")
-    notes.create(nil, "Plain", body: "No icon at all.")
-  ensure
-    db.close
-  end
+    with_raw_db(path) do |raw|
+      raw.exec "DROP TABLE shaders"
+      raw.exec "VACUUM"
+      raw.exec "PRAGMA user_version = 6"
+    end
 
-  begin
     yield path
-  ensure
-    File.delete(path) if File.exists?(path)
   end
 end
 
@@ -142,6 +175,461 @@ end
 # back the other way.
 private def top_id(notes : Burl::Notes, stable_id : String) : Int64
   notes.resolve_stable_id(stable_id).not_nil!
+end
+
+# The `notes` DDL as SQLite stored it, normalised the way `schema_of`
+# normalises everything else. One object rather than the whole schema,
+# because the #160 examples are about this table and a whole-schema diff
+# would report the same fact less legibly.
+private def notes_ddl(path : String) : String
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    normalize_sql(raw.scalar("SELECT sql FROM sqlite_schema WHERE name = 'notes'").as(String)).not_nil!
+  ensure
+    raw.close
+  end
+end
+
+# `merkle_roots`'s DDL, for the ticket #195 examples below -- the same
+# reason `notes_ddl` exists for #160's.
+private def merkle_roots_ddl(path : String) : String
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    normalize_sql(raw.scalar("SELECT sql FROM sqlite_schema WHERE name = 'merkle_roots'").as(String)).not_nil!
+  ensure
+    raw.close
+  end
+end
+
+private def user_version(path : String) : Int64
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    raw.scalar("PRAGMA user_version").as(Int64)
+  ensure
+    raw.close
+  end
+end
+
+# A current `.burl` wound back to master's `notes` -- four formats, no
+# `extension` -- and stamped with a `user_version` some other lineage
+# allocated.
+#
+# This is the file the whole schema analysis behind #160 is about, and
+# building it by *downgrading* a migrated database rather than by
+# hand-writing a whole second fixture is deliberate: everything except
+# `notes` stays exactly what the current migration produces, so an
+# example that fails afterwards has failed about `notes` and nothing
+# else.
+private def with_foreign_lineage_db(version : Int32, &)
+  with_v0_db do |path|
+    # Forward first, so the file is complete and current in every other
+    # respect -- blocks, the Merkle tree, the FTS index, the ZIP tail.
+    Burl::Database.open(path).close
+
+    replay_sql_script(NOTES_PRE_160_SQL, into: path)
+    raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+    begin
+      raw.exec "PRAGMA user_version = #{version}"
+    ensure
+      raw.close
+    end
+
+    yield path
+  end
+end
+
+# A current `.burl` with `merkle_roots.kind`'s CHECK wound back to the
+# shape before `'checkpoint'` was added, and `version` stamped over the
+# top -- `with_foreign_lineage_db`'s technique, applied to the table
+# #195's step widens rather than to `notes`. Built by rebuilding the
+# table down from a fully-migrated file (blocks, the Merkle tree, the
+# FTS index, `kind`/`reason` themselves all already current) instead of
+# hand-writing a second fixture, so an example that fails afterwards has
+# failed about the CHECK and nothing else.
+private def with_pre_checkpoint_db(version : Int32, &)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    with_raw_db(path) do |raw|
+      raw.exec <<-SQL
+        CREATE TABLE merkle_roots_old (
+            name       TEXT PRIMARY KEY,
+            hash       TEXT NOT NULL REFERENCES objects(hash),
+            kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
+            reason     TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      raw.exec "INSERT INTO merkle_roots_old SELECT name, hash, kind, reason, created_at FROM merkle_roots"
+      raw.exec "DROP INDEX merkle_roots_one_live"
+      raw.exec "DROP TABLE merkle_roots"
+      raw.exec "ALTER TABLE merkle_roots_old RENAME TO merkle_roots"
+      raw.exec "CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'"
+      raw.exec "PRAGMA user_version = #{version}"
+    end
+
+    yield path
+  end
+end
+
+# --------------------------------------------------------------------
+# The `burl-note-v3` rehash (ticket #169)
+# --------------------------------------------------------------------
+#
+# There is no way to *find* a file carrying a `burl-note-v2` tree except
+# by writing one, because the only thing that ever wrote one is a burl
+# that no longer exists. So the two writers below are the v2
+# serialisation, kept here and nowhere else, and the helper after them
+# winds a current file's object store back to it -- the same move
+# `with_foreign_lineage_db` makes for `notes`, and for the same reason:
+# everything except the tree stays exactly what the current migration
+# produces, so an example that fails afterwards has failed about the
+# tree.
+
+private def net_v2(io : IO, value : String) : Nil
+  io << value.bytesize << ':' << value << ','
+end
+
+private def opt_v2(io : IO, value : String?) : Nil
+  if value
+    io << '+'
+    net_v2(io, value)
+  else
+    io << '-'
+  end
+end
+
+# `Merkle.serialize_note` exactly as it stood at `burl-note-v2`: the same
+# fields in the same order, and no `extension` -- which is the whole
+# ticket, stated as the bytes it was.
+private def serialize_note_v2(stable_id : String, parent_stable_id : String?,
+                              sort_key : String, title : String, format : String,
+                              icon : String?, rich_spans : String?,
+                              blocks : Array(String), children : Array(String)) : String
+  String.build do |io|
+    net_v2(io, "burl-note-v2")
+    net_v2(io, stable_id)
+    opt_v2(io, parent_stable_id)
+    net_v2(io, sort_key)
+    net_v2(io, title)
+    net_v2(io, format)
+    opt_v2(io, icon)
+    opt_v2(io, rich_spans)
+    net_v2(io, blocks.size.to_s)
+    blocks.each { |block| net_v2(io, block) }
+    net_v2(io, children.size.to_s)
+    children.each { |child| net_v2(io, child) }
+  end
+end
+
+private record V2Row,
+  id : Int64,
+  parent_id : Int64?,
+  stable_id : String,
+  sort_key : String,
+  title : String,
+  format : String,
+  icon : String?,
+  rich_spans : String?
+
+# Replaces `db`'s whole object store with the tree the same rows hash to
+# under `burl-note-v2`. Block and root objects are untouched by the bump,
+# so `Merkle`'s own writers are used for those -- only the note object
+# moved, and only the note object is reimplemented.
+private def wind_tree_back_to_v2(db : DB::Database) : String
+  rows = [] of V2Row
+  db.query(<<-SQL) do |rs|
+    SELECT id, parent_id, stable_id, sort_key, title, format, icon, rich_spans
+      FROM notes ORDER BY sort_key
+    SQL
+    rs.each do
+      rows << V2Row.new(
+        id: rs.read(Int64), parent_id: rs.read(Int64?), stable_id: rs.read(String),
+        sort_key: rs.read(String), title: rs.read(String), format: rs.read(String),
+        icon: rs.read(String?), rich_spans: rs.read(String?))
+    end
+  end
+
+  blocks = Hash(Int64, Array({String, String, String?})).new { |h, k| h[k] = [] of {String, String, String?} }
+  db.query("SELECT note_id, stable_id, text, rich_spans FROM blocks ORDER BY note_id, ordinal") do |rs|
+    rs.each { blocks[rs.read(Int64)] << {rs.read(String), rs.read(String), rs.read(String?)} }
+  end
+
+  by_parent = Hash(Int64?, Array(V2Row)).new { |h, k| h[k] = [] of V2Row }
+  stable_ids = {} of Int64 => String
+  rows.each do |row|
+    by_parent[row.parent_id] << row
+    stable_ids[row.id] = row.stable_id
+  end
+
+  # {hash, kind, body, children}, child before parent.
+  objects = [] of {String, String, String, Array(String)}
+  note_hashes = {} of Int64 => String
+
+  hash_children = uninitialized Proc(Int64?, Array(String))
+  hash_children = ->(parent_id : Int64?) do
+    (by_parent[parent_id]? || [] of V2Row).map do |row|
+      kids = hash_children.call(row.id)
+      block_hashes = (blocks[row.id]? || [] of {String, String, String?}).map do |block|
+        text = Burl::Merkle.serialize_block(block[0], block[1], block[2])
+        hash = Burl::Merkle.digest(text)
+        objects << {hash, "block", text, [] of String}
+        hash
+      end
+      text = serialize_note_v2(row.stable_id, row.parent_id.try { |pid| stable_ids[pid]? },
+        row.sort_key, row.title, row.format, row.icon, row.rich_spans, block_hashes, kids)
+      hash = Burl::Merkle.digest(text)
+      objects << {hash, "note", text, block_hashes + kids}
+      note_hashes[row.id] = hash
+      hash
+    end
+  end
+
+  top = hash_children.call(nil)
+  root_text = Burl::Merkle.serialize_root(top)
+  root_hash = Burl::Merkle.digest(root_text)
+  objects << {root_hash, "root", root_text, top}
+
+  db.exec "DELETE FROM merkle_roots"
+  db.exec "DELETE FROM note_hashes"
+  db.exec "DELETE FROM object_edges"
+  db.exec "DELETE FROM objects"
+  objects.each do |(hash, kind, body, children)|
+    db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)",
+      hash, kind, body.bytesize.to_i64, body
+    children.each_with_index do |child, seq|
+      db.exec "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
+        hash, seq.to_i64, child
+    end
+  end
+  note_hashes.each do |note_id, hash|
+    db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (?, ?)", note_id, hash
+  end
+  db.exec "INSERT INTO merkle_roots (name, hash) VALUES (?, ?)", Burl::Merkle::LIVE_ROOT, root_hash
+  root_hash
+end
+
+# A current `.burl` whose tree is `burl-note-v2` and whose one code note
+# already carries an extension the old serialisation could not see.
+#
+# The extension is set through raw SQL *before* the wind-back, so the v2
+# tree is the tree that file genuinely had: an older burl would have
+# written exactly these hashes, because `extension` was outside them.
+# That is the bug, on disk, ready for the migration to find.
+private def with_pre_v3_tree_db(&)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+    v2_root = ""
+    begin
+      raw.exec "UPDATE notes SET format = 'code', extension = 'cr' WHERE id = 4"
+      v2_root = wind_tree_back_to_v2(raw)
+    ensure
+      raw.close
+    end
+
+    yield({path, v2_root})
+  end
+end
+
+# The tag every note object the live root reaches begins with, as a set --
+# one element on a coherent file, and the thing the migration's guard
+# reads off one object.
+private def live_note_tags(db : DB::Database) : Set(String)
+  tags = Set(String).new
+  db.query(<<-SQL, Burl::Merkle::LIVE_ROOT) do |rs|
+    WITH RECURSIVE reachable(hash) AS (
+        SELECT hash FROM merkle_roots WHERE name = :name
+        UNION
+        SELECT e.child_hash FROM object_edges e JOIN reachable r ON e.parent_hash = r.hash
+    )
+    SELECT o.body FROM reachable r JOIN objects o ON o.hash = r.hash WHERE o.kind = 'note'
+    SQL
+    rs.each { tags << rs.read(String)[0, 16] }
+  end
+  tags
+end
+
+# --------------------------------------------------------------------
+# Ticket #162: the fixtures for a schema and a version number that
+# disagree
+# --------------------------------------------------------------------
+#
+# `with_foreign_lineage_db` above builds one of these for `notes`. What
+# follows generalises it, because #162 is the same disagreement applied
+# to every remaining step: take a file the migration has already brought
+# fully current, remove exactly the thing one step creates, and stamp a
+# `user_version` that says the step is long done.
+#
+# The number is passed in rather than fixed, and both values are real. 8
+# is what history-153 stamped before it rebased onto 10, and is *below*
+# `CURRENT_VERSION`, so it is the case the old `version < N` guards would
+# also have caught -- worth keeping, because it says the rewrite did not
+# break the ordinary path.
+# 13 is above every number this tree knows about, which is what the next
+# branch cut from here produces, and it is the case a `version < N` guard
+# skips in silence.
+
+# One wound per step, named for the thing the step creates.
+#
+# Kept as data rather than written out per example because three of the
+# examples below want *all* of them -- the negative fixture check, the
+# `Migrate.run` flag in both directions, and the 8-against-13 comparison
+# -- and a list that can drift out of step with the examples using it
+# would quietly stop covering something.
+WOUNDS = {
+  "object store" => ["DROP TABLE merkle_roots", "DROP TABLE note_hashes",
+                     "DROP TABLE object_edges", "DROP TABLE objects"],
+  "title index"     => ["DROP INDEX notes_title_nocase_idx"],
+  "blocks"          => ["DROP TABLE blocks"],
+  "blocks_deferred" => ["DROP TABLE blocks_deferred"],
+  "sqlar index"     => ["DROP INDEX sqlar_list_idx"],
+}
+
+# What each wound is supposed to have removed from `sqlite_schema`, so
+# the fixtures can be checked rather than believed. Triggers count: the
+# three `blocks_materialise_*` go with the table they are on, and a v5
+# that recreated the table without them would leave `notes.body` frozen
+# at whatever it last said.
+WOUNDED_OBJECTS = {
+  "object store"    => %w[objects objects_size_idx object_edges note_hashes merkle_roots],
+  "title index"     => %w[notes_title_nocase_idx],
+  "blocks"          => %w[blocks blocks_materialise_ai blocks_materialise_au blocks_materialise_ad],
+  "blocks_deferred" => %w[blocks_deferred],
+  "sqlar index"     => %w[sqlar_list_idx],
+}
+
+# A raw handle on a `.burl`, for the damage a migration is supposed to
+# repair. Deliberately not `Burl::Database`, which runs the migration on
+# the way in and would undo the wound before the example got to look at
+# it.
+private def with_raw_db(path : String, &)
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    yield raw
+  ensure
+    raw.close
+  end
+end
+
+# The 0.x fixture with a `user_version` some other lineage allocated
+# written over it.
+#
+# A 0.x file carrying a high number is not a contradiction: the header
+# integer defaults to 0 on every file written before it existed, and
+# anything at all can be stamped over that -- by the branch that took the
+# number, by a downgrade, by a restore. What it produces is the file the
+# first two steps' guards were wrong about.
+private def with_v0_db_stamped(version : Int32, &)
+  with_v0_db do |path|
+    with_raw_db(path) { |raw| raw.exec "PRAGMA user_version = #{version}" }
+    yield path
+  end
+end
+
+# A current `.burl` with `damage` applied to it and `version` stamped
+# over the top.
+#
+# Built by wounding a file the migration has already finished with,
+# rather than by hand-writing a fixture per step, for
+# `with_foreign_lineage_db`'s reason: everything except the wound stays
+# exactly what the current migration produces, so an example that fails
+# afterwards has failed about the wound and nothing else.
+private def with_wounded_db(version : Int32, damage : Array(String), &)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    with_raw_db(path) do |raw|
+      damage.each { |sql| raw.exec sql }
+      raw.exec "PRAGMA user_version = #{version}"
+    end
+
+    yield path
+  end
+end
+
+# A current `.burl` holding a wikilink that resolves and is *not* bound,
+# which is the state v2 exists to clear and which a blocks-era file is
+# not supposed to have.
+#
+# Made by winding a bound link back rather than by planting an unbound
+# one, because planting one is not possible through the API: `#create`
+# binds what it can on the way in, and `#resync_referrers!` binds
+# everything pointing at a title the moment that note appears. So the
+# link is created bound and the id is then cut out of `blocks.text` --
+# through the rows, so `blocks_materialise_au` rewrites `notes.body` and
+# the file stays internally consistent. A wound straight into
+# `notes.body` would be the very desynchronisation the example is
+# checking for.
+private def with_unbound_link_db(version : Int32, &)
+  with_scratch_path do |path|
+    target_id = ""
+    db = Burl::Database.create(path)
+    begin
+      notes = Burl::Notes.new(db.db)
+      target_id = notes.create(nil, "Ghost", body: "boo").stable_id
+      notes.create(nil, "Seer", body: "I see [[Ghost]] here.")
+      db.save
+    ensure
+      db.close
+    end
+
+    with_raw_db(path) do |raw|
+      raw.exec "UPDATE blocks SET text = replace(text, '::' || :id, '')", target_id
+      raw.exec "PRAGMA user_version = #{version}"
+    end
+
+    yield path, target_id
+  end
+end
+
+# Does this file's schema match a database created from `schema.sql`?
+# Through `schema_of`, which normalises away the two differences a
+# rebuild leaves that mean nothing.
+private def should_match_a_fresh_schema(db : Burl::Database) : Nil
+  with_scratch_path do |fresh_path|
+    fresh = Burl::Database.create(fresh_path)
+    begin
+      schema_of(db.db).should eq(schema_of(fresh.db))
+    ensure
+      fresh.close
+    end
+  end
+end
+
+# Every note's `body` against the join of its `blocks` -- the invariant
+# the materialising triggers exist to hold, and the one a migration step
+# writing `notes.body` directly would break without raising.
+private def blocks_spell_every_body(db : Burl::Database) : Nil
+  notes = Burl::Notes.new(db.db)
+  notes.all.each do |note|
+    notes.blocks.text_of(note.id).should eq(note.body), "note #{note.id} (#{note.title})"
+  end
+end
+
+# What SQLite says it will do with a query, flattened to one string.
+private def query_plan(db : Burl::Database, sql : String) : String
+  steps = [] of String
+  db.db.query("EXPLAIN QUERY PLAN #{sql}") do |rs|
+    rs.each do
+      rs.read(Int64)
+      rs.read(Int64)
+      rs.read(Int64)
+      steps << rs.read(String)
+    end
+  end
+  steps.join(" ")
+end
+
+# `Migrate.run` against a plain handle, so an example can read the flag
+# from the *first* pass. `Burl::Database.open` runs the migration on the
+# way in and hands back a file that has already been repaired, which
+# makes it useless for asking what the repair reported -- and that flag
+# is what decides whether ADR-0011's lean tail gets rebuilt, so
+# under-reporting it is a data-loss bug rather than an untidiness.
+private def migrate_raw(path : String) : Bool
+  with_raw_db(path) { |raw| Burl::Migrate.run(raw) }
 end
 
 describe Burl::Migrate do
@@ -310,6 +798,12 @@ describe Burl::Migrate do
             schema_of(migrated.db).should eq(schema_of(fresh.db))
             scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
             scalar_i(fresh.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+            # The v8 backfill, not just the v8 shape: the live root the
+            # v5 rebuild published (through a table that had no `kind`
+            # yet) has to come out the other side stamped `'live'`, or
+            # the one-live index guards a row that is not there.
+            migrated.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'live'", as: String)
+              .should eq("live")
           ensure
             fresh.close
           end
@@ -552,55 +1046,800 @@ describe Burl::Migrate do
     end
   end
 
-  # ------------------------------------------------------------- v7
+  # --- ticket #160: the step whose guard is a probe ---------------------
   #
-  # ADR-0023 §1, ticket #121. These run against `schema_v6.sql` rather
-  # than against the v0 fixture, because "a 1.6.0 file opens in 1.7.0" is
-  # the claim, and a file that came in at 0 exercises six other steps
-  # before it ever reaches this one.
+  # These are the examples the schema analysis behind #160 exists for, and
+  # the regression they stand against is a user quietly losing a column.
+  # `Migrate.run` keys on `PRAGMA user_version`, two unpushed lineages
+  # have already allocated numbers off master's line and stamped them into
+  # `.burl` files in daily use, and a step guarded on the number alone
+  # skips such a file in silence -- nothing errors, the column simply
+  # never appears, and the probe that would have caught it usually lives
+  # *inside* the step, behind the guard that skipped it.
 
-  it "gives a v6 file the shaders table and leaves its rows alone (v7)" do
-    with_v6_db do |path|
+  it "sets up the foreign-lineage fixture as a file genuinely missing the column" do
+    # The negative half, asserted rather than assumed. Without this the
+    # examples below could pass against a fixture that already had
+    # `extension`, which is exactly how a migration spec rots into
+    # proving nothing.
+    with_foreign_lineage_db(8) do |path|
+      notes_ddl(path).should_not contain("extension")
+      notes_ddl(path).should_not contain("code")
+      user_version(path).should eq(8)
+    end
+  end
+
+  it "migrates a file another lineage stamped to 8 (v9)" do
+    # 8 is not hypothetical: it is what history-153's `merkle_roots.kind`
+    # step writes, into the two playground databases. Such a file is
+    # below 9 and so would be caught by the number as well -- this is the
+    # realistic case rather than the strict one, and it is here because
+    # realistic is what reaches users first.
+    with_foreign_lineage_db(8) do |path|
       db = Burl::Database.open(path)
       begin
-        # `CURRENT_VERSION` rather than the literal 7, for the reason the
-        # drift guard above spells out: pinning the number here would
-        # fail on the next bump for no reason and teach whoever bumps it
-        # to edit assertions. What makes this example v7-specific is the
-        # `shaders` table below, not the integer.
-        scalar_i(db.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            schema_of(db.db).should eq(schema_of(fresh.db))
+          ensure
+            fresh.close
+          end
+        end
+        Burl::Notes.new(db.db).find(1_i64).not_nil!.extension.should be_nil
+      ensure
+        db.close
+      end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
 
+  it "migrates a file another lineage stamped past 9, which the number alone would skip (v9)" do
+    # **The one this ticket's design exists for.** At 13 the header says
+    # "already done" and the schema says otherwise, which is precisely the
+    # disagreement a parallel lineage produces. Guarded on `version < 9`
+    # alone this example fails by leaving the file exactly as it was --
+    # no column, no fifth format, and nothing raising anywhere.
+    with_foreign_lineage_db(13) do |path|
+      before = notes_ddl(path)
+
+      db = Burl::Database.open(path)
+      begin
         notes = Burl::Notes.new(db.db)
-        notes.all.map(&.title).sort.should eq(["Plain", "Wears an icon", "Welcome"])
-        # The table arrives empty. A migration that *seeded* a default
-        # shader would be ADR-0023's "the default is not one" undone in
-        # the one place nobody would look for it.
-        Burl::Shaders.new(db.db).count.should eq(0)
 
-        # Nothing derived was disturbed. `to_v7` writes no row, so a tree
-        # that stopped being consistent, or blocks that stopped spelling
-        # their bodies, would mean the step touched something it has no
-        # business touching.
+        # Both halves of the step, since both ride the one rebuild.
+        notes.find(1_i64).not_nil!.extension.should be_nil
+        coded = notes.create(nil, "main.cr", body: "def greet\n  puts 1\nend",
+          format: "code", extension: ".cr")
+        coded.format.should eq("code")
+        coded.extension.should eq(".cr")
+
+        # And the table is the current one, not merely one with a column
+        # bolted on: the CHECK, the column order and the triggers all
+        # have to match what a fresh database has.
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            schema_of(db.db).should eq(schema_of(fresh.db))
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        db.close
+      end
+
+      notes_ddl(path).should_not eq(before)
+      # The version is **not** dragged back to 9. `Migrate.run` stamps
+      # only when it is moving forward, so a file another lineage carried
+      # to 13 keeps 13 -- the step ran because the schema needed it, and
+      # the number was never what decided.
+      user_version(path).should eq(13)
+    end
+  end
+
+  it "runs the v9 step once, on a file that then reports nothing to do" do
+    with_foreign_lineage_db(13) do |path|
+      Burl::Database.open(path).close
+      second = Burl::Database.open(path)
+      begin
+        # The probe answers "already there" on the second pass exactly as
+        # the number would have, which is what makes it safe to lead
+        # with: a probe-guarded step is idempotent, not merely
+        # order-independent.
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "keeps every note's updated_at, rows and index across the v9 rebuild" do
+    # The rebuild copies rows into a table with no triggers on it yet, so
+    # nothing fires `notes_set_updated_at`. Same assertion v1 and v5
+    # carry, and for the same reason: a migration that made every note in
+    # somebody's file report itself as modified today would be a visible
+    # change made by an invisible one.
+    with_foreign_lineage_db(13) do |path|
+      before = {} of Int64 => String
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.query("SELECT id, updated_at FROM notes") do |rs|
+          rs.each { before[rs.read(Int64)] = rs.read(String) }
+        end
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        notes.all.each { |note| note.updated_at.should eq(before[note.id]), "note #{note.id}" }
+        # And every row is still there, with its links and attachments --
+        # `notes` is the target of five cascades and this step drops it.
+        notes.all.size.should eq(6)
+        scalar_i(db.db, "SELECT COUNT(*) FROM links").should eq(2)
+        scalar_i(db.db, "SELECT COUNT(*) FROM sqlar").should eq(1)
+        scalar_i(db.db, "SELECT COUNT(*) FROM note_files").should eq(1)
+        scalar_i(db.db, "SELECT COUNT(*) FROM shortcuts").should eq(1)
+        # The tree still describes the rows: the rebuild preserved every
+        # value `Merkle.serialize_note` reads.
         notes.merkle.consistent?.should be_true
-        notes.blocks.desynchronised.should be_empty
-        notes.search("pelicans").map(&.title).should eq(["Wears an icon"])
+        # And the search index survived being pointed at a table that was
+        # dropped and recreated underneath it.
+        notes.search("pelicans").map(&.id).should eq([3_i64])
       ensure
         db.close
       end
     end
   end
 
-  it "keeps an icon that names a shader the file has never held (v7)" do
+  it "moves updated_at when an extension is set, the way a format change does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "main.cr", body: "puts 1", format: "code")
+      before = note.updated_at
+      # `notes_set_updated_at` gained `extension` in its UPDATE OF list
+      # with this step. Giving a note a language is a change to the note,
+      # exactly as changing its format is.
+      sleep 5.milliseconds
+      notes.set_extension(note.id, ".cr")
+      after = notes.find(note.id).not_nil!
+      after.extension.should eq(".cr")
+      after.updated_at.should_not eq(before)
+    end
+  end
+
+  # --- ticket #195: the checkpoint kind, guarded the same way ------------
+  #
+  # ADR-0026's proposed fourth kind widens `merkle_roots.kind`'s CHECK a
+  # second time, and #162's argument applies unchanged: the guard has to
+  # ask the schema whether `'checkpoint'` is admitted, not compare
+  # `PRAGMA user_version` against a number, or a file another lineage has
+  # already carried past `CURRENT_VERSION` would reach this step and be
+  # skipped in silence -- the exact failure #160's examples exist for,
+  # aimed at the table #149's own step widened first.
+
+  it "sets up the pre-checkpoint fixture as a file genuinely missing the value" do
+    # The negative half, asserted rather than assumed -- without it the
+    # examples below could pass against a fixture whose CHECK already
+    # admitted 'checkpoint'.
+    with_pre_checkpoint_db(10) do |path|
+      merkle_roots_ddl(path).should_not contain("checkpoint")
+      merkle_roots_ddl(path).should contain("'live', 'pin', 'history'")
+      user_version(path).should eq(10)
+    end
+  end
+
+  it "migrates a file another lineage stamped to 10 (v11)" do
+    # Below `CURRENT_VERSION`, so the number alone would also catch this
+    # -- the realistic case, since 10 is what #149's own step stamps.
+    with_pre_checkpoint_db(10) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # The rebuild preserved the row the earlier steps wrote, not
+        # merely produced a table shaped like a fresh one's.
+        db.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'live'", as: String)
+          .should eq("live")
+      ensure
+        db.close
+      end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "migrates a file another lineage stamped past 11, which the number alone would skip (v11)" do
+    # The case this ticket's design exists for: at 15 the header says
+    # "already done" and the CHECK says otherwise. Guarded on
+    # `version < 11` alone this example fails by leaving the CHECK
+    # exactly as it was -- no 'checkpoint', and nothing raising anywhere.
+    with_pre_checkpoint_db(15) do |path|
+      before = merkle_roots_ddl(path)
+
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # Both halves of the step, since both ride the one rebuild: a
+        # value that was never legal still is not, and the new value is
+        # accepted. One bound query text for both, reused rather than
+        # written out twice with different literals inlined -- a failed
+        # `exec` leaves SQLite3's cached prepared statement in an error
+        # state until something re-binds and re-runs it, and a second
+        # call through the identical text is what resets that state
+        # before `db.close` below would otherwise re-raise it while
+        # finalizing a statement nothing ever cleared.
+        insert = "INSERT INTO merkle_roots (name, hash, kind) " \
+                 "SELECT :name, hash, :kind FROM merkle_roots WHERE name = 'live'"
+        expect_raises(SQLite3::Exception) { db.db.exec(insert, "garbage", "not-a-real-kind") }
+        db.db.exec(insert, "a-checkpoint", "checkpoint")
+        db.db.query_one("SELECT kind FROM merkle_roots WHERE name = 'a-checkpoint'", as: String)
+          .should eq("checkpoint")
+      ensure
+        db.close
+      end
+
+      merkle_roots_ddl(path).should_not eq(before)
+      # Not dragged back to 11: a file another lineage carried to 15
+      # keeps 15, because the step ran off the schema and the number was
+      # never what decided.
+      user_version(path).should eq(15)
+    end
+  end
+
+  it "runs the v11 step once, on a file that then reports nothing to do" do
+    with_pre_checkpoint_db(15) do |path|
+      Burl::Database.open(path).close
+      second = Burl::Database.open(path)
+      begin
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "keeps every existing merkle_roots row across the v11 rebuild" do
+    with_pre_checkpoint_db(10) do |path|
+      before = [] of {String, String, String, String?}
+      with_raw_db(path) do |raw|
+        raw.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
+          rs.each { before << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+        end
+      end
+      before.should_not be_empty
+
+      db = Burl::Database.open(path)
+      begin
+        after = [] of {String, String, String, String?}
+        db.db.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
+          rs.each { after << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+        end
+        after.should eq(before)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "sets up the pre-v3 fixture as a file whose tree is genuinely burl-note-v2" do
+    # The negative half, the way the #160 examples have one. Without it
+    # the two below could pass against a fixture that was already v3 --
+    # and they would pass *loudly*, since a rehash of an already-current
+    # tree changes nothing and asserts happily.
+    with_pre_v3_tree_db do |(path, v2_root)|
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        live_note_tags(raw).should eq(Set{"12:burl-note-v2,"})
+        raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should eq(v2_root)
+        # And the extension really is there and really is outside those
+        # hashes -- which is ticket #169 in one line. The v2 bytes for
+        # this note are the bytes the same note without an extension
+        # would have hashed to.
+        raw.scalar("SELECT extension FROM notes WHERE id = 4").should eq("cr")
+      ensure
+        raw.close
+      end
+    end
+  end
+
+  it "rehashes a burl-note-v2 tree into v3 on open (#169)" do
+    with_pre_v3_tree_db do |(path, v2_root)|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+
+        # Every note object the live root reaches is v3, and the root
+        # moved -- the second half matters on its own, because a step
+        # that wrote new objects and left `merkle_roots` pointing at the
+        # old ones would satisfy the first.
+        live_note_tags(db.db).should eq(Set{"12:burl-note-v3,"})
+        notes.merkle.stored_root_hash.should_not eq(v2_root)
+
+        # The rehash is the whole file, not the notes that happen to have
+        # an extension: a child's hash is inside its parent's, so one
+        # note moving moves every ancestor and the root.
+        notes.merkle.consistent?.should be_true
+        notes.merkle.stale_notes.should be_empty
+
+        # The old generation is still there, unreachable, waiting for
+        # `Merkle#gc!` -- `to_v5` left `burl-note-v1` objects the same way
+        # and for the same reason, and `#gc!` walks `object_edges` rather
+        # than parsing bodies precisely so it never has to understand
+        # what it is freeing.
+        scalar_i(db.db, "SELECT COUNT(*) FROM objects WHERE body LIKE '12:burl-note-v2,%'")
+          .should be > 0
+        notes.merkle.garbage_count.should be > 0
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "lands on exactly the hashes a fresh build produces, not merely on v3" do
+    # The hash half of "lands on exactly the schema a fresh database
+    # has". That example compares `sqlite_schema` against a
+    # `Database.create`; a rehash changes no schema at all, so the
+    # equivalent claim has to be made about the object store -- and the
+    # only honest way to make it is to build the same notes into a second
+    # database from scratch and compare the root hash.
+    #
+    # `#restore` rather than `#create`, because a hash is over portable
+    # identity: the stable ids and the *block* stable ids have to be the
+    # same ones, or the two trees would legitimately differ and this
+    # would be asserting nothing.
+    with_pre_v3_tree_db do |(path, _)|
+      migrated = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(migrated.db)
+        with_scratch_path do |fresh_path|
+          fresh = Burl::Database.create(fresh_path)
+          begin
+            planted = Burl::Notes.new(fresh.db)
+            # Parents before children: `#restore` inserts a row that
+            # names its parent, and neither `id` nor `sort_key` order
+            # guarantees the parent has arrived. Levels, driven off the
+            # rows themselves, does.
+            remaining = notes.all
+            done = Set(Int64).new
+            until remaining.empty?
+              ready, remaining = remaining.partition { |n| n.parent_id.nil? || done.includes?(n.parent_id) }
+              fail "the fixture has a cycle or an orphan" if ready.empty?
+              ready.each do |note|
+                planted.restore(note, blocks: notes.blocks.of(note.id))
+                done << note.id
+              end
+            end
+            planted.merkle.consistent?.should be_true
+            planted.merkle.stored_root_hash.should eq(notes.merkle.stored_root_hash)
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        migrated.close
+      end
+    end
+  end
+
+  it "does not rehash a file that is already v3, on the second open" do
+    # The guard is a probe on the note tag, so this is the assertion that
+    # it can say "no" -- without it the step would rebuild the whole tree
+    # on every open of every file, and `Database.open` would save after
+    # each one because a migration is a write.
+    with_pre_v3_tree_db do |(path, _)|
+      first = Burl::Database.open(path)
+      after_rehash = Burl::Notes.new(first.db).merkle.stored_root_hash
+      first.close
+
+      second = Burl::Database.open(path)
+      begin
+        Burl::Migrate.run(second.db).should be_false
+        Burl::Notes.new(second.db).merkle.stored_root_hash.should eq(after_rehash)
+      ensure
+        second.close
+      end
+    end
+  end
+
+  # --- ticket #162: every step probes, not only step 9 ------------------
+  #
+  # #160 widened one guard and its examples above prove that one step.
+  # This is the same proof for the rest of them, and the reason it is
+  # worth six more fixtures rather than one is that the failure has no
+  # symptom: a step skipped on a number does not raise, does not log and
+  # does not leave a mark. The only way to catch it is to build the file
+  # it happens on.
+  #
+  # Every example below therefore comes in the shape #160 established --
+  # a file wound back to before one step, carrying a `user_version` that
+  # says the step is long done, plus a negative example asserting the
+  # fixture really is missing the thing. Without that last one the rest
+  # can pass against a file that never needed the step.
+
+  it "sets up the wound fixtures as files genuinely missing the thing" do
+    # The negative half for all six at once. `with_wounded_db` builds
+    # these by damaging a file the migration has already finished with,
+    # so the risk this stands against is a wound that silently did
+    # nothing -- a `DROP INDEX` naming an index that was renamed, say,
+    # after which every example below passes while proving nothing.
+    WOUNDS.each do |name, damage|
+      with_wounded_db(13, damage) do |path|
+        names = WOUNDED_OBJECTS[name].map { |object| "'#{object}'" }.join(",")
+        with_raw_db(path) do |raw|
+          raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name IN (#{names})")
+            .as(Int64).should eq(0), name
+        end
+        user_version(path).should eq(13)
+      end
+    end
+  end
+
+  it "gives a 0.x file stamped past 9 its stable ids and its keys (v1)" do
+    # v1's guard was `version < 1 && !stable_id_column?`. A 0.x file
+    # another lineage stamped is not a contradiction in terms: the
+    # number lives in the header and a `.burl` that predates the header
+    # reads 0, so anything at all can be written over it -- by a
+    # downgrade, by a restore, or by the branch that took the number.
+    # On such a file the old guard skipped v1, and the *next* step then
+    # asked for the `stable_id` column it had declined to add.
+    with_v0_db_stamped(13) do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        all = notes.all
+        all.size.should eq(6)
+        all.map(&.stable_id).uniq.size.should eq(6)
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+      # Not dragged back to 9: the steps ran because the schema needed
+      # them, and the number was never what decided.
+      user_version(path).should eq(13)
+    end
+  end
+
+  it "binds a 0.x file's wikilinks when it is stamped past 2 (v2)" do
+    with_v0_db_stamped(13) do |path|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        sooner = notes.all.find { |note| note.title == "Sooner" }.not_nil!
+        welcome = notes.all.find { |note| note.title == "Welcome" }.not_nil!
+        welcome.body.should eq("Start here, see [[Sooner::#{sooner.stable_id}]].")
+        # And the link that resolves to nothing is still exactly as
+        # typed, at this version as at any other.
+        notes.all.find { |note| note.title == "Preface" }.not_nil!
+          .body.should eq("Read me first, then [[No such note]].")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "leaves a blocks-era file's bodies alone at a version v2 would run at (v2)" do
+    # The other direction, and the one that says why v2's guard is not
+    # simply "run it always". At version 1 the *number* says v2 is due.
+    # The file is a current one, so `notes.body` is a
+    # trigger-maintained concatenation of `blocks.text` -- and v2 writes
+    # `UPDATE notes SET body`, which would leave the column saying
+    # `[[Ghost::<id>]]` while the rows it is derived from still said
+    # `[[Ghost]]`. Nothing would raise. The next block edit on that note
+    # re-materialises the body from the rows and the binding is gone.
+    with_unbound_link_db(1) do |path, target_id|
+      db = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        seer = notes.all.find { |note| note.title == "Seer" }.not_nil!
+        seer.body.should eq("I see [[Ghost]] here.")
+        seer.body.should_not contain(target_id)
+        blocks_spell_every_body(db)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "rebuilds an object store that is gone under a version saying it is there (v3)" do
+    # **The live bug this ticket names.** The guard was
+    # `version < 3 && !table?(conn, "objects")`, which short-circuits on
+    # the number: a file at 3 or above with no `objects` skipped the
+    # step, and then `#live_tree_current?` -- which answers "current" for
+    # a file with no object store, because there is no tree to be stale
+    # -- skipped the rebuild too. The file reached the end of `.run`
+    # with no object store at all and nothing saying so.
+    with_wounded_db(13, WOUNDS["object store"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+
+        merkle = Burl::Notes.new(db.db).merkle
+        merkle.stored_root_hash.should_not be_nil
+        merkle.consistent?.should be_true
+        dangling_object_refs(db).should be_empty
+
+        # Rebuilt through v5's widened CHECK rather than left at v3's:
+        # `#to_v3` creates `objects` in the shape version 3 had, which
+        # `'block'` is not in, and `#to_v5`'s own probe is what notices.
+        # One guard over the pair would have stopped at the first.
+        db.db.scalar("SELECT COUNT(*) FROM objects WHERE kind = 'block'")
+          .as(Int64).should be > 0
+      ensure
+        db.close
+      end
+      user_version(path).should eq(13)
+    end
+  end
+
+  it "rebuilds a store whose objects table alone is gone, and clears what named it (v3)" do
+    # The partial wound, which is the one with teeth: `object_edges`,
+    # `note_hashes` and `merkle_roots` are still full of hashes naming
+    # objects that no longer exist, and two of those columns are
+    # `REFERENCES objects(hash)`. Recreating the table and stopping there
+    # leaves `#check_foreign_keys` to refuse the whole migration.
+    with_wounded_db(13, ["DROP TABLE objects"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        Burl::Notes.new(db.db).merkle.consistent?.should be_true
+        dangling_object_refs(db).should be_empty
+        # One root, and it is the live one: the purge took everything,
+        # and the rebuild put back exactly what it could derive.
+        db.db.scalar("SELECT COUNT(*) FROM merkle_roots").as(Int64).should eq(1)
+        db.db.scalar("SELECT name FROM merkle_roots").as(String)
+          .should eq(Burl::Merkle::LIVE_ROOT)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "recreates one missing object-store table and rebuilds what it described (v3)" do
+    # `note_hashes` alone, and the assertion that matters is the second
+    # one rather than the first. Creating the table back is easy and is
+    # not the repair: the file would then hold an *empty* `note_hashes`
+    # under a live root pointing at note objects tagged `burl-note-v3`,
+    # which `#live_tree_current?` reads as "already current". It would
+    # open clean and describe nothing.
+    with_wounded_db(13, ["DROP TABLE note_hashes"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        notes = Burl::Notes.new(db.db)
+        db.db.scalar("SELECT COUNT(*) FROM note_hashes").as(Int64)
+          .should eq(notes.all.size.to_i64)
+        notes.merkle.consistent?.should be_true
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "recreates the title index under a version that says it exists (v4)" do
+    with_wounded_db(13, WOUNDS["title index"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # Not merely present but *used*, which is the whole of v4: an
+        # index without the collation on it is invisible to the lookup,
+        # and a spec that only counted rows in `sqlite_schema` could not
+        # tell the two apart.
+        query_plan(db, "SELECT stable_id FROM notes " \
+                       "WHERE title = 'Sooner' COLLATE NOCASE ORDER BY id LIMIT 1")
+          .should contain("notes_title_nocase_idx")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "reseeds lost blocks and does not leave the old tree looking current (v5)" do
+    with_wounded_db(13, WOUNDS["blocks"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        blocks_spell_every_body(db)
+
+        notes = Burl::Notes.new(db.db)
+        # The awkward body is in the shared fixture for exactly this: a
+        # reseed that dropped blank lines would pass every other
+        # assertion here.
+        notes.all.find { |note| note.title == "Awkward" }.not_nil!
+          .body.should eq("First line\n\n\nFourth line\n   \n")
+
+        # And the tree agrees with the rows it was reseeded from. A
+        # reseed mints new block `stable_id`s and new ordinals, both
+        # inside `Merkle.serialize_note`, so every note's hash was wrong
+        # the instant the blocks came back -- and the live root still
+        # pointed at `burl-note-v3` objects, so the rehash step at the
+        # end of `.run` would have found nothing to do.
+        notes.merkle.consistent?.should be_true
+        dangling_object_refs(db).should be_empty
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "recreates blocks_deferred without reseeding the blocks beside it (v5)" do
+    # The third thing v5 creates, and the reason it is guarded on its
+    # own: all three `blocks_materialise_*` triggers read this table, so
+    # without it the next line anybody types raises `no such table`.
+    # Guarding it together with `blocks` would mean either never
+    # repairing it or re-seeding a `blocks` that already has rows, which
+    # doubles every note -- so the assertion is both halves at once.
+    with_wounded_db(13, WOUNDS["blocks_deferred"]) do |path|
+      before = [] of String
+      with_raw_db(path) do |raw|
+        raw.query("SELECT stable_id FROM blocks ORDER BY id") do |rs|
+          rs.each { before << rs.read(String) }
+        end
+      end
+      before.should_not be_empty
+
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+
+        after = [] of String
+        db.db.query("SELECT stable_id FROM blocks ORDER BY id") do |rs|
+          rs.each { after << rs.read(String) }
+        end
+        after.should eq(before)
+
+        # The table is back and the triggers can see it, which is the
+        # only part of this a user would ever notice.
+        notes = Burl::Notes.new(db.db)
+        target = notes.all.find { |note| note.title == "Later" }.not_nil!
+        notes.set_body(target.id, "rewritten\nin two lines")
+        notes.find(target.id).not_nil!.body.should eq("rewritten\nin two lines")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "recreates the attachment covering index under a version that says it exists (v6)" do
+    with_wounded_db(13, WOUNDS["sqlar index"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "reports every repair, and reports nothing on the pass after it" do
+    # Both directions of the flag, for every wound, because both are
+    # bugs and only one of them is visible. `Database.open` turns this
+    # into `database.save if Migrate.run(...)`, and ADR-0011's lean ZIP
+    # tail has to be rebuilt after any write -- so a step that repairs a
+    # file and reports false leaves the write inside a container that
+    # says it is not there. Reporting true when nothing happened is
+    # merely a wasted whole-file save, which is why the second assertion
+    # is the cheaper one to get wrong and still worth making: it is what
+    # says these steps are idempotent rather than merely
+    # order-independent.
+    WOUNDS.each do |name, damage|
+      with_wounded_db(13, damage) do |path|
+        migrate_raw(path).should be_true, name
+        migrate_raw(path).should be_false, "#{name}, second pass"
+      end
+    end
+  end
+
+  it "brings a file at 13 to the same place a file at 8 lands, wound for wound" do
+    # The realistic number beside the strict one. 8 is what history-153
+    # stamps into the two playground databases and is *below*
+    # `CURRENT_VERSION`, so the old `version < N` guards would have run
+    # these steps too -- which makes this the example that says the
+    # rewrite did not break the ordinary path while fixing the exotic
+    # one. The two files differ in the header integer and nothing else,
+    # so their schemas have to agree.
+    WOUNDS.each do |name, damage|
+      low = [] of {String, String, String?}
+      with_wounded_db(8, damage) do |path|
+        db = Burl::Database.open(path)
+        begin
+          low = schema_of(db.db)
+        ensure
+          db.close
+        end
+        # 8 is below 9, so this one *is* carried forward -- forward only,
+        # which is the whole of what the stamp still does.
+        user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+      end
+
+      with_wounded_db(13, damage) do |path|
+        db = Burl::Database.open(path)
+        begin
+          schema_of(db.db).should eq(low), name
+        ensure
+          db.close
+        end
+        user_version(path).should eq(13)
+      end
+    end
+  end
+
+  # --- ticket #121: the shaders table, guarded like everything else -----
+  #
+  # ADR-0023 §1. These run against `schema_v6.sql` rather than against the
+  # v0 fixture, because "a file from the release before shaders opens
+  # afterwards" is the claim, and a file that came in at 0 exercises six
+  # other steps before it ever reaches this one.
+  #
+  # **The step was `#to_v7`, guarded `version < 7 && to_v7(conn)`, for the
+  # forty-two commits this branch spent unmerged.** Master took 7, 8, 9,
+  # 10 and 11 in that time, so every `.burl` a recent master has opened is
+  # stamped at least 11 -- and `11 < 7` is false. Left as written, the
+  # step would have been skipped in silence on the majority of real files:
+  # #160's failure exactly, on the lineage whose stamp is the reason #160
+  # was written. The last two examples here are that specific regression,
+  # and they are the ones that would have caught it.
+
+  it "sets up the pre-shaders fixture as a used file genuinely missing the table" do
+    # The negative half, asserted rather than assumed -- without it the
+    # five examples below could pass against a fixture that already had
+    # `shaders`, which is how a migration spec rots into proving nothing.
+    with_v6_db do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'shaders'")
+          .as(Int64).should eq(0)
+        # ...and genuinely *used*, which is the other half of what makes
+        # it a stronger fixture than a schema with rows poked into it.
+        raw.scalar("SELECT COUNT(*) FROM blocks").as(Int64).should be > 0
+        raw.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name = 'live'").as(Int64).should eq(1)
+        raw.scalar("SELECT icon FROM notes WHERE title = 'Later'").should eq("diamond")
+      end
+      user_version(path).should eq(6)
+    end
+  end
+
+  it "gives a pre-shaders file the shaders table and leaves its rows alone (v12)" do
+    with_v6_db do |path|
+      db = Burl::Database.open(path)
+      begin
+        # `CURRENT_VERSION` rather than the literal 12, for the reason the
+        # drift guard above spells out: pinning the number here would
+        # fail on the next bump for no reason and teach whoever bumps it
+        # to edit assertions. What makes this example v12-specific is the
+        # `shaders` table below, not the integer.
+        scalar_i(db.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+
+        notes = Burl::Notes.new(db.db)
+        notes.all.size.should eq(6)
+        # The table arrives empty. A migration that *seeded* a default
+        # shader would be ADR-0023's "the default is not one" undone in
+        # the one place nobody would look for it.
+        Burl::Shaders.new(db.db).count.should eq(0)
+
+        # Nothing derived was disturbed. `to_v12` writes no row, so a tree
+        # that stopped being consistent, or blocks that stopped spelling
+        # their bodies, would mean the step touched something it has no
+        # business touching.
+        notes.merkle.consistent?.should be_true
+        notes.blocks.desynchronised.should be_empty
+        notes.search("pelicans").map(&.title).should eq(["Later"])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "keeps an icon that names a shader the file has never held (v12)" do
     # The no-foreign-key decision, checked from the direction that would
-    # actually break a user's file: every icon in a v6 `.burl` names a
-    # shader that does not exist, because v6 had nowhere to put one. A
-    # `notes.icon REFERENCES shaders(name)` would make this file
-    # unmigratable rather than merely unadorned.
+    # actually break a user's file: every icon in a pre-shaders `.burl`
+    # names a shader that does not exist, because there was nowhere to
+    # put one. A `notes.icon REFERENCES shaders(name)` would make this
+    # file unmigratable rather than merely unadorned.
     with_v6_db do |path|
       db = Burl::Database.open(path)
       begin
         notes = Burl::Notes.new(db.db)
-        wearer = notes.all.find { |n| n.title == "Wears an icon" }.not_nil!
+        wearer = notes.all.find { |n| n.title == "Later" }.not_nil!
         wearer.icon.should eq("diamond")
         # And it resolves to nothing, which is the caller's cue to draw
         # the text marker — the same fallback §2 lands a compile failure
@@ -612,39 +1851,32 @@ describe Burl::Migrate do
     end
   end
 
-  it "lands a v6 file on exactly the schema a fresh database has (v7)" do
-    # The drift guard again, and this is the example that earns the v6
-    # fixture. `to_v7` writes its DDL out literally rather than slicing it
-    # out of `Database::SCHEMA_SQL`, so the two copies of `CREATE TABLE
-    # shaders` — and of `shaders_set_updated_at` — can silently disagree.
-    # The v0 fixture reaches the same end state, but only by running every
-    # step; a file at 6 runs *this* step and nothing else, so a failure
-    # here names v7 rather than leaving somebody bisecting seven of them.
+  it "lands a pre-shaders file on exactly the schema a fresh database has (v12)" do
+    # The drift guard again. `to_v12` writes its DDL out literally rather
+    # than slicing it out of `Database::SCHEMA_SQL`, so the two copies of
+    # `CREATE TABLE shaders` — and of `shaders_set_updated_at` — can
+    # silently disagree. This is the example that would catch it, and it
+    # is why the trigger needs no assertion of its own: SQLite drops a
+    # trigger with the table it is on, so the fixture is missing both and
+    # a comparison against a fresh schema covers both.
     with_v6_db do |path|
       migrated = Burl::Database.open(path)
       begin
-        with_scratch_path do |fresh_path|
-          fresh = Burl::Database.create(fresh_path)
-          begin
-            schema_of(migrated.db).should eq(schema_of(fresh.db))
-            scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
-          ensure
-            fresh.close
-          end
-        end
+        should_match_a_fresh_schema(migrated)
+        scalar_i(migrated.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
       ensure
         migrated.close
       end
     end
   end
 
-  it "rebuilds the lean tail for a v6 file, since additive DDL still grows it (v7)" do
+  it "rebuilds the lean tail for a pre-shaders file, since additive DDL still grows it (v12)" do
     # ADR-0011's iron rule, and ADR-0023's consequences paragraph made
     # into an assertion: a `CREATE TABLE` writes no row but does grow the
-    # database, so `to_v7` has to report `true` and `Database.open` has to
-    # save. The fixture is written by `replay_sql_script` and therefore
-    # has no ZIP tail at all until that save happens, which is what makes
-    # this a proof rather than a restatement.
+    # database, so `to_v12` has to report `true` and `Database.open` has
+    # to save. The fixture is VACUUMed on the way out (see `with_v6_db`)
+    # and therefore has no ZIP tail at all until that save happens, which
+    # is what makes this a proof rather than a restatement.
     with_v6_db do |path|
       before = File.read(path).to_slice
       String.new(before[before.size - 22, 4]).should_not eq("PK\x05\x06")
@@ -658,17 +1890,131 @@ describe Burl::Migrate do
     end
   end
 
-  it "is a no-op the second time a v6 file is opened (v7)" do
+  it "is a no-op the second time a pre-shaders file is opened (v12)" do
     with_v6_db do |path|
       first = Burl::Database.open(path)
       first.close
 
       second = Burl::Database.open(path)
       begin
-        # Already at 7, so nothing runs. The guard inside `to_v7` is the
-        # belt to this braces — it is what covers a file that has the
-        # table but not the version (a `Burl::SqlExport` recovery), which
-        # `shaders_spec.cr` exercises directly.
+        # Already stamped current *and* holding the table, so nothing
+        # runs. The probe inside `to_v12` is what actually answers here;
+        # see the two examples below for why it had to be the only thing
+        # answering.
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "opens the schema 1.6.0 actually shipped, with nothing in it" do
+    # `SCHEMA_V6_SQL`'s one job, and the reason the fixture file is still
+    # in the tree. `with_v6_db` above builds a *used* file by winding a
+    # current one back, which is the stronger fixture and is also, by
+    # construction, a file whose schema this repo wrote today. This is
+    # the other claim: the bytes a released burl actually put on disk
+    # still open.
+    #
+    # Empty on purpose. A row is what the fixture above is for; what this
+    # asks is whether the ladder from 6 to 12 runs at all against a
+    # schema nobody has edited since it shipped.
+    path = File.tempname("burl-spec-v6-schema", ".burl")
+    begin
+      replay_sql_script(SCHEMA_V6_SQL, into: path)
+      user_version(path).should eq(6)
+
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        scalar_i(db.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+        Burl::Shaders.new(db.db).count.should eq(0)
+      ensure
+        db.close
+      end
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
+  end
+
+  it "sets up the no-shaders fixture as a file genuinely missing the table" do
+    # The negative half, asserted rather than assumed -- without it the
+    # two examples below could pass against a fixture that already had
+    # `shaders`, which is how a migration spec rots into proving nothing.
+    with_wounded_db(11, ["DROP TABLE shaders"]) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'shaders'")
+          .as(Int64).should eq(0)
+      end
+      user_version(path).should eq(11)
+    end
+  end
+
+  it "gives a file already stamped 11 its shaders table (v12)" do
+    # **The example the renumbering exists for**, and the one the branch's
+    # original `version < 7 && to_v7(conn)` fails outright.
+    #
+    # 11 is not hypothetical and not chosen to be awkward: it is what
+    # `CURRENT_VERSION` read on master for the whole of ticket #195, so it
+    # is stamped into every `.burl` anybody has opened recently -- the
+    # playgrounds, the render fixtures, the author's own notes. Under the
+    # version guard this file tests `11 < 7`, skips, and arrives at the
+    # end of `Migrate.run` with no `shaders` table, no error and no log
+    # line. Under the probe it gets the table, because the schema is what
+    # is asked.
+    with_wounded_db(11, ["DROP TABLE shaders"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        # The table is there, empty, and the file is otherwise a fresh
+        # database's schema -- not merely a table bolted on. The trigger
+        # rides the same guard, so this is what catches it going missing.
+        Burl::Shaders.new(db.db).count.should eq(0)
+        should_match_a_fresh_schema(db)
+
+        # And it is a working table rather than a shape: a row goes in
+        # and comes back. `should_match_a_fresh_schema` above already
+        # covers the trigger, which rides the same guard and is the half
+        # a `CREATE TABLE`-only repair would leave off.
+        shaders = Burl::Shaders.new(db.db)
+        shaders.create("diamond", "void main() {}")
+        shaders.find("diamond").not_nil!.source.should eq("void main() {}")
+      ensure
+        db.close
+      end
+
+      # Forward only, and here that means the file moves 11 -> 12 because
+      # 12 genuinely is ahead of it. The step did not run *because* of
+      # that; it ran because `shaders` was absent, which is what the next
+      # example holds fixed while moving the number the other way.
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "gives a file stamped past 12 its shaders table too, which the number alone would skip (v12)" do
+    # The strict case beside the realistic one, in the shape #160
+    # established: at 13 the header says "long done" and the schema says
+    # otherwise. This is the file the *next* branch cut from here
+    # produces, and it is the one a `version < 12` guard would skip in
+    # silence -- the same trap one number further along, which is the
+    # whole reason the number was removed from the decision rather than
+    # merely raised.
+    with_wounded_db(13, ["DROP TABLE shaders"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        Burl::Shaders.new(db.db).count.should eq(0)
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+
+      # Not dragged back to 12: the step ran off the schema, and the
+      # number was never what decided.
+      user_version(path).should eq(13)
+
+      # And it is idempotent at that number, which is the half a probe
+      # buys that a version gate never did.
+      second = Burl::Database.open(path)
+      begin
         Burl::Migrate.run(second.db).should be_false
       ensure
         second.close

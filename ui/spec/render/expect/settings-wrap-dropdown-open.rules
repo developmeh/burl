@@ -1,0 +1,28 @@
+# The WRAP AT list open (ticket #205).
+#
+# **An open dropdown is a menu, not a choice**, and that is the whole
+# assertion here. `GuiDropdownBox` takes `editMode` as an argument and
+# returns "flip it", remembering nothing (see `App#wrap_dropdown_open`),
+# so the caller owns both the open state and the commit -- and a caller
+# that committed the highlighted item on the way *in* would draw a list
+# that looks exactly like this one over a setting that had already
+# moved. `wrap_at` still reading `window` is what says it has not.
+#
+# That is a claim the golden cannot make in either direction: the list
+# is opaque and covers the row it belongs to, so the value underneath is
+# not on screen at all while it is up.
+mode Settings
+setting wrap_at window
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+# Byte-for-byte the closed panel's rectangle in `settings-open.rules`,
+# which is `settings-narrow-tree-dropdown-open`'s arithmetic asserted
+# where it is cheapest: `#settings_panel_bounds` grows while a dropdown
+# is open and here it does not have to, because `SETTINGS_ROW_WRAP_AT`'s
+# four items end above the popup menu the panel already reached. A row
+# added above this one pushes the list past that budget and changes this
+# line, rather than spilling into a strip no region declares.
+region settings_panel 39 59 302 254

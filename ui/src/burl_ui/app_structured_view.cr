@@ -35,10 +35,10 @@ module Burl
     # this file was split, so its own trigger had been met for a while.
     #
     # What deliberately stays elsewhere:
-    #   - `markdown.cr`/`todotxt.cr`/`rich_text.cr` are the raylib-free
-    #     parsers. This file is a part that knows what a pixel is
-    #     (`#measure_text` for wrap decisions, `Raylib::Color` on a
-    #     span), and so are the three producers.
+    #   - `markdown.cr`/`rich_text.cr` and `backend/`'s `todotxt.cr` are
+    #     the raylib-free parsers. This file is a part that knows what a
+    #     pixel is (`#measure_text` for wrap decisions, `Raylib::Color`
+    #     on a span), and so are the three producers.
     #   - `app_body.cr` keeps `TOKEN_COLORS` and `#token_runs`: those
     #     colour the *editing* view's raw source through
     #     `SyntaxHighlighter`, a different mechanism from the producers'
@@ -65,7 +65,7 @@ module Burl
       #
       # `link` is the `[[target]]` this run is part of, or nil for
       # ordinary text (ticket #17). Carried on the span rather than
-      # inferred from `MD_LINK` at hit-test time because the colour is
+      # inferred from `Palette.link` at hit-test time because the colour is
       # ambiguous by design: a real markdown `[text](url)` is drawn in
       # exactly the same blue, and following *that* would navigate to a
       # note named after a URL. It also survives the wrap pass, which
@@ -159,14 +159,54 @@ module Burl
       # very characters -- and there is no rule for which of the two
       # colour systems would win. An underline says it without spending
       # any colour at all, so no such rule is needed.
+      #
+      # ## What `link` may point at (#156)
+      #
+      # It was `Burl::WikiLinks::Ref?` until an `http` URL had to be
+      # followable, and it is now `LinkTarget?` -- a union of that and
+      # `ExternalLinks::Ref`. The union-versus-second-field argument is
+      # made in full where the alias is declared (`external_links.cr`);
+      # the short of it is that a span links to exactly one thing, so one
+      # nilable field keeps "is this a link?" one question at all four
+      # readers, and moves the branching to the one method that genuinely
+      # has two answers.
+      #
+      # ## `action`: the second thing a span can be (#176)
+      #
+      # A named UI action this run triggers when it is clicked, or nil
+      # for ordinary text -- `"todo-toggle:2"` on the `[ ]` at the head
+      # of a todo.txt task, and nothing else so far.
+      #
+      # **Beside `link` rather than inside it.** The tempting move is a
+      # third member of the `LinkTarget` union, since both fields mean
+      # "this run does something when clicked" and one field would keep
+      # that one question. It is the wrong shape here for a reason that
+      # is about the union and not about this record: `LinkTarget` is
+      # *where a run points*, and every reader of it -- the hand cursor,
+      # `#dangling_link?`, `#link_manifest_target`, the manifest's
+      # `body_links` -- asks a question about a destination that a
+      # checkbox has no answer to. A checkbox does not resolve, cannot
+      # dangle, and goes nowhere. Two nilable fields that are never both
+      # set is the honest reading; they are disjoint by construction
+      # here (a producer sets one or the other on a run, never both) and
+      # `#structured_hit_at` finds either in one pass, so "is this run
+      # interactive?" is still one question at the one call site that
+      # asks it.
+      #
+      # A `String` and not a `Proc`, which is `RaylibWidgets::Button`'s
+      # rule in this file's own terms: the owner looks the name up in
+      # `App#build_actions`, so a click cannot reach anything a scripted
+      # step or a future keybinding cannot, and this record stays a
+      # value with no reach into `App`.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
-        link : Burl::WikiLinks::Ref? = nil,
+        link : LinkTarget? = nil,
         x : Int32? = nil,
         box : SpanBox? = nil,
         bold : Bool = false,
         strike : Bool = false,
         hard_break : Bool = false,
-        underline : Bool = false
+        underline : Bool = false,
+        action : String? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -202,12 +242,26 @@ module Burl
             # here is clipped by hand: `#draw`'s body-pane scissor
             # (app_draw.cr) is the pane's edge, and a table wider than
             # the pane meets it there -- see `#append_table` on overflow.
+            #
+            # A box painted in nothing is skipped rather than blended
+            # (#213). `App::TABLE_CELL_HIT` is a fully transparent
+            # rectangle whose only job is to be *placed*, so that a
+            # click in a table cell resolves against the same geometry
+            # the cell was drawn with; asking raylib to alpha-blend it
+            # would be a draw call per cell per grid row for a
+            # guaranteed no-op, and one that a change in somebody's
+            # blend path could turn into a golden moving by a rounding
+            # error. Written as the general rule rather than as a test
+            # for that one constant: zero alpha means "geometry, not
+            # ink", and nothing in this app has ever meant anything else
+            # by it.
+            next if span.color.a.zero?
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
             draw_text(span.text, placed.x, placed.y, span.size, span.color, span.bold)
             # Strikethrough (#86), drawn after the glyphs and in their
             # own colour, so a struck link stays blue and a struck
-            # `**bold**` run stays `MD_STRONG`. Deliberately a
+            # `**bold**` run stays `Palette.strong`. Deliberately a
             # `draw_rectangle` and not a `draw_line`: HANDOFF records
             # `draw_line` rasterising differently between hardware GL
             # and llvmpipe, which the goldens are pinned to, and a 1px
@@ -239,8 +293,14 @@ module Burl
           # burl claims to have drawn somewhere it did not is the one
           # thing a golden cannot say out loud.
           next unless ref = span.link
+          # `target` is the note title for a `[[wikilink]]` and the URL
+          # for an external one (#156) -- one string field, because what
+          # the manifest is reporting is "where this link says it goes",
+          # and a scenario asserting either reads it the same way. No
+          # schema change on the harness side: `rules.cr`'s `body_links`
+          # already treats it as opaque text.
           @drawn_body_links << DrawnLink.new(
-            target: ref.target, x: placed.x, y: placed.y,
+            target: link_manifest_target(ref), x: placed.x, y: placed.y,
             w: span_width(span), h: ROW_HEIGHT)
         end
       end
@@ -303,21 +363,71 @@ module Burl
         placed
       end
 
-      # The `[[target]]` under the pixel (`px`, `py`) in the structural
-      # view, or nil (ticket #17).
+      # The interactive span under the pixel (`px`, `py`) in the
+      # structural view, or nil -- a `[[link]]` (ticket #17) or a
+      # checkbox carrying a named action (#176).
       #
       # A row band rather than a glyph-exact box vertically: rows tile
       # the pane on the `ROW_HEIGHT` grid the plain path also uses, and
       # a click between two lines of text belongs to one of them, not
       # to nothing.
-      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : Burl::WikiLinks::Ref?
+      #
+      # ## Where a checkbox's hit target is, exactly (#176)
+      #
+      # **The rectangle the `[ ]` run was drawn into, and nothing
+      # else.** It is `#place_structured`'s output, so it is the drawn
+      # rectangle by identity rather than by agreement -- which is the
+      # sentence that method is written under, and a checkbox hit test
+      # computed from the row's origin and a hardcoded glyph width would
+      # be exactly the second computation it forbids.
+      #
+      # The two alternatives were both worse in a specific way:
+      #
+      #   * **The whole line.** A todo.txt task can contain a
+      #     `[[wikilink]]` (`demo_seed.cr`'s fixture does), and a
+      #     line-wide checkbox would swallow the click that means
+      #     "follow it". Ticking a task by clicking a word in the middle
+      #     of the sentence is also just wrong: nothing is drawn there
+      #     to say the click would do that.
+      #   * **A fixed box, or a minimum width.** `[ ]` measures 16px at
+      #     the default `font_size` of 18 (probed against the running
+      #     binary, not estimated), and a constant near that is the
+      #     trouble rather than the fix: `Settings` allows 10 to 20, so
+      #     the moment somebody moves the size the box and the glyphs
+      #     part company and the pixels between them either ignore
+      #     clicks or take ones aimed past them. A *floor* is the same
+      #     objection wearing a hat -- at `font_size: 10` a 16px floor
+      #     reaches past `]` and into the task text, which is the
+      #     swallowing this whole section is about, just narrower. The
+      #     run's own width is right at every size because it is the
+      #     size.
+      #
+      # What that leaves is small in one axis -- 16px at the default --
+      # and generous in the other: `ROW_HEIGHT` gives it the full 22px
+      # band whether or not the glyphs fill it, so a pointer aimed at
+      # the box has a 16x22 target and the two rows either side of it
+      # belong to the tasks drawn there. A wrapped task's continuation
+      # rows have no checkbox run at all, so a click on the second line
+      # of a long task takes the caret, which is the honest answer:
+      # there is nothing drawn there to tick.
+      #
+      # The trailing space after `]` deliberately does *not* widen it;
+      # `#wrap_rows` gives a separating space the *following* run's
+      # style, so that space belongs to the task text, and the run this
+      # finds is the two brackets and the gap between them.
+      private def structured_hit_at(lines : Array(StyledLine), px : Int32, py : Int32) : StyledSpan?
         hit = place_structured(lines).find do |placed|
-          next false unless placed.span.link
+          next false unless placed.span.link || placed.span.action
           w = span_width(placed.span)
           px >= placed.x && px < placed.x + w &&
             py >= placed.y && py < placed.y + ROW_HEIGHT
         end
-        hit.try(&.span.link)
+        hit.try(&.span)
+      end
+
+      # The `[[target]]` under the pixel, or nil (ticket #17).
+      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : LinkTarget?
+        structured_hit_at(lines, px, py).try(&.link)
       end
 
       private def append_wrapped(lines : Array(StyledLine), spans : Array(StyledSpan), indent : Int32) : Nil
@@ -330,10 +440,18 @@ module Burl
       # break on whitespace, measure every candidate word with
       # `#measure_text` against the font and size it will actually be
       # drawn at. Deliberately the *same* measurement primitive the plain
-      # path's cursor math uses rather than a second approach -- the
-      # column-count estimate `body_wrap_columns` holds is an average
-      # glyph width, which is the right tool for a monostyled buffer and
-      # the wrong one here, where one line can mix two font sizes.
+      # path's cursor math uses rather than a second approach.
+      #
+      # This view measured its wrap from the day it was written and the
+      # plain path did not, which is why the two disagreed about where a
+      # paragraph ends for as long as they did: Escape out of an edit
+      # moved every line break, and the editing view was the one wearing
+      # the fat right margin. Ticket #209 fixed that from the other end
+      # -- `App#body_wrap` is now pixels too, against the same
+      # `@body_pane_width` this method uses -- so the remaining
+      # difference between the two wrappers is only the one this file
+      # exists for: a line here can mix two font sizes and two faces,
+      # and is measured run by run rather than segment by segment.
       #
       # A single word wider than the pane is left to overflow rather than
       # broken mid-word: it runs off the right edge and is clipped by the
@@ -388,23 +506,27 @@ module Burl
               pending = false
             elsif pending
               # The separating space takes the *following* run's style,
-              # `link` included -- which is what puts the space inside
+              # `link` and `action` included -- which is what puts the
+              # space inside
               # `[[Getting started]]` back together with both of its
               # halves in `#coalesce` below. It also means the space
               # before a link belongs to the link, widening its click
               # target by one space; that is the same latitude the
               # colour has always had (this span has been drawn in
-              # `MD_LINK` since D7 -- a space has no ink to show it) and
-              # is worth strictly more than the alternative, which is
+              # `Palette.link` since D7 -- a space has no ink to show
+              # it) and is worth strictly more than the alternative,
+              # which is
               # two blue runs measured separately and drawn a pixel
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,
-                bold: span.bold, strike: span.strike, underline: span.underline)
+                bold: span.bold, strike: span.strike, underline: span.underline,
+                action: span.action)
               x += gap
               pending = false
             end
             current << StyledSpan.new(token, span.color, span.size, span.link,
-              bold: span.bold, strike: span.strike, underline: span.underline)
+              bold: span.bold, strike: span.strike, underline: span.underline,
+              action: span.action)
             x += width
           end
         end
@@ -478,13 +600,19 @@ module Burl
           # regular one would measure the whole of it in the wrong
           # atlas. `hard_break` is absent from the key on purpose --
           # `#wrap_rows` consumes those and none ever reaches here.
+          # `action` is in it on exactly `link`'s argument (#176): two
+          # runs merged into one are hit-tested as one rectangle, so
+          # merging a checkbox into the text beside it would make the
+          # whole task line tick it. It *has* to merge with itself,
+          # though -- `#wrap_rows` splits `[ ]` into three tokens on the
+          # way to measuring them, and this is what puts them back.
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
              last.color == span.color && last.size == span.size && last.link == span.link &&
              last.bold == span.bold && last.strike == span.strike &&
-             last.underline == span.underline
+             last.underline == span.underline && last.action == span.action
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, bold: last.bold, strike: last.strike,
-              underline: last.underline)
+              underline: last.underline, action: last.action)
           else
             merged << span
           end

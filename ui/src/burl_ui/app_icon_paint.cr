@@ -276,7 +276,7 @@ module Burl
           # selection band when there is one and the page when there is
           # not.
           fg: ink,
-          bg: selected ? HIGHLIGHT : BACKGROUND)
+          bg: selected ? HIGHLIGHT : Palette.background)
       end
 
       # A per-row seed, stable for the life of a note.

@@ -1,0 +1,35 @@
+# ADR-0027 (#215): the three-way merge editor, opened via the resolver's
+# "Edit..." button on the one conflict `scenarios.tsv`'s own comment
+# walks through constructing (fork a one-line note, rewrite it
+# differently on both sides, import the copy back in).
+#
+# **Unverified against a running binary** -- see the scenario's own
+# comment in `scenarios.tsv` for why (this branch cannot compile until
+# ADR-0027's other half, `Burl::Diff3.compose_partial` and
+# `Burl::Conflicts::Resolution::Edited`, lands on a parallel branch).
+# What is pinned below is deliberately the *structural* layer only
+# (mode, the conflict count the resolver's own snapshot reports, the
+# panel's region) -- nothing about pixel content, which is exactly what
+# a golden is for and exactly what this scenario has none of yet. Treat
+# every number here as a first draft to re-check against the real
+# manifest once `just render merge-editor-open` can actually run.
+mode MergeEditor
+
+# The queue the editor was opened *on*, not a live re-count -- the same
+# "resolver's snapshot" `app_manifest.cr`'s own comment describes for
+# `Mode::Conflicts`. One row: the single-block conflict this scenario's
+# script constructs.
+conflicts_queued 1
+
+# `-1` because `@mode == Mode::Conflicts` is false while the merge editor
+# has the screen -- `app_manifest.cr`'s `"index"` field is deliberately
+# `Mode::Conflicts`-gated, and `Mode::MergeEditor` is not that mode, even
+# though it was opened from a row in it.
+conflict_index -1
+
+# `merge_editor_panel_bounds` at this scenario's default 800x450 window:
+# margin 16 on every side, `content_h` short by `FOOTER_H` (20) --
+# `{16, 16, 768, 398}` -- and `app_manifest.cr` pads every region by 1px
+# either way for the panel's own border, the same convention
+# `conflict_panel`/`settings_panel`/`theme_editor` already use.
+region merge_editor_panel 15 15 770 400

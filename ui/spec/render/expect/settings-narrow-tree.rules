@@ -1,0 +1,32 @@
+# The settings panel with the divider dragged to the splitter's minimum
+# (ticket #174).
+#
+# The three region lines are the whole point of this frame, and they say
+# the bug and the fix in the same six numbers:
+#
+#   tree            ends at x=200   -- the divider really did move
+#   settings_panel  ends at x=341   -- 141px past it
+#   body            starts at x=220 -- so those 141px cross the divider,
+#                                      cross the 200..220 pane gap that
+#                                      belongs to no region at all, and
+#                                      land on the note's first column
+#
+# Before this ticket only the first and third of those existed, the panel
+# was ink in a strip nothing declared, and the "nothing is drawn outside
+# the declared regions" invariant -- which runs on *every* scenario --
+# would have failed the moment any frame looked. None ever did, because
+# no scenario moved the splitter. This one does, with `split-drag:200`,
+# and 200 is the clamp `Splitter` itself applies rather than a number
+# this file chose: raise `App#initialize`'s `min:` and this line has to
+# be re-recorded, which is the reminder that would otherwise be missing.
+#
+# Deliberately no `pane_gap_clear` here. That rule asserts the strip is
+# empty, and its own comment already names the settings panel as a
+# floating surface that legitimately crosses it; what makes this honest
+# rather than exempt is that the crossing is *declared*, tight to the
+# panel's real bounds, and written down above where widening it would
+# show up in a diff.
+mode Settings
+region tree 0 0 200 430
+region body 220 0 390 430
+region settings_panel 39 59 302 254

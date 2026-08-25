@@ -20,6 +20,70 @@ def incompressible_bytes(size : Int32) : Bytes
   Random.new(1337).random_bytes(size)
 end
 
+# `setrlimit(2)`, which Crystal's `LibC` does not bind although it binds
+# `getrlimit` immediately next to it. Used by exactly one spec below; see
+# `#with_file_size_limit` for why the failure it injects is a kernel
+# limit rather than a stub.
+lib LibC
+  RLIMIT_FSIZE = 1
+
+  fun setrlimit(resource : Int, rlim : Rlimit*) : Int
+end
+
+# Run the block with any write past `bytes` failing as `EFBIG`, then put
+# the limit back.
+#
+# This is how #223's spec produces a `.burl` write that fails *after* the
+# `VACUUM INTO` has already created the file. Both alternatives were
+# worse. Filling a real filesystem needs a mount and therefore root. And
+# stubbing the three statements between the vacuum and the return would
+# assert that the rescue runs while assuming the thing the ticket was
+# actually unsure of -- that a failure there is reachable at all.
+# `RLIMIT_FSIZE` is the errno a full disk and an exceeded quota both
+# deliver, from the kernel, to the unmodified code path.
+#
+# `SIGXFSZ` has to be ignored for the duration or the process is killed
+# instead of the write failing, and both the signal and the limit are
+# restored on the way out -- a spec that leaked either would take the
+# rest of the suite with it.
+def with_file_size_limit(bytes : Int, &)
+  saved = LibC::Rlimit.new
+  raise "getrlimit failed" unless LibC.getrlimit(LibC::RLIMIT_FSIZE, pointerof(saved)) == 0
+
+  limited = LibC::Rlimit.new
+  limited.rlim_cur = bytes.to_u64
+  limited.rlim_max = saved.rlim_max
+  raise "setrlimit failed" unless LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(limited)) == 0
+
+  Signal::XFSZ.ignore
+  begin
+    yield
+  ensure
+    LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(saved))
+    Signal::XFSZ.reset
+  end
+end
+
+# Where the SQLite half of a `.burl` ends, read out of the file's own
+# 32-byte header -- page size at offset 16, page count at 28, both
+# big-endian -- rather than by opening it.
+#
+# The header rather than `PRAGMA page_count`, because opening a database
+# to ask it writes to it, and this number is being used to aim a byte
+# offset at the file exactly as it stands.
+def sqlite_image_bytes(path : String) : Int64
+  header = File.open(path) do |file|
+    bytes = Bytes.new(32)
+    file.read_fully(bytes)
+    bytes
+  end
+  # 1 is SQLite's spelling of 65536, the one page size that does not fit
+  # in the two bytes it is written in.
+  page_size = IO::ByteFormat::BigEndian.decode(UInt16, header[16, 2]).to_i64
+  page_size = 65_536_i64 if page_size == 1
+  page_size * IO::ByteFormat::BigEndian.decode(UInt32, header[28, 4]).to_i64
+end
+
 describe Burl::Database do
   describe ".in_memory" do
     it "applies the schema and takes real notes, with nothing on disk" do
@@ -101,6 +165,42 @@ describe Burl::Database do
     end
   end
 
+  # #220. The question `App#dirty_needs_save?` was missing: not "did
+  # somebody type something" but "is there committed state the `.burl`
+  # does not carry on its own". `wal_autocheckpoint=0` is what makes the
+  # two different -- nothing here checkpoints implicitly, so a committed
+  # write stays in `<path>-wal` until `#save` folds it in.
+  #
+  # The write below is deliberately *not* a note edit. Bookkeeping is the
+  # case that was being missed: the `published_copies` row and the
+  # `fork:<copy_id>` pin `#save_copy_to` writes change no tail bytes and
+  # so leave every autosaver in the UI perfectly clean.
+  describe "#unflushed?" do
+    it "sees a committed write that the file does not carry yet" do
+      with_test_db do |db|
+        db.unflushed?.should be_false
+
+        with_scratch_path do |copy_path|
+          db.save_copy_to(copy_path)
+          db.unflushed?.should be_true
+
+          db.save
+          db.unflushed?.should be_false
+        end
+      end
+    end
+
+    it "is false for a database with no file behind it" do
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        db.unflushed?.should be_false
+      ensure
+        db.close
+      end
+    end
+  end
+
   # Ticket #15: an attachment added and removed used to leave its bytes
   # in the file forever, because `#save` truncates to
   # `page_count * page_size` and freed pages are still counted. The
@@ -175,6 +275,54 @@ describe Burl::Database do
         expect_raises(Burl::Database::NotFoundError, path) { db.compact! }
       ensure
         db.close
+      end
+    end
+
+    # ADR-0026's proposed fourth kind (ticket #195): `#compact!` composes
+    # `Merkle#prune_checkpoints!` alongside `#prune_history!`, before
+    # `gc!` -- asserted here the way the age-bound `#prune_history!`
+    # example above is, by backdating a row and confirming `#compact!`
+    # is what moved it, rather than by re-testing the cascade itself
+    # (`merkle_spec.cr`'s "#prune_checkpoints!" examples own that).
+    it "prunes checkpoints alongside history at compact!, past the monthly ceiling" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        # `Database.create` already checkpointed the empty forest --
+        # cleared so the count below is about the row this test writes.
+        db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        notes.create(nil, "Root", body: "ancient checkpoint")
+        notes.merkle.roots("checkpoint").size.should eq(1)
+        db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                    "WHERE kind = 'checkpoint'")
+
+        db.compact!
+
+        notes.merkle.roots("checkpoint").should be_empty
+      end
+    end
+
+    it "takes checkpoint tier overrides the same way history's are taken" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        note = notes.create(nil, "Root", body: "one")
+        notes.set_body(note.id, "two")
+        rows = [] of String
+        db.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' ORDER BY created_at") do |rs|
+          rs.each { rows << rs.read(String) }
+        end
+        rows.size.should eq(2)
+        # Same day, so a dense window of 0 hours is what forces the
+        # collapse -- proving the override reached `Merkle`, not just
+        # that `#compact!` runs the cascade with its own defaults.
+        db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T00:00:00.000Z' " \
+                    "WHERE name = :name", rows[0])
+        db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T12:00:00.000Z' " \
+                    "WHERE name = :name", rows[1])
+
+        db.compact!(checkpoint_dense_hours: 0)
+
+        notes.merkle.roots("checkpoint").size.should eq(1)
       end
     end
   end
@@ -338,6 +486,157 @@ describe Burl::Database do
         end
       end
     end
+
+    # #223. The refusal above is the reason this one matters: a failed
+    # copy that leaves its wreckage at the destination turns the *next*
+    # attempt at the same path into an `AlreadyExistsError`, and the file
+    # standing in the way is one burl wrote itself. Reproduced here, and
+    # then asserted away.
+    #
+    # The limit lands halfway into the ZIP tail, so the `VACUUM INTO`
+    # completes and the lean-tail append does not. That is deliberate
+    # rather than convenient: it is the only window in which the file at
+    # `path` is a whole SQLite database -- one that `Database.open` will
+    # happily open, and that `unzip` rejects with "cannot find zipfile
+    # directory" -- so nothing downstream would have told the user it was
+    # broken. Below the image the vacuum itself fails, and SQLite deletes
+    # its own partial output; that half needs no help from us.
+    #
+    # The body is one large incompressible note so the tail is tens of
+    # kilobytes: the database image quantises to 4096-byte pages, and a
+    # tail smaller than a page or two would make "halfway into the tail"
+    # a coin toss between the two failure sites.
+    it "leaves nothing behind when the copy cannot be finished" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Big",
+          body: incompressible_bytes(30_000).hexstring)
+        db.save
+
+        with_scratch_path do |probe|
+          # A complete copy first, purely to measure where the tail
+          # starts and how long it is.
+          db.save_copy_to(probe)
+          image = sqlite_image_bytes(probe)
+          tail = File.size(probe) - image
+          tail.should be > 8192
+
+          with_scratch_path do |copy_path|
+            stamps = db.published_copies.size
+
+            expect_raises(IO::Error) do
+              with_file_size_limit(image + tail // 2) { db.save_copy_to(copy_path) }
+            end
+
+            File.exists?(copy_path).should be_false
+            {"-wal", "-shm", "-journal"}.each do |sidecar|
+              File.exists?(copy_path + sidecar).should be_false
+            end
+            # `#stamp_fork!`'s half of the same rollback, which already
+            # worked -- asserted here so the two halves are one fact.
+            db.published_copies.size.should eq(stamps)
+
+            # The point of all of it: the retry the user makes at the
+            # path they actually chose.
+            db.save_copy_to(copy_path).should_not be_nil
+            copy = Burl::Database.open(copy_path)
+            begin
+              Burl::Notes.new(copy.db).all.map(&.title).should eq(["Big"])
+            ensure
+              copy.close
+            end
+            # ...and a whole one, tail included -- the half the truncated
+            # attempt was missing, and the half no SQLite reader checks.
+            File.read(copy_path).should contain("README.txt")
+          end
+        end
+      end
+    end
+
+    # #195. The copy is a drain source, and these three rows are the
+    # whole of what makes it one: home records the fork point, home pins
+    # the tree that fork point names, and the copy carries the id back.
+    it "stamps a fork point, and pins the tree it names" do
+      with_test_db do |db|
+        with_scratch_path do |copy_path|
+          fork_root = db.merkle.root_hash
+          copy_id = db.save_copy_to(copy_path).not_nil!
+
+          db.published_copies.map(&.copy_id).should contain(copy_id)
+          db.published_copies.find { |c| c.copy_id == copy_id }
+            .not_nil!.fork_root.should eq(fork_root)
+          db.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+
+          copy = Burl::Database.open(copy_path)
+          begin
+            copy.db.query_one?(
+              "SELECT copy_id FROM published_copies WHERE is_copy = 1", as: String)
+              .should eq(copy_id)
+          ensure
+            copy.close
+          end
+        end
+      end
+    end
+
+    # The pin is what stops the base being collected, so it has to
+    # survive the collector. Without this the fork point is a promise
+    # `#compact!` is free to break -- which is the state every real
+    # `.burl` measured for #195 was already in: one root, the live one.
+    it "keeps the fork point across a compaction" do
+      with_test_db do |db|
+        with_scratch_path do |copy_path|
+          copy_id = db.save_copy_to(copy_path).not_nil!
+          fork_root = db.merkle.root_hash_named("fork:#{copy_id}").not_nil!
+
+          notes = Burl::Notes.new(db.db)
+          3.times { |i| notes.create(nil, "churn #{i}", body: "text #{i}") }
+          db.save
+          db.compact!(history_keep: 0, history_max_age_days: 0)
+
+          db.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+          db.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", fork_root, as: Int64)
+            .should_not be_nil
+        end
+      end
+    end
+
+    # #220. A lineage has two halves that have to outlive each other, and
+    # an in-memory session cannot keep its half: *Save as…* is what calls
+    # this, and it closes the session moments later. Stamping anyway left
+    # the file the user then works in marked as somebody's published copy
+    # for a lineage with no home -- see `#save_copy_to` for what that
+    # costs the *next* Save as…
+    #
+    # Asserted on the file rather than on the returned id, because the
+    # `is_copy = 1` row inside the copy is the half that survives to do
+    # the damage: `VACUUM INTO` carries it into every file ever saved
+    # from this one.
+    it "writes no fork stamp from a session that has no home to keep it" do
+      path = File.tempname("burl-spec", ".burl")
+      db = Burl::Database.in_memory(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Typed before there was a file")
+
+        with_scratch_path do |copy_path|
+          db.save_copy_to(copy_path).should be_nil
+
+          saved = Burl::Database.open(copy_path)
+          begin
+            saved.db.scalar("SELECT COUNT(*) FROM published_copies").should eq(0)
+            saved.merkle.roots.map(&.name).select(&.starts_with?("fork:")).should be_empty
+            # …and it is still a complete `.burl`, which is the whole
+            # point of the verb: the session became this file.
+            Burl::Notes.new(saved.db).all.map(&.title)
+              .should eq(["Typed before there was a file"])
+          ensure
+            saved.close
+          end
+        end
+      ensure
+        db.close
+        File.delete(path) if File.exists?(path)
+      end
+    end
   end
 
   describe "#export_markdown" do
@@ -387,6 +686,44 @@ describe Burl::Database do
         with_scratch_path("") do |dir|
           Dir.mkdir_p(dir)
           expect_raises(Burl::Database::AlreadyExistsError) { db.export_markdown(dir) }
+        end
+      end
+    end
+
+    # #229, the directory half. `#write_export_tree` writes into a hidden
+    # sibling and only renames it onto `dir` once every page has landed,
+    # specifically because `Dir.mkdir_p` -- unlike `VACUUM INTO` -- never
+    # refuses a path that already exists, so there is no cheap proof of
+    # authorship to write in place and delete on failure the way
+    # `#export_sql` does. One small note first so its file can succeed,
+    # then a large one whose own write blows the same `RLIMIT_FSIZE`
+    # #223 introduced -- not because the failure needs to land on a
+    # *particular* file (it does not; the rescue removes the whole
+    # sibling regardless of how far the loop got), but so the state being
+    # unmade is a directory with something already in it, not an empty
+    # one.
+    it "leaves nothing behind when the export cannot be finished" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Small", body: "short")
+        notes.create(nil, "Huge", body: "x" * 40_000)
+
+        with_scratch_path("") do |dir|
+          expect_raises(IO::Error) do
+            with_file_size_limit(2_048) { db.export_markdown(dir) }
+          end
+
+          File.exists?(dir).should be_false
+          # The hidden sibling `#write_export_tree` wrote into is gone
+          # too, not just renamed away from -- the name is unguessable
+          # from outside, but the pattern is this call's own.
+          Dir.glob(File.join(File.dirname(dir), ".#{File.basename(dir)}.markdown-*")).should be_empty
+
+          # The retry at the path the user actually chose, unlimited,
+          # succeeds and is the whole export.
+          db.export_markdown(dir)
+          Dir.children(File.join(dir, "notes")).size.should eq(2)
+          File.read(File.join(dir, "notes", "#{notes.all.find { |n| n.title == "Huge" }.not_nil!.id}-Huge.md")).should contain("x" * 40_000)
         end
       end
     end

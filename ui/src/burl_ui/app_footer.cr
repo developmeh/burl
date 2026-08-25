@@ -245,8 +245,9 @@ module Burl
       # the chip would say `nav` during the one operation the footer is
       # simultaneously narrating.
       #
-      # Every modal overlay (`Settings`/`FileMenu`/`ContextMenu`/
-      # `FileBrowser`/`Rename`) falls to `nav` through the `else`, which
+      # Every modal overlay (`Settings`/`ThemeEditor`/`FileMenu`/
+      # `ContextMenu`/`FileBrowser`/`Rename`) falls to `nav` through the
+      # `else`, which
       # is deliberate rather than unhandled: the `Mode` enum's own
       # comment calls them modal overlays *over the tree*, not a third
       # place the keyboard can be. `Mode::Find` is the one that is, and
@@ -263,8 +264,20 @@ module Burl
         # caret is still sitting in the text behind it, and Escape puts
         # you back there -- so a footer saying `nav` would be describing
         # a place the keyboard is not (#115).
+        # `ThemeEditor` (#166) deliberately has no arm and takes the
+        # `else`. It is an overlay over the tree opened from the
+        # settings panel -- the keyboard was in the tree before it and
+        # is back there after Escape -- so it is the `Settings` case,
+        # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
+        # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
+        # not for `ThemeEditor`'s: it is not an overlay over the tree, it
+        # *is* what the outline column currently is, and the keyboard is
+        # in it -- Up/Down move a selection there, Tab cycles its chips.
+        # A chip saying `nav` would be describing the tree, which is not
+        # on screen.
+        when Mode::Tasks                     then Footer::TASKS
         else                                      Footer::NAV
         end
       end
@@ -295,7 +308,7 @@ module Burl
       # gets whatever is left and is truncated to fit.
       #
       # No filled background bar, unlike the mockup's grey strip: every
-      # other surface in this app is `BACKGROUND` with 1px rules dividing
+      # other surface in this app is `Palette.background` with 1px rules dividing
       # it (the pane divider is exactly this), and a filled bar here
       # would also make the render harness's "is the footer actually
       # drawn" ink check trivially true no matter what was in it.

@@ -1,5 +1,17 @@
 # Architecture decision records
 
+The Status column below is a hand-written copy of each ADR's own
+`## Status` section, and `status-check.sh` is what keeps the two from
+drifting apart: it fails naming any ADR whose file and table row
+disagree, and any ADR file the table doesn't link exactly once. Nothing
+enforced that agreement before #234 — 0026 and 0027 were both found
+reading Proposed here days after their own files said Accepted (#227),
+purely by accident of a neighbouring ticket being open. A status column
+is exactly the thing a reader trusts *instead of* opening the file, so a
+wrong one is worse than none. Run the check with `just adr-check`, or it
+runs on its own in `nix flake check` as `checks.burl-adr-status`; either
+way it is plain text parsing, no display and no network needed.
+
 | ADR | Title | Status |
 |-----|-------|--------|
 | [0001](0001-monorepo-nix-flake-parts.md) | Monorepo layout with a flake-parts nix flake | Accepted |
@@ -24,7 +36,25 @@
 | [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — nothing built (#98–#102) |
 | [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
 | [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** — four of five built (#116 open) |
-| [0023](0023-icons-are-shaders-the-burl-carries.md) | Icons are shaders the `.burl` carries, and the default is not one | **Proposed** — nothing built |
+| [0023](0023-icons-are-shaders-the-burl-carries.md) | Icons are shaders the `.burl` carries, and the default is not one | **Proposed** — but see the note below the table |
+| [0024](0024-decoration-binds-a-shader-to-a-named-region.md) | Decoration binds a shader to a named region | **Proposed** — but see the note below the table |
+| [0025](0025-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
+| [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) | `merkle_roots` rows are named roots with lifecycles | **Accepted** — retention (#153) and reintegration (#149) both shipped against it; renumbered off 0025, which master took first |
+| [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md) | The conflict resolver becomes an editable three-way diff | **Accepted** — shipped (#215), born under 0028's engine rather than migrated to it |
+| [0028](0028-clay-lays-out-every-surface-and-the-goldens-are-re-recorded.md) | Clay lays out every surface, and the goldens are re-recorded on purpose | **Accepted** — overrides #193's recommendation, amends 0018 (#206) |
+
+**0023 and 0024 read Proposed while their code is in the tree, and this
+merge deliberately did not resolve that.** Both files still open
+"Nothing is built," which was true when they were written and is not
+true now: the shader branch that landed here carries §1's `shaders`
+table, §2's compile cache, §4's icon picker and §5's trust model, plus
+0024 §1's public region namespace. The table says Proposed because
+`status-check.sh` compares it against the file, and the file is where a
+status change belongs — moving an ADR from Proposed to Accepted is a
+judgement about whether the decision held, and a merge is not the place
+to make that on the author's behalf. Whoever picks it up edits the
+Status section first and this column second; the check names the row if
+they forget the second.
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

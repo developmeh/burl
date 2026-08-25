@@ -1,0 +1,31 @@
+# Enter on the third task: leave the aggregate and land in the note that
+# owns the line, with the caret on it.
+#
+# This is what makes a read-only list useful rather than merely
+# constrained. The aggregate never edits a task -- an editable aggregate
+# has to answer what happens when the note and the aggregate disagree
+# about a line, which #180 declined to open -- and #176 makes a task
+# completable where it lives. So this is the way *to* the place editing
+# is allowed.
+mode EditBody
+footer_chip src
+
+# The tree is back (the panel was the outline column's contents, not an
+# overlay), with `Second root note` selected because that is where the
+# task lives.
+selected 1
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The caret is on line 2 of the *raw buffer* -- `Write the +burl...` --
+# and the golden is what shows it, since the manifest reports selection
+# bands rather than a caret position.
+#
+# That number is the one thing crossing from `Burl::Tasks` into the
+# editor. `Task#line` indexes `Blocks.split(body)` (every line, blanks
+# counted) and `TextEditor`'s rows are `text.split('\n')`, which is
+# literally the same call -- checked, not assumed. It deliberately does
+# *not* index the read-only todotxt view, whose rows are
+# `Todotxt.parse`'s output with the blank lines dropped: indexing that
+# by this number is precisely the off-by-a-blank-line bug the reader
+# exists to prevent, and it would be invisible in a fixture whose
+# todotxt note happens to have no blank lines in it.

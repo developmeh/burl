@@ -1,0 +1,19 @@
+# Body prose set to very nearly the page (#166).
+#
+# `#f0f0f0` on `#f5f5f5` is about 1.04:1, an order below
+# `Theme::LOW_CONTRAST`, and the panel says so in a fixed `MAROON`
+# rather than in the palette it is warning about -- a warning drawn in
+# a scheme somebody is in the middle of breaking is a warning that can
+# be broken. That is the golden's half.
+#
+# This half is that the state really was reached: `base05` is the slot
+# `palette.cr` maps `text` to, so this is the note's own prose going
+# invisible rather than some decoration.
+mode ThemeEditor
+theme custom
+theme_slot 5 #f0f0f0
+theme_hex #f0f0f0
+# The global "body pane has visible content" invariant still holds on
+# this frame, and that is not a contradiction: the heading, the link
+# and the fenced block are untouched, and it is the prose alone that
+# has gone. Which is precisely the failure worth warning about.

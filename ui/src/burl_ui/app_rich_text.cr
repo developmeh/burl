@@ -1,7 +1,8 @@
+require "raylib-widgets/button"
+require "raylib-widgets/body_memo"
 require "./app"
 require "./app_structured_view"
 require "./body_display"
-require "./body_memo"
 require "./rich_text"
 
 module Burl
@@ -54,16 +55,30 @@ module Burl
       # because, unlike that one, it can be: an ivar with a class-body
       # initializer needs no line in `initialize`, which is the only
       # thing that forced the other two next door.
-      @rich_display_memo = BodyMemo(Array(RichText::Span), Array(RichText::Span)).new
+      @rich_display_memo = RaylibWidgets::BodyMemo(Array(RichText::Span), Array(RichText::Span)).new
 
-      # One toolbar button. `swatch` non-nil means "draw this colour as
-      # the button" instead of drawing `label` -- a colour button whose
-      # face is the colour it applies needs no legend to say what it
-      # does.
-      record ToolbarButton,
-        label : String,
-        action : String,
-        swatch : Tuple(UInt8, UInt8, UInt8)? = nil
+      # Which toolbar actions draw as a colour swatch instead of a
+      # label, and in what colour -- ticket #159's one genuinely awkward
+      # requirement, decided on the burl side.
+      #
+      # This used to be a `swatch` field on a `ToolbarButton` record
+      # private to this file. `RaylibWidgets::Button` deliberately has
+      # no such field (see its header): a swatch is a *palette* fact,
+      # this shard has no palette and no raylib types, and adding an RGB
+      # triple to it to serve one toolbar would be the first crack in
+      # the property that makes every widget there specable with no GPU.
+      #
+      # Keyed by action name because that is already a unique key -- it
+      # is a dispatch key into `App#build_actions`, so two buttons
+      # sharing one is a bug the action table would catch first. A
+      # button whose action is not in here draws its label; a button
+      # whose action is draws this colour and its (empty) label is never
+      # measured. Exactly the old record's two cases, with the colour on
+      # the side of the boundary that owns colours.
+      RICH_TOOLBAR_SWATCHES = {
+        "rich-color-red"  => RICH_RED,
+        "rich-color-blue" => RICH_BLUE,
+      }
 
       # The strip is exactly one `ROW_HEIGHT` tall so that the body text
       # beneath it stays on the same 22px grid every other pane here
@@ -82,29 +97,6 @@ module Burl
       # meaningful under either renderer rather than only the one they
       # were recorded on.
       RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
-
-      # Bold and italic are **colours here, not weights** -- deliberately
-      # the same two colours markdown's `**strong**` and `*emphasis*`
-      # use, so a user who has seen one of burl's rendered formats has
-      # already learnt this palette and a second one would be a second
-      # thing to learn for no gain.
-      #
-      # That used to be forced: `Fonts.load` rasterised one regular
-      # atlas and there was no bold face to draw with. **Ticket #64
-      # changed that and this did not follow**, so markdown's
-      # `**strong**` is now genuinely bold while this toolbar's B button
-      # still only recolours. The inconsistency is filed rather than
-      # left as a surprise; it is a one-line change here plus the same
-      # `bold:` argument threaded through `#rich_segment_runs` and
-      # `#richtext_lines`, and it moves every richtext golden, which is
-      # why it is not being smuggled into #64's commit.
-      #
-      # Italic has no face to follow at all -- there is no oblique atlas
-      # and raylib does no synthetic slanting -- which is its own filed
-      # ticket.
-      RT_TEXT   = MD_TEXT
-      RT_BOLD   = MD_STRONG
-      RT_ITALIC = MD_EMPHASIS
 
       # Whether the toolbar's row is *reserved* in the body pane's
       # layout -- true for any richtext note, in either mode.
@@ -172,32 +164,49 @@ module Burl
       # face of `RichText.apply`'s stated v1 gap -- `nil` there already
       # means "leave this attribute alone", so clearing needs a second
       # verb rather than a second button.
-      def rich_toolbar_buttons : Array(ToolbarButton)
+      #
+      # Built once, not rebuilt per frame: a `Button` carries state (see
+      # `RaylibWidgets::Button`), and a strip rebuilt every access would
+      # be a strip that could never hold any. The *geometry* is still
+      # recomputed on every access -- see `#rich_toolbar`.
+      #
+      # An ivar with a class-body initializer, so it needs no line in
+      # `App#initialize`; the same allowance `@rich_display_memo` above
+      # takes, and for the same reason.
+      @rich_toolbar = RaylibWidgets::ButtonRow.new(
         [
-          ToolbarButton.new("B", "rich-bold"),
-          ToolbarButton.new("I", "rich-italic"),
-          ToolbarButton.new("", "rich-color-red", RICH_RED),
-          ToolbarButton.new("", "rich-color-blue", RICH_BLUE),
-        ]
-      end
+          RaylibWidgets::Button.new("B", "rich-bold", width: RICH_TOOLBAR_BTN_W),
+          RaylibWidgets::Button.new("I", "rich-italic", width: RICH_TOOLBAR_BTN_W),
+          RaylibWidgets::Button.new("", "rich-color-red", width: RICH_TOOLBAR_BTN_W),
+          RaylibWidgets::Button.new("", "rich-color-blue", width: RICH_TOOLBAR_BTN_W),
+        ],
+        gap: RICH_TOOLBAR_GAP,
+        height: RICH_TOOLBAR_BTN_H)
 
-      # `{x, y, w, h}` for button `index`, laid out left to right from
-      # the body pane's own left edge. Aligned to `TEXT_TOP - 2`, which
-      # is where every row band in the app starts.
-      def rich_toolbar_bounds_for(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
-        x = @body_pane_x + index * (RICH_TOOLBAR_BTN_W + RICH_TOOLBAR_GAP)
-        {x, TEXT_TOP - 2, RICH_TOOLBAR_BTN_W, RICH_TOOLBAR_BTN_H}
+      # The strip, placed. Laid out left to right from the body pane's
+      # own left edge and aligned to `TEXT_TOP - 2`, which is where every
+      # row band in the app starts -- the identical arithmetic the
+      # `#rich_toolbar_bounds_for` this replaced did per index
+      # (`x = @body_pane_x + i * (w + gap)`), now done once by
+      # `ButtonRow#place`.
+      #
+      # Placed on every access rather than once per frame in `#update`,
+      # which is not an optimisation question but a correctness one:
+      # `#run_script` replays `click:x:y` steps *before the first frame
+      # has ever been drawn*, so a rectangle written down by a draw (or
+      # by an update the script has not reached) is a rectangle a
+      # scripted click would resolve against as `0,0,0,0`. Four
+      # assignments, from `@body_pane_x`, which is the only input.
+      def rich_toolbar : RaylibWidgets::ButtonRow
+        @rich_toolbar.place(@body_pane_x, TEXT_TOP - 2)
+        @rich_toolbar
       end
 
       # The button under (`px`, `py`), or nil -- including nil whenever
       # the toolbar isn't drawn, so a caller never has to check both.
-      def rich_toolbar_button_at(px : Int32, py : Int32) : ToolbarButton?
+      def rich_toolbar_button_at(px : Int32, py : Int32) : RaylibWidgets::Button?
         return nil unless rich_toolbar_visible?
-        rich_toolbar_buttons.each_with_index do |button, i|
-          x, y, w, h = rich_toolbar_bounds_for(i)
-          return button if px >= x && px < x + w && py >= y && py < y + h
-        end
-        nil
+        rich_toolbar.button_at(px, py)
       end
 
       # --- spans <-> the editor ---------------------------------------
@@ -346,6 +355,36 @@ module Burl
 
       # --- rendering --------------------------------------------------
 
+      # **This view has no palette of its own**, and that is the whole
+      # statement. Bold and italic here are `Palette.strong` and
+      # `Palette.emphasis` -- markdown's `**strong**` and `*emphasis*`
+      # colours, one name shared and not two names that happen to
+      # agree -- so a user who has seen one of burl's rendered formats
+      # has already learnt this one. Plain runs are `Palette.text` for
+      # the same reason.
+      #
+      # Until #163 these were `RT_TEXT`/`RT_BOLD`/`RT_ITALIC`, three
+      # aliases whose only content was "the same as markdown's". Once
+      # the markdown constants stopped being markdown's and became
+      # roles, the aliases were a third name for a thing that already
+      # had one, so they went; this note is what they were carrying.
+      #
+      # **Bold and italic are colours here, not weights** -- and for
+      # bold that is now an inconsistency rather than a constraint.
+      # `Fonts.load` once rasterised one regular atlas and there was no
+      # bold face to draw with; **ticket #64 changed that and this did
+      # not follow**, so markdown's `**strong**` is genuinely bold while
+      # this toolbar's B button still only recolours. Filed rather than
+      # left as a surprise: it is a one-line change plus the same
+      # `bold:` argument threaded through `#rich_segment_runs` and
+      # `#richtext_lines`, and it moves every richtext golden, which is
+      # why it was not smuggled into #64's commit.
+      #
+      # Italic has no face to follow at all -- there is no oblique atlas
+      # and raylib does no synthetic slanting -- which is its own filed
+      # ticket, and the reason `Palette.emphasis` is a colour in every
+      # view rather than a slant in any of them.
+
       # What one run is drawn in. An explicit colour always wins -- the
       # user asked for that exact colour and nothing else in the model
       # outranks that.
@@ -362,15 +401,15 @@ module Burl
       # which is the one combination two channels can express and one
       # cannot.)
       def rich_color(span : RichText::Span?) : Raylib::Color
-        return RT_TEXT unless span
+        return Palette.text unless span
         if c = span.color
           Raylib::Color.new(r: c[0], g: c[1], b: c[2], a: 255_u8)
         elsif span.italic
-          RT_ITALIC
+          Palette.emphasis
         elsif span.bold
-          RT_BOLD
+          Palette.strong
         else
-          RT_TEXT
+          Palette.text
         end
       end
 
@@ -513,7 +552,7 @@ module Burl
       #
       # This is the decision the ticket was actually blocked on. A
       # richtext body's colours are the user's: drawing a link in
-      # `MD_LINK` would silently overrule a swatch somebody applied to
+      # `Palette.link` would silently overrule a swatch somebody applied to
       # those very characters, and burl has no rule for which of the two
       # colour systems wins -- inventing one here would be deciding a
       # much larger question in order to draw an underline's worth of
@@ -534,9 +573,9 @@ module Burl
       # inventing a second idea of where a link starts.
       #
       # A **dangling** richtext link is not distinguished, and that is
-      # the honest limit of this: markdown says it in `LINK_DANGLING`,
-      # which is a colour, and a colour is the one thing this view has
-      # already decided it may not spend.
+      # the honest limit of this: markdown says it in
+      # `Palette.link_dangling`, which is a colour, and a colour is the
+      # one thing this view has already decided it may not spend.
       private def append_rich_run(spans : Array(StyledSpan), line : String,
                                   from : Int32, to : Int32,
                                   color : Raylib::Color, size : Int32,
@@ -625,9 +664,10 @@ module Burl
       # it so that a long first line can never paint over a button --
       # nothing here clips, and z-order is the cheapest way to be sure.
       def draw_rich_toolbar : Nil
-        rich_toolbar_buttons.each_with_index do |button, i|
-          x, y, w, h = rich_toolbar_bounds_for(i)
-          if swatch = button.swatch
+        rich_toolbar.buttons.each do |button|
+          b = button.bounds
+          x, y, w, h = b.x, b.y, b.w, b.h
+          if swatch = RICH_TOOLBAR_SWATCHES[button.action]?
             Raylib.draw_rectangle(x, y, w, h,
               Raylib::Color.new(r: swatch[0], g: swatch[1], b: swatch[2], a: 255_u8))
           else

@@ -1,0 +1,19 @@
+# `todo-priority-next` twice: `(A)` -> `(B)` -> `(C)`.
+#
+# The assertion is `body_text`, and it is three separate claims a
+# screenshot could not make:
+#
+#   1. The priority moved, on the caret's line, which is line 0.
+#   2. **Nothing else on that line moved.** `@phone` and `+family` are
+#      where they were, in the order they were -- a writer that lifted
+#      the tags out and re-emitted them would have to decide where, and
+#      would get this wrong the moment somebody's file put them
+#      somewhere else.
+#   3. **No other line moved at all.** Three of the four tasks here are
+#      untouched, including the done one whose priority sits in a
+#      different place entirely.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (C) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

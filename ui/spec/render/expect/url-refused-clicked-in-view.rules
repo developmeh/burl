@@ -1,0 +1,30 @@
+# The allowlist, driven through the real gesture (ticket #156).
+#
+# The click is at the middle of the box `url-refused-in-view` records
+# for this `javascript:` link, so it is on the link by construction.
+# `Platform.open_url` refuses the scheme, returns false, and
+# `#follow_body_link_at?` therefore does not consume the click -- which
+# is why `mode` is `EditBody` here and `Tree` in
+# `url-clicked-in-view`. Those two frames are the same fixture, the same
+# renderer and the same gesture, differing only in the scheme typed
+# into the body, which is what makes the pair an assertion about the
+# allowlist rather than about anything else.
+#
+# The fall-through is deliberate rather than a consequence: it is the
+# treatment a dangling `[[wikilink]]` has had since #17, on the same
+# reasoning. What a person can do about a link that goes nowhere is edit
+# it, and a piece of blue text that answers a click with nothing at all
+# is the outcome both features refuse.
+#
+# `body_links` is empty here and that is not the refusal -- it is the
+# editor. The caret is in the raw source now, where `javascript:danger`
+# is text inside `[bad](...)` and no scanner claims it: `ExternalLinks`
+# looks for `http`/`https` and nothing else, so a refused scheme is not
+# even syntax on this side. The address is recorded in the *view*, which
+# `url-refused-in-view` is the frame for.
+rows 2
+selected 0
+mode EditBody
+row 0 title Welcome
+format markdown
+body_links none

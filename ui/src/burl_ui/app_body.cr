@@ -1,8 +1,8 @@
 require "raylib-cr"
+require "raylib-widgets/body_memo"
+require "raylib-widgets/body_selection"
 require "./app"
 require "./body_display"
-require "./body_memo"
-require "./body_selection"
 require "./body_tokens"
 
 module Burl
@@ -35,6 +35,34 @@ module Burl
     #     toolbar); `app_structured_view.cr` is the engine all three of
     #     them produce `StyledLine`s for. This file only decides *which*
     #     of those runs.
+    #
+    # ## Why this file was *not* split again in ticket #167
+    #
+    # #167 moved `#build_actions` and `#run_script` out of `app.cr` and
+    # named this file a candidate for the same treatment -- "its drawing
+    # and its input handling are separable" -- conditional on the split
+    # falling out cleanly. It does not, and the reason is worth leaving
+    # here so the next reader does not have to rediscover it.
+    #
+    # There is a third cluster sitting between the two halves: the pixel
+    # <-> character arithmetic. `#prefix_width`, `#segment_bold_ranges`,
+    # `#token_runs`, `#body_line_tokens`, `#visual_column_for_pixel` and
+    # `#body_misspellings` are each called from *both* sides -- from
+    # `#draw_body_pane` to place a glyph, and from `#body_position_at`
+    # (plus `app_spell_menu.cr` and `app_link_picker.cr`) to resolve a
+    # click back to a column. That sharing is the point of them: it is
+    # what keeps a caret landing on the pixel it was clicked on. A
+    # draw/input cut would have to assign every one of those methods to
+    # a side by judgement, which is not a move-only change and is
+    # exactly what #167's acceptance test -- zero pixels differ --
+    # cannot check.
+    #
+    # The declaration order is interleaved too:
+    # `#select_word_on_double_click!` is input handling and sits between
+    # two drawing helpers near the end, so even the mechanical part is
+    # not a contiguous slice. If this is split later it wants its own
+    # ticket and its own argument about where the geometry lives, not a
+    # rider on a file move.
     class App
       # What each `RaylibWidgets::SyntaxHighlighter` token kind is drawn
       # in. The mapping lives *here*, on the raylib side, and not in the
@@ -42,40 +70,113 @@ module Burl
       # is zero dependencies (raylib-cr included), so it deals in
       # `Symbol` kinds and column ranges and has never heard of
       # `Raylib::Color`. `:plain` keeps the body pane's original
-      # `DARKGRAY` exactly, so a note with no markdown in it renders
-      # pixel-identically to before this existed -- which is what lets
-      # every pre-existing golden stand unchanged.
+      # `DARKGRAY` exactly -- spelled `Palette.text` since #155, which
+      # *is* that `DARKGRAY` and is now the name it is said in -- so a
+      # note with no markdown in it renders pixel-identically to before
+      # this existed, which is what lets every pre-existing golden stand
+      # unchanged.
       # A `Hash`, not a `NamedTuple`: the kind arrives as a runtime
       # `Symbol` off a token, and a named tuple can only be indexed by a
       # literal known at compile time.
       #
-      # **One map for both views** (ticket #85). The bottom three kinds
-      # come out of `SyntaxHighlighter.tokenize_code`, which only the
-      # *structural* view calls -- the editing view's whole-buffer
-      # tokenise never produces them, since inside a fence it emits one
-      # `:code` token per line and stops. They live here anyway, and the
-      # structural view reads this constant rather than declaring a
-      # second table next to `MD_CODE`: a fenced block that is one
-      # colour while you edit it and another set of colours while you
-      # read it is exactly the drift a shared map makes impossible, and
-      # the alternative is two lists nobody would remember to change
-      # together. `app_markdown.cr`'s `#code_spans` says the same thing
-      # from the other end.
+      # **One map for both views** (ticket #85), and since ticket #157
+      # both views actually produce every kind in it. The bottom three
+      # come out of `SyntaxHighlighter.tokenize_code`, which the
+      # structural view has called on each line of a fenced block since
+      # #85 and which `BodyTokens.for_lines` now calls too, for the
+      # lines its own `in_code_block` state already says are inside a
+      # fence. The structural view reads this constant rather than
+      # declaring a second table next to `Palette.code`, and the
+      # alternative is two lists nobody would remember to change
+      # together.
+      # `app_markdown.cr`'s `#code_spans` says the same thing from the
+      # other end.
       #
-      # `:string` and `:comment` are picked against `MD_CODE`
-      # (`DARKGREEN`), the colour the *rest* of a fenced line is drawn
-      # in, not against `:plain`'s `DARKGRAY` -- that is the background
-      # they actually have to be legible against.
-      TOKEN_COLORS = {
-        :heading  => Raylib::DARKBLUE,
-        :emphasis => Raylib::DARKPURPLE,
-        :code     => Raylib::MAROON,
-        :link     => Raylib::BLUE,
-        :plain    => Raylib::DARKGRAY,
-        :keyword  => Raylib::DARKBLUE,
-        :string   => Raylib::MAROON,
-        :comment  => Raylib::GRAY,
-      }
+      # **This comment used to claim that a fenced block "one colour
+      # while you edit it and another set of colours while you read it"
+      # was "exactly the drift a shared map makes impossible", and that
+      # was false for as long as it stood** -- which is why it is worth
+      # a paragraph rather than a quiet deletion. The map was shared and
+      # the block still changed colour on Escape, because sharing a
+      # palette does not make two views run the same *tokenizer*: the
+      # reading view highlighted the inside of the fence and the editing
+      # view painted it one flat `Palette.code`. #157 closed that from the
+      # tokenizer end, where it actually lived. The lesson the map keeps
+      # is the general one: a shared table rules out two views spelling
+      # the same *kind* in two colours, and rules out nothing at all
+      # about which kinds each view emits.
+      #
+      # **That claim was true of three kinds out of eight until ticket
+      # #155**, which is a comment describing an intention rather than
+      # the code under it. The top of the map named its own colours --
+      # `:heading` DARKBLUE against `Palette.heading` BLACK, `:code`
+      # MAROON against `Palette.code` DARKGREEN, and one `:emphasis`
+      # standing in for both `Palette.strong` and `Palette.emphasis`
+      # -- so pressing Enter on a markdown note recoloured nearly every
+      # styled run on screen. Two palettes for one document read as the
+      # document being replaced, which is not what a caret appearing
+      # should look like. Every kind is now the reading view's own role,
+      # by reference and not by value: a copied colour is how these two
+      # drifted apart the first time.
+      #
+      # `:keyword`, `:string` and `:comment` are picked against
+      # `Palette.code` (`DARKGREEN`), the colour the *rest* of a fenced
+      # line is drawn in, not against `Palette.text`'s `DARKGRAY` --
+      # that is the background they actually have to be legible against.
+      #
+      # **Those three used to be raw `Raylib::` literals here, and two
+      # of them collided with a prose colour** -- `:keyword` was
+      # `DARKBLUE` like `MD_MARKER`, `:string` was `MAROON` like
+      # `MD_STRONG` -- with nothing anywhere saying whether that was
+      # meant. Ticket #163 gave them names of their own
+      # (`Palette.code_keyword`, `CODE_STRING`, `CODE_COMMENT`) and
+      # recorded the answer where the roles are: the collisions are
+      # coincidence, two roles that both reached for raylib's only dark
+      # blue and only maroon, and either is free to move without the
+      # other. The values did not change, which is why no golden did.
+      # #164 made "free to move" real rather than promised, by giving
+      # each of the four its own base16 slot.
+      #
+      # **The table itself moved to `Palette.token_colors` in #164, and
+      # this is where to come looking for it.** It was `TOKEN_COLORS`
+      # here for as long as a role was a compile-time constant; once a
+      # theme can be chosen from the settings panel a role is a method,
+      # so the table is derived state that has to be rebuilt when the
+      # theme changes -- and it is rebuilt in the one place the theme
+      # can change (`Palette.current=`), rather than invalidated by the
+      # two files that read it. Everything above is still true of it;
+      # what is *not* here any more is only the lookup. Which kinds this
+      # view emits, and why each is drawn the way it is, stays here,
+      # because that is the editing view's business and not the
+      # palette's.
+
+      # The kinds drawn in `Fonts.load_bold`'s atlas rather than the
+      # regular one -- the weight half of #155, and the same two runs
+      # `app_markdown.cr` already passes `bold: true` for
+      # (`#append_block`'s heading, and `#inline_spans`' `**strong**`).
+      #
+      # A weight and not merely a colour because the reading view made
+      # that choice first, for a reason that survives the trip over
+      # here: at `MIN_FONT_SIZE` on a 2x-reduced atlas the colour is
+      # most of what a reader sees, and at `MAX_FONT_SIZE` the weight
+      # is. Matching one and not the other would leave the two views
+      # agreeing at one end of the settings range and not at the other.
+      #
+      # **Heading *size* is deliberately not here, and cannot be.**
+      # `HEADING_BUMP` works in the structural view because that view
+      # lays out its own `StyledLine`s and can give a taller line a
+      # taller row. This one draws on the fixed `ROW_HEIGHT` grid and
+      # wraps on `@body_wrap`, whose measurement assumes one size for
+      # the whole segment: `#body_position_at` divides a
+      # click's y by `ROW_HEIGHT`, `#draw_body_pane` multiplies a row
+      # index by it, and the caret is placed by the same arithmetic. A
+      # heading drawn two pixels taller would put the caret somewhere
+      # other than its glyphs -- the precise bug this pane's comments
+      # record being found by hand once already. Colour and weight are
+      # what close the gap without touching any of that, and the gap
+      # they leave (a heading is not *bigger* while you edit it) is the
+      # cost, stated rather than rediscovered.
+      TOKEN_BOLD = Set{:heading, :strong}
 
       # A `[[link]]` that points at nothing (ticket #42).
       #
@@ -96,32 +197,45 @@ module Burl
       # colouring costs no per-frame query (see
       # `#refresh_dangling_links!`).
       #
-      # A muted blue, and it is constructed rather than named because
-      # both of the obvious named answers are taken:
+      # **The colour itself lives in `Palette.link_dangling` now, and
+      # #172 is why it had to move.** It was `LINK_DANGLING` here, a
+      # constructed `Raylib::Color.new(120, 140, 170)` -- `BLUE`
+      # drained by eye until it was still readable on `RAYWHITE` --
+      # and its own comment already stated the rule it was meant to
+      # obey: whatever `Palette.link` becomes under a theme, this has
+      # to become the same thing dimmed. #164 shipped themes and a
+      # constant cannot obey a rule, so under Solarized Light a link
+      # went `#dc322f` red while a dangling one stayed blue-grey and
+      # the half of the sentence that says *this is a link* was false.
       #
-      #   - `Raylib::SKYBLUE` is `HIGHLIGHT` (app.cr) -- the selection
-      #     band under every selected tree row. Blue text in the colour
-      #     this app already spells "selected" would be one word saying
-      #     two things.
-      #   - `Raylib::GRAY` is what the CONTEXT column dims its `(new)`
-      #     rows to, and it is right *there*: a row in a list is already
-      #     known to be a link, so greying it says the only thing left
-      #     to say. In a body the run sits in a paragraph of prose and
-      #     has two things to say at once -- *this is a link* (so,
-      #     still blue) and *it goes nowhere yet* (so, not the blue of
-      #     one that does).
+      # #163 kept it in this file deliberately, on the grounds that a
+      # module of roles is the wrong home for a *value* whose whole
+      # definition is a relationship to another value. That was right
+      # about a value and is the reason it is not one any more: it is a
+      # function of `Palette.link`, and it sits next to what it is a
+      # function of. The argument about which of the two obvious named
+      # colours it could not be -- `SKYBLUE` is `HIGHLIGHT`, `GRAY` is
+      # the CONTEXT column's `(new)` -- went with it, because that is
+      # the argument for its shape.
       #
-      # Desaturated rather than merely lightened, so it stays legible
-      # against `BACKGROUND` at 7px: paling `BLUE` towards the
-      # background is how a "dimmed" colour ends up unreadable.
-      # `app_rich_text.cr`'s swatches are the standing precedent for
-      # building a `Raylib::Color` here rather than taking a named one.
-      LINK_DANGLING = Raylib::Color.new(r: 120_u8, g: 140_u8, b: 170_u8, a: 255_u8)
+      # What stays here is the *predicate* above it. Which links are
+      # dangling is this file's business; what colour that makes them
+      # is the palette's.
 
       # The spellcheck squiggle (ADR-0022, #114). Red, because every
       # editor a person is arriving from draws this in red and there is
       # nothing to gain by being interesting about it -- and a darker
       # red than raylib's own `RED`, which vibrates against white.
+      #
+      # **It did not follow `LINK_DANGLING` into `Palette` and is not
+      # an oversight.** The line that file draws is "ink that forms a
+      # glyph in a note's own content", and this draws a squiggle
+      # *under* glyphs rather than the glyphs -- `#draw_squiggle` puts
+      # one-pixel rectangles below the baseline and never touches the
+      # text colour. It is chrome that happens to sit inside a body, it
+      # is derived from no palette role, and it is red because of where
+      # the reader is arriving from rather than because of what this
+      # scheme says. A dark scheme is the ticket that has to look at it.
       MISSPELLED = Raylib::Color.new(r: 200_u8, g: 40_u8, b: 40_u8, a: 255_u8)
 
       # One period of the wave, as vertical offsets in pixels. A
@@ -185,6 +299,42 @@ module Burl
       # have nothing to read (see `#place_structured`).
       record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32
 
+      # What a `DrawnLink` reports as its target: the note title for a
+      # `[[wikilink]]`, the address for an external URL (#156).
+      #
+      # One helper rather than the ternary written out at the two places
+      # that record a link (the structural view's `#draw_structured` and
+      # the source view's token loop), because the manifest is the render
+      # harness's ground truth and two spellings of "where does this link
+      # go" is precisely the drift a scenario cannot see.
+      private def link_manifest_target(target : LinkTarget) : String
+        case target
+        in Burl::WikiLinks::Ref then target.target
+        in ExternalLinks::Ref then target.url
+        end
+      end
+
+      # Would following this link do anything?
+      #
+      # The pointer's question (`#update_body_link_cursor`) and,
+      # separately, the follow path's own precondition. Two answers
+      # because the two kinds of link fail differently:
+      #
+      #   - a `[[wikilink]]` is followable when it resolves, which is a
+      #     fact about this database and can change while the app is
+      #     open (`#dangling_link?` reads the list that tracks it);
+      #   - a URL is followable when its scheme is one burl will hand to
+      #     the OS, which is a fact about the string and never changes.
+      #
+      # Both come out as "does the hand come up over this", which is the
+      # only discoverability either feature has that costs no pixels.
+      private def followable_link?(target : LinkTarget) : Bool
+        case target
+        in Burl::WikiLinks::Ref then !dangling_link?(target)
+        in ExternalLinks::Ref then Platform.openable_url?(target.url)
+        end
+      end
+
       # Every link the body pane drew this frame, in draw order, from
       # whichever of the two renderers ran. Declared here with a default
       # rather than in `app.cr`'s `initialize` -- Crystal accepts that
@@ -243,13 +393,20 @@ module Burl
 
       # The joined body buffer. `K` is `Nil`: it depends on nothing but
       # the characters.
-      @body_text_memo = BodyMemo(String, Nil).new
+      @body_text_memo = RaylibWidgets::BodyMemo(String, Nil).new
 
       # `#body_line_tokens`' whole-buffer tokenise (ticket #34). Also
       # keyless -- `SyntaxHighlighter` and `Burl::WikiLinks` are pure
       # functions of the line text, with no font, colour or pane width
       # anywhere in them.
-      @body_tokens_memo = BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), Nil).new
+      # Keyed on the format and the extension since ticket #160, where
+      # it was keyed on nothing: a code note's tokens depend on which
+      # profile `#code_language` resolved, so switching a note from
+      # `.py` to `.cr` -- or out of `code` entirely -- changes every
+      # line's colouring without changing one character of the buffer.
+      # With a `Nil` key the memo would hand back the old note's
+      # colouring forever, on text it still considered unchanged.
+      @body_tokens_memo = RaylibWidgets::BodyMemo(Array(Array(RaylibWidgets::SyntaxHighlighter::Token)), {String?, String?}).new
 
       # The misspelled spans of every logical line (ADR-0022, #114), one
       # entry per line so `misspellings[wl.logical_row]` sits beside
@@ -278,7 +435,7 @@ module Burl
       # cached before it was switched off is still the right answer when
       # it is switched back on, because the buffer and the dictionary are
       # what it was computed from.
-      @misspellings_memo = BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
+      @misspellings_memo = RaylibWidgets::BodyMemo(Array(Array(Spell::Word)), {Bool, Int32}).new
 
       # `#structured_body_lines`' laid-out read-only view (ticket #33).
       #
@@ -309,8 +466,40 @@ module Burl
       # `.shift` hand back fresh arrays, so identity would miss on every
       # keystroke in a richtext note for no reason, and the arrays are
       # a handful of runs.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink)}
-      @body_structured_memo = BodyMemo(Array(StyledLine)?, StructuredKey).new
+      #   - **the palette's generation** (#164, changed in #166). A
+      #     `StyledLine` carries a `Raylib::Color` per span, so these
+      #     are *themed* values, and picking a scheme in the settings
+      #     panel changes every one of them without touching a single
+      #     character of the buffer. Without this field the body pane
+      #     would keep the previous scheme's colours until the next edit
+      #     -- a memo returning a correct answer to a question nobody is
+      #     asking any more, which is exactly the failure
+      #     `body_memo.cr`'s "anything a memoised value reads and this
+      #     key does not name is a bug" is about.
+      #
+      #     This was `Palette.current.id` under #164 and had to stop
+      #     being it under #166: an id is a complete answer only while
+      #     the colours behind it cannot move, and a scheme edited in
+      #     the theme editor keeps its id across all sixteen of them
+      #     changing. `Palette.generation` is a counter incremented at
+      #     the one place the palette can change; see it for why a
+      #     counter rather than a fingerprint of the sixteen. Not the
+      #     `Theme` itself, for the reason the id was not: it is a
+      #     struct of sixteen colours and this key is compared with `==`
+      #     every frame.
+      #   - **the focused table cell**, its text and its caret column
+      #     (#213). `#append_table` reads all three -- the ordinal
+      #     decides which cell shows its source and wears the focus
+      #     band, the text is what is drawn there, and the column is
+      #     where the caret goes -- and *none* of them is a change to
+      #     the buffer's lines, which is what the identity check next
+      #     door is looking at. Without them a cell would take focus
+      #     and the pane would keep serving the frame from before it
+      #     did, which is this class's headline failure mode wearing
+      #     a new feature's clothes.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
+                             Int32?, String?, Int32?}
+      @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
       # `[[Text::id]]` (ticket #42) -- one entry per logical line, in the
@@ -334,7 +523,7 @@ module Burl
       # `App#rich_display_spans` next door), so the exemption is gone and
       # with it the one place in burl where a 32-character identifier was
       # still on screen in prose.
-      @body_hidden_memo = BodyMemo(Array(Array(BodyDisplay::Run)), Nil).new
+      @body_hidden_memo = RaylibWidgets::BodyMemo(Array(Array(BodyDisplay::Run)), Nil).new
 
       # The buffer as it is *drawn*: the same lines with every id gone,
       # held in a second `TextEditor` -- or nil, which is the answer for
@@ -372,7 +561,7 @@ module Burl
       # Nil rather than a copy when nothing is hidden, so a note with no
       # bound links runs exactly the code it ran before this existed --
       # same object, same wrap, same everything, and no golden can move.
-      @body_display_memo = BodyMemo(RaylibWidgets::TextEditor?, Nil).new
+      @body_display_memo = RaylibWidgets::BodyMemo(RaylibWidgets::TextEditor?, Nil).new
 
       # Is (`px`, `py`) over the body pane *and* is there a body there to
       # click into? Both halves matter: with nothing selected there is no
@@ -438,12 +627,45 @@ module Burl
       # have thrown away the half that answers where the link goes --
       # and would silently follow a rename's stale text instead, which
       # is the exact failure `[[Text::id]]` exists to remove.
-      private def body_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
-        return nil unless in_body_pane?(px, py)
+      private def body_link_at(px : Int32, py : Int32) : LinkTarget?
+        body_interaction_at(px, py)[0]
+      end
+
+      # The named action under the pixel, or nil (#176) -- a todo.txt
+      # checkbox is the only thing that has one so far.
+      #
+      # Structural view only, and by construction rather than by a
+      # guard: `#structured_body_lines` is nil in the editing view (its
+      # first line is `return nil if editing_body?`), so the only branch
+      # that can produce an action is the branch that draws the box. A
+      # click at the same pixel with the caret in the body puts the
+      # caret there, exactly as it did before this ticket -- see
+      # `#toggle_todo!` for why the *named* action refuses that state
+      # too rather than leaving a back door open behind the hit test.
+      private def body_action_at(px : Int32, py : Int32) : String?
+        body_interaction_at(px, py)[1]
+      end
+
+      # Both of the above in one pass: whatever the pixel is over, as a
+      # {link, action} pair.
+      #
+      # One method because `#update_body_link_cursor` runs on every
+      # frame the pointer is in this pane and asks both questions of the
+      # same pixel. Asked separately that would be two whole
+      # `#place_structured` passes per frame over the same lines, which
+      # doubles the cost that method's own comment already weighs and
+      # accepts one of. The two fields are disjoint on any given span
+      # (`StyledSpan#action`), so nothing is lost by finding it once.
+      private def body_interaction_at(px : Int32, py : Int32) : {LinkTarget?, String?}
+        return {nil, nil} unless in_body_pane?(px, py)
         if lines = structured_body_lines
-          structured_link_at(lines, px, py)
+          span = structured_hit_at(lines, px, py)
+          {span.try(&.link), span.try(&.action)}
         else
-          source_link_at(px, py)
+          # The source view has no checkboxes to find -- it is the raw
+          # todo.txt text, where a `[ ]` is not drawn at all and the `x `
+          # marker is characters the caret can sit in.
+          {source_link_at(px, py), nil}
         end
       end
 
@@ -458,9 +680,22 @@ module Burl
       #
       # `.on`, not `.at`: see `WikiLinks::Ref#covers?` for why a click
       # is asked a half-open question and a caret an inclusive one.
-      private def source_link_at(px : Int32, py : Int32) : Burl::WikiLinks::Ref?
+      #
+      # Two scanners now (#156), asked in that order: `Burl::WikiLinks`
+      # first, then `ExternalLinks` for an `http`/`https` run. The order
+      # is not arbitrary and is not a tie-break -- it is which answer is
+      # right when both match, and both *can*: `[[see https://x.test]]`
+      # is one wikilink to a title that happens to contain a URL, and
+      # `BodyTokens#with_link_tokens` colours it as the wikilink for the
+      # same reason. The innermost markup wins in the structural view;
+      # the outermost wins here, and in both cases the rule is "whatever
+      # the drawn colour says", because the hit test and the colour must
+      # never disagree about the same characters.
+      private def source_link_at(px : Int32, py : Int32) : LinkTarget?
         return nil unless pos = body_position_at(px, py)
-        Burl::WikiLinks.on(body_text, body_offset_of(pos))
+        text = body_text
+        offset = body_offset_of(pos)
+        Burl::WikiLinks.on(text, offset) || ExternalLinks.on(text, offset)
       end
 
       # The body buffer as one string, joined at most once per change
@@ -492,16 +727,68 @@ module Burl
         # The editor owns the caret, so it owns the click -- the whole
         # of the gesture rule, in one line, in the one place both
         # renderers and both callers pass through.
+        #
+        # **Ctrl/Cmd+click is not mentioned here, and that is the answer
+        # for this half** (#156). A Ctrl+click in the read-only body
+        # arrives at `#handle_click` as an ordinary left press -- see
+        # `#update_tree`'s body arm, which tests the button and consults
+        # no modifier -- so it follows, for free, with no code and no
+        # collision. Writing a modifier check here would have added a
+        # second rule to say what one rule already says.
+        #
+        # The *editing* view's Ctrl+click is a real exception and lives
+        # where it collides, in `#add_body_cursor`: a Ctrl+click on a
+        # URL opens it rather than adding a caret. See there for the
+        # trade that buys, and for why a `[[wikilink]]` does not take
+        # the same gesture.
         return false if editing_body?
-        return false unless ref = body_link_at(px, py)
-        # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
-        # authoritative and the text is presentation, so after a rename
-        # the text half is stale and resolving by it is how a *bound*
-        # link stops following. The two answers only agree for an
-        # unbound link, which is precisely the case that never needed
-        # this.
-        return false unless id = @notes.resolve_ref(ref)
-        navigate_to!(id)
+        return false unless target = body_link_at(px, py)
+        case target
+        in Burl::WikiLinks::Ref
+          # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
+          # authoritative and the text is presentation, so after a rename
+          # the text half is stale and resolving by it is how a *bound*
+          # link stops following. The two answers only agree for an
+          # unbound link, which is precisely the case that never needed
+          # this.
+          return false unless id = @notes.resolve_ref(target)
+          navigate_to!(id)
+          true
+        in ExternalLinks::Ref
+          # The one place a note body reaches the operating system, and
+          # it reaches it through #94's seam rather than through a second
+          # `xdg-open` (#156). `Platform.open_url` is what enforces the
+          # `http`/`https` allowlist, and its `false` is what makes a
+          # refused link fall through to the ordinary click below -- the
+          # same treatment a dangling `[[wikilink]]` gets, for the same
+          # reason: what a person can actually do about a link that goes
+          # nowhere is edit it.
+          Platform.open_url(target.url)
+        end
+      end
+
+      # Runs the named action under (`px`, `py`), and says whether it
+      # did (#176) -- a todo.txt checkbox, and nothing else yet.
+      #
+      # `@actions[name]?` rather than `@actions[name]`, and the nil is
+      # not defensive padding: `#todotxt_lines` only puts a name on a
+      # box it can name (see `MAX_TODO_TOGGLES`), so a box past that
+      # bound simply has no action and never reaches here -- but a
+      # *future* producer that put an unregistered name on a span would
+      # otherwise take down the app on a click. Falling through to the
+      # ordinary click is the same treatment a dangling link gets, for
+      # the same reason: what the user can do about a control that does
+      # nothing is edit the text behind it.
+      #
+      # `false` when nothing was there, so the caller falls through to
+      # the caret exactly as it does for a link -- see `#handle_click`,
+      # where the two sit in one `unless` because they are two answers
+      # to one question ("did the click land on something in this pane
+      # that is not text?").
+      private def trigger_body_action_at?(px : Int32, py : Int32) : Bool
+        return false unless name = body_action_at(px, py)
+        return false unless action = @actions[name]?
+        action.call
         true
       end
 
@@ -543,8 +830,21 @@ module Burl
         # honest answer -- it only has to declare its bounds to be
         # excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
-        ref = blocked ? nil : body_link_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
-        wanted = (hovered = ref) ? !dangling_link?(hovered) : false
+        ref, action = blocked ? {nil, nil} : body_interaction_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        # `#followable_link?` rather than `#dangling_link?` since #156:
+        # the two kinds of link have two ways of pointing at nothing (a
+        # target that does not resolve, a scheme burl will not hand to
+        # the OS) and one visible consequence, which is that the hand
+        # does not come up. See there.
+        #
+        # A checkbox takes the hand on the same terms and for the same
+        # reason (#176): it is a control drawn in the same ink as the
+        # punctuation around it, so the pointer is the only thing that
+        # says it can be clicked before it is. There is no `followable?`
+        # question to ask of one -- an action either resolves in
+        # `@actions` or was never put on the span -- so its half is just
+        # "is there one here".
+        wanted = ((hovered = ref) ? followable_link?(hovered) : false) || !action.nil?
         return if wanted == @body_link_cursor
         @body_link_cursor = wanted
         Raylib.set_mouse_cursor((wanted ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
@@ -580,10 +880,67 @@ module Burl
       # `"add-cursor:x:y"` both go through this one method, so a
       # scripted multi-cursor scenario exercises the gesture a user
       # actually makes rather than poking `TextEditor` directly.
+      #
+      # ## The one place a second caret cannot go (#156)
+      #
+      # **A Ctrl/Cmd+click that lands on an `http`/`https` URL opens the
+      # URL instead of adding a caret.** That is the reporter's call, and
+      # it overrules the obvious reading of this file's own gesture rule
+      # -- which said a modifier was rejected for links precisely because
+      # Ctrl+click was spoken for here. It is spoken for; the URL takes
+      # it anyway, in the one place the two overlap.
+      #
+      # The trade, stated rather than discovered later: **the one place
+      # you cannot put a second cursor is inside a URL.** Everywhere else
+      # on the line -- including one character either side of the address
+      # -- Ctrl+click adds a caret exactly as it always has, and that
+      # narrowness is the whole reason the exception is acceptable. It is
+      # also what the two `url-ctrl-click-*` render scenarios pin down,
+      # as a pair straddling the boundary, because the boundary is where
+      # this will break.
+      #
+      # A `[[wikilink]]` deliberately does **not** take the gesture:
+      # Ctrl+click inside one still adds a caret. Following a wikilink is
+      # navigation, so doing it from the editor would abandon the multi-
+      # caret state the user is in the middle of building, and Ctrl+Enter
+      # already reaches it from the caret. A URL opens *another
+      # application* and leaves burl exactly where it was, which is why
+      # it can afford to interrupt an editing gesture and a jump cannot.
+      #
+      # Decided here, in the method both the real Ctrl+click and
+      # `"add-cursor:x:y"` pass through, rather than in
+      # `#update_edit_body` -- the same "no back door" rule that put
+      # `#follow_body_link_at?` inside `#handle_click`'s callee rather
+      # than beside it. A scripted step reaches this exception; nothing
+      # can script its way past it.
       def add_body_cursor(px : Int32, py : Int32) : Nil
         return unless in_body_pane?(px, py)
+        return if follow_external_link_at?(px, py)
         return unless pos = body_position_at(px, py)
         @body_editor.add_cursor_at(atomic_pos(pos, nil))
+      end
+
+      # Opens the `http`/`https` URL under (`px`, `py`), and says whether
+      # it did (#156).
+      #
+      # The editing view's half of the follow, and deliberately *not*
+      # `#follow_body_link_at?` with the mode guard relaxed: that method
+      # is the read-only body's rule and its first line is "the editor
+      # owns the caret, so it owns the click", which is still true of an
+      # ordinary click and must stay one line rather than becoming a
+      # condition. This is the narrow exception beside it, and it answers
+      # only about external links -- a `[[wikilink]]` under a Ctrl+click
+      # falls through to the caret, see `#add_body_cursor`.
+      #
+      # `Platform.open_url` again, so the allowlist is enforced by the
+      # same call the other two gestures make. A `javascript:` link
+      # cannot reach here from the editing view anyway -- the source
+      # view's scanner only ever finds the two allowed schemes -- but
+      # this must not be the one path that assumes that.
+      private def follow_external_link_at?(px : Int32, py : Int32) : Bool
+        return false unless target = body_link_at(px, py)
+        return false unless target.is_a?(ExternalLinks::Ref)
+        Platform.open_url(target.url)
       end
 
       # --- ticket #42: a bound link is one token to the caret ----------
@@ -821,8 +1178,33 @@ module Burl
           # you type is exactly the failure this ticket is about.
           @body_scroll.follow!
           @body_editor.insert_char(ch)
-        when Mode::Find     then find_type_char(ch)
-        when Mode::Rename   then rename_type_char(ch)
+        when Mode::Find   then find_type_char(ch)
+        when Mode::Rename then rename_type_char(ch)
+        # #213's table cell. The *first* arm this method has had for
+        # `Mode::Tree`, and it is not a reversal of "the tree takes no
+        # text": `#table_cell_type_char` is a no-op unless a cell holds
+        # the caret, so what this says is that the keyboard in Tree mode
+        # goes to the table when there is a caret in one and nowhere
+        # otherwise. Routed through here rather than read straight out
+        # of `GetCharPressed` in `#update_table_cell_keys`, for the
+        # reason `#theme_type_char` is: `type:foo` is a scenario step,
+        # and a field a script cannot type into is a field nothing
+        # verifies.
+        when Mode::Tree then table_cell_type_char(ch)
+        # ADR-0027 (#215): the Resolution pane, and only that one of the
+        # merge editor's three -- Mine/Theirs are read-only by the same
+        # "never call a mutating method on them" convention
+        # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
+        # for the same defensiveness every other arm here has against a
+        # stale mode.
+        when Mode::MergeEditor then @merge_editor.try &.resolution.insert_char(ch)
+        # #166's hex field, and it is here rather than in a
+        # `Raygui.text_box` for the reason `#draw_find_field` gives:
+        # raygui's box reads the keyboard itself from inside its own
+        # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
+        # through this one method is what makes `type:#1d2021` a
+        # scenario step.
+        when Mode::ThemeEditor then theme_type_char(ch)
         end
       end
 
@@ -885,7 +1267,81 @@ module Burl
           handle_right_click(mx, my)
           return
         end
+        # The other half of #210: a right-click *outside* the body pane
+        # while the editor has the caret. Until this, the right button
+        # was polled nowhere but the line above and `#update_tree` (which
+        # only runs in `Mode::Tree`), so right-clicking a tree row -- or
+        # the CONTEXT column, to arm/remove an attachment -- did nothing
+        # at all while a note was open for editing. `BURL_UI_SCRIPT`'s
+        # `"right-click:x:y"` step calls `#handle_right_click` directly
+        # and was perfectly happy regardless of `@mode`, so this is
+        # exactly the #115-shaped gap the comment above already found
+        # once for the body's own arm -- found again here with xdotool
+        # against the running binary, the same pass that finds these.
+        #
+        # Click-away first, same as the left button below and for the
+        # same reason: routing through `Mode::Tree`'s own
+        # `#handle_right_click` call site means this is one path, not a
+        # second copy of "what does a right-click mean here". Restricted
+        # to the tree pane and the CONTEXT column, again matching the
+        # left button -- the divider and its gap are `Splitter`'s, not a
+        # click target.
+        #
+        # The panes, not their x-bands (#217). This used to read
+        # `mx < @tree_pane_width || mx >= @context_pane_x`, which is
+        # true of every pixel in the footer, and the two destructive
+        # lines below it run *inside* the gate and before any routing --
+        # so a right-click on the save-state text flushed the note to
+        # disk and threw the user out of the editor, then handed the
+        # click to `#handle_right_click`, which declined it. `Tree` mode
+        # refuses the identical gesture (`#update_tree`'s `in_tree_pane`
+        # is `@panes.tree.contains?`), and the asymmetry was invisible
+        # because what the right-click *did* was nothing: the damage was
+        # entirely in getting there.
+        #
+        # The left button below keeps its x-only test on purpose, and
+        # this is not an inconsistency left half-fixed. Its click-away
+        # is unconditional -- a press anywhere outside the body pane
+        # leaves the editor, footer included -- so there is no gate to
+        # tighten there, only a routing call that is already narrower
+        # than the exit. Leaving the editor on a left-click in the
+        # footer is a decision (the click-away comment above argues it);
+        # leaving it on a *right*-click that then does nothing at all
+        # was never one.
+        if Raylib::MouseButton::Right.pressed? &&
+           (@panes.tree.contains?(mx, my) || @panes.context.contains?(mx, my))
+          flush_body!
+          @mode = Mode::Tree
+          handle_right_click(mx, my)
+          return
+        end
         if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
+          # ...except the CONTEXT column's REFLOW controls (#158), which
+          # act on the buffer *being edited*. Leaving `EditBody` first
+          # would take their subject away and their geometry with it
+          # (`#reflow_section_visible?` is mode-gated), so the press
+          # would land on a section that no longer exists and do nothing
+          # at all -- and it would do nothing only for a real mouse: a
+          # scripted `click:x:y` calls `#handle_click` directly with the
+          # mode still `EditBody` and would work perfectly, which is
+          # HANDOFF.md's standing warning about scripted scenarios in
+          # its exact shape.
+          #
+          # `#in_reflow_controls?` is a pure geometry predicate and not a
+          # second dispatch: what happens to the click is still
+          # `#handle_click` -> `#handle_context_click` ->
+          # `#handle_reflow_click` -> `@actions[name]`, the identical
+          # path a scripted step takes.
+          # #178's TODO section joins the same exception, and needs it
+          # more than either: its subject is the caret's *line*, so
+          # leaving `EditBody` first would take the line away, and its
+          # three raygui dropdowns act on the draw -- which never
+          # happens for a frame whose update changed the mode.
+          if in_reflow_controls?(mx, my) || in_extension_controls?(mx, my) ||
+             in_todo_controls?(mx, my)
+            handle_click(mx, my)
+            return
+          end
           flush_body!
           @mode = Mode::Tree
           # ...and the CONTEXT column, which is the other side the body
@@ -924,28 +1380,28 @@ module Burl
         # single unchanged call they have always been -- `#body_move_visual`
         # answers false and the `unless` falls through to it.
         if key_repeated?(Raylib::KeyboardKey::Up)
-          unless body_move_visual(extending, &.move_up(@body_wrap_columns, extending))
-            @body_editor.move_up(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_up(@body_wrap, extending))
+            @body_editor.move_up(@body_wrap, extending)
           end
         end
         if key_repeated?(Raylib::KeyboardKey::Down)
-          unless body_move_visual(extending, &.move_down(@body_wrap_columns, extending))
-            @body_editor.move_down(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_down(@body_wrap, extending))
+            @body_editor.move_down(@body_wrap, extending)
           end
         end
         # Home/End are wrap-aware (ticket #9) and so take the same
-        # `@body_wrap_columns` the vertical pair above does: in a
+        # `@body_wrap` the vertical pair above does: in a
         # wrapped body the visual row is the row the user sees the
         # caret on, and the logical line's ends are somewhere else
         # entirely.
         if Raylib::KeyboardKey::Home.pressed?
-          unless body_move_visual(extending, &.move_home(@body_wrap_columns, extending))
-            @body_editor.move_home(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_home(@body_wrap, extending))
+            @body_editor.move_home(@body_wrap, extending)
           end
         end
         if Raylib::KeyboardKey::End.pressed?
-          unless body_move_visual(extending, &.move_end(@body_wrap_columns, extending))
-            @body_editor.move_end(@body_wrap_columns, extending)
+          unless body_move_visual(extending, &.move_end(@body_wrap, extending))
+            @body_editor.move_end(@body_wrap, extending)
           end
         end
         # `!@accel_down.call`, because Ctrl+Enter is D7's follow-the-link
@@ -980,6 +1436,13 @@ module Burl
         # -- a drag has no selection logic of its own beyond that.
         clicking = Raylib::MouseButton::Left.pressed?
         dragging = Raylib::MouseButton::Left.down? && !clicking
+        # Every press starts a fresh gesture, so the word-select latch
+        # below is answered by *this* press or not at all. Cleared out
+        # here rather than inside the `in_body_pane?` block, and on a
+        # press anywhere: a press that misses the pane is still a new
+        # gesture, and leaving a stale `true` behind is precisely how a
+        # latch turns into a mode.
+        @body_word_selected = false if clicking
         if (clicking || dragging) && in_body_pane?(mx, my)
           # Ctrl+click adds a caret instead of moving the one there --
           # the gesture every multi-cursor editor uses, and the one
@@ -995,17 +1458,103 @@ module Burl
           # two were asked for; the scripted `"add-cursor:"` step
           # cannot see it, because a script step is a single frame and
           # this bug needs the second one.
+          #
+          # The double-click arm below is here for the same reason and
+          # was missing for the mirror of it (#231). `#handle_click`'s
+          # body arm calls `#select_word_on_double_click!` and is the
+          # only place that ever did -- but it only runs while the caret
+          # is somewhere else, because a real double-click's *first*
+          # press already moved the mode to `EditBody`, and from there
+          # every in-pane press is answered right here and never reaches
+          # that router. So the second press could not possibly complete
+          # the gesture, and a real double-click in the body selected
+          # nothing while the identical gesture on a tree row opened a
+          # rename. `BURL_UI_SCRIPT`'s `click:x:y` goes through
+          # `#handle_click` in *every* mode, so #99's scenarios passed
+          # throughout -- HANDOFF.md's standing warning about scripted
+          # scenarios, in its exact shape, for the third time.
+          #
+          # `App#double_click?`'s one token slot is shared with the tree
+          # and the file browser, and the two call sites for the body do
+          # not fight over it because they are never both the *same*
+          # press. Tree -> double-click arms the token in `#handle_click`
+          # (first press) and completes it here (second press);
+          # already-in-`EditBody` -> double-click does both here. The
+          # token is the word, not the pixel, so either pairing matches.
+          #
+          # Shift+click is the third press gesture (#232), and it is
+          # `extending` -- the same `@shift_down` the arrow keys twenty
+          # lines up already read for the same word. Until this, Shift
+          # was consulted in no click path at all: the plain arm asked
+          # `extending: dragging`, so holding Shift and clicking landed
+          # a bare caret and threw away whatever was selected. Every
+          # editor burl is competing with treats that as "extend to
+          # here", and burl already had the mechanism -- a mouse extend
+          # and a Shift+arrow extend are one `move_to(extending: true)`
+          # as far as `TextEditor` is concerned.
+          #
+          # The anchor rule is `TextEditor#set_cursor`'s and is now
+          # asserted there rather than assumed here (three specs in
+          # `text_editor_spec.cr`): an extend keeps the anchor a
+          # selection already had, so Shift+click after a double-click
+          # grows *from the word's start* rather than from the caret the
+          # double-click parked at the word's end.
+          #
+          # Shift+click deliberately does **not** word-select, and this
+          # arm sits above the double-click one to say so: the two
+          # gestures want opposite things from the same second press --
+          # one preserves a selection and reaches out from it, the other
+          # replaces it with a word -- and a Shift+double-click that did
+          # both would end up doing whichever ran last. So Shift wins
+          # while it is held, `#double_click?`'s token slot is left
+          # untouched, and the hold that follows keeps extending
+          # (`@body_word_selected` was cleared by the press above).
+          # Shift+Ctrl+click stays Ctrl's, unchanged: the `@accel_down`
+          # branch is still asked first.
           if @accel_down.call
             add_body_cursor(mx, my) if clicking
-          else
-            position_body_cursor(mx, my, extending: dragging)
+          elsif clicking && extending
+            position_body_cursor(mx, my, extending: true)
+          elsif clicking
+            position_body_cursor(mx, my, extending: false)
+            @body_word_selected = select_word_on_double_click!
+          elsif !@body_word_selected
+            # The drag path, and the latch is what keeps it off the
+            # word a double-click has just selected. A real click holds
+            # the button down for several frames after the press, and
+            # every one of them lands here with `extending: true` at the
+            # pointer's own position -- which would collapse the fresh
+            # selection back to the point under the mouse before the
+            # user's finger had left the button. Exactly the trap the
+            # Ctrl branch above swallows the hold for, arrived at from
+            # the other direction.
+            #
+            # Swallowed rather than promoted to a word-wise drag (the
+            # double-click-and-sweep that selects whole words at a time
+            # in some editors). That is a real gesture and burl may want
+            # it, but it is a feature with its own decisions -- which
+            # end anchors, what happens when the sweep crosses back over
+            # the origin word -- and not the fix for a double-click that
+            # selects nothing. It stays unbuilt rather than half-built.
+            position_body_cursor(mx, my, extending: true)
           end
         end
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
         # move the cursor" split every text editor makes.
+        #
+        # Over the body *pane* (#217), which is #211's fix to the `Tree`
+        # mode copy of this line arriving on the editor's copy of it.
+        # `mx >= @body_pane_x` is a half-open x-band with no far edge
+        # and no y bound at all, so it claimed the gutter, the whole
+        # CONTEXT column and the footer besides: a wheel over the
+        # backlink list, or over the save-state text, scrolled the note
+        # underneath it while the list under the pointer stayed put.
+        # `Tree` mode stopped doing that when Clay gave every pane a
+        # rectangle; this path was left behind because the two lines are
+        # in different files and only one of them was found.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx >= @body_pane_x
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.body.contains?(mx, my)
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
@@ -1175,11 +1724,11 @@ module Burl
         # `wl.text` is what was drawn on that row -- ids already gone
         # (ticket #42) -- so the pixel arithmetic below is unchanged and
         # measures exactly the glyphs the pointer was over.
-        visual_col = visual_column_for_pixel(wl.text, mx - @body_pane_x)
+        visual_col = visual_column_for_pixel(wl, mx - @body_pane_x)
         # ...and the answer comes back in buffer columns, because that
         # is what every caller of this counts in. The conversion is the
         # boundary, and it is the only one.
-        buffer_pos(body_layout.position_at(@body_wrap_columns, visual_row, visual_col))
+        buffer_pos(body_layout.position_at(@body_wrap, visual_row, visual_col))
       end
 
       # Which columns of each logical line are hidden, memoised -- see
@@ -1225,8 +1774,18 @@ module Burl
         display_editor || @body_editor
       end
 
+      # The body's visual rows, at the width `#recompute_layout!`
+      # decided.
+      #
+      # Not memoised here, and that is not an oversight: since ticket
+      # #209 `TextEditor#wrapped_lines` keeps the last wrap and
+      # validates it against its own line objects, so every caller of
+      # this -- the draw pass, the click hit-test, the spell menu, the
+      # link picker -- shares one computation per changed buffer rather
+      # than one per call. A memo here would be a second cache in front
+      # of that one, keyed on strictly less.
       private def body_wrapped_lines : Array(RaylibWidgets::TextEditor::WrappedLine)
-        body_layout.wrapped_lines(@body_wrap_columns)
+        body_layout.wrapped_lines(@body_wrap)
       end
 
       private def display_pos(pos : RaylibWidgets::TextEditor::Pos) : RaylibWidgets::TextEditor::Pos
@@ -1289,19 +1848,103 @@ module Burl
         true
       end
 
-      # The character column in `text` whose glyph boundary is closest
-      # to `target_px` pixels from the line's start, measured with
-      # `#measure_text` against the real font/size rather than a
-      # flat per-character divisor -- see the comment where this is
+      # Shared empty, so a segment with nothing bold in it -- almost
+      # every segment of almost every note -- allocates nothing per
+      # frame and takes `#prefix_width`'s single-measurement path.
+      private NO_BOLD_RANGES = [] of {Int32, Int32}
+
+      # Which of a segment's `#token_runs` are drawn in the bold atlas,
+      # as segment-local `[from, to)` ranges (ticket #155).
+      #
+      # Ascending and non-overlapping, inherited from `#token_runs`'
+      # own contract rather than re-established here -- which is what
+      # lets `#prefix_width` walk them in one pass.
+      private def bold_ranges(runs : Array({Int32, Int32, Symbol})) : Array({Int32, Int32})
+        bold = NO_BOLD_RANGES
+        runs.each do |(from, to, kind)|
+          next unless TOKEN_BOLD.includes?(kind)
+          bold = [] of {Int32, Int32} if bold.same?(NO_BOLD_RANGES)
+          bold << {from, to}
+        end
+        bold
+      end
+
+      # The same answer for a caller that has a segment and no runs --
+      # the click and right-click paths, which are not in the draw loop
+      # and so have nothing precomputed to hand. Recomputed rather than
+      # cached: `#body_line_tokens` is already memoised on the buffer,
+      # so this is a clip of tokens that are lying there, and a click is
+      # not sixty times a second.
+      private def segment_bold_ranges(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32})
+        return NO_BOLD_RANGES if @body_format == "richtext"
+        tokens = body_line_tokens(body_layout)[wl.logical_row]? || NO_TOKENS
+        bold_ranges(token_runs(wl, tokens))
+      end
+
+      # How many pixels of `text`'s first `col` characters are drawn,
+      # with `bold`'s ranges measured against the bold atlas (#155).
+      #
+      # **The one place the pane converts a column to an x**, and that
+      # is the whole design rather than tidiness: the caret, the
+      # selection band, each coloured run's origin, the misspelling
+      # squiggles and the click hit-test all come through here, so they
+      # agree about where a column is *by construction*. Two of them
+      # measuring differently is the exact bug this file's comments
+      # record being found by typing into the editor and looking at the
+      # result.
+      #
+      # With no bold ranges this is the identical single `#measure_text`
+      # call every one of those sites used to make, so a note with no
+      # heading and no `**strong**` in it is not merely close to what it
+      # was -- it is the same integer, and its golden does not move.
+      #
+      # With them it is a sum of slices, which is a real trade and worth
+      # naming: `Fonts::MeasureCache` rounds each answer to an integer,
+      # so k slices can carry up to k halves of a pixel that one
+      # measurement of the whole prefix would not. It is bounded by the
+      # number of bold runs on one wrapped row (one, for a heading --
+      # the whole row is a single slice and the sum is exact), it is the
+      # *same* rounding for every caller since they all come through
+      # here, and the alternative is glyphs and caret disagreeing by the
+      # several pixels a bold face is genuinely wider.
+      private def prefix_width(text : String, bold : Array({Int32, Int32}), col : Int32) : Int32
+        size = @settings.font_size
+        return measure_text(text[0, col], size) if bold.empty?
+        px = 0
+        at = 0
+        bold.each do |(from, to)|
+          break if at >= col
+          stop = {from, col}.min
+          px += measure_text(text[at...stop], size) if stop > at
+          at = stop
+          stop = {to, col}.min
+          px += measure_text(text[at...stop], size, true) if stop > at
+          at = stop
+        end
+        px += measure_text(text[at...col], size) if col > at
+        px
+      end
+
+      # The character column in `wl.text` whose glyph boundary is
+      # closest to `target_px` pixels from the line's start, measured
+      # with `#prefix_width` against the real font/size/face rather than
+      # a flat per-character divisor -- see the comment where this is
       # called for why that matters. A linear scan, not a binary search:
       # body lines are editor-buffer lines, not megabyte strings (the
       # same single-user-desktop scale `TreeView`/`Scrollbar` already
       # assume elsewhere), so this is microseconds, not a hot path worth
       # more machinery.
-      private def visual_column_for_pixel(text : String, target_px : Int32) : Int32
+      #
+      # Takes the whole `WrappedLine` rather than its text since #155:
+      # which columns are bold is a property of the segment, and the
+      # pixel this is resolving was produced by a draw that knew it.
+      private def visual_column_for_pixel(wl : RaylibWidgets::TextEditor::WrappedLine,
+                                          target_px : Int32) : Int32
         return 0 if target_px <= 0
+        text = wl.text
+        bold = segment_bold_ranges(wl)
         0.upto(text.size) do |i|
-          return i if measure_text(text[0, i], @settings.font_size) >= target_px
+          return i if prefix_width(text, bold, i) >= target_px
         end
         text.size
       end
@@ -1377,7 +2020,7 @@ module Burl
         # be two answers -- the rule this pane already keeps for the two
         # renderers, applied to the two buffers.
         layout = body_layout
-        wrapped = layout.wrapped_lines(@body_wrap_columns)
+        wrapped = layout.wrapped_lines(@body_wrap)
         @body_lines = wrapped.size
         # One visual row per caret. The *primary* (index 0) is what the
         # viewport follows: with several carets there is no single
@@ -1447,6 +2090,50 @@ module Burl
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          # One `draw_text` per coloured run rather than one per line --
+          # markdown tokens for most notes, rich-text spans for a
+          # richtext one. Both branches produce the same
+          # `{from, to, colour}` shape so the placement arithmetic below
+          # is written once: whatever decided the colour, a run is
+          # positioned by measuring the segment's own prefix, the
+          # identical call the caret below uses, so a coloured run and
+          # the caret can never disagree about where a column is.
+          #
+          # The kind rides along as a fourth element rather than being
+          # thrown away with the colour lookup (ticket #17): a `:link`
+          # run is the one the pane has to *record* as well as draw,
+          # and recovering "was that blue a wikilink" from a
+          # `Raylib::Color` afterwards would be guessing -- rich-text
+          # spans can be any colour a swatch produces, this one
+          # included. Rich runs carry no kind, which is the truth: a
+          # richtext body's colours come from `rich_spans`, and D7
+          # colours no links in it.
+          #
+          # Computed *before* the caret and the selection band since
+          # ticket #155, where it used to sit between them and the
+          # glyphs. It is what says which columns are bold, and the
+          # caret standing after a `**strong**` run has to be placed
+          # past a bold run's width rather than a regular one's -- so
+          # the row's runs are now the first thing the row knows, and
+          # `#prefix_width` is the single conversion all four of the
+          # things below make.
+          kind_runs = rich ? nil : token_runs(wl, line_tokens[wl.logical_row])
+          bold = kind_runs ? bold_ranges(kind_runs) : NO_BOLD_RANGES
+          runs = if kind_runs
+                   kind_runs.map do |(from, to, kind)|
+                     {from, to, Palette.token_colors[kind]? || Palette.token_colors[:plain], kind.as(Symbol?)}
+                   end
+                 else
+                   # Rich runs used to carry no kind at all, on the
+                   # grounds that "a richtext body's colours come from
+                   # `rich_spans`, and D7 colours no links in it". The
+                   # first half is still true and is why the colour is
+                   # left alone below; the second was the bug (ticket
+                   # #77) -- a wikilink in a richtext note is in LINKS
+                   # OUT and follows with Ctrl+Enter, and this view was
+                   # the one place it was neither drawn nor recorded.
+                   rich_segment_link_runs(wl)
+                 end
           # The selection, under the caret and under the text (ticket
           # #82). First in the row, so it is a background and not a
           # coat of paint over the glyphs it is supposed to be behind --
@@ -1460,15 +2147,16 @@ module Burl
           # rectangles it actually is, because the row loop is already
           # the only place that knows where those rows are.
           #
-          # Which columns is `BodySelection.band`'s, next door, and it is
+          # Which columns is `RaylibWidgets::BodySelection.band`'s, and it is
           # a separate raylib-free module for the reason its own header
           # gives: the whole risk in a band is off-by-one, and there it
-          # is asserted directly by `ui/spec/body_selection_spec.cr`
-          # rather than only by a photograph.
+          # is asserted directly by that shard's
+          # `spec/body_selection_spec.cr` rather than only by a
+          # photograph.
           unless selections.empty?
             last_segment = wrapped[i + 1]?.try(&.logical_row) != wl.logical_row
             selections.each do |(from, to)|
-              next unless band = BodySelection.band(wl, from, to, last_segment)
+              next unless band = RaylibWidgets::BodySelection.band(wl, from, to, last_segment)
               band_from, band_to, band_eol = band
               # Both edges measured as a *prefix* of the drawn row,
               # never as the width of the slice between them. The caret
@@ -1478,8 +2166,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # `measure(prefix) + measure(slice)` is a different and
               # slightly wrong number.
-              band_x = @body_pane_x + measure_text(wl.text[0, band_from], @settings.font_size)
-              band_end = @body_pane_x + measure_text(wl.text[0, band_to], @settings.font_size)
+              band_x = @body_pane_x + prefix_width(wl.text, bold, band_from)
+              band_end = @body_pane_x + prefix_width(wl.text, bold, band_to)
               band_end += eol_width if band_eol
               Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
               @drawn_body_selection << DrawnBand.new(
@@ -1507,7 +2195,7 @@ module Burl
               # conversion the caret needs, and it is a no-op for every
               # note with nothing hidden in it.
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
-              caret_x = @body_pane_x + measure_text(wl.text[0, caret_col], @settings.font_size)
+              caret_x = @body_pane_x + prefix_width(wl.text, bold, caret_col)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
               # Ticket #140, and the region that made a target id name a
               # *set* of rectangles rather than one.
@@ -1523,39 +2211,6 @@ module Burl
               record_region("body.caret", caret_x, y - 2, 2, ROW_HEIGHT)
             end
           end
-          # One `draw_text` per coloured run rather than one per line --
-          # markdown tokens for most notes, rich-text spans for a
-          # richtext one. Both branches produce the same
-          # `{from, to, colour}` shape so the placement arithmetic below
-          # is written once: whatever decided the colour, a run is
-          # positioned by measuring the segment's own prefix, the
-          # identical call the caret above uses, so a coloured run and
-          # the caret can never disagree about where a column is.
-          #
-          # The kind rides along as a fourth element rather than being
-          # thrown away with the colour lookup (ticket #17): a `:link`
-          # run is the one the pane has to *record* as well as draw,
-          # and recovering "was that blue a wikilink" from a
-          # `Raylib::Color` afterwards would be guessing -- rich-text
-          # spans can be any colour a swatch produces, this one
-          # included. Rich runs carry no kind, which is the truth: a
-          # richtext body's colours come from `rich_spans`, and D7
-          # colours no links in it.
-          runs = if rich
-                   # Rich runs used to carry no kind at all, on the
-                   # grounds that "a richtext body's colours come from
-                   # `rich_spans`, and D7 colours no links in it". The
-                   # first half is still true and is why the colour is
-                   # left alone below; the second was the bug (ticket
-                   # #77) -- a wikilink in a richtext note is in LINKS
-                   # OUT and follows with Ctrl+Enter, and this view was
-                   # the one place it was neither drawn nor recorded.
-                   rich_segment_link_runs(wl)
-                 else
-                   token_runs(wl, line_tokens[wl.logical_row]).map do |(from, to, kind)|
-                     {from, to, TOKEN_COLORS[kind]? || TOKEN_COLORS[:plain], kind.as(Symbol?)}
-                   end
-                 end
           runs.each do |(from, to, color, kind)|
             # Which link, asked of the one scanner rather than parsed
             # back out of the drawn text -- a soft wrap can cut
@@ -1567,9 +2222,9 @@ module Burl
             #
             # Asked *before* the draw now rather than after it (ticket
             # #42), because the answer decides the colour: a link that
-            # points at nothing is drawn in `LINK_DANGLING`. Still only
-            # for a `:link` run, so nothing else on the line pays for
-            # it.
+            # points at nothing is drawn in `Palette.link_dangling`.
+            # Still only for a `:link` run, so nothing else on the line
+            # pays for it.
             # Asked of the *real* line at the *real* column (ticket
             # #42): the drawn line has had the id taken out of it, and
             # the id is the half that says where the link goes. So the
@@ -1577,21 +2232,51 @@ module Burl
             # is pointed at `@body_editor`'s own text -- which is also
             # what makes `ref.target`, recorded below, the target rather
             # than a re-parse of what happens to be on screen.
+            #
+            # Both scanners, wikilink first (#156), on exactly the
+            # precedence `BodyTokens#with_link_tokens` coloured this run
+            # by and `#source_link_at` resolves a click by -- three
+            # readings of the same characters that have to agree, kept in
+            # agreement by all three asking in the same order rather than
+            # by a comment asking them to.
             ref = if kind == :link
                     at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
-                    Burl::WikiLinks.on(@body_editor.line(wl.logical_row), at.col)
+                    line_text = @body_editor.line(wl.logical_row)
+                    Burl::WikiLinks.on(line_text, at.col) || ExternalLinks.on(line_text, at.col)
                   end
-            # Never in a richtext body (ticket #77): `LINK_DANGLING` is
-            # a colour, and this view has just decided it may not spend
-            # one -- overwriting a swatch the user applied would be
-            # exactly the overrule the underline exists to avoid. The
-            # cost is stated rather than hidden: a dangling link in a
-            # richtext note is not distinguished from a live one here,
-            # the same limit the read-only half carries.
-            color = LINK_DANGLING if ref && !rich && dangling_link?(ref)
-            run_x = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
+            # Never in a richtext body (ticket #77):
+            # `Palette.link_dangling` is a colour, and this view has
+            # just decided it may not spend one -- overwriting a swatch
+            # the user applied would be exactly the overrule the
+            # underline exists to avoid. The cost is stated rather than
+            # hidden: a dangling link in a richtext note is not
+            # distinguished from a live one here, the same limit the
+            # read-only half carries.
+            # `is_a?`, because `Palette.link_dangling` is a statement
+            # about a `[[wikilink]]` and only about one: it means "this
+            # resolves to no note in this database", which is a question
+            # a URL cannot be asked. A URL burl would refuse to open is
+            # *not* drawn in this colour either -- see
+            # `#followable_link?` for why the pointer says that instead.
+            color = Palette.link_dangling if ref.is_a?(Burl::WikiLinks::Ref) && !rich && dangling_link?(ref)
+            # `#prefix_width`, not a bare `measure_text` of the slice: a
+            # bold run on this row is wider than the regular atlas would
+            # measure it, and the caret, the selection band and this
+            # origin all have to agree (ticket #155).
+            run_x = @body_pane_x + prefix_width(wl.text, bold, from)
             run_text = wl.text[from...to]
-            draw_text(run_text, run_x, y, @settings.font_size, color)
+            # The face, from the kind rather than from a fifth tuple
+            # element (ticket #155): a rich run's kind is nil or
+            # `:link`, so a richtext body asks for the bold atlas
+            # exactly never, which is the truth about it -- the B
+            # button still recolours rather than emboldening, and
+            # `app_rich_text.cr`'s rendering note is where that is
+            # filed. Read here and in `#bold_ranges` from the one map, so
+            # the glyphs
+            # drawn bold and the columns measured bold are the same
+            # question asked twice rather than two answers.
+            run_bold = !kind.nil? && TOKEN_BOLD.includes?(kind)
+            draw_text(run_text, run_x, y, @settings.font_size, color, run_bold)
             # What says "link" in a richtext body instead of the colour
             # the plain path uses: the same 1px rule the structural view
             # draws under one (`#draw_structured`), in the run's own
@@ -1600,12 +2285,12 @@ module Burl
             # hardware GL and llvmpipe and would cost the goldens.
             if rich && ref
               Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
-                measure_text(run_text, @settings.font_size), 1, color)
+                measure_text(run_text, @settings.font_size, run_bold), 1, color)
             end
             next unless ref
             @drawn_body_links << DrawnLink.new(
-              target: ref.target, x: run_x, y: y,
-              w: measure_text(run_text, @settings.font_size), h: ROW_HEIGHT)
+              target: link_manifest_target(ref), x: run_x, y: y,
+              w: measure_text(run_text, @settings.font_size, run_bold), h: ROW_HEIGHT)
           end
 
           # The squiggles, after the glyphs so the wave is not painted
@@ -1633,8 +2318,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # measuring the slice instead would put the squiggle a
               # fraction off the word on every row but the first.
-              x0 = @body_pane_x + measure_text(wl.text[0, from], @settings.font_size)
-              x1 = @body_pane_x + measure_text(wl.text[0, to], @settings.font_size)
+              x0 = @body_pane_x + prefix_width(wl.text, bold, from)
+              x1 = @body_pane_x + prefix_width(wl.text, bold, to)
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end
@@ -1698,8 +2383,19 @@ module Burl
       private def structured_body_lines : Array(StyledLine)?
         return nil if editing_body?
         return nil unless @body_note_id
+        # #213's three entries are the focused cell, its text and its
+        # caret column, and they are here because `BodyMemo`'s own rule
+        # is that "anything a memoised value reads and this key does not
+        # name is a bug of exactly the kind this class exists to make
+        # hard". `#append_table` reads all three: the ordinal decides
+        # which cell shows its source and wears the band, the text is
+        # what it draws there, and the column is where the caret goes.
+        # Without them a cell would take focus and the pane would keep
+        # serving the frame from before it did -- the classic memo bug,
+        # visible as a feature that simply does nothing.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
-               @rich_spans, @dangling_links}
+               @rich_spans, @dangling_links, Palette.generation,
+               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col)}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
@@ -1746,7 +2442,9 @@ module Burl
       # carrying a bound link. There is exactly one caller, so the memo
       # is never asked about two different buffers in turn.
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
-        @body_tokens_memo.get(editor, nil) { |lines| BodyTokens.for_lines(lines) }
+        @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
+          BodyTokens.for_lines(lines, code_language)
+        end
       end
 
       # The misspelled spans of each logical line of `editor`, or an
@@ -1790,17 +2488,33 @@ module Burl
       # Asked with `#word_range_at` rather than by selecting and looking:
       # a single click must not leave a selection behind, and this runs
       # on every click.
-      private def select_word_on_double_click! : Nil
+      # Answers whether it selected, which #231 made load-bearing: the
+      # editor's own click path has to know not to let the frames that
+      # follow the press drag that selection away again (see the latch
+      # in `#update_edit_body`). A bare `Nil` would have made the caller
+      # ask the editor whether a selection appeared, which is the same
+      # question one layer further from the decision -- and answers yes
+      # for a selection somebody else made.
+      private def select_word_on_double_click! : Bool
         pos = @body_editor.cursor
-        return unless range = @body_editor.word_range_at(pos)
-        return unless double_click?("body-word:#{pos.row}:#{range[0]}")
+        return false unless range = @body_editor.word_range_at(pos)
+        return false unless double_click?("body-word:#{pos.row}:#{range[0]}")
         @body_editor.select_word_at_primary
+        true
       end
 
       # Shared empties, so the two "there is nothing here" paths above
       # allocate nothing per frame.
       private NO_MISSPELLINGS = [] of Array(Spell::Word)
       private NO_TOKENS       = [] of RaylibWidgets::SyntaxHighlighter::Token
+      # The same shared empty, one level up: "this buffer has no tokens
+      # at all", which is what a richtext body is (`#segment_bold_ranges`
+      # returns early for it, and `#recompute_layout!` skips asking).
+      # Shared so that the wrap key's identity test -- see
+      # `App#body_wrap_key` -- sees the *same* array on every frame a
+      # richtext note is open, rather than a fresh empty one that would
+      # invalidate the wrap cache sixty times a second.
+      private NO_LINE_TOKENS  = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
 
       # `{from, to, kind}` runs covering one wrapped segment completely,
       # in segment-local columns, with the gaps between tokens filled in

@@ -56,11 +56,124 @@ private def args(json : String) : JSON::Any
   JSON.parse(json)
 end
 
+# A real file on disk, because that is what `burl_attachment_add` takes
+# and what `Attachments#add_file` stats. There is nothing to stub here:
+# the file's *size* is the input that decides whether the bytes are
+# copied into the `.burl` or only its path is recorded, so a spec about
+# that choice has to put real bytes somewhere real.
+# A directory per file, rather than a unique prefix on the filename:
+# `burl_attachment_add` stores the *basename* by default, and every
+# assertion below is about the name a note ends up carrying. A
+# `File.tempname`-style name would make each of those read
+# `burl-spec-1845367137-hello.txt`, which is a spec asserting its own
+# scratch path rather than the tool's behaviour.
+private def with_file(size : Int32, name : String = "note.txt", &)
+  dir = File.join(Dir.tempdir, "burl-spec-#{Random.rand(UInt32)}")
+  Dir.mkdir_p(dir)
+  path = File.join(dir, name)
+  File.write(path, "x" * size)
+  begin
+    yield path
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
 # A tool's result text, unwrapped from the MCP envelope. Every tool
 # returns a JSON document as its `content[0].text`, so this is what
 # "the tool's answer" means throughout.
 private def payload(response : String) : JSON::Any
   JSON.parse(JSON.parse(response)["result"]["content"][0]["text"].as_s)
+end
+
+# The body every task example addresses into, and it is shaped around the
+# one bug the task tools can have: a blank line, a *run* of blank lines,
+# and a task after each.
+#
+# `Todotxt.parse` sees three tasks and calls them 0, 1 and 2. The note has
+# them on lines 0, 3 and 5, and every number in those examples is the
+# second kind -- which is the entire distinction `Burl::Tasks` exists to
+# keep and the whole reason a spec here needs a body with holes in it.
+TASKS_BODY = "Call Mom @Phone +Family\n\n\n(A) Pay rent +Home due:2026-09-01\n\nx 2026-08-20 Old thing +Home"
+
+private def with_tasks(&)
+  with_tools do |tools, notes, db|
+    note = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
+    yield tools, notes, note.id, db
+  end
+end
+
+# `burl_task_list`'s rows, as an array.
+private def listed(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::Any)
+  JSON.parse(tools.call("burl_task_list", args(arguments)))["tasks"].as_a
+end
+
+# A published copy that has moved on without home — the state
+# `burl_merge_report` exists to describe.
+#
+# Built through the real verbs for `import_spec.cr`'s reason: the merge
+# tiers are defined over *block identity*, so a fixture that forged
+# stable ids would prove nothing about what a drain would actually do.
+# `Blocks#set_text` is the editor-shaped edit that keeps a block's id;
+# `set_body` re-mints identity on every changed line, which is a
+# different scenario and would make the copy look like a rewrite.
+private def with_diverged_copy(&)
+  with_tools do |tools, notes, db|
+    with_scratch_path do |copy_path|
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      db.save
+      copy_id = db.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_blocks = Burl::Blocks.new(copy.db)
+        copy_alpha = copy_notes.all.find { |note| note.title == "Alpha" }.not_nil!
+        copy_blocks.set_text(copy_blocks.of(copy_alpha.id)[0].stable_id, "THEIRS on the train")
+        copy_notes.create(nil, "Written on the road", body: "new over there")
+      ensure
+        # At rest the way a second device hands a file back: saved,
+        # closed, WAL folded in. The engine refuses a source whose WAL is
+        # not empty, so a fixture that skipped this would be testing the
+        # refusal.
+        copy.save
+        copy.close
+      end
+
+      yield tools, notes, db, copy_path, copy_id
+    end
+  end
+end
+
+# The same fork, drained, with one row left in the queue: both sides
+# rewrote the same block in ways no character-region merge composes, so
+# `Diff3` conflicts, mine stays in the note and theirs is parked.
+private def with_queued_conflict_tools(&)
+  with_tools do |tools, notes, db|
+    with_scratch_path do |copy_path|
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      db.save
+      db.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_blocks = Burl::Blocks.new(copy.db)
+        copy_alpha = Burl::Notes.new(copy.db).all.find { |note| note.title == "Alpha" }.not_nil!
+        copy_blocks.set_text(copy_blocks.of(copy_alpha.id)[0].stable_id, "THEIRS on the train")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      home_blocks = Burl::Blocks.new(db.db)
+      home_alpha = notes.all.find { |note| note.title == "Alpha" }.not_nil!
+      home_blocks.set_text(home_blocks.of(home_alpha.id)[0].stable_id, "MINE at the desk")
+      db.save
+
+      db.import_from!(copy_path).conflict_count.should eq(1)
+      yield tools, notes, db
+    end
+  end
 end
 
 describe Burl::MCP::Protocol do
@@ -110,7 +223,7 @@ describe Burl::MCP::Protocol do
     end
 
     it "never emits a response containing a raw newline, for any method" do
-      with_protocol do |protocol, notes|
+      with_protocol do |protocol, notes, db|
         # The framing rule: messages are delimited by newlines and MUST
         # NOT contain embedded ones. Break it and there is no error on
         # either side -- the client reads a fragment, cannot parse it,
@@ -126,7 +239,12 @@ describe Burl::MCP::Protocol do
         # response came out as 51 lines. The lesson is in the loop -- the
         # rule is about the transport, so it belongs to every message
         # rather than to the ones carrying suspicious-looking data.
-        notes.create(nil, "Multi", body: "one\ntwo\nthree")
+        note = notes.create(nil, "Multi", body: "one\ntwo\nthree")
+        # An attachment whose own filename carries a newline: SQLite
+        # will store it, so the framing rule has to survive a listing
+        # that quotes one back, and so does the delete failure that
+        # quotes every filename the note has.
+        Burl::Attachments.new(db.db).add_sqlar(note.id, "two\nlines.txt", "bytes".to_slice)
         [
           %({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
           %({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
@@ -134,6 +252,8 @@ describe Burl::MCP::Protocol do
           %({"jsonrpc":"2.0","id":4,"method":"server/discover"}),
           %({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"burl_note_read","arguments":{"id":1}}}),
           %({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"burl_note_read","arguments":{"id":404}}}),
+          %({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"burl_attachment_list","arguments":{"note_id":1}}}),
+          %({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"burl_attachment_delete","arguments":{"note_id":1,"filename":"absent.txt"}}}),
         ].each do |request|
           response = protocol.handle_line(request).not_nil!
           response.should_not contain('\n')
@@ -518,9 +638,119 @@ describe Burl::MCP::Tools do
         end
       end
     end
+
+    # --- ticket #160: `code`, and the extension that goes with it -------
+
+    it "offers `code` in both format enums, and accepts it" do
+      # A value the database accepts but `tools/list` does not advertise
+      # is a value no model will ever send. Read out of the published
+      # schema rather than out of `FORMATS`, because the published
+      # schema is what a client actually sees.
+      #
+      # This stays #160's example -- "`code` specifically reached this
+      # surface" -- and it names `code` on purpose. The general claim
+      # that these enums equal the canonical set moved to
+      # `formats_spec.cr` with ticket #170, which is also where the
+      # hand-written list that used to sit on the line below went: a
+      # spec asserting a set by writing the set out again is the
+      # eleventh copy, not the guard.
+      with_tools do |tools, notes|
+        Burl::MCP::Tools::FORMATS.should contain("code")
+        {"burl_note_create", "burl_note_set_format"}.each do |name|
+          definition = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == name }.not_nil!
+          schema = JSON.parse(definition.input_schema)
+          schema["properties"]["format"]["enum"].as_a.map(&.as_s).should contain("code")
+          # And the extension reaches the same surface, or a model can
+          # make a code note it has no way to say the language of.
+          schema["properties"]["extension"]?.should_not be_nil
+        end
+
+        note = notes.create(nil, "Note")
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code"})))
+        notes.find(note.id).not_nil!.format.should eq("code")
+      end
+    end
+
+    it "creates a code note with its extension in one call" do
+      with_tools do |tools, _|
+        created = JSON.parse(tools.call("burl_note_create",
+          args(%({"title":"main.cr","body":"puts 1","format":"code","extension":".cr"}))))
+        created["format"].should eq("code")
+        created["extension"].should eq(".cr")
+      end
+    end
+
+    it "reports extension on every note, null included" do
+      # Always present, never omitted. A field that vanished when unset
+      # would make "no extension" and "this build does not report one"
+      # the same observation -- and `burl_note_restore` reads it back off
+      # exactly this shape.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Prose")
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        read["extension"].raw.should be_nil
+      end
+    end
+
+    it "sets, leaves alone and clears the extension through set_format" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "main.cr", body: "puts 1")
+
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":".cr"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+
+        # Omitted leaves it alone: switching a note's format is not a
+        # reason to lose the language it was written in, and this is what
+        # makes a round trip out of `code` and back lossless.
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"plain"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code"})))
+        notes.find(note.id).not_nil!.extension.should eq(".cr")
+
+        # Explicit null clears it. Distinguishing this from "omitted" is
+        # the whole reason `#note_set_format` asks about key *presence*
+        # rather than about the value `#arg_s?` hands back.
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":null})))
+        notes.find(note.id).not_nil!.extension.should be_nil
+      end
+    end
+
+    it "never rewrites a body when a note becomes code, or stops being one" do
+      # The rule `#set_selected_format!` states on the UI side and this
+      # tool has to obey identically: a format is how the same text is
+      # *interpreted*. No fence is added on the way in and none is
+      # stripped on the way out, so the switch is reversible.
+      with_tools do |tools, notes|
+        body = "def greet\n  puts \"hi\"\nend"
+        note = notes.create(nil, "greet.cr", body: body)
+
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"code","extension":".cr"})))
+        notes.find(note.id).not_nil!.body.should eq(body)
+        tools.call("burl_note_set_format", args(%({"id":#{note.id},"format":"markdown"})))
+        notes.find(note.id).not_nil!.body.should eq(body)
+      end
+    end
   end
 
   describe "delete and restore" do
+    it "brings a code note's extension back with it" do
+      # `burl_note_delete`'s payload is the only undo on this side, so
+      # every column that says what a note *is* has to survive the round
+      # trip. Without this, undoing a delete would hand back a note still
+      # calling itself code and having lost the one thing that says which
+      # language it is in.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "main.cr", body: "puts 1", format: "code", extension: ".cr")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted["notes"][0]["extension"].should eq(".cr")
+
+        tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
+        back = notes.all.find { |n| n.title == "main.cr" }.not_nil!
+        back.format.should eq("code")
+        back.extension.should eq(".cr")
+      end
+    end
+
     it "round-trips a whole subtree, links in both directions included" do
       with_tools do |tools, notes|
         root = notes.create(nil, "Root", body: "down to [[Leaf]]")
@@ -599,6 +829,849 @@ describe Burl::MCP::Tools do
         notes.find(note.id).not_nil!.body.should eq("one\ntwo")
         (notes.blocks.of(note.id).map(&.stable_id) & before_ids).should be_empty
       end
+    end
+  end
+
+  describe "attachments" do
+    it "embeds a small file and lists it back" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Has a file")
+        with_file(64, "hello.txt") do |path|
+          added = JSON.parse(tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{path.to_json},"mime":"text/plain"}))))
+
+          # Tier 1, because 64 bytes is a long way under the 50 MiB
+          # default threshold -- and the result says so rather than
+          # leaving the caller to infer it from the size.
+          added["kind"].should eq("sqlar")
+          added["embedded"].should eq(true)
+          added["filename"].should eq("hello.txt")
+          added["mime"].should eq("text/plain")
+          added["size"].should eq(64)
+          added["external_path"].raw.should be_nil
+
+          listed = JSON.parse(tools.call("burl_attachment_list", args(%({"note_id":#{note.id}}))))
+          listed["count"].should eq(1)
+          listed["attachments"][0]["filename"].should eq("hello.txt")
+
+          # The bytes are really in the file, not merely recorded: the
+          # adapter's whole job is that `Attachments` did the storing.
+          store = Burl::Attachments.new(db.db)
+          String.new(store.open_bytes(store.list(note.id).first)).should eq("x" * 64)
+        end
+      end
+    end
+
+    it "links a file above the threshold instead of copying it" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Has a big file")
+        # One byte over 1 MiB, against the smallest threshold the tool
+        # accepts. Deliberately a real oversized file rather than a
+        # stubbed size, because "never read at all" is the property this
+        # tier exists for and only a real file can demonstrate it.
+        with_file(1024 * 1024 + 1, "video.mp4") do |path|
+          added = JSON.parse(tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{path.to_json},"link_threshold_mb":1}))))
+
+          added["kind"].should eq("shortcut")
+          added["embedded"].should eq(false)
+          added["external_path"].should eq(path)
+          # Null, not zero: `shortcuts` stores no size and burl does not
+          # stat an external path on every list.
+          added["size"].raw.should be_nil
+        end
+      end
+    end
+
+    it "refuses a second attachment with a filename the note already has" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16, "dup.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          # Caught here rather than left to SQLite's "UNIQUE constraint
+          # failed: sqlar.name", which names a table no tool mentions.
+          # The check also covers `shortcuts`, which has no such
+          # constraint of its own -- and a duplicate there would be the
+          # one state `burl_attachment_delete` cannot resolve.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /already has an attachment named "dup.txt"/) do
+            tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "says whose filesystem a missing path was looked for on" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        # The model cannot know that the path resolves where the server
+        # runs rather than where its conversation came from, so the
+        # error is the one place to tell it.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /machine running burl-mcp/) do
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":"/no/such/file.txt"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is a directory/) do
+          tools.call("burl_attachment_add",
+            args(%({"note_id":#{note.id},"path":#{Dir.tempdir.to_json}})))
+        end
+      end
+    end
+
+    it "refuses a threshold outside the range the settings spinner allows" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16) do |path|
+          # 65 would authorise reading a file past `sqlar`'s own
+          # `CHECK (sz <= 67108864)` into memory to reach a tier the
+          # UI's attach flow cannot reach either.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /link_threshold_mb must be between 1 and 64/) do
+            tools.call("burl_attachment_add",
+              args(%({"note_id":#{note.id},"path":#{path.to_json},"link_threshold_mb":65})))
+          end
+        end
+      end
+    end
+
+    it "detaches by filename and reports what went" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(32, "gone.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+
+          removed = JSON.parse(tools.call("burl_attachment_delete",
+            args(%({"note_id":#{note.id},"filename":"gone.txt"}))))
+          removed["removed"]["filename"].should eq("gone.txt")
+          removed["removed"]["kind"].should eq("sqlar")
+          removed["remaining"].should eq(0)
+
+          JSON.parse(tools.call("burl_attachment_list",
+            args(%({"note_id":#{note.id}}))))["count"].should eq(0)
+          # The file on disk is burl's business only through the
+          # attachment row -- the source it was copied from is untouched.
+          File.exists?(path).should be_true
+        end
+      end
+    end
+
+    it "detaches a chunked attachment through the same resolve" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        store = Burl::Attachments.new(db.db)
+        # Tier 2 forced directly, the way `attachments_spec.cr` reaches
+        # it without a 64 MiB fixture. The point is that the tool
+        # resolves and removes all three storage shapes, not just the
+        # one its own add path produces.
+        store.add_chunked(note.id, "big.bin", "payload".to_slice, "application/octet-stream")
+
+        tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"big.bin"})))
+        store.list(note.id).should be_empty
+        # `note_files_gc_delete` took the `files` row and its chunks with
+        # it, which is exactly the behaviour a hand-written DELETE here
+        # would have raced.
+        db.db.scalar("SELECT count(*) FROM files").should eq(0)
+      end
+    end
+
+    it "names what the note does have when the filename does not match" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        with_file(16, "actual.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+          # The recovery is always the same list `burl_attachment_list`
+          # would return, so it goes in the failure rather than costing
+          # a round trip.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /it has: actual\.txt/) do
+            tools.call("burl_attachment_delete",
+              args(%({"note_id":#{note.id},"filename":"guessed.txt"})))
+          end
+        end
+
+        empty = notes.create(nil, "Empty")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has no attachments/) do
+          tools.call("burl_attachment_delete", args(%({"note_id":#{empty.id},"filename":"any.txt"})))
+        end
+      end
+    end
+
+    it "refuses an ambiguous filename rather than guessing, and takes kind to settle it" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        store = Burl::Attachments.new(db.db)
+        # Planted through `Attachments` directly because
+        # `#attachment_add` refuses to create this state -- but burl's
+        # own UI can, since `shortcuts` carries no uniqueness
+        # constraint, and a `.burl` this server is handed may already
+        # hold it.
+        store.add_sqlar(note.id, "report.pdf", "embedded".to_slice)
+        store.add_shortcut(note.id, "/elsewhere/report.pdf", "report.pdf")
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /pass kind to say which/) do
+          tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"report.pdf"})))
+        end
+        # Nothing was destroyed while it was ambiguous. That is the
+        # point of refusing: the delete does not come back.
+        store.list(note.id).size.should eq(2)
+
+        tools.call("burl_attachment_delete",
+          args(%({"note_id":#{note.id},"filename":"report.pdf","kind":"shortcut"})))
+        remaining = store.list(note.id)
+        remaining.map(&.kind).should eq([Burl::Attachment::Kind::Sqlar])
+      end
+    end
+
+    it "rejects a kind the schema has never heard of" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /kind must be one of/) do
+          tools.call("burl_attachment_delete",
+            args(%({"note_id":#{note.id},"filename":"x","kind":"blob"})))
+        end
+      end
+    end
+
+    it "refuses to attach to a note that is not there" do
+      with_tools do |tools|
+        with_file(16) do |path|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
+            tools.call("burl_attachment_add", args(%({"note_id":404,"path":#{path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "offers no way to read an attachment's bytes back out" do
+      # Not an oversight, and asserted so that adding one has to be a
+      # decision rather than a convenience. `burl_attachment_add` takes
+      # a path on the machine holding the database, so a tool that
+      # handed embedded bytes back would compose the two into an
+      # arbitrary-file-read for a client holding nothing but burl tools.
+      # See `Tools#attachment_delete`'s comment for the rest of the
+      # argument, including why the delete returns no undo payload.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_attachment_list")
+      names.should contain("burl_attachment_add")
+      names.should contain("burl_attachment_delete")
+      names.select(&.starts_with?("burl_attachment")).size.should eq(3)
+    end
+
+    it "leaves the .burl self-contained after attaching and after detaching" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Note")
+        with_file(128, "saved.txt") do |path|
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{path.to_json}})))
+
+          # The same property the note tools have, and the reason both
+          # attachment writers are in `MUTATING`: burl's own UI pokes
+          # its tail autosaver on attach and on remove, and a session
+          # whose only edit was an attachment would otherwise leave the
+          # rows in the `-wal` sidecar.
+          reopened = Burl::Database.open(db.path)
+          begin
+            Burl::Attachments.new(reopened.db).list(note.id).map(&.filename).should eq(["saved.txt"])
+          ensure
+            reopened.close
+          end
+
+          tools.call("burl_attachment_delete", args(%({"note_id":#{note.id},"filename":"saved.txt"})))
+          reopened = Burl::Database.open(db.path)
+          begin
+            Burl::Attachments.new(reopened.db).list(note.id).should be_empty
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+  end
+
+  describe "tasks" do
+    it "reports the line of the note, not the position in the list" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_list", args("{}")))
+        result["count"].as_i.should eq(3)
+
+        # The pair of tools' whole contract in one assertion. Element 1
+        # of `Todotxt.parse` is line 3 of the body, and a listing that
+        # published the first number would send `burl_task_complete` at
+        # a blank line -- silently, since a blank line is a legal thing
+        # to write `x ` onto and nothing would report a failure.
+        Burl::Todotxt.parse(TASKS_BODY).size.should eq(3)
+        result["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3, 5])
+
+        lines = Burl::Blocks.split(TASKS_BODY)
+        result["tasks"].as_a.each do |task|
+          task["note_id"].as_i64.should eq(id)
+          task["note_title"].as_s.should eq("Chores")
+          # `raw` is the line, byte for byte -- what lets a caller check
+          # it is about to write over what it thinks it is.
+          task["raw"].as_s.should eq(lines[task["line"].as_i])
+        end
+      end
+    end
+
+    it "filters by project, context and done without folding case" do
+      with_tasks do |tools|
+        listed(tools, %({"project":"Home"})).map(&.["line"].as_i).should eq([3, 5])
+        listed(tools, %({"context":"Phone"})).map(&.["line"].as_i).should eq([0])
+        # `done: false` is a filter for open tasks and not an absent
+        # argument -- the distinction `#arg_b?` is written the long way
+        # round to preserve, since `as_bool? || raise` would reject it as
+        # missing and `as_bool? || true` would answer the opposite
+        # question.
+        listed(tools, %({"done":false})).map(&.["line"].as_i).should eq([0, 3])
+        listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([5])
+        listed(tools, %({"project":"Home","done":false})).map(&.["line"].as_i).should eq([3])
+        # Exact, including case: `Tasks` deliberately does not decide on
+        # every caller's behalf that `+home` and `+Home` are one project.
+        listed(tools, %({"project":"home"})).should be_empty
+        # And a tag is named without its sigil, which is what makes a
+        # value read out of a listing usable as a filter unchanged.
+        listed(tools, %({"project":"+Home"})).should be_empty
+      end
+    end
+
+    it "leaves the opinion about what a date is in one place" do
+      with_tasks do |tools|
+        listed(tools, %({"due_before":"2026-09-02"})).map(&.["line"].as_i).should eq([3])
+        # A task with no `due:` is not "due before" anything, which is
+        # why this drops two of the three rather than keeping them.
+        listed(tools, %({"due_before":"2026-08-01"})).should be_empty
+
+        # A date token that is not a date is refused rather than quietly
+        # ignored: a filter that stopped filtering would answer a
+        # different question than the one asked, and look like an answer.
+        # `2026-13-45` is the interesting one -- it passes the shape and
+        # fails the calendar, and `Todotxt.parse_date` is the only thing
+        # in the codebase that knows the difference.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /due_before must be a YYYY-MM-DD date/) do
+          tools.call("burl_task_list", args(%({"due_before":"tomorrow"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /due_before must be a YYYY-MM-DD date/) do
+          tools.call("burl_task_list", args(%({"due_before":"2026-13-45"})))
+        end
+      end
+    end
+
+    it "says a note is not a task list rather than saying it has no tasks" do
+      with_tools do |tools, notes|
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
+        # `Tasks#of` answers an empty array both for a todotxt note with
+        # no tasks and for a note that is not a task list at all. That is
+        # right for a renderer and dangerous for a model, which reads
+        # "you are done" about a note whose every line is work -- so both
+        # tools raise, naming the format the note actually has.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_list", args(%({"note_id":#{prose.id}})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{prose.id},"line":0})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
+          tools.call("burl_task_list", args(%({"note_id":404})))
+        end
+      end
+    end
+
+    it "completes one line and leaves every other byte of the note alone" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3}))))
+        result["changed"].as_bool.should be_true
+        result["before"].as_s.should eq("(A) Pay rent +Home due:2026-09-01")
+        result["task"]["completion_date"].as_s.should eq(Time.local.to_s("%Y-%m-%d"))
+
+        expected = Burl::Blocks.split(TASKS_BODY)
+        # The completion date sits directly after the `x`, which is the
+        # format's rule and not a preference: a reader that finds `(A)`
+        # there instead takes the rest of the line as task text and loses
+        # the date. `TodoLine#completed` moves the priority behind the
+        # dates for exactly this reason -- see its own comment, and the
+        # transition examples in `todotxt_spec.cr`.
+        expected[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
+        # Byte for byte, which is what catches a body rebuilt out of
+        # parsed tasks: that version is *also* three correct task lines,
+        # and it has silently lost all three blank lines between them.
+        notes.find(id).not_nil!.body.should eq(Burl::Blocks.join(expected))
+        Burl::Blocks.split(notes.find(id).not_nil!.body).size.should eq(6)
+      end
+    end
+
+    it "is the write burl_note_set_body is, not a second one" do
+      with_tasks do |tools, notes, id, db|
+        # The same edit, reached the other way, on a twin note in the
+        # same database. The claim is that the two are
+        # *indistinguishable* afterwards and not merely equal in their
+        # text: `set_body` is where D7's link resync, the block rows and
+        # the content hash all hang off, so a second write path that only
+        # understood tasks would be a second set of those obligations to
+        # keep in step -- and the first one to fall behind would fail
+        # silently.
+        typed_out = Burl::Blocks.split(TASKS_BODY)
+        typed_out[3] = "x #{Time.local.to_s("%Y-%m-%d")} (A) Pay rent +Home due:2026-09-01"
+        typed_out = Burl::Blocks.join(typed_out)
+
+        twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3})))
+        tools.call("burl_note_set_body", args(%({"id":#{twin.id},"body":#{typed_out.to_json}})))
+
+        blocks = Burl::Blocks.new(db.db)
+        notes.find(id).not_nil!.body.should eq(notes.find(twin.id).not_nil!.body)
+        # Line for line, which is the half of "the same write" that
+        # comparing bodies cannot see: `notes.body` is a `group_concat`
+        # over these rows, so a path that wrote the body without them
+        # would still read back correctly and hash to something else.
+        blocks.of(id).map(&.text).should eq(blocks.of(twin.id).map(&.text))
+        # And the tree still describes the rows. The content hashes
+        # themselves cannot be compared -- a block's `stable_id` is
+        # inside its note's hash, so two notes independently carrying the
+        # same words are *supposed* to hash differently -- but a write
+        # that skipped the rehash leaves this false.
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "refuses an address that is a blank line or past the end" do
+      with_tasks do |tools, notes, id|
+        # Line 4 is blank. This is the exact call a caller that indexed
+        # into `Todotxt.parse` would make for the third task, and the
+        # whole reason the address is a body line: it fails loudly here
+        # instead of writing `x ` onto nothing and leaving the task open.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 4 of note #{id}/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":4})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 99/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":99})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: line/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id}})))
+        end
+        # And none of the three wrote anything.
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "does not restamp a task that is already done" do
+      with_tasks do |tools, notes, id|
+        # Line 5 was completed on the 20th. A model retries -- that is
+        # what models do -- and the date says when the task was
+        # completed, so a retry must not rewrite history to say now.
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":5}))))
+        result["changed"].as_bool.should be_false
+        result["task"]["completion_date"].as_s.should eq("2026-08-20")
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "clears the completion date when it clears the marker" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":5,"done":false}))))
+        result["changed"].as_bool.should be_true
+        result["task"]["done"].as_bool.should be_false
+        result["task"]["completion_date"].raw.should be_nil
+
+        # Both, together. `to_line` refuses to write a completion date
+        # onto an open line for a reason: the format's first date there
+        # *is* the creation date, so a date left behind would read back
+        # as one and the task would claim to have been created on the day
+        # it was reopened.
+        reopened = Burl::Blocks.split(notes.find(id).not_nil!.body)[5]
+        reopened.should eq("Old thing +Home")
+        Burl::Todotxt.parse_line(reopened).creation_date.should be_nil
+      end
+    end
+
+    it "completes every task its own listing addressed" do
+      with_tasks do |tools, notes, id|
+        # The contract between the two tools exercised rather than
+        # described: whatever the list reports is what complete takes,
+        # for every row, with nothing in between to adjust it.
+        listed(tools, %({"done":false})).each do |task|
+          tools.call("burl_task_complete",
+            args(%({"note_id":#{task["note_id"]},"line":#{task["line"]}})))
+        end
+        listed(tools, %({"done":false})).should be_empty
+        listed(tools, %({"done":true})).size.should eq(3)
+        # Still three tasks in a six-line note: nothing was added,
+        # removed, joined or reflowed on the way through.
+        Burl::Blocks.split(notes.find(id).not_nil!.body).size.should eq(6)
+      end
+    end
+
+    it "saves, because completing a task changes the served database" do
+      # In `MUTATING` for the reason every body write is: with WAL
+      # auto-checkpointing off, a write that only reached SQLite leaves
+      # committed rows in the `-wal` sidecar rather than in the one
+      # portable file, and leaves ADR-0011's derived tail stale.
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_complete").should be_true
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
+    end
+
+    it "reaches no database but the one the client's config chose" do
+      # ADR-0015's boundary is reach, not authorship, and these two are
+      # the newest chance to have broken it. The shape that would take is
+      # an argument naming a file, so this looks at the published schemas
+      # rather than trusting the implementation -- a property added later
+      # has to answer for itself here.
+      definitions = Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_"))
+      definitions.map(&.name).sort.should eq(["burl_task_complete", "burl_task_list"])
+      definitions.each do |definition|
+        JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
+          # Every argument either addresses a note *in this database* by
+          # its rowid, or is a filter value. None of them is a path.
+          name.should_not match(/path|file|database|url/i)
+          ["integer", "string", "boolean"].should contain(schema["type"].as_s)
+        end
+      end
+    end
+  end
+
+  describe "reintegration, read-only" do
+    it "reports what a drain would do, and does none of it" do
+      with_diverged_copy do |tools, notes, db, copy_path, copy_id|
+        before_root = db.merkle.root_hash
+        before_bodies = notes.all.map { |note| {note.title, note.body} }.sort_by(&.[0])
+
+        report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
+
+        report["copy_id"].should eq(copy_id)
+        report["nothing_to_do"].should be_false
+        report["empty"].should be_false
+        report["applied"].should be_false
+        # The copy created a note and rewrote a line of another, so both
+        # listings have something in them and the counts are the full
+        # sizes rather than the listed ones.
+        report["note_count"].as_i.should be > 0
+        report["notes"].as_a.size.should eq(report["note_count"].as_i)
+        report["truncated"].should be_false
+        report["notes"].as_a.map { |change| change["title"].as_s }
+          .should contain("Written on the road")
+
+        # And the half that matters more than any field above: the
+        # served database is byte-for-byte where it was. A preview that
+        # quietly half-applied a merge would still produce a
+        # plausible-looking report.
+        db.merkle.root_hash.should eq(before_root)
+        notes.all.map { |note| {note.title, note.body} }.sort_by(&.[0]).should eq(before_bodies)
+        db.pending_conflict_count.should eq(0)
+      end
+    end
+
+    it "calls an unmoved copy a non-event rather than an empty merge" do
+      with_tools do |tools, notes, db|
+        with_scratch_path do |copy_path|
+          notes.create(nil, "Alpha", body: "one")
+          db.save
+          db.publish_copy_to(copy_path)
+
+          report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
+          # Two different answers that a listing alone would flatten into
+          # one: "this copy has not changed" and "this copy's changes
+          # amount to nothing".
+          report["nothing_to_do"].should be_true
+          report["empty"].should be_true
+          report["notes"].as_a.should be_empty
+        end
+      end
+    end
+
+    it "refuses a .burl this database never published" do
+      with_tools do |tools|
+        with_scratch_path do |stranger_path|
+          # A perfectly valid `.burl` that simply shares no lineage with
+          # the served one. This is the gate that keeps a path argument
+          # from being a way to read any database on the host: the
+          # engine's fork pin, not a promise in a comment.
+          Burl::Database.create(stranger_path).close
+
+          # The wording is the engine's, forwarded verbatim rather than
+          # re-phrased here — it names *which* precondition failed, and a
+          # model can act on that where it could not act on "refused".
+          expect_raises(Burl::MCP::Tools::ToolFailure,
+            /not a published copy|not published from this database|no common root|fork pin/) do
+            tools.call("burl_merge_report", args(%({"path":#{stranger_path.to_json}})))
+          end
+        end
+      end
+    end
+
+    it "refuses the served database itself, and a path that does not exist" do
+      with_tools do |tools, _, db|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /this database, not a copy/) do
+          tools.call("burl_merge_report", args(%({"path":#{db.path.to_json}})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /does not exist/) do
+          tools.call("burl_merge_report", args(%({"path":"/nonexistent/nowhere.burl"})))
+        end
+      end
+    end
+
+    it "refuses a relative path rather than resolving it somewhere invisible" do
+      with_tools do |tools|
+        # `burl_database_create`'s rule, for its reason: the client
+        # launched this process and cannot see its working directory. A
+        # relative path here would surface as a lineage refusal about a
+        # file nobody looked at, which reads exactly like a real one.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_merge_report", args(%({"path":"travel.burl"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_merge_report", args(%({"path":"~/travel.burl"})))
+        end
+      end
+    end
+
+    it "reads a queued conflict's three sides back out" do
+      with_queued_conflict_tools do |tools, _, _|
+        listing = JSON.parse(tools.call("burl_conflict_list", args("{}")))
+
+        listing["count"].should eq(1)
+        listing["truncated"].should be_false
+        listing["resolvable_here"].should be_false
+        row = listing["conflicts"][0]
+        # base is the *forked* state and not either side's current text —
+        # which is the whole reason the queue stores hashes rather than
+        # copies, and the only thing that makes a conflict still honest
+        # after a second drain.
+        row["base"].should eq("one")
+        row["mine"].should eq("MINE at the desk")
+        row["theirs"].should eq("THEIRS on the train")
+        row["scalar"].should be_false
+        row["note_title"].should eq("Alpha")
+        row["id"].as_i64.should be > 0
+      end
+    end
+
+    it "leaves the queue exactly as it found it" do
+      with_queued_conflict_tools do |tools, _, db|
+        before = db.pending_conflicts.map(&.id)
+        tools.call("burl_conflict_list", args("{}"))
+        tools.call("burl_conflict_list", args("{}"))
+        # Listing is not resolving. Said as an assertion because the two
+        # verbs sit one method apart on `Database` and the wrong one is
+        # a one-word edit away.
+        db.pending_conflicts.map(&.id).should eq(before)
+        db.pending_conflict_count.should eq(1)
+      end
+    end
+
+    it "says how much it cut rather than cutting silently" do
+      with_queued_conflict_tools do |tools, _, _|
+        listing = JSON.parse(tools.call("burl_conflict_list", args(%({"limit":1}))))
+        listing["count"].should eq(1)
+        listing["conflicts"].as_a.size.should eq(1)
+        listing["truncated"].should be_false
+      end
+    end
+
+    it "refuses a limit outside the range instead of clamping it" do
+      with_tools do |tools|
+        # Clamping would hand back 2000 rows to a caller who asked for
+        # 100000 and leave it believing it had seen everything.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_conflict_list", args(%({"limit":100000})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_conflict_list", args(%({"limit":0})))
+        end
+      end
+    end
+
+    it "frames a conflict listing as one line, however the text reads" do
+      with_queued_conflict_tools do |tools, _, _|
+        # The transport rule, asked of a payload made of somebody's note
+        # titles and body text — exactly the material a raw newline
+        # arrives in. The general loop near the top covers every
+        # *method*; this covers this payload.
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call",) +
+                  %("params":{"name":"burl_conflict_list","arguments":{}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+        JSON.parse(response)["jsonrpc"].should eq("2.0")
+      end
+    end
+
+    it "frames a merge report as one line, previews and all" do
+      with_diverged_copy do |tools, _, _, copy_path, _|
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":) +
+                  %({"name":"burl_merge_report","arguments":{"path":#{copy_path.to_json}}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+        JSON.parse(response)["result"]["content"][0]["text"].as_s.should_not be_empty
+      end
+    end
+
+    it "neither tool is in MUTATING, because neither changes the database" do
+      Burl::MCP::Tools::MUTATING.includes?("burl_merge_report").should be_false
+      Burl::MCP::Tools::MUTATING.includes?("burl_conflict_list").should be_false
+    end
+
+    it "offers no way to drain a copy or resolve a conflict" do
+      # #149 makes this piece read-only, and the rule is asserted rather
+      # than merely written down: `Import.apply!` and
+      # `Conflicts.resolve!` are both one method call from
+      # `#merge_report`, so adding a tool over either has to be
+      # somebody's decision here rather than a drift.
+      #
+      # Both answers to a conflict discard something a person wrote, and
+      # a drain rewrites bodies across the whole tree. Neither is a thing
+      # a model should be able to do while nobody is looking.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_merge_report")
+      names.should contain("burl_conflict_list")
+      names.select(&.starts_with?("burl_merge")).size.should eq(1)
+      names.select(&.starts_with?("burl_conflict")).size.should eq(1)
+      names.each { |name| name.should_not match(/resolve|import|drain|reintegrat/i) }
+    end
+
+    it "takes a path only where the engine's lineage gate is behind it" do
+      # ADR-0015's boundary is reach, not authorship, and `path` is the
+      # shape that could break it. Exactly one of these two tools names a
+      # file at all, and what bounds it is not this schema but
+      # `Burl::Import`'s refusal to report on anything that is not a copy
+      # this database published — asserted by the "never published"
+      # example above.
+      definitions = Burl::MCP::Tools::DEFINITIONS.select do |definition|
+        definition.name.in?("burl_merge_report", "burl_conflict_list")
+      end
+      definitions.size.should eq(2)
+      paths = definitions.flat_map do |definition|
+        JSON.parse(definition.input_schema)["properties"].as_h.keys.select { |key| key == "path" }
+      end
+      paths.should eq(["path"])
+    end
+  end
+
+  describe "creating a database" do
+    it "writes a complete, empty .burl at an absolute path" do
+      with_tools do |tools|
+        with_scratch_path do |path|
+          created = JSON.parse(tools.call("burl_database_create", args(%({"path":#{path.to_json}}))))
+
+          created["path"].should eq(path)
+          # Zero *notes*, in a file that is already a whole database --
+          # the schema version is read back off the file rather than
+          # restated from `Migrate::CURRENT_VERSION`, so this asserts the
+          # schema landed and not merely that a constant exists.
+          created["notes"].should eq(0)
+          created["schema_version"].should eq(Burl::Migrate::CURRENT_VERSION)
+          created["size"].as_i.should be > 0
+
+          File.exists?(path).should be_true
+          # Reopened rather than trusted: `Database.open` runs `Migrate`
+          # and would rewrite anything half-applied, and `Merkle`'s root
+          # is pinned by `.create` precisely so `#consistent?` has an
+          # answer from the first instant instead of "not yet hashed".
+          reopened = Burl::Database.open(path)
+          begin
+            Burl::Notes.new(reopened.db).all.should be_empty
+            reopened.merkle.consistent?.should be_true
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+
+    it "creates without opening: every other tool still serves the original" do
+      # The whole reason this tool is allowed to exist beside ADR-0015.
+      # 0015 forbids a tool that changes *which* database an assistant can
+      # reach; this one makes a file and leaves the binding alone, and
+      # that has to be a property a spec fails on rather than a sentence
+      # in a comment.
+      with_tools do |tools, notes, db|
+        notes.create(nil, "Original")
+        with_scratch_path do |path|
+          result = JSON.parse(tools.call("burl_database_create", args(%({"path":#{path.to_json}}))))
+          # The result says so itself, because a model that just made a
+          # database has every reason to write into it next.
+          result["serving"].should eq(db.path)
+
+          tools.call("burl_note_create", args(%({"title":"Written after"})))
+
+          # The note landed in the served database...
+          JSON.parse(tools.call("burl_tree", args("{}")))["notes"]
+            .as_a.map { |n| n["title"] }.should eq(["Original", "Written after"])
+
+          # ...and not in the new one, which is still untouched.
+          reopened = Burl::Database.open(path)
+          begin
+            Burl::Notes.new(reopened.db).all.should be_empty
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+
+    it "refuses to overwrite a file that is already there" do
+      with_tools do |tools|
+        with_scratch_path do |path|
+          tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          before = File.info(path).modification_time
+
+          # A refusal rather than a soft "already exists, 0 notes": the
+          # softer answer is indistinguishable from success, so a caller
+          # told the file is empty when it holds somebody's notes would
+          # be actively misled. The path is in the message because the
+          # caller may have assembled it from parts.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /already exists/) do
+            tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          end
+          File.info(path).modification_time.should eq(before)
+        end
+      end
+    end
+
+    it "refuses a relative path rather than resolving it somewhere invisible" do
+      with_tools do |tools|
+        # The client launched this process and cannot see its working
+        # directory, so a relative path resolves somewhere neither party
+        # can predict -- and the tool would report success against it.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_database_create", args(%({"path":"notes.burl"})))
+        end
+      end
+    end
+
+    it "refuses a ~ path instead of guessing whose home is meant" do
+      with_tools do |tools|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /must be absolute/) do
+          tools.call("burl_database_create", args(%({"path":"~/notes.burl"})))
+        end
+      end
+    end
+
+    it "refuses a missing parent directory rather than creating one" do
+      with_tools do |tools|
+        with_scratch_path("") do |directory|
+          path = File.join(directory, "deeper", "notes.burl")
+          # `mkdir -p` semantics would turn one typo into a tree of empty
+          # directories somewhere nobody named. The refusal names the
+          # directory, which is the whole recovery.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /No directory at/) do
+            tools.call("burl_database_create", args(%({"path":#{path.to_json}})))
+          end
+          File.exists?(directory).should be_false
+        end
+      end
+    end
+
+    it "offers no way to open, attach or otherwise reach the file it made" do
+      # Asserted so that adding one has to be a decision. ADR-0015's
+      # boundary is that the client's config picks the database; this tool
+      # is only compatible with that while nothing here can turn a created
+      # path into a served one.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_database_create")
+      names.select(&.starts_with?("burl_database")).size.should eq(1)
+    end
+
+    it "is not in MUTATING, because the served database did not change" do
+      # Deliberately absent from `MUTATING`: that list means "the served
+      # database changed", and this tool never touches it. `.create`
+      # saves the file it made, on its own.
+      Burl::MCP::Tools::MUTATING.includes?("burl_database_create").should be_false
     end
   end
 

@@ -1,0 +1,1002 @@
+require "./spec_helper"
+
+# Reintegration (#149, ADR-0026): publish a copy, diverge both sides,
+# drain it back. Every fixture goes through the real verbs — `Notes`,
+# `Blocks#set_text` (the editor-shaped edit that *keeps* a block's
+# stable id; `set_body` deliberately re-mints identity on changed lines,
+# which is a different scenario), `publish_copy_to`, `import_from!` —
+# because the tiers are defined over block identity and a fixture that
+# forged identities would prove nothing about the app.
+
+private DEVICE = "import-spec-device"
+
+# One published fork: home seeded, saved, published. The copy starts
+# byte-identical, fork pin and `published_copies` rows in both files.
+private def with_fork(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      notes.create(nil, "Beta", body: "(A) task")
+      parent = notes.create(nil, "Parent")
+      notes.create(parent.id, "Child", body: "leaf")
+      home.save
+      copy_id = home.publish_copy_to(copy_path)
+      yield home, copy_path, copy_id
+    end
+  end
+end
+
+# Open the copy, mutate it through the yielded handles, and leave it at
+# rest (saved, closed, WAL folded in) the way a real second device
+# would before handing the file back.
+private def with_copy(copy_path : String, &)
+  copy = Burl::Database.open(copy_path)
+  begin
+    yield copy, Burl::Notes.new(copy.db), Burl::Blocks.new(copy.db)
+  ensure
+    copy.save
+    copy.close
+  end
+end
+
+# Two generations of copy: home publishes the child, the child saves a
+# copy of *itself*. `#save_copy_to` for the second step because that is
+# the File menu's verb and the one an ordinary person reaches for; both
+# copy-out verbs stamp identically since #195.
+#
+# The grandchild is where #218 lives. A copy is a `VACUUM INTO` of its
+# source, so it inherits the child's whole `published_copies` table —
+# the grandparent lineage's `is_copy = 1` row included — and then has
+# its own row flipped on the way out. Two rows claiming to be the copy,
+# and both claims true.
+private def with_grandchild(&)
+  with_fork do |home, child_path, child_id|
+    with_scratch_path do |grand_path|
+      grand_id = ""
+      with_copy(child_path) do |child, _, _|
+        grand_id = child.save_copy_to(grand_path)
+      end
+      yield home, child_path, child_id, grand_path, grand_id
+    end
+  end
+end
+
+private def note_titled(db : Burl::Database, title : String) : Burl::Note
+  Burl::Notes.new(db.db).all.find { |note| note.title == title } ||
+    raise "no note titled #{title.inspect}"
+end
+
+private def block_sid(db : Burl::Database, title : String, index : Int32) : String
+  Burl::Blocks.new(db.db).of(note_titled(db, title).id)[index].stable_id
+end
+
+# The engine's own honesty checks, asked after every apply: the hashes
+# describe the rows, the bodies describe the blocks, and nothing in the
+# store names bytes that are not there.
+private def expect_coherent(db : Burl::Database)
+  db.merkle.consistent?.should be_true
+  Burl::Blocks.new(db.db).consistent?.should be_true
+  dangling_object_refs(db).should be_empty
+end
+
+describe Burl::Import do
+  describe "the publish stamp" do
+    it "records the lineage in both files, the copy marked as the copy" do
+      with_fork do |home, copy_path, copy_id|
+        fork_root = home.merkle.root_hash
+        home.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", copy_id)
+          .should eq(0)
+        home.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", copy_id)
+            .should eq(1)
+          copy.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+        end
+      end
+    end
+  end
+
+  describe ".apply!" do
+    it "tier 1: theirs-only changes apply untouched, mine-only stay" do
+      with_fork do |home, copy_path, copy_id|
+        with_copy(copy_path) do |copy, notes, blocks|
+          notes.create(nil, "Written on the road", body: "only the copy has this")
+          blocks.set_text(block_sid(copy, "Child", 0), "leaf, watered")
+        end
+        home_notes = Burl::Notes.new(home.db)
+        home_notes.set_body(note_titled(home, "Alpha").id, "one\ntwo\nthree\nfour")
+
+        result = home.import_from!(copy_path)
+        result.nothing_to_do.should be_false
+        result.conflict_count.should eq(0)
+        result.merged_root.should eq(home.merkle.root_hash)
+
+        note_titled(home, "Written on the road").body.should eq("only the copy has this")
+        note_titled(home, "Child").body.should eq("leaf, watered")
+        note_titled(home, "Alpha").body.should eq("one\ntwo\nthree\nfour")
+        home.db.scalar("SELECT COUNT(*) FROM merge_conflicts").should eq(0)
+        home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", copy_id)
+          .should_not be_nil
+        expect_coherent(home)
+      end
+    end
+
+    it "tier 2: non-overlapping regions of one block merge by diff3 — the todo.txt case" do
+      with_fork do |home, copy_path, _|
+        sid = block_sid(home, "Beta", 0)
+        Burl::Blocks.new(home.db).set_text(sid, "(B) task")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(sid, "(A) task +tag")
+        end
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        note_titled(home, "Beta").body.should eq("(B) task +tag")
+        expect_coherent(home)
+      end
+    end
+
+    it "tier 3: overlapping edits queue with mine kept, all three hashes resolvable" do
+      with_fork do |home, copy_path, _|
+        sid = block_sid(home, "Alpha", 1)
+        Burl::Blocks.new(home.db).set_text(sid, "TWO at home")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(sid, "two, on the train")
+        end
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(1)
+        note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
+
+        alpha_sid = note_titled(home, "Alpha").stable_id
+        home.db.query_one?(<<-SQL, result.import_id) do |rs|
+          SELECT note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash
+          FROM merge_conflicts WHERE import_id = :id
+          SQL
+          rs.read(String).should eq(alpha_sid)
+          rs.read(String).should eq(sid)
+          {rs.read(String?), rs.read(String?), rs.read(String?)}.each do |hash|
+            hash.should_not be_nil
+            home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :hash", hash.not_nil!)
+              .should eq(1)
+          end
+          true # the block's value is the return; `each` alone is Nil
+        end.should_not be_nil
+        expect_coherent(home)
+      end
+    end
+
+    it "carve-out: rich spans on either side queue without attempting diff3" do
+      with_fork do |home, copy_path, _|
+        sid = block_sid(home, "Alpha", 2)
+        # Disjoint as *text* edits — diff3 would merge these — but
+        # theirs carries spans, so the merge must not be attempted.
+        Burl::Blocks.new(home.db).set_text(sid, "three, edited at home")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_rich_spans(sid, %([{"start":0,"len":5,"kind":"bold"}]))
+        end
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(1)
+        note_titled(home, "Alpha").body.should eq("one\ntwo\nthree, edited at home")
+        expect_coherent(home)
+      end
+    end
+
+    it "tree delete-vs-edit: theirs edited what mine deleted, so it comes back" do
+      with_fork do |home, copy_path, _|
+        child_sid = block_sid(home, "Child", 0)
+        Burl::Notes.new(home.db).delete(note_titled(home, "Child").id)
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(child_sid, "leaf, kept alive on the road")
+        end
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        revived = note_titled(home, "Child")
+        revived.body.should eq("leaf, kept alive on the road")
+        revived.parent_id.should eq(note_titled(home, "Parent").id)
+        expect_coherent(home)
+      end
+    end
+
+    it "tree delete-vs-edit: mine edited what theirs deleted, so it survives" do
+      with_fork do |home, copy_path, _|
+        Burl::Blocks.new(home.db).set_text(block_sid(home, "Child", 0), "leaf, home cares")
+        with_copy(copy_path) do |copy, notes, _|
+          notes.delete(note_titled(copy, "Child").id)
+        end
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        note_titled(home, "Child").body.should eq("leaf, home cares")
+        expect_coherent(home)
+      end
+    end
+
+    it "block delete-vs-edit, both directions" do
+      with_fork do |home, copy_path, _|
+        deleted_here = block_sid(home, "Alpha", 1)  # "two"
+        deleted_there = block_sid(home, "Alpha", 2) # "three"
+        Burl::Blocks.new(home.db).delete(deleted_here)
+        Burl::Blocks.new(home.db).set_text(deleted_there, "three, edited at home")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(deleted_here, "two, edited on the road")
+          blocks.delete(deleted_there)
+        end
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        # Both edits win over both deletions, each block back in its slot.
+        note_titled(home, "Alpha").body
+          .should eq("one\ntwo, edited on the road\nthree, edited at home")
+        expect_coherent(home)
+      end
+    end
+
+    it "move-vs-body: different hashed fields auto-merge with no conflict" do
+      with_fork do |home, copy_path, _|
+        Burl::Blocks.new(home.db).set_text(block_sid(home, "Beta", 0), "(A) task, refined")
+        with_copy(copy_path) do |copy, notes, _|
+          notes.move(note_titled(copy, "Beta").id, note_titled(copy, "Parent").id,
+            Burl::SortKey.key_between(nil, nil, DEVICE))
+        end
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        beta = note_titled(home, "Beta")
+        beta.body.should eq("(A) task, refined")
+        beta.parent_id.should eq(note_titled(home, "Parent").id)
+        expect_coherent(home)
+      end
+    end
+
+    it "queues a second conflict on the same block under the second import" do
+      with_fork do |home, copy_path, _|
+        sid = block_sid(home, "Alpha", 1)
+        Burl::Blocks.new(home.db).set_text(sid, "TWO at home")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(sid, "two, first trip")
+        end
+        first = home.import_from!(copy_path)
+        first.conflict_count.should eq(1)
+
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(sid, "two, second trip")
+        end
+        second = home.import_from!(copy_path)
+        second.conflict_count.should eq(1)
+        second.import_id.should_not eq(first.import_id)
+
+        # Two queued conflicts on one block, distinguishable by
+        # provenance — the reason the queue is keyed (import, block)
+        # and never unique on the block alone.
+        owners = [] of String
+        home.db.query("SELECT import_id FROM merge_conflicts WHERE block_stable_id = :sid ORDER BY created_at", sid) do |rs|
+          rs.each { owners << rs.read(String) }
+        end
+        owners.should eq([first.import_id.not_nil!, second.import_id.not_nil!])
+        note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
+        expect_coherent(home)
+      end
+    end
+
+    it "reports nothing to do for a copy consumed at this exact root" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, blocks|
+          blocks.set_text(block_sid(copy, "Child", 0), "leaf, once")
+        end
+        first = home.import_from!(copy_path)
+        first.nothing_to_do.should be_false
+
+        again = home.import_from!(copy_path)
+        again.nothing_to_do.should be_true
+        again.detail.not_nil!.should contain(first.import_id.not_nil!)
+        again.import_id.should be_nil
+      end
+    end
+
+    it "drains again from the consumed root when the copy kept living" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, blocks|
+          blocks.set_text(block_sid(copy, "Child", 0), "leaf, first drain")
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+
+        with_copy(copy_path) do |copy, notes, _|
+          notes.create(nil, "Second wave", body: "written after the first drain")
+        end
+        result = home.import_from!(copy_path)
+        result.nothing_to_do.should be_false
+        result.conflict_count.should eq(0)
+        note_titled(home, "Second wave").body.should eq("written after the first drain")
+        note_titled(home, "Child").body.should eq("leaf, first drain")
+        expect_coherent(home)
+      end
+    end
+    # #192. `Merkle::Diff.differing_fields` gained `"extension"` with
+    # `burl-note-v3` (#169) and `SCALAR_FIELDS` did not follow, though the
+    # comment above that constant says the two vocabularies must track
+    # each other. Two bugs came out of the gap, and they fail in opposite
+    # directions — which is why there are two examples.
+    #
+    # Loud: only theirs changed, so the tree pass takes `#take_theirs`,
+    # which walks `change.fields` and asks `field_of` for each. With no
+    # `"extension"` branch that raised, the transaction rolled back, and
+    # the *whole drain* failed over one note's syntax highlighting.
+    it "drains a note whose extension changed only on the copy" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          notes.set_extension(notes.all.find { |n| n.title == "Alpha" }.not_nil!.id, "cr")
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        Burl::Notes.new(home.db).all.find { |n| n.title == "Alpha" }
+          .not_nil!.extension.should eq("cr")
+        expect_coherent(home)
+      end
+    end
+
+    # Silent, and the worse of the two: both sides changed the note, so
+    # planning goes through `#plan_both_modified`, which iterates
+    # `SCALAR_FIELDS` rather than the diff's own field list. An extension
+    # missing from that constant was therefore neither merged nor queued
+    # — theirs' value was dropped on the floor with nothing recording
+    # that a decision had been skipped.
+    it "queues an extension both sides changed differently" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          notes.set_extension(notes.all.find { |n| n.title == "Alpha" }.not_nil!.id, "cr")
+        end
+        home_notes = Burl::Notes.new(home.db)
+        home_notes.set_extension(note_titled(home, "Alpha").id, "py")
+        home.save
+
+        home.import_from!(copy_path).conflict_count.should eq(1)
+        # Mine stands, theirs is parked — the scalar rule, not a
+        # last-writer-wins.
+        home_notes.all.find { |n| n.title == "Alpha" }.not_nil!.extension.should eq("py")
+        row = home.pending_conflicts.first
+        row.scalar?.should be_true
+        row.theirs_text.should contain("extension: cr")
+        expect_coherent(home)
+      end
+    end
+
+
+    # Two assertions, and the second is the one with teeth: the refusal
+    # has to happen *before* anything is written.
+    #
+    # A foreign published copy clears the cheap `is_copy` gate -- it
+    # really is a published copy, just of somebody else's database -- so
+    # for a while it got all the way to `#read_source`'s adoption step
+    # and had every one of its objects copied into this store before
+    # being refused for having no common root. Nothing rooted them, so
+    # `#gc!` would free them and that made it hygiene rather than a leak;
+    # but collectable is not gone. Until somebody compacted, another
+    # database's note text sat in this file and would travel with the
+    # next `publish_copy_to` or export.
+    #
+    # The refusal on its own cannot catch that regression -- it passed
+    # throughout -- which is why this example counts objects. And it
+    # matches on the *text* rather than only a count delta: a delta says
+    # something was written, the text says whose.
+    it "refuses a file that was never published from this database, without writing" do
+      with_test_db do |other|
+        Burl::Notes.new(other.db).create(nil, "Stranger", body: "a different lineage's secret")
+        other.save
+        with_scratch_path do |foreign_path|
+          other.publish_copy_to(foreign_path)
+          with_fork do |home, _, _|
+            before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+            # #195 dropped the stamp from the refusal's *reasoning* — a
+            # `copy_id` this database never issued now falls through to
+            # discovery rather than refusing on the id alone — so the
+            # sentence changed and the property did not: two databases
+            # that share no named tree still share no base, and the
+            # refusal still lands before a byte is adopted.
+            expect_raises(Burl::Import::Refused, /no common root/) do
+              home.import_from!(foreign_path)
+            end
+            home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+            home.db.scalar(
+              "SELECT count(*) FROM objects WHERE body LIKE '%different lineage''s secret%'")
+              .as(Int64).should eq(0)
+          end
+        end
+      end
+    end
+
+    # The same property for the dry run, which reaches `#read_source`
+    # through a different door (a `VACUUM INTO` mirror of home).
+    #
+    # It has an extra reason to care. `burl_merge_report` hands this verb
+    # a path chosen by an MCP client, and ADR-0015 leaves out
+    # `burl_attachment_read` precisely so burl's tools cannot compose
+    # into an arbitrary-file read. This refusal is the only thing keeping
+    # `burl_merge_report` from being an arbitrary-`.burl` read, so it has
+    # to land before any of the source's content is in hand.
+    it "refuses a foreign copy from the dry run too, without writing" do
+      with_test_db do |other|
+        Burl::Notes.new(other.db).create(nil, "Stranger", body: "a different lineage's secret")
+        other.save
+        with_scratch_path do |foreign_path|
+          other.publish_copy_to(foreign_path)
+          with_fork do |home, _, _|
+            before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+            expect_raises(Burl::Import::Refused, /no common root/) do
+              home.import_report(foreign_path)
+            end
+            home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+          end
+        end
+      end
+    end
+
+    # #195. This spec used to assert the opposite -- that a
+    # `#save_copy_to` file is "a copy of the bytes but not a published
+    # copy", and so refused. That was true, and it was the bug: the File
+    # menu's *Save a copy...* is the only copy an ordinary person makes,
+    # and it wrote the one kind of `.burl` reintegration would never
+    # take. Both verbs stamp a fork point now, so both drain.
+    it "drains a copy made by save_copy_to, which is what the File menu writes" do
+      with_fork do |home, _, _|
+        with_scratch_path do |copy_path|
+          home.save_copy_to(copy_path)
+          with_copy(copy_path) do |copy, _, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "reworked on the copy")
+          end
+          result = home.import_from!(copy_path)
+          result.nothing_to_do.should be_false
+          note_titled(home, "Alpha").body.lines.first.should eq("reworked on the copy")
+        end
+      end
+    end
+
+    # #218's premise, asserted rather than assumed. It is a fact about
+    # `VACUUM INTO` plus `Database.mark_as_copy`, stated in no code that
+    # `Import` runs — and if the copy verbs ever stopped inheriting the
+    # table, every spec below this one would pass vacuously while
+    # testing nothing.
+    it "a copy of a copy claims both lineages, and both claims are true" do
+      with_grandchild do |_, child_path, child_id, grand_path, grand_id|
+        with_copy(grand_path) do |grand, _, _|
+          grand.db.scalar("SELECT count(*) FROM published_copies WHERE is_copy = 1")
+            .should eq(2)
+          grand.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(1)
+          grand.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", grand_id)
+            .should eq(1)
+        end
+        # The child holds one of each, which is the whole of the fix:
+        # it is the copy in its parent's lineage and the publisher in
+        # its own, and only the second is its to drain against.
+        with_copy(child_path) do |child, _, _|
+          child.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(1)
+          child.db.scalar("SELECT is_copy FROM published_copies WHERE copy_id = :id", grand_id)
+            .should eq(0)
+        end
+      end
+    end
+
+    # #218's reported symptom, measured P -> C -> G:
+    #
+    #     C -> G (parent into child)      ok
+    #     G -> C (child back into parent) REFUSED, ambiguous source
+    #
+    # This is the refusing direction. The assertion with teeth is not
+    # that it drains but the third drain at the end: after taking the
+    # grandchild, the child must still be drainable into the database
+    # that published *it*. That is what says the drain resolved the
+    # lineage the child published and left the lineage the child is the
+    # copy in untouched.
+    it "drains a copy of a copy back into the copy that published it" do
+      with_grandchild do |home, child_path, child_id, grand_path, grand_id|
+        with_copy(grand_path) do |grand, notes, blocks|
+          blocks.set_text(block_sid(grand, "Child", 0), "leaf, two generations out")
+          notes.create(nil, "Grandchild note", body: "written on the second copy")
+        end
+
+        with_copy(child_path) do |child, _, _|
+          pin_before = child.merkle.root_hash_named("fork:#{child_id}")
+          child.import_from!(grand_path).nothing_to_do.should be_false
+          note_titled(child, "Child").body.should eq("leaf, two generations out")
+          note_titled(child, "Grandchild note").body.should eq("written on the second copy")
+
+          # The lineage the child published took the bookkeeping...
+          child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", grand_id)
+            .should_not be_nil
+          # ...and the lineage the child *is* the copy in kept its own.
+          child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+            .should be_nil
+          child.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+          expect_coherent(child)
+        end
+
+        home.import_from!(child_path).nothing_to_do.should be_false
+        note_titled(home, "Child").body.should eq("leaf, two generations out")
+        note_titled(home, "Grandchild note").body.should eq("written on the second copy")
+        expect_coherent(home)
+      end
+    end
+
+    # The other direction of #218, which "worked" before and worked by
+    # accident: the grandchild resolved its *grandparent's* lineage,
+    # because the lookup asked whether a row existed and not which side
+    # of the lineage it described. It is a discovery now — the
+    # grandchild published nothing, so neither claim it carries is one
+    # it may stamp — and the base is the tree both files name, which is
+    # the fork point itself.
+    it "drains the parent copy forward into the copy of the copy" do
+      with_grandchild do |_, child_path, child_id, grand_path, _|
+        with_copy(child_path) do |child, _, blocks|
+          blocks.set_text(block_sid(child, "Alpha", 0), "edited one generation up")
+        end
+        with_copy(grand_path) do |grand, _, _|
+          pin_before = grand.merkle.root_hash_named("fork:#{child_id}")
+          grand.import_from!(child_path).nothing_to_do.should be_false
+          note_titled(grand, "Alpha").body.lines.first.should eq("edited one generation up")
+
+          grand.db.scalar("SELECT count(*) FROM published_copies WHERE consumed_root IS NOT NULL")
+            .should eq(0)
+          grand.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+          expect_coherent(grand)
+        end
+      end
+    end
+
+    # #219, and it is the nastier of the pair: #218 refuses loudly,
+    # this one succeeds and breaks something else weeks later.
+    #
+    # A `.burl` copied outside burl inherits its source's whole
+    # `published_copies` table, `is_copy = 1` row included — so a raw
+    # copy of a published copy is a *sibling*, claiming the very lineage
+    # its source is the copy in. Home is that source, and home's row for
+    # the lineage is its own `is_copy = 1` row. Keying on `copy_id`
+    # alone resolved it, and the drain then stamped `consumed_root` on
+    # home's copy-side row and advanced the `fork:<copy_id>` pin that is
+    # home's only link back to the database that published it. Measured:
+    #
+    #     G -> C   ok      -- but C's own fork:<id> pin advances to G's root
+    #     C -> P   REFUSED -- fork pins disagree, no common root
+    #
+    # Both halves are asserted, in that order: the hijacked pin because
+    # it is the defect and fails where the damage is done, and the
+    # refused drain into P at the end because it is the damage — the one
+    # a person meets, weeks later, with no way back to what caused it.
+    it "does not hijack a copy's own fork pin when draining its sibling" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          # No `#save` before the copy, unlike the `cp` of *home*
+          # further down: `#publish_copy_to` writes a complete file and
+          # closes it, so a published copy is at rest with no WAL beside
+          # it the moment it exists.
+          File.copy(child_path, sibling_path)
+          with_copy(sibling_path) do |_, notes, _|
+            notes.create(nil, "Sibling note", body: "written on the loose copy")
+          end
+
+          with_copy(child_path) do |child, _, _|
+            pin_before = child.merkle.root_hash_named("fork:#{child_id}")
+            child.import_from!(sibling_path).nothing_to_do.should be_false
+            note_titled(child, "Sibling note").body.should eq("written on the loose copy")
+
+            child.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+            child.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            child.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            expect_coherent(child)
+          end
+
+          home.import_from!(child_path).nothing_to_do.should be_false
+          note_titled(home, "Sibling note").body.should eq("written on the loose copy")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The other direction of #219. The sibling is not home's to stamp
+    # either — it published nothing — so the drain is a discovery in
+    # both directions, and the sibling stays exactly as drainable into
+    # the database that published its source as it was before.
+    it "drains a copy into its loose sibling without hijacking either pin" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          File.copy(child_path, sibling_path)
+          with_copy(child_path) do |_, notes, _|
+            notes.create(nil, "Child note", body: "written on the published copy")
+          end
+
+          with_copy(sibling_path) do |sibling, _, _|
+            pin_before = sibling.merkle.root_hash_named("fork:#{child_id}")
+            sibling.import_from!(child_path).nothing_to_do.should be_false
+            note_titled(sibling, "Child note").body.should eq("written on the published copy")
+
+            sibling.merkle.root_hash_named("fork:#{child_id}").should eq(pin_before)
+            sibling.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+              .should be_nil
+            expect_coherent(sibling)
+          end
+
+          home.import_from!(sibling_path).nothing_to_do.should be_false
+          note_titled(home, "Child note").body.should eq("written on the published copy")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # ------------------------------------------------------------------
+    # #224: a file that inherited the lineage's row is not necessarily
+    # the copy home published. Both shapes below were measured losing
+    # somebody's writing with no conflict and no refusal, and the two
+    # gates that stop them are different gates -- so each spec asserts
+    # which one fired as well as that nothing was lost. A spec that only
+    # checked the note text would go on passing if the fix decayed into
+    # "always discover", which would work and would throw away the fast
+    # path the stamp exists to be.
+    # ------------------------------------------------------------------
+
+    # Gate one, the provable half. The grandchild claims to *be* the
+    # copy in its own lineage, and home holds no row for that lineage at
+    # all -- only a copy-out downstream of home could have minted it, so
+    # this file is a descendant of the child rather than the child. It
+    # drains (that part was never wrong, and `gen2-skip` covers it), but
+    # as a discovery: home's record of where lineage `child_id` stands
+    # is left alone, so the child's own drain afterwards is still the
+    # cheap stamped one and still diffs from the fork point.
+    it "224: a grandchild drains as a discovery, and the child's own drain is unharmed" do
+      with_grandchild do |home, child_path, child_id, grand_path, _|
+        fork_pin = home.merkle.root_hash_named("fork:#{child_id}")
+        with_copy(grand_path) do |grand, notes, blocks|
+          blocks.set_text(block_sid(grand, "Alpha", 0), "GRANDCHILD rewrote this")
+          notes.create(nil, "From the grandchild", body: "only the second copy has this")
+        end
+        home.import_from!(grand_path).nothing_to_do.should be_false
+
+        # The bookkeeping half: home has not recorded lineage `child_id`
+        # as standing anywhere the child has never stood.
+        home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          .should be_nil
+        home.merkle.root_hash_named("fork:#{child_id}").should eq(fork_pin)
+        home.db.scalar("SELECT count(*) FROM imports WHERE copy_id IS NULL").should eq(1)
+
+        with_copy(child_path) do |child, _, blocks|
+          blocks.set_text(block_sid(child, "Beta", 0), "(A) the child's own task")
+        end
+        home.import_from!(child_path).nothing_to_do.should be_false
+
+        # Measured before the fix: `Alpha` came back as "one" and
+        # `From the grandchild` was deleted outright, silently.
+        note_titled(home, "Alpha").body.lines.first.should eq("GRANDCHILD rewrote this")
+        note_titled(home, "From the grandchild").body.should eq("only the second copy has this")
+        note_titled(home, "Beta").body.should eq("(A) the child's own task")
+        # ...and the child *was* stamped, because it really is the copy.
+        home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          .should_not be_nil
+        expect_coherent(home)
+      end
+    end
+
+    # Gate two, the half that has to carry the cases gate one cannot
+    # see. A `cp` mints nothing and inherits everything, so the sibling
+    # and the copy are indistinguishable *as files* -- home cannot tell
+    # which of them it published, and the sibling's drain is therefore
+    # allowed to take the stamped path and advance the record. What must
+    # not happen is the copy's next drain reading that record: it names
+    # a tree the copy has never held, and diffing from it reverts
+    # everything the sibling contributed. Theirs has to *name* the
+    # recorded base or there is no stamped answer to use.
+    it "224: a cp sibling advances the record, and the copy's next drain does not read it" do
+      with_fork do |home, child_path, child_id|
+        with_scratch_path do |sibling_path|
+          File.copy(child_path, sibling_path)
+          with_copy(sibling_path) do |_, notes, _|
+            notes.create(nil, "From the sibling", body: "only the cp has this")
+          end
+          home.import_from!(sibling_path).nothing_to_do.should be_false
+          consumed = home.db.scalar(
+            "SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+          consumed.should_not be_nil
+
+          with_copy(child_path) do |child, _, blocks|
+            blocks.set_text(block_sid(child, "Beta", 0), "(A) the copy's own task")
+            # The copy never held the tree the sibling drained from, and
+            # that -- not any stamp -- is what home can see.
+            child.db.scalar(
+              "SELECT count(*) FROM merkle_roots WHERE hash = :hash", consumed).should eq(0)
+          end
+          home.import_from!(child_path).nothing_to_do.should be_false
+
+          # Measured before the fix: gone, with no conflict queued.
+          note_titled(home, "From the sibling").body.should eq("only the cp has this")
+          note_titled(home, "Beta").body.should eq("(A) the copy's own task")
+          # The drain that could not use the record did not rewrite it
+          # either: a discovery keys its re-drain on the tree it pinned.
+          home.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+            .should eq(consumed)
+          home.import_from!(child_path).nothing_to_do.should be_true
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # #220, end to end, and the whole reported symptom in one spec:
+    # *"I opened my main burl, saved it as, and it didn't wanna absorb
+    # the child."*
+    #
+    # The setup is the ordinary life of a `.burl` nobody thinks twice
+    # about. `burl` launched with no argument opens the in-memory
+    # empty-state session (`Database.in_memory`, `App.untitled_path`);
+    # the first *Save as…* gives it a file; that file is from then on
+    # "my main burl", and everything is saved out of it.
+    #
+    # Before the fix, that first *Save as…* stamped a fork into a home
+    # that `App#open_database!` closed moments later, so `main` was born
+    # carrying `is_copy = 1` for a lineage with no other end. `VACUUM
+    # INTO` then copied that row into `child`, `Database.mark_as_copy`
+    # added a second, and `Import.read_source` refused the drain with
+    # `ambiguous source: 2 rows claim to be the copy` — while
+    # child-imports-main still worked through `.discover_base`, which is
+    # exactly the asymmetry that was reported.
+    #
+    # The regression this guards is therefore *both* halves: one row in
+    # the child, and a drain that actually lands.
+    it "drains a copy of a database that was itself a never-saved session" do
+      with_scratch_path do |main_path|
+        session = Burl::Database.in_memory(main_path)
+        begin
+          Burl::Notes.new(session.db).create(nil, "Alpha", body: "one\ntwo\nthree")
+          session.save_copy_to(main_path) # File > Save as...
+        ensure
+          session.close # ...and App#open_database! throws the session away
+        end
+
+        main = Burl::Database.open(main_path)
+        begin
+          with_scratch_path do |child_path|
+            main.save_copy_to(child_path) # File > Save as..., again
+
+            with_copy(child_path) do |child, _, blocks|
+              blocks.set_text(block_sid(child, "Alpha", 0), "reworked on the child")
+            end
+
+            # The symptom first: this is the call that came back
+            # `ambiguous source: 2 rows claim to be the copy`.
+            result = main.import_from!(child_path)
+            result.nothing_to_do.should be_false
+            note_titled(main, "Alpha").body.lines.first.should eq("reworked on the child")
+            expect_coherent(main)
+
+            # ...and the cause, so a future regression names itself
+            # rather than only failing above.
+            Burl::Database.open(child_path).tap do |child|
+              child.db.scalar("SELECT COUNT(*) FROM published_copies WHERE is_copy = 1")
+                .should eq(1)
+              child.close
+            end
+          end
+        ensure
+          main.close
+        end
+      end
+    end
+
+    # #195's other half, and this spec used to assert its opposite: that
+    # bytes copied outside burl are refused for carrying no fork point.
+    # They are not refused any more. How a file was copied is not
+    # something the file records and is not what makes a base knowable —
+    # the two stores' root hashes are, and intersecting them finds one
+    # without a `copy_id`, a pin, or any cooperation from whoever made
+    # the copy.
+    #
+    # Pure edits and a create on the copy, deliberately: retention (#153)
+    # fires on destructive writes, so this divergence retains nothing and
+    # names nothing new. What both files still name is the `fork:` pin
+    # `with_fork`'s publish left in home, which the raw byte copy
+    # inherited — an *older* tree than the one they parted at, which
+    # costs a larger diff and nothing else. Everything both sides did
+    # since is still here afterwards.
+    it "drains bytes copied outside burl, by discovering a root both files name" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          # `#save` first, and not for tidiness: `wal_autocheckpoint=0`
+          # (`Database.connect`) means the publish's own rows -- the pin
+          # this drain is about to find -- are sitting in home's WAL, and
+          # `cp` copies the main file. Copying an unsaved `.burl` gets
+          # you the state of its last checkpoint, which is a real trap
+          # and not one this spec is here to exercise.
+          home.save
+          File.copy(home.path, raw_path)
+          with_copy(raw_path) do |copy, notes, blocks|
+            blocks.set_text(block_sid(copy, "Alpha", 0), "typed on the other machine")
+            notes.create(nil, "Delta", body: "made on the copy")
+          end
+          Burl::Blocks.new(home.db).set_text(block_sid(home, "Beta", 0), "typed at home")
+          home.save
+
+          result = home.import_from!(raw_path)
+          result.nothing_to_do.should be_false
+          result.conflict_count.should eq(0)
+          note_titled(home, "Alpha").body.lines.first.should eq("typed on the other machine")
+          note_titled(home, "Beta").body.lines.first.should eq("typed at home")
+          note_titled(home, "Delta").body.should contain("made on the copy")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The re-drain question a discovered source raises and a stamped one
+    # does not: `published_copies.consumed_root` keys on a `copy_id`, and
+    # there isn't one. The tree is the key instead — the apply pins
+    # theirs' drained root, which makes it a root *both* files name, so
+    # the next discovery over the same bytes finds it and stops.
+    #
+    # Draining the same `cp` twice must not re-apply, and this is what
+    # says so.
+    it "does not re-apply a discovered source drained once already" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          home.save
+          File.copy(home.path, raw_path)
+          with_copy(raw_path) do |copy, notes, _|
+            notes.delete(note_titled(copy, "Child").id)
+          end
+          home.import_from!(raw_path).nothing_to_do.should be_false
+
+          again = home.import_from!(raw_path)
+          again.nothing_to_do.should be_true
+          again.detail.not_nil!.should contain("consumed it at")
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # The one tree two unrelated databases can name by coincidence: the
+    # empty forest. Every `.burl` starts there, its hash is the same in
+    # all of them, and a copy-out *pins* it — so two strangers each
+    # copied while empty name it for good, and a discovery that took the
+    # newest shared root at its word would union their files without a
+    # word about it.
+    #
+    # Measured, not supposed: both stores really do hold
+    # `eaf2756442d3e863…`. So it is skipped, the refusal says which
+    # coincidence it is refusing, and — the half with teeth — nothing is
+    # written, because the discovery reads root hashes before a byte is
+    # adopted.
+    it "refuses two strangers that share only the empty tree, without writing" do
+      with_test_db do |home|
+        with_test_db do |other|
+          with_scratch_path do |home_copy|
+            with_scratch_path do |other_copy|
+              # The pin each copy-out leaves on the tree it forked at —
+              # here, the empty one, in both files.
+              home.save_copy_to(home_copy)
+              other.save_copy_to(other_copy)
+            end
+          end
+          Burl::Notes.new(home.db).create(nil, "Mine", body: "only mine")
+          Burl::Notes.new(other.db).create(nil, "Theirs", body: "a stranger's secret")
+          home.save
+          other.save
+
+          before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+          expect_raises(Burl::Import::Refused, /only tree in common is the empty one/) do
+            home.import_from!(other.path)
+          end
+          home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+          home.db.scalar(
+            "SELECT count(*) FROM objects WHERE body LIKE '%stranger''s secret%'")
+            .as(Int64).should eq(0)
+          Burl::Notes.new(home.db).all.map(&.title).should eq(["Mine"])
+        end
+      end
+    end
+
+    it "refuses a source newer than this binary's schema" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "PRAGMA user_version = 99"
+        end
+        expect_raises(Burl::Import::Refused, /newer than this binary/) do
+          home.import_from!(copy_path)
+        end
+      end
+    end
+
+    # #198. Every one of these is drawn in `burl-ui`'s file browser hint
+    # line, and that line has raylib's 95 default glyphs and nothing
+    # else -- so an em dash in a refusal is a box on screen, in the one
+    # sentence whose whole job is telling somebody what to do instead.
+    # Six of them carried one until this spec existed. Asserted over the
+    # message rather than promised in a comment, because the next
+    # refusal will be written by somebody who has not read the comment.
+    it "says every refusal in glyphs the UI can draw" do
+      messages = [] of String
+      collect = ->(attempt : Proc(Nil)) do
+        begin
+          attempt.call
+        rescue ex : Burl::Import::Refused
+          messages << ex.message.to_s
+        end
+      end
+
+      with_fork do |home, copy_path, _|
+        collect.call(->{ home.import_from!(home.path); nil })
+        with_scratch_path do |raw_path|
+          File.copy(home.path, raw_path)
+          collect.call(->{ home.import_from!(raw_path); nil })
+        end
+        with_scratch_path { |gone| collect.call(->{ home.import_from!(gone); nil }) }
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "PRAGMA user_version = 99"
+        end
+        collect.call(->{ home.import_from!(copy_path); nil })
+      end
+
+      # Three, not four: the raw `cp` in the middle is no longer a
+      # refusal at all now that discovery finds the tree both files name
+      # (#195). It stays in the list because it is the case most likely
+      # to start refusing again, and a vacuous version of this spec --
+      # nothing raised, nothing checked -- would pass silently.
+      messages.size.should be >= 3
+      messages.each do |message|
+        offenders = message.chars.select { |c| c.ord > 127 }
+        offenders.should eq([] of Char), "#{message.inspect} cannot be drawn: #{offenders}"
+      end
+    end
+
+    it "still consumes on the home side when the source is read-only" do
+      with_fork do |home, copy_path, copy_id|
+        with_copy(copy_path) do |copy, _, blocks|
+          blocks.set_text(block_sid(copy, "Child", 0), "leaf, from read-only media")
+        end
+        File.chmod(copy_path, 0o444)
+        begin
+          home.import_from!(copy_path).conflict_count.should eq(0)
+        ensure
+          File.chmod(copy_path, 0o644)
+        end
+
+        note_titled(home, "Child").body.should eq("leaf, from read-only media")
+        home.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id", copy_id)
+          .should_not be_nil
+        # The copy-side record is best-effort and was skipped silently.
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id", copy_id)
+            .should be_nil
+        end
+        expect_coherent(home)
+      end
+    end
+
+    it "reverting to the pre-import root unwinds the queue, the pins and the consumed record" do
+      with_fork do |home, copy_path, copy_id|
+        fork_root = home.merkle.root_hash_named("fork:#{copy_id}").not_nil!
+        sid = block_sid(home, "Alpha", 1)
+        Burl::Blocks.new(home.db).set_text(sid, "TWO at home")
+        with_copy(copy_path) do |_, _, blocks|
+          blocks.set_text(sid, "two, on the train")
+        end
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(1)
+        import_id = result.import_id.not_nil!
+
+        snapshot = home.merkle.roots("history").find { |root| root.reason == "import #{import_id}" }
+        snapshot.should_not be_nil
+        home.revert_to!(snapshot.not_nil!.name)
+
+        home.db.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE import_id = :id", import_id)
+          .should eq(0)
+        home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE :p", "import:#{import_id}:%")
+          .should eq(0)
+        home.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
+        home.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id", copy_id)
+          .should be_nil
+        # The imports row survives as provenance of something that happened.
+        home.db.scalar("SELECT COUNT(*) FROM imports WHERE import_id = :id", import_id)
+          .should eq(1)
+        note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
+        expect_coherent(home)
+      end
+    end
+  end
+end

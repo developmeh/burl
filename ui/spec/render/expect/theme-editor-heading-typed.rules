@@ -1,0 +1,17 @@
+# Seven characters typed into the hex field, applied on the seventh
+# (#166).
+#
+# Three separate claims, and no golden makes any of them. The scheme
+# forked (`custom`, not `burl`) the moment a slot moved. The slot that
+# moved is `base0D` and it holds exactly what was typed -- a golden
+# proves *a* colour changed and cannot say which slot or to what. And
+# the field and the slot agree, which is the field-and-swatch drift
+# `#select_theme_slot!` exists to prevent, checked from the other side.
+mode ThemeEditor
+theme custom
+theme_slot 13 #c62828
+theme_hex #c62828
+# The heading in the note beside the panel is drawn in that colour on
+# this frame -- the live preview, and the whole feature. That half is
+# the golden's job; the lines above say the model reached the state it
+# would have to draw it from.

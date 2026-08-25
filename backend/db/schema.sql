@@ -78,8 +78,27 @@ CREATE TABLE notes (
     -- 'richtext' is burl's own minimal rich body (bold/italic/colour runs
     -- over the plain `body` text, held in `rich_spans` below), not RTF the
     -- file format, which docs/design/0001-ui-overview.md SS4 rules out.
+    --
+    -- 'code' (ticket #160) is a note that *is* a source file rather than
+    -- one quoting a source file: its whole body is one fenced block, so
+    -- there is no fence line to carry a language and `extension` below
+    -- carries it instead. Nothing about `body` changes when a note
+    -- becomes one -- see `Notes#set_format`, and
+    -- `App#set_selected_format!` above it, on why a format switch is
+    -- lossless in every direction.
+    --
+    -- This CHECK is the authority on the set, and `Burl::Note::FORMATS`
+    -- is its mirror in Crystal — everything else that needs the set (the
+    -- MCP tool schemas, the UI's format menu) derives from that constant
+    -- rather than writing the values out again, which is ticket #170.
+    -- The mirror exists because this line is SQL text SQLite applies
+    -- before any Crystal runs, so it cannot be interpolated the other
+    -- way; `backend/spec/formats_spec.cr` parses this CHECK out of
+    -- `Database::SCHEMA_SQL` and fails if the two ever disagree. Adding
+    -- a format means editing this line *and* that constant, and the
+    -- suite says so.
     format        TEXT NOT NULL DEFAULT 'markdown'
-                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext')),
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code')),
     -- Styling runs for a 'richtext' note: a JSON array of
     -- {from, to, bold, italic, color} objects whose `from`/`to` are
     -- half-open *character* offsets into `body`. See
@@ -117,7 +136,32 @@ CREATE TABLE notes (
     --
     -- Appended last for the third time, for the third time for the same
     -- reason: this table is read positionally.
-    stable_id     TEXT NOT NULL UNIQUE
+    stable_id     TEXT NOT NULL UNIQUE,
+    -- The file extension a 'code' note carries (ticket #160): '.cr',
+    -- '.py', '.sql'. It is what picks the highlighting profile, through
+    -- `RaylibWidgets::SyntaxHighlighter.language`, which normalises
+    -- '.CR' / 'cr' / 'Crystal' onto one answer and falls back to its
+    -- language-less rules for anything it does not know -- so an
+    -- extension nobody wrote a profile for degrades to exactly the
+    -- colouring an untagged fence already gets, and this column
+    -- deliberately carries no CHECK constraint listing them.
+    --
+    -- A column rather than the title, which was the other candidate: a
+    -- code note *is* a file and `main.cr` is what a file is called, but
+    -- titles are what `[[Wiki links]]` resolve against and what
+    -- `#resolve_title` indexes COLLATE NOCASE, so an extension in the
+    -- title would become part of every link to the note and renaming
+    -- the language would rename the note.
+    --
+    -- NULL for every note that has never been given one, which is every
+    -- note of every other format -- and for a 'code' note too, which is
+    -- the "no profile" case `#language` already answers with nil-in.
+    -- Not cleared when a note leaves 'code', for the same reason
+    -- `rich_spans` above is not: the switch has to be reversible.
+    --
+    -- Appended last for the fourth time, for the fourth time for the
+    -- same reason: this table is read positionally.
+    extension     TEXT
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -159,7 +203,7 @@ CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
 -- self-updating trigger ran to its own depth limit, with it OFF it ran
 -- exactly one level.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -714,6 +758,11 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- had, the v1 ones are unreachable the moment the tree is rehashed, and
 -- `#gc!` frees them without ever having been taught to read one.
 --
+-- It arrived a second time with ticket #169 (`extension` joins the hash,
+-- v2 becomes `burl-note-v3`), and held again without a line of the
+-- collector changing. A property that survives one version bump might be
+-- luck; the second one is the argument.
+--
 -- No foreign key on `child_hash`, unlike `parent_hash`. The collector
 -- deletes the whole unreachable set in one statement, and an FK on the
 -- child would make the *order* rows happen to be visited inside that
@@ -741,19 +790,128 @@ CREATE TABLE note_hashes (
 
 -- The GC root set, and the only thing that keeps an object alive.
 --
--- `'live'` is the current tree; `Burl::Merkle` maintains it on every
--- write. Every other name is a pin somebody put there on purpose -- a
--- peer's fork point, a snapshot -- and history exists exactly as long as
--- a row here reaches it. An object nothing names is garbage by
--- definition, which is what stops the store growing without bound.
+-- A row is one concept -- a name that pins a whole tree against
+-- collection -- and rows differ only in *lifecycle*, which is what
+-- `kind` spells out (ADR-0026):
+--
+--   'live'    -- the current tree. `Burl::Merkle` maintains it on every
+--                write, replaces it in place, and never retires it. The
+--                partial unique index below says "exactly one" in the
+--                schema rather than in prose.
+--   'pin'     -- a sync fork point (ADR-0016 part 6, ticket #149):
+--                where this database and a published copy last agreed.
+--                Created by publication, advanced and retired by the
+--                apply that consumes it -- so a 'pin' with no live
+--                import is a *checkable* leak, not a mystery.
+--   'history' -- a retention snapshot (ticket #153): the tree as it
+--                stood immediately before a destructive write. Created
+--                by `Merkle#retain!`, pruned by policy inside
+--                `Database#compact!`, and the only reason a deleted
+--                note is recoverable at all.
+--
+-- Garbage collection deliberately knows none of this: `REACHABLE_CTE`
+-- walks from every row whatever its kind, because an object nothing
+-- names is garbage by definition and that definition must not grow
+-- cases. `reason` is a human-facing annotation for 'history' rows
+-- ("delete <stable id>", "revert to <name>"); it binds nothing.
 --
 -- The foreign key is a safety net with teeth: it makes deleting an
 -- object a named root still points at fail loudly instead of leaving a
--- root hash with nothing under it.
+-- root hash with nothing under it. The provenance tables below carry
+-- root hashes too and deliberately do *not* get this foreign key --
+-- they record what happened, and must not stop `gc!` freeing a tree
+-- whose pin was legitimately retired.
+-- `kind = 'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195):
+-- named on every save that moves the live root, unlike `'pin'` and
+-- `'history'` which are opt-in to an action (copy-out, a destructive
+-- write). Thinned by `Merkle#prune_checkpoints!` into three tiers
+-- instead of expired outright -- see that method and `Database`'s
+-- `CHECKPOINT_*` constants for the bounds.
 CREATE TABLE merkle_roots (
     name       TEXT PRIMARY KEY,
     hash       TEXT NOT NULL REFERENCES objects(hash),
+    kind       TEXT NOT NULL DEFAULT 'pin'
+               CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
+    reason     TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live';
+
+-- ------------------------------------------------- reintegration (#149)
+--
+-- Provenance for draining an offline copy back into this file -- one
+-- design with the `kind` column above, shipped in the same version bump
+-- on purpose (ADR-0026). The code that writes these arrives with ticket
+-- #149; until then the tables are empty and cost nothing.
+--
+-- One row per publication, written into *both* files by
+-- `publish_copy_to`: the travelled copy's row is marked `is_copy`, and
+-- that mark is what proves a file is a published copy rather than a
+-- live database -- nothing else in a `.burl` says which it is. The home
+-- side's row is authoritative for consumption: `consumed_at` and
+-- `consumed_root` record the version a drain took, and a copy is pinned
+-- to that version rather than spent -- draining the same file again
+-- finds nothing to do, draining *newer* work from the same lineage is
+-- allowed, and a file whose claimed lineage does not chain from its
+-- consumed root is refused.
+CREATE TABLE published_copies (
+    copy_id       TEXT PRIMARY KEY,
+    fork_root     TEXT NOT NULL,
+    is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
+    consumed_at   TEXT,
+    consumed_root TEXT,
+    created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- One row per drain event. Lineage, version and import event are three
+-- different things (two copies published from one byte-identical state
+-- are still two copies), which is why this exists separately from
+-- `published_copies` and why a root hash alone could never carry the
+-- identity. `copy_id` is nullable with `source_kind` saying why: a git
+-- merge driver hands over base/ours/theirs as files that never went
+-- through `publish_copy_to`, and none of the consumed-copy rules apply
+-- to them (ADR-0026).
+--
+-- One import id names everything an import did -- its fork point, its
+-- pre-import 'history' root, and every conflict it queued -- which is
+-- exactly the handle a revert needs.
+CREATE TABLE imports (
+    import_id       TEXT PRIMARY KEY,
+    source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+    copy_id         TEXT REFERENCES published_copies(copy_id),
+    fork_root       TEXT NOT NULL,
+    theirs_root     TEXT NOT NULL,
+    pre_import_root TEXT NOT NULL,
+    merged_root     TEXT,
+    started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    finished_at     TEXT
+) STRICT;
+
+-- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
+-- it lands here, both sides stay reachable through the import's pins,
+-- and burl resolves it later.
+--
+-- Keyed on (import, block) and never UNIQUE on the block alone: a
+-- second import while conflicts are pending simply queues more, and two
+-- conflicts on one block are two entries a resolver can only tell apart
+-- because each carries its provenance. Sides are object hashes into the
+-- store, not text -- the store is content-addressed and already holds
+-- them; a text copy would be a second, unhashed truth. Per-block
+-- resolution order is ascending `id` (insertion order), which keeps an
+-- older entry's `mine_hash` describing text that is actually there.
+CREATE TABLE merge_conflicts (
+    id              INTEGER PRIMARY KEY,
+    import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+    note_stable_id  TEXT NOT NULL,
+    block_stable_id TEXT NOT NULL,
+    base_hash       TEXT,
+    mine_hash       TEXT,
+    theirs_hash     TEXT NOT NULL,
+    resolved_at     TEXT,
+    resolution      TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
 -- ------------------------------------------------------------- version
@@ -769,4 +927,35 @@ CREATE TABLE merkle_roots (
 -- survives every `VACUUM`, costs no row, and is readable from stock
 -- `sqlite3` with `PRAGMA user_version;` -- the same recovery-ladder test
 -- ADR-0011 applies to everything else in this file.
-PRAGMA user_version = 7;
+--
+-- **6 to 10, skipping three, and the gap is the point.** 7, 8 and 9
+-- have each been stamped into `.burl` files somebody is using: 7 by the
+-- shader lineage's step, 8 by this lineage's own `merkle_roots.kind`
+-- step before it rebased, 9 by `notes.extension` (#160) on master.
+-- Taking a number that is already in the wild would produce two
+-- different schemas that `PRAGMA user_version` cannot tell apart, and a
+-- file already reading it would *skip* the step in silence.
+--
+-- 8 is the one worth naming, because it was ours. The retention and
+-- merge steps below were written when this branch was the only thing
+-- past 6 and 8 was free; master reached 9 first, and the only files
+-- ever stamped 8 are this worktree's playgrounds. They come forward
+-- like anything else -- the step probes for its column, finds it, and
+-- the number moves without the work repeating.
+--
+-- So the number is bookkeeping and the guard is a probe. No step in
+-- `Migrate.run` reads `version` at all any more (ADR-0026, ticket
+-- #162); every one of them asks the schema what it is missing, which
+-- is what makes them idempotent and order-independent whatever number
+-- a file arrives carrying.
+--
+-- **11** widens `merkle_roots.kind`'s CHECK again, to admit
+-- `'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195).
+--
+-- **12** is the `shaders` table above (ADR-0023 §1, ticket #121),
+-- arriving from the lineage that stamped 7 -- and it did not reclaim 7
+-- on the way in. That paragraph is still true of files in the wild, and
+-- `Burl::Migrate#to_v12` guards itself by asking whether `shaders` is
+-- there rather than by the number, so which value this line holds
+-- cannot make that step run or not run.
+PRAGMA user_version = 12;

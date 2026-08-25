@@ -3,6 +3,7 @@ require "./app"
 require "./app_structured_view"
 require "./body_display"
 require "./markdown"
+require "./table_source"
 
 module Burl
   module UI
@@ -28,39 +29,32 @@ module Burl
     class App
       # --- read-only structural rendering (Item 3b) -------------------
       #
+      # **The palette this file draws in lives in `palette.cr`, not
+      # here** (ticket #163). It used to: seven `MD_*` constants sat at
+      # this spot, `app_body.cr`'s `TOKEN_COLORS` aliased them and added
+      # three code-token colours of its own, and between the two of them
+      # nothing said whether `MD_MARKER` and `:keyword` both being
+      # `DARKBLUE` was a relationship or an accident. `Palette` answers
+      # that -- one name per role across all three views, two names with
+      # one value where two roles merely collided -- and the reasoning
+      # that used to be here is there now, next to the constants it is
+      # about.
+      #
+      # What is still worth saying *here*, because it is about this
+      # file's producer rather than about the colours:
+      #
       # **Two font faces since ticket #64, so "bold" is a weight *and* a
       # colour -- but "italic" is still only a colour.** `Fonts.load`
       # rasterises DejaVu Sans regular and `Fonts.load_bold` its bold,
-      # so `**strong**` below is drawn in `MD_STRONG` *and* in the bold
-      # atlas. There is no oblique atlas and raylib offers no synthetic
-      # slanting, so `*emphasis*` is `MD_EMPHASIS` and nothing else.
+      # so `**strong**` below is drawn in `Palette.strong` *and* in the
+      # bold atlas. There is no oblique atlas and raylib offers no
+      # synthetic slanting, so `*emphasis*` is `Palette.emphasis` and
+      # nothing else.
       #
-      # The colour stayed alongside the weight rather than being retired
-      # when the face landed: at `MIN_FONT_SIZE`, on an atlas reduced
-      # 2x, the weight difference is a stem a pixel wider -- real, but
-      # not much -- and the colour was never what the bug report
-      # complained about.
-      #
-      # Body text keeps the plain path's own `DARKGRAY` deliberately: a
+      # Body text keeps the plain path's own grey deliberately: a
       # markdown note that is one paragraph of prose should render
       # identically whether it went through here or through the raw
       # path, so the *only* visible difference is real structure.
-      #
-      # Three of these are also the rich-text view's palette --
-      # `app_rich_text.cr` defines `RT_TEXT`/`RT_BOLD`/`RT_ITALIC` as
-      # aliases for `MD_TEXT`/`MD_STRONG`/`MD_EMPHASIS` rather than
-      # picking its own colours, so bold means the same thing in both
-      # formats. They stay here, where the reasoning above is, rather
-      # than moving somewhere neutral for the sake of the dependency
-      # arrow: an alias that names its origin is the cheaper way to say
-      # "the same colour on purpose".
-      MD_TEXT     = Raylib::DARKGRAY
-      MD_HEADING  = Raylib::BLACK
-      MD_STRONG   = Raylib::MAROON
-      MD_EMPHASIS = Raylib::DARKPURPLE
-      MD_MARKER   = Raylib::DARKBLUE
-      MD_CODE     = Raylib::DARKGREEN
-      MD_LINK     = Raylib::BLUE
 
       # How much bigger a heading is than body text, by level.
       #
@@ -82,6 +76,17 @@ module Burl
       # two because it is the one a reader uses to find the head of the
       # table; the column rules are chrome and should stay behind the
       # text rather than compete with it.
+      #
+      # **Kept here rather than moved to `Palette` with the rest of this
+      # file's colours** (#163), which is a line worth stating because it
+      # is the only markdown colour left behind: `Palette` is ink that
+      # forms a glyph in the user's own words, and these two draw a rule
+      # *around* words. `MD_TABLE_RULE` sharing `GRAY` with
+      # `Palette.muted` is one more coincidence, not a
+      # relationship. A theme will very likely want both of these
+      # eventually; when it does they arrive on the strength of being
+      # chrome a theme should own, not on the strength of the value they
+      # already hold.
       MD_TABLE_RULE   = Raylib::GRAY
       MD_TABLE_COLUMN = Raylib::LIGHTGRAY
 
@@ -118,6 +123,21 @@ module Burl
         # impossible by construction rather than by a line somebody has to
         # remember not to delete.
         document = Markdown.parse(source)
+        # #213's two counters and the source they are counted against,
+        # armed for exactly this pass. `#append_block` recurses -- a
+        # table inside a list item or a block quote is a table on screen
+        # -- so nothing here is a loop that could carry an index, and
+        # `#append_table` advances them as it reaches each table. The
+        # order that produces is depth-first document order, which is
+        # `Markdown.tables`' order, which is what makes a cell's ordinal
+        # mean the same thing to the renderer and to the click.
+        #
+        # `split('\n')` rather than `#lines`, because the coordinate
+        # system is `TextEditor`'s: its rows are exactly this split, and
+        # `#lines` would chomp differently at the end of the body.
+        @md_table_index = 0
+        @md_table_cell_ordinal = 0
+        @md_source_lines = source.split('\n')
         Markdown.blocks(document).each_with_index do |block, i|
           lines << StyledLine.new([] of StyledSpan, 0) unless i.zero?
           append_block(lines, block, 0)
@@ -135,7 +155,7 @@ module Burl
           heading_size = {size + (HEADING_BUMP[level]? || 0), ROW_HEIGHT, Fonts::BASE_FONT_SIZE}.min
           # **Bold, at every level -- this is ticket #64's fix.** The
           # bug was that `###` and deeper drew at exactly body-text
-          # size, leaving `MD_HEADING`'s black-vs-darkgray as the only
+          # size, leaving `Palette.heading`'s black-vs-darkgray as the only
           # difference, which at a glance reads as "not formatted"; the
           # reporter's words were that the view "is not showing its
           # weight". Weight is now what it shows.
@@ -150,7 +170,7 @@ module Burl
           # or two larger than an h2 where there is room for it, which
           # is now a refinement on top of the weight rather than the
           # whole of the distinction.
-          append_wrapped(lines, inline_spans(node, MD_HEADING, heading_size, bold: true), indent)
+          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, bold: true), indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)
@@ -174,26 +194,43 @@ module Burl
           # nothing here can introduce a wrap. All that changed is how
           # many spans that one line is made of.
           #
-          # **`Markdown.code_language(node)` is deliberately not
-          # consulted.** The fence's tag is parsed and available -- it
-          # has been since markdown.cr learned to read it -- and every
-          # fenced block is nonetheless highlighted the same way, tag or
-          # no tag, recognised or not. There is one tokenizer, not a
-          # per-language set (see `SyntaxHighlighter.tokenize_code`,
-          # where the same decision is written from the other side), and
-          # the honest v1 of this is a shared set of rules rather than a
-          # language table nobody would keep current. So: the tag is
-          # unused on purpose, not forgotten, and `#code_language` is
-          # where a future per-language pass plugs in.
+          # **`Markdown.code_language(node)` is what picks the rules**,
+          # since ticket #160. This comment used to say the opposite at
+          # length -- that the tag was parsed, available and deliberately
+          # unread, because there was one tokenizer rather than a
+          # per-language set. That was true and it is the behaviour a
+          # fence with no tag, or a tag nothing recognises, still gets:
+          # `SyntaxHighlighter.language` answers `SHARED` for both, which
+          # is exactly the rules this branch used to apply to everything.
+          # What changed is that ```` ```sql ```` now gets SQL's `--`
+          # comments and its shouted keywords instead of rules that read
+          # `--` as prose and `#` as a comment.
+          #
+          # The tag is resolved **once per block**, not once per line:
+          # every line of a fence is in the same language by definition,
+          # and `#language` normalises a string on every call.
+          #
+          # **The tokenising moved out of `#code_spans` and into this
+          # loop** (ticket #165), which is the same move `BodyTokens
+          # .for_lines` made on the editing side and for the same
+          # reason: a `/* */` or a `"""` runs between lines, so the
+          # delimiter left open by one line has to reach the next one,
+          # and this loop is the only thing here that sees a block as a
+          # block. `#code_spans` below now colours the tokens it is
+          # handed instead of finding them.
+          language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
+          open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
-            lines << StyledLine.new(code_spans(code, size), indent + STRUCT_INDENT_PX)
+            result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
+            open = result.open
+            lines << StyledLine.new(code_spans(code, size, result.tokens), indent + STRUCT_INDENT_PX)
           end
         when Markdown.table?(node)
           append_table(lines, node, indent)
         when node.type.block_quote?
           node.children.each { |child| append_block(lines, child, indent + STRUCT_INDENT_PX) }
         when node.type.thematic_break?
-          lines << StyledLine.new([StyledSpan.new("- - - - -", MD_MARKER, size)], indent)
+          lines << StyledLine.new([StyledSpan.new("- - - - -", Palette.marker, size)], indent)
         else
           # Paragraphs, and everything cmark-gfm can hand back that this
           # has no dedicated treatment for (HTML blocks, footnote
@@ -204,14 +241,14 @@ module Burl
           # rows and cells hold no literal of their own, so every cell
           # in the table concatenated into one wrapped paragraph with no
           # grid, no alignment and no row boundaries (ticket #84).
-          append_wrapped(lines, inline_spans(node, MD_TEXT, size), indent)
+          append_wrapped(lines, inline_spans(node, Palette.text, size), indent)
         end
       end
 
       # One line of a fenced code block, split into coloured runs
       # (ticket #85).
       #
-      # `MD_CODE` is the base: everything `tokenize_code` does *not*
+      # `Palette.code` is the base: everything `tokenize_code` does *not*
       # cover keeps the exact colour the whole line used to be drawn in.
       # That is what makes this change invisible where it has nothing to
       # say -- a block of `foo.bar(baz)` produces no tokens, takes the
@@ -219,29 +256,40 @@ module Burl
       # did, so the goldens that move are only the ones with something
       # in them to colour.
       #
-      # The kind-to-colour lookup is `TOKEN_COLORS`, the editing view's
-      # own map (app_body.cr), rather than a second table beside
-      # `MD_CODE`: the whole complaint behind this ticket was the two
+      # The kind-to-colour lookup is `Palette.token_colors`, the same
+      # map the editing view reads, rather than a second table beside
+      # `Palette.code`: the whole complaint behind this ticket was the two
       # views disagreeing about a fenced block, and a copied palette is
-      # how they would start disagreeing again. That cross-file reach is
-      # the one place this file and the *editing* view's colouring meet,
-      # and it is deliberate -- see app_body.cr's note on `TOKEN_COLORS`
-      # from the other end. `|| MD_CODE` rather than
-      # `|| TOKEN_COLORS[:plain]` for a kind that map has not heard of,
-      # so an unmapped token degrades to the surrounding code colour
-      # instead of to body-text grey.
-      private def code_spans(code : String, size : Int32) : Array(StyledSpan)
-        tokens = RaylibWidgets::SyntaxHighlighter.tokenize_code(code)
-        return [StyledSpan.new(code, MD_CODE, size)] if tokens.empty?
+      # how they would start disagreeing again. It lived in
+      # `app_body.cr` as `TOKEN_COLORS` until #164 moved it next to the
+      # roles it is built from -- see that file's note, which still
+      # carries the reasoning, from the other end. `|| Palette.code`
+      # rather than `|| Palette.token_colors[:plain]` for a kind that
+      # map has not heard of, so an unmapped token degrades to the
+      # surrounding code colour instead of to body-text grey.
+      #
+      # **`tokens` used to be a `language`, and this method used to do
+      # its own tokenising** (ticket #165). The note here argued that
+      # the profile had to be passed in rather than looked up, because
+      # this method is per line and a tag is per block — and the same
+      # argument, followed one step further, is why the tokens are now
+      # passed in too. A block comment is per *block* as well: the
+      # scanner has to be told what the line above left open, and only
+      # the caller walking the block knows. What is left here is the
+      # part that was always per line, which is turning column ranges
+      # into coloured spans.
+      private def code_spans(code : String, size : Int32,
+                             tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array(StyledSpan)
+        return [StyledSpan.new(code, Palette.code, size)] if tokens.empty?
         spans = [] of StyledSpan
         at = 0
         tokens.each do |token|
-          spans << StyledSpan.new(code[at...token.start_col], MD_CODE, size) if token.start_col > at
+          spans << StyledSpan.new(code[at...token.start_col], Palette.code, size) if token.start_col > at
           spans << StyledSpan.new(code[token.start_col...token.end_col],
-            TOKEN_COLORS[token.kind]? || MD_CODE, size)
+            Palette.token_colors[token.kind]? || Palette.code, size)
           at = token.end_col
         end
-        spans << StyledSpan.new(code[at..], MD_CODE, size) if at < code.size
+        spans << StyledSpan.new(code[at..], Palette.code, size) if at < code.size
         spans
       end
 
@@ -281,7 +329,7 @@ module Burl
           # The marker goes on the item's first line, pulled back to the
           # item's own indent. An item that laid out to nothing at all
           # (an empty `-`) still gets a line, so the list keeps its shape.
-          marker_span = StyledSpan.new(marker, MD_MARKER, size)
+          marker_span = StyledSpan.new(marker, Palette.marker, size)
           if head = lines[first_line]?
             lines[first_line] = StyledLine.new([marker_span] + head.spans, indent)
           else
@@ -328,26 +376,65 @@ module Burl
         rows = table.children.select { |row| Markdown.table_row?(row) }
         return if rows.empty?
 
-        # `max` of the two, because GFM tolerates a ragged body row: a
-        # row with more cells than the delimiter row declared keeps
-        # them, and cmark hands them over. Alignment is still only
+        # `max` of the delimiter row's declaration and the widest body
+        # row, because GFM tolerates a ragged body row. That `max` moved
+        # to `Markdown.table_grid_columns` for #213 and is move-only:
+        # the click that focuses a cell has to count columns the same
+        # way this does, and two copies of one `max` is exactly the kind
+        # of agreement that stops being one. Alignment is still only
         # declared for the columns cmark counted, so the extras fall
         # back to `None` below.
-        widest_row = rows.max_of { |row| row.children.count { |cell| Markdown.table_cell?(cell) } }
-        columns = {Markdown.table_columns(table), widest_row}.max
+        columns = Markdown.table_grid_columns(table)
         return if columns.zero?
         alignments = Markdown.table_alignments(table)
+
+        # --- #213: which table is this, and which of its cells are
+        # editable -------------------------------------------------------
+        #
+        # The counters are advanced *here*, before any early return
+        # below could skip them -- there is none after this point, and
+        # there must not be one: a table that laid no lines out but did
+        # not consume its ordinals would renumber every cell after it.
+        table_index = @md_table_index
+        base_ordinal = @md_table_cell_ordinal
+        @md_table_index = table_index + 1
+        @md_table_cell_ordinal = base_ordinal + rows.size * columns
+
+        # The focused cell, expressed in this table's own coordinates,
+        # or nil when the caret is in some other table or in none.
+        focus_row = nil.as(Int32?)
+        focus_col = nil.as(Int32?)
+        if focus = @table_cell
+          local = focus - base_ordinal
+          if local >= 0 && local < rows.size * columns
+            focus_row = local // columns
+            focus_col = local % columns
+          end
+        end
+
+        # How many cells each row has **as source**, which is not how
+        # many it has on screen: cmark pads a short body row out to the
+        # declared column count, so `| 1 |` under a three-column header
+        # renders three cells and can only be written back into one.
+        # Read off the line the row was parsed from
+        # (`Node#table_row_line`, #213) rather than out of the tree,
+        # because the tree is where the padding is.
+        source_cells = rows.map do |row|
+          line = Markdown.table_row_line(row)
+          text = line ? @md_source_lines[line - 1]? : nil
+          text ? TableSource.cell_count(text) : 0
+        end
 
         # Cell contents laid out once, before any width is decided --
         # measuring a cell means measuring its spans, and its spans are
         # what get drawn, so this is the same "measure what you draw"
         # rule `StyledSpan#size` exists for. A header cell inherits
-        # `MD_HEADING` the way a heading's plain words do; a `**bold**`
-        # or `[[wikilink]]` run inside it still comes out of
+        # `Palette.heading` the way a heading's plain words do; a
+        # `**bold**` or `[[wikilink]]` run inside it still comes out of
         # `#inline_spans` with its own colour and its own `link`.
         cells = rows.map do |row|
-          # The header row is bold as well as `MD_HEADING`-coloured now
-          # that there is a face for it (ticket #64) -- the same
+          # The header row is bold as well as `Palette.heading`-coloured
+          # now that there is a face for it (ticket #64) -- the same
           # treatment a heading gets, for the same reason, and it is
           # what makes the header separator a confirmation of where the
           # head ends rather than the only sign of it. Measured with the
@@ -356,9 +443,36 @@ module Burl
           # getting it wrong would be the column-width version of the
           # measure-what-you-draw rule this method is built on.
           header = Markdown.table_header_row?(row)
-          color = header ? MD_HEADING : MD_TEXT
+          color = header ? Palette.heading : Palette.text
           row.children.select { |cell| Markdown.table_cell?(cell) }
             .map { |cell| inline_spans(cell, color, size, bold: header) }
+        end
+
+        # #213: the focused cell shows its **source**, and it is
+        # substituted here -- before the widths are measured -- so that
+        # the column is measured against the string that is going to be
+        # drawn in it. `**bold**` is nine characters and draws as one
+        # bold word; a column measured against the word and drawn with
+        # the markup is the measure-what-you-draw rule broken in the one
+        # place a caret is standing.
+        #
+        # Plain `Palette.text` and never the header's bold, even in the
+        # header row: what is on screen is markdown source now, and
+        # drawing source in the face its render would have had is the
+        # kind of half-state that reads as a bug.
+        if (fr = focus_row) && (fc = focus_col)
+          raw = @table_cell_editor.try(&.text) || ""
+          row_cells = cells[fr].dup
+          # A padded column has no entry to replace. It cannot be
+          # focused (`#table_cell_source` refuses one), so this only
+          # ever runs for a column the source really has -- the grow is
+          # here so that a disagreement would draw a cell in the wrong
+          # place rather than raise on somebody's note.
+          while row_cells.size <= fc
+            row_cells << ([] of StyledSpan)
+          end
+          row_cells[fc] = [StyledSpan.new(raw, Palette.text, size)]
+          cells[fr] = row_cells
         end
 
         # Two widths per column, which is what stops a squeezed table
@@ -417,6 +531,33 @@ module Burl
             minimum.map { |w| {(w.to_i64 * avail // {total_minimum, 1}.max).to_i, TABLE_MIN_COL_PX}.max }
           end
 
+        # #213: the focused table's columns stop moving for the duration
+        # of the edit.
+        #
+        # Everything above measures a column from its content, so
+        # without this every keystroke re-lays the whole table and the
+        # text under the caret slides sideways as it is typed -- and not
+        # by a little: one character added to the widest cell of a
+        # column that is squeezed redistributes the surplus across
+        # *every* column. Frozen at the first layout after focus, which
+        # is a layout the person has seen (the cell is already showing
+        # its source by then), rather than at the render before it.
+        #
+        # Re-measured if the pane width or the font size changes, since
+        # both feed `avail` -- widths that no longer add up to the pane
+        # would let a table run off the edge for the rest of an edit.
+        if focus_row
+          frozen = @table_cell_widths
+          if frozen && frozen.size == columns &&
+             @table_cell_widths_pane == @body_pane_width && @table_cell_widths_size == size
+            widths = frozen
+          else
+            @table_cell_widths = widths
+            @table_cell_widths_pane = @body_pane_width
+            @table_cell_widths_size = size
+          end
+        end
+
         col_x = Array.new(columns, 0)
         pen = 0
         columns.times do |k|
@@ -440,9 +581,25 @@ module Burl
 
         rows.each_with_index do |row, r|
           row_cells = cells[r]
+          # #213: the focused cell wraps by character offset rather than
+          # through `#wrap_rows`, because the caret has to be placed at
+          # a *character* and `#wrap_rows` hands back spans it has
+          # already coalesced and re-spaced. Same greedy rule, same
+          # `#measure_text`, one extra fact kept: which characters ended
+          # up on which grid row. See `#wrap_source_rows`.
+          caret_rows = nil.as(Array({Int32, Int32})?)
+          caret_text = ""
+          if focus_row == r && (fc = focus_col)
+            caret_text = @table_cell_editor.try(&.text) || ""
+            caret_rows = wrap_source_rows(caret_text, widths[fc], size)
+          end
           wrapped = Array.new(columns) do |k|
-            spans = row_cells[k]?
-            spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+            if focus_row == r && focus_col == k && (ranges = caret_rows)
+              ranges.map { |(a, b)| [StyledSpan.new(caret_text[a...b], Palette.text, size)] }
+            else
+              spans = row_cells[k]?
+              spans ? wrap_rows(spans, widths[k]) : [] of Array(StyledSpan)
+            end
           end
           height = {wrapped.max_of(&.size), 1}.max
           header = Markdown.table_header_row?(row)
@@ -451,7 +608,38 @@ module Burl
             spans = [] of StyledSpan
             spans.concat(column_rules)
             columns.times do |k|
+              # #213's focused cell paints its own band first, so the
+              # glyphs land on top of it -- and it is emitted whether or
+              # not the cell has any text, which is the whole reason it
+              # is here rather than folded in below: an empty cell being
+              # edited has nothing to draw and still has to look
+              # focused.
+              if focus_row == r && focus_col == k && (ranges = caret_rows)
+                if j < ranges.size
+                  spans << StyledSpan.new("", HIGHLIGHT, size,
+                    x: col_x[k] - TABLE_GUTTER_PX // 2,
+                    box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT))
+                end
+              end
               cell_row = wrapped[k][j]?
+              if focus_row == r && focus_col == k && (ranges = caret_rows)
+                # Text, then caret, in that order and both pinned to the
+                # column's left edge: a cell showing source is never
+                # centred or right-aligned, because the caret's x is
+                # measured from that edge and an alignment that moved
+                # with the text would move the caret out from under it
+                # every keystroke.
+                if cell_row && !cell_row.empty?
+                  head = cell_row.first
+                  spans << StyledSpan.new(head.text, head.color, head.size, head.link,
+                    x: col_x[k], box: head.box, bold: head.bold, strike: head.strike)
+                  spans.concat(cell_row[1..])
+                end
+                if caret = table_caret_span(caret_text, ranges, j, col_x[k], size)
+                  spans << caret
+                end
+                next
+              end
               next if cell_row.nil? || cell_row.empty?
               # The alignment marker, honoured: `:---:` and `---:` are
               # in the AST (`Markdown::Alignment`, read off the table
@@ -478,6 +666,38 @@ module Burl
                 x: col_x[k] + dx, box: head.box, bold: head.bold, strike: head.strike)
               spans.concat(cell_row[1..])
             end
+            # #213's hit targets, **after every cell's text and before
+            # the header rule**, and the order is the whole of the
+            # gesture rule.
+            #
+            # `#structured_hit_at` returns the *first* interactive span
+            # under the pixel, so a wikilink drawn inside a cell is
+            # found before the cell that contains it and a click on
+            # `[[Getting started]]` still follows it (ticket #17's rule,
+            # which #213 must not quietly repeal). Everything else in
+            # the cell -- plain words, empty space, the padding either
+            # side of the text -- falls through to this rectangle and
+            # takes the caret.
+            #
+            # One per *source* cell, tiling the column with no overlap
+            # (`col_x[k] - gutter/2` for `widths[k] + gutter`, and the
+            # next column starts exactly where this one ends), on every
+            # grid row of the table row -- so the second line of a
+            # wrapped cell is as clickable as the first, which is the
+            # opposite of the checkbox's answer in #176 and right for
+            # the opposite reason: there *is* something drawn there.
+            columns.times do |k|
+              next if k >= source_cells[r]
+              ordinal = base_ordinal + r * columns + k
+              # Past the cap a cell is drawn, wraps and measures exactly
+              # as it did, and simply carries no name -- so nothing is
+              # ever looked up and missed. See `MAX_TABLE_CELLS`.
+              next if ordinal >= MAX_TABLE_CELLS
+              spans << StyledSpan.new("", TABLE_CELL_HIT, size,
+                x: col_x[k] - TABLE_GUTTER_PX // 2,
+                box: SpanBox.new(dy: 0, w: widths[k] + TABLE_GUTTER_PX, h: ROW_HEIGHT),
+                action: App.table_cell_action(ordinal))
+            end
             # The header separator, on the header's *last* grid row and
             # at the bottom of that row's band -- so it costs no row of
             # its own and lands between the header text and the first
@@ -486,9 +706,110 @@ module Burl
               spans << StyledSpan.new("", MD_TABLE_RULE, size,
                 x: 0, box: SpanBox.new(dy: ROW_HEIGHT - 2, w: table_width, h: 1))
             end
+            # Where the focused cell ended up on the grid, recorded at
+            # the moment it is laid out so `#reveal_table_cell!` can
+            # scroll to it. `lines.size` is this line's index because it
+            # is about to become it -- the same record-what-you-did
+            # contract `DrawnLink` is written under, one pass earlier.
+            @table_cell_line = lines.size if focus_row == r && j.zero?
             lines << StyledLine.new(spans, indent)
           end
         end
+      end
+
+      # Greedy word wrap over a *plain string*, reported as character
+      # ranges rather than as spans (#213).
+      #
+      # `#wrap_rows` is the wrapper everything else in this file uses
+      # and it cannot answer this question: it takes styled runs,
+      # coalesces them, and gives a separating space to the following
+      # run, so the string it hands back is not sliceable back into the
+      # string it was given. A caret is a character offset, so the
+      # focused cell needs the offsets kept.
+      #
+      # Same rules otherwise, deliberately: break on whitespace, measure
+      # every candidate with `#measure_text` at the size it will be
+      # drawn at, and leave a single over-wide word to overflow rather
+      # than breaking it mid-word -- which is `#wrap_rows`' documented
+      # answer and the right one for a URL.
+      #
+      # **That overflow is visible while editing, and it is a known
+      # limitation rather than a surprise.** Typing one long unbroken
+      # word into a narrow cell runs it into the next column, because
+      # the column is frozen for the duration of the edit
+      # (`@table_cell_widths`) and an unbreakable word is not squeezed.
+      # Seen for real with xdotool, not reasoned about. It is the same
+      # overflow `#append_table`'s own header describes for a read-only
+      # cell holding a long URL -- the one case a table is knowingly
+      # allowed to spill -- and the two alternatives are both worse
+      # here: unfreezing the column slides the text out from under the
+      # caret on every keystroke, which is the bug the freeze exists
+      # for, and clipping needs a per-span scissor this path does not
+      # have. Ordinary prose wraps and grows the row downward, which is
+      # the case this is actually for.
+      #
+      # Always at least one range, so an empty cell still has a row to
+      # put a caret on.
+      private def wrap_source_rows(text : String, width : Int32, size : Int32) : Array({Int32, Int32})
+        rows = [] of {Int32, Int32}
+        width = {width, 1}.max
+        n = text.size
+        start = 0   # the first character of the row being built
+        row_end = 0 # one past the last word already placed on it
+        i = 0
+        while i < n
+          ws = i
+          while ws < n && text[ws].whitespace?
+            ws += 1
+          end
+          break if ws >= n
+          we = ws + 1
+          while we < n && !text[we].whitespace?
+            we += 1
+          end
+          # Only ever break *before* a word, and only when the row
+          # already has one on it: that second condition is what leaves
+          # an over-wide word to overflow instead of being cut in half.
+          if row_end > start && measure_text(text[start...we], size) > width
+            rows << {start, row_end}
+            start = ws
+          end
+          row_end = we
+          i = we
+        end
+        # To `n` rather than to `row_end`, so trailing whitespace stays
+        # on the last row and the caret can stand after it.
+        rows << {start, n}
+        rows
+      end
+
+      # The caret rectangle for the focused cell on grid row `j`, or nil
+      # when the caret is on some other row of it (#213).
+      #
+      # Two pixels wide and the full `ROW_HEIGHT` band, in
+      # `Raylib::BLACK` -- the same caret the body editor draws
+      # (`#draw_body_pane`), because a second caret that looked
+      # different would be saying there are two kinds of caret.
+      #
+      # Measured as the width of the *prefix*, never as a sum of slice
+      # widths: `#measure_text` adds inter-character spacing, so
+      # `measure(a) + measure(b)` is a different and slightly wrong
+      # number from `measure(a + b)`. That is the rule the plain path's
+      # selection bands already state, and the two paths disagreeing
+      # about a column would put the caret between the wrong glyphs.
+      private def table_caret_span(text : String, rows : Array({Int32, Int32}),
+                                   j : Int32, x : Int32, size : Int32) : StyledSpan?
+        editor = @table_cell_editor
+        return nil unless editor
+        caret = editor.cursor.col.clamp(0, text.size)
+        # The last row that could hold it, so a caret at the very end of
+        # the text lands on the final row rather than nowhere.
+        row = rows.index { |(a, b)| caret >= a && caret <= b } || rows.size - 1
+        return nil unless row == j
+        a, _ = rows[row]
+        dx = caret > a ? measure_text(text[a...caret], size) : 0
+        StyledSpan.new("", Raylib::BLACK, size,
+          x: x + dx, box: SpanBox.new(dy: 0, w: 2, h: ROW_HEIGHT))
       end
 
       # The inline content of `node`, flattened into styled runs.
@@ -517,20 +838,20 @@ module Burl
             # a quotation of source, and the one thing that must stay
             # true of it is that it looks like the characters that were
             # typed.
-            spans << StyledSpan.new(BodyDisplay.strip(child.literal), MD_CODE, size,
+            spans << StyledSpan.new(BodyDisplay.strip(child.literal), Palette.code, size,
               strike: strike)
           when Markdown.strong?(child)
             # Bold is *weight* now, not only a colour (ticket #64). The
-            # `MD_STRONG` colour stays alongside it rather than being
+            # `Palette.strong` colour stays alongside it rather than being
             # retired: at `MIN_FONT_SIZE` on a 2x-reduced atlas the
             # weight difference is a stem a pixel wider, which is real
             # but not much, and the colour was never the complaint.
-            append_inline(spans, child, MD_STRONG, size, true, strike)
+            append_inline(spans, child, Palette.strong, size, true, strike)
           when Markdown.emphasis?(child)
             # Still colour only. There is no oblique atlas, and
             # synthetic slanting is a shear raylib does not offer --
             # `Fonts` loads faces, it does not transform them.
-            append_inline(spans, child, MD_EMPHASIS, size, bold, strike)
+            append_inline(spans, child, Palette.emphasis, size, bold, strike)
           when Markdown.strikethrough?(child)
             # GFM `~~text~~` (ticket #86). The colour is *inherited*
             # rather than set to something dimmer, because a rule
@@ -538,25 +859,33 @@ module Burl
             # a second signal would take the decision away from whatever
             # the run actually is -- a struck link stays link-coloured.
             append_inline(spans, child, color, size, bold, true)
-          when child.type.link?, child.type.image?
-            # Both are `MD_LINK`, and **neither is followable**, which
-            # ticket #86 asked to have decided out loud rather than left
-            # as an accident:
+          when child.type.link?
+            # **Followable now** (ticket #156). This comment used to say
+            # the opposite, at length, and the reason it gave was
+            # honest and has been answered: opening a URL means handing a
+            # string from a note body to the OS, the only mechanism burl
+            # had for that was the hardcoded `xdg-open` in
+            # `#open_attachment`, and ticket #94 wanted that behind a
+            # seam rather than spread to a second call site. #94's seam
+            # is `Burl::UI::Platform`, `#open_attachment` goes through it
+            # now, and so does this -- one call site became one call site.
             #
-            # An external URL is deliberately colour-only. Opening one
-            # means handing a string from a note body to the OS, and the
-            # only mechanism burl has for that is the hardcoded
-            # `xdg-open` in `#open_attachment` -- which ticket #94 is
-            # already trying to get *behind* a platform seam rather than
-            # spread to a second call site. A link is coloured so a
-            # reader can see it is one, and the text of it is right
-            # there to copy. When #94 lands a seam, this is the first
-            # thing that should go through it.
-            #
+            # `append_link` is where the destination is attached to the
+            # spans the link's children produce; see there for why the
+            # children are re-walked rather than replaced by the URL
+            # text, and for what happens to a `javascript:` destination.
+            append_link(spans, child, size, bold, strike)
+          when child.type.image?
             # An image is alt text in link blue until #87 gives it a
             # texture; that ticket is where the decision about drawing
-            # one lives.
-            append_inline(spans, child, MD_LINK, size, bold, strike)
+            # one lives. Split out of the arm above by #156 rather than
+            # made followable with it, deliberately: an image's `url` is
+            # a *source*, not a destination -- clicking one in a browser
+            # does nothing, and burl inventing a gesture that opens the
+            # asset a paragraph is displaying would be answering a
+            # question nobody asked. When #87 draws them, that ticket
+            # decides what a click on one means.
+            append_inline(spans, child, Palette.link, size, bold, strike)
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
             # now ends the line for real (ticket #86). It was a space
@@ -590,6 +919,56 @@ module Burl
         end
       end
 
+      # A cmark `link` node: its text, in link blue, carrying its
+      # destination (ticket #156).
+      #
+      # The children are walked by `#append_inline` exactly as they were
+      # before this method existed, and the destination is stapled onto
+      # the spans that walk produced. Three consequences, all wanted:
+      #
+      #   - `[**bold** text](url)` keeps its bold run, and every span of
+      #     it is clickable. Replacing the children with the URL text
+      #     would have been simpler and would have shown the reader an
+      #     address where the document says a sentence.
+      #   - A **bare autolink** needs no special case at all: cmark's
+      #     autolink extension gives it one text child equal to the
+      #     address, so the span text and the destination coincide by
+      #     construction rather than by burl arranging it.
+      #   - A `[[wikilink]]` nested inside a markdown link keeps its own
+      #     target -- `#append_text_with_links` already set one, and the
+      #     `next if` below refuses to overwrite it. Absurd markdown, but
+      #     the rule that decides it ("the innermost link wins") is the
+      #     one a reader would guess.
+      #
+      # Empty spans are skipped: a `hard_break` carries no glyphs, so a
+      # click could never land on it and recording it would put a
+      # zero-width box in the manifest that `rules.cr`'s "has visible
+      # ink" check would rightly fail.
+      #
+      # **Nothing is filtered here.** A `javascript:` destination is
+      # attached like any other, and stays blue. That is deliberate: the
+      # refusal belongs at the boundary that does the handing
+      # (`Platform.open_url`), and a link burl silently rendered as
+      # ordinary text would leave a reader unable to tell a refused
+      # address from a paragraph. What they get instead is a link that
+      # keeps the arrow cursor and, on a click, a line on stderr and the
+      # caret in the text -- the same treatment a dangling `[[wikilink]]`
+      # has had since #17, arrived at for the same reason.
+      private def append_link(spans : Array(StyledSpan), node : Markdown::Node,
+                              size : Int32, bold : Bool, strike : Bool) : Nil
+        first = spans.size
+        append_inline(spans, node, Palette.link, size, bold, strike)
+        url = node.url
+        return if url.empty?
+        target = ExternalLinks::Ref.new(url)
+        (first...spans.size).each do |i|
+          span = spans[i]
+          next if span.link
+          next if span.text.empty?
+          spans[i] = span.copy_with(link: target)
+        end
+      end
+
       # One run of literal text, with any `[[...]]` in it split out and
       # coloured as a link (D7, ticket #1).
       #
@@ -600,8 +979,9 @@ module Burl
       # structural rendering is cmark's, and this is one more inline
       # style laid over its output, not a change to how it parses.
       #
-      # `MD_LINK`, the same colour a real markdown link gets, because it
-      # is the same thing to the reader: text that names somewhere else.
+      # `Palette.link`, the same colour a real markdown link gets,
+      # because it is the same thing to the reader: text that names
+      # somewhere else.
       # The brackets stay visible (the editing view keeps them too, and
       # the view is drawn from the same source the editor edits) -- but
       # the *id* does not, in either view (ticket #42).
@@ -627,10 +1007,11 @@ module Burl
           # said where the link starts and ends, so the span that gets
           # drawn blue and the span a click can follow are one span,
           # decided once. Ticket #42 adds the colour to that list: a
-          # link pointing at nothing is drawn in `LINK_DANGLING`, from
-          # the list `#refresh_dangling_links!` keeps, so this stays a
-          # layout pass with no database in it.
-          link_color = dangling_link?(ref) ? LINK_DANGLING : MD_LINK
+          # link pointing at nothing is drawn in
+          # `Palette.link_dangling`, from the list
+          # `#refresh_dangling_links!` keeps, so this stays a layout
+          # pass with no database in it.
+          link_color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
           spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
             bold: bold, strike: strike)
           at = ref.end_index

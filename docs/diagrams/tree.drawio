@@ -1,0 +1,77 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="burl-tree" name="The content-addressed tree">
+    <mxGraphModel dx="1400" dy="800" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1240" pageHeight="820" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="title" value="&lt;b&gt;The content-addressed tree&lt;/b&gt; — three object kinds in &lt;font face=&quot;monospace&quot;&gt;objects&lt;/font&gt; / &lt;font face=&quot;monospace&quot;&gt;object_edges&lt;/font&gt;" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;" vertex="1" parent="1">
+          <mxGeometry x="40" y="16" width="640" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="burlfile" value="&lt;b&gt;a .burl&lt;/b&gt; = one SQLite file&lt;br&gt;+ a ZIP &quot;lean tail&quot; appended (ADR-0011):&lt;br&gt;a markdown export of every note,&lt;br&gt;rebuilt only under the save lock (&lt;font face=&quot;monospace&quot;&gt;Database#save&lt;/font&gt;, &lt;font face=&quot;monospace&quot;&gt;#compact!&lt;/font&gt;)" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=8;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="240" height="96" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="root" value="&lt;b&gt;burl-tree-v1&lt;/b&gt;&lt;br&gt;synthetic forest root — a hash over the top-level notes&#39; hashes" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="360" y="70" width="300" height="60" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="forestnote" value="A &lt;b&gt;forest&lt;/b&gt;, not a tree — many&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;parent_id IS NULL&lt;/font&gt; rows, so&lt;br&gt;the root is synthetic" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="690" y="70" width="220" height="60" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="noteA" value="&lt;b&gt;note A&lt;/b&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-note-v3&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="200" y="200" width="150" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="noteB" value="&lt;b&gt;note B&lt;/b&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-note-v3&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="435" y="200" width="150" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="noteC" value="&lt;b&gt;note C&lt;/b&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-note-v3&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="670" y="200" width="150" height="56" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e-root-a" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#6c8ebf;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="root" target="noteA"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-root-b" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#6c8ebf;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="root" target="noteB"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-root-c" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#6c8ebf;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="root" target="noteC"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="noteA1" value="&lt;b&gt;note A1&lt;/b&gt;&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-note-v3&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="120" y="316" width="150" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-a-a1" value="child hash" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#82b366;fontSize=10;fontColor=#555555;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="noteA" target="noteA1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="blockB1" value="&lt;b&gt;block&lt;/b&gt; — one line (#40)&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-block-v1&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="360" y="316" width="150" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="blockB2" value="&lt;b&gt;block&lt;/b&gt; — one line (#40)&lt;br&gt;&lt;font size=&quot;1&quot; style=&quot;font-size:10px&quot;&gt;burl-block-v1&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="540" y="316" width="150" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="e-b-b1" value="block hash" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;fontSize=10;fontColor=#555555;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="noteB" target="blockB1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e-b-b2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#d6b656;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="noteB" target="blockB2"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="kinds" value="&lt;b&gt;What each hash covers&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;burl-tree-v1&lt;/font&gt;&amp;nbsp;&amp;nbsp; [top-level note hashes]&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;burl-note-v3&lt;/font&gt;&amp;nbsp;&amp;nbsp; stable_id, parent stable_id, sort_key, title, format, extension, icon, rich_spans, [block hashes], [child hashes]&lt;br&gt;&lt;font face=&quot;monospace&quot;&gt;burl-block-v1&lt;/font&gt;&amp;nbsp; stable_id, text, rich_spans" style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="560" height="130" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="equal" value="&lt;b&gt;Equal root hashes ⇒ equal databases&lt;/b&gt;, known after one string comparison." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="580" width="560" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="absent" value="&lt;b&gt;Deliberately absent from every hash:&lt;/b&gt; rowids, created_at, updated_at.&lt;br&gt;A wall-clock timestamp in the hash makes two devices diverge over nothing." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="40" y="640" width="560" height="56" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="c-stableid" value="&lt;b&gt;stable_id&lt;/b&gt; is a UUIDv7 as &lt;b&gt;32 lowercase hex, no dashes&lt;/b&gt; — the rendering is load-bearing: it goes in the column, in [[wikilink]] targets, and in the content hash." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="660" y="430" width="540" height="66" as="geometry"/>
+        </mxCell>
+        <mxCell id="c-blockid" value="A block&#39;s &lt;b&gt;stable_id is inside its hash&lt;/b&gt; — so &quot;a line moved&quot; and &quot;a line retyped&quot; are different events, and the merge can tell them apart." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="660" y="510" width="540" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="c-sortkey" value="&lt;b&gt;sort_key / ordinal&lt;/b&gt;: a fractional index with a 6-char device suffix, compared whole under BINARY collation. The only CRDT-ish thing in burl, and it converges &lt;b&gt;sibling order only&lt;/b&gt;. No lamport clock, no vector clock, no causality anywhere." style="rounded=0;whiteSpace=wrap;html=1;align=left;spacing=10;fillColor=#ffffff;strokeColor=#999999;fontSize=11;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="660" y="584" width="540" height="76" as="geometry"/>
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

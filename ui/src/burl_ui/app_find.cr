@@ -13,6 +13,15 @@ module Burl
     # and splitting a concern by *kind* across two large files is what
     # made every one of them expensive to read.
     #
+    # It has a sibling since ticket #180: `app_tasks.cr` is the
+    # top-level task list, and it takes this file's shape whole --
+    # replacing the column rather than floating over it, a chip row it
+    # cycles with Tab, a virtualised list through `#each_visible_list_row`
+    # below, `TreeView#reveal` on the selection, and a raylib-free half
+    # of its own. Where the two diverge is stated there; what is worth
+    # knowing here is that `#stepped_selection` and
+    # `#each_visible_list_row` now have three callers rather than two.
+    #
     # The raylib-free half already lives elsewhere: `find.cr` holds the
     # scope enum, the search dispatch and the TITLES/BODY grouping
     # (`Find.run`, `Find.build`, `Find.header`), and is specced against a
@@ -26,8 +35,8 @@ module Burl
     #     `"find-down"`/`"find-open"`/`"find-backspace"`/
     #     `"find-scope-next"` entries in `build_actions` -- that table
     #     staying whole in one findable place is the "no back door" rule
-    #     itself -- and keeps `Ctrl-K` beside the other `Ctrl-` bindings
-    #     in `#update_tree`.
+    #     itself -- and keeps `Ctrl/Cmd+F` beside the other accelerator
+    #     bindings in `#update_tree`.
     #   - `app.cr`'s `"escape"` action is the one way out, with a branch
     #     per mode rather than a second dismissal mechanism per overlay.
     #   - `app.cr` keeps `#handle_click`, the one router that decides
@@ -304,7 +313,7 @@ module Burl
 
       # Entering the mode. Clears the query rather than restoring the
       # last one: a preserved query would re-run on open and *move the
-      # tree's selection* to its first hit, so merely pressing Ctrl-K
+      # tree's selection* to its first hit, so merely pressing Ctrl+F
       # would navigate somewhere. Opening a search box should ask a
       # question, not answer an old one.
       #
@@ -370,10 +379,12 @@ module Burl
         @actions["find-scope-next"].call if Raylib::KeyboardKey::Tab.pressed?
 
         if @accel_down.call
-          # Ctrl-K again closes, the same "a trigger that cannot undo
+          # Ctrl/Cmd+F again closes, the same "a trigger that cannot undo
           # itself is one people press twice" reasoning the footer's menu
-          # button already documents.
-          @actions["escape"].call if Raylib::KeyboardKey::K.pressed?
+          # button already documents. This half has to move with the
+          # opening half or the reasoning stops holding (ticket #150) --
+          # they are one binding, written twice.
+          @actions["escape"].call if Raylib::KeyboardKey::F.pressed?
           # Ctrl+V (ticket #16). No Ctrl+C companion, deliberately: this
           # field has no selection model at all -- no caret to move, no
           # anchor, Backspace is the entire editing model (see
@@ -396,7 +407,13 @@ module Burl
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
         wheel = Raylib.get_mouse_wheel_move
-        @find_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && mx < @tree_pane_width
+        # `@panes.tree.contains?`, not `mx < @tree_pane_width` alone
+        # (#217): the old test had no y bound at all, so a wheel over the
+        # footer's left strip -- same x, below `content_h` -- scrolled
+        # the Find results underneath it. The pane's height already ends
+        # at `content_h`, which is `footer_y`, so asking the rectangle
+        # closes that for free.
+        @find_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.tree.contains?(mx, my)
       end
 
       # A click inside the outline column while Find is up: a chip, or a

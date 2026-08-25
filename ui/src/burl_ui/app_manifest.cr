@@ -41,7 +41,7 @@ module Burl
             # a lie.
             j.field "colors" do
               j.object do
-                j.field "background" { j.array { colour.call(BACKGROUND).each { |v| j.number v } } }
+                j.field "background" { j.array { colour.call(Palette.background).each { |v| j.number v } } }
                 j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
               end
             end
@@ -131,6 +131,36 @@ module Burl
                 end
               end
             end
+            # The resolver's model-side ground truth (#149). A golden
+            # proves the panel's pixels; only these can say the scenario
+            # is looking at the *second* of two conflicts, on the block
+            # it thinks, with the text it thinks on each side.
+            #
+            # `queued` is the **resolver's snapshot**, not a count over
+            # `merge_conflicts` -- deliberately, because the panel works
+            # off a snapshot (see `app_conflicts.cr` for why re-reading
+            # per frame would renumber the list under the pointer). It is
+            # 0 before any drain and after the last resolution, and it
+            # keeps its value if the panel is escaped with rows still in
+            # it, which is the honest reading of "how many this session
+            # has left to show" rather than a claim about the table.
+            #
+            # Emitted in every scenario rather than only the ones that
+            # opened the panel, so "this drain queued nothing" is an
+            # assertion a clean-merge scenario can actually make.
+            j.field "conflicts" do
+              j.object do
+                j.field "queued", conflict_count
+                j.field "index", @mode == Mode::Conflicts ? conflict_position : -1
+                if @mode == Mode::Conflicts && (c = current_conflict)
+                  j.field "note", c.note_title || ""
+                  j.field "scalar", c.scalar?
+                  j.field "base", c.base_text || ""
+                  j.field "mine", c.mine_text || ""
+                  j.field "theirs", c.theirs_text
+                end
+              end
+            end
             # The footer's three text zones, as `#draw_footer` recorded
             # them at the moment it drew them (the truncated file string,
             # not the one it started from). Model-side ground truth for a
@@ -188,6 +218,64 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The palette's model-side ground truth (ticket #166), and
+            # emitted in every mode for the reason the `find` object
+            # below is: "the scheme is `burl` and its `base0D` is
+            # `#000000`" is a true and assertable statement about any
+            # frame, and a field that only exists on some of them is one
+            # nobody can rely on.
+            #
+            # It carries what no golden can. A theme is *all* colour --
+            # two frames under two schemes are the same glyphs in the
+            # same places -- so a golden proves the pixels moved and
+            # cannot say which slot moved them, or that the hex a
+            # scenario typed is the hex that landed, or that the editor
+            # is pointed at the slot it looks like it is pointed at.
+            # `slot`/`hex` describe the theme editor's selection and are
+            # `-1`/`""` in every other mode, on the same
+            # "empty means it was not there" convention `format` and
+            # `extension` already use.
+            j.field "theme" do
+              j.object do
+                j.field "id", Palette.current.id
+                j.field "slots" { j.array { Palette.current.slots.each { |c| j.string c.to_hex } } }
+                j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
+                j.field "hex", @mode == Mode::ThemeEditor ? @theme_hex : ""
+              end
+            end
+            # The settings panel's own rows, as values rather than as
+            # pixels (ticket #205). Emitted in every mode, on exactly
+            # the contract `theme` above keeps: "the font is 18 and
+            # autosave is 30s" is a true statement about a frame whose
+            # panel is shut, and a field that only exists on some frames
+            # is one nobody can rely on.
+            #
+            # This is the field #205 was actually about. Six scenarios
+            # exist to photograph a *changed preference*, and until this
+            # there was nothing in the manifest for them to assert --
+            # `settings-autosave-interval` and
+            # `settings-attachment-threshold` differ from
+            # `settings-open` by **87 pixels in an 8x12 box**, one digit
+            # in a spinner, with the golden as the only thing standing
+            # behind either of them. A golden proves a digit changed and
+            # cannot say to what, and 87 pixels is exactly the size of
+            # difference a font or raygui bump re-records without
+            # anybody reading it.
+            #
+            # `theme` is deliberately not repeated here: `Palette.current.id`
+            # above is the *live* palette, which is the stronger claim
+            # (a scheme selected but not applied would satisfy this
+            # object and not that one), and one fact wants one field.
+            j.field "settings" do
+              j.object do
+                j.field "font_size", @settings.font_size
+                j.field "autosave_interval_seconds", @settings.autosave_interval_seconds
+                j.field "save_on_close", @settings.save_on_close
+                j.field "wrap_at", @settings.wrap_at
+                j.field "attachment_link_threshold_mb", @settings.attachment_link_threshold_mb
+                j.field "spellcheck", @settings.spellcheck
+              end
+            end
             # Find-as-you-type's model-side ground truth. Emitted in
             # every mode, like the footer's zones and for the same
             # reason: a rule that only exists on some frames is a rule
@@ -210,6 +298,33 @@ module Burl
                 # answered (a half-typed regex, an unclosed quote) --
                 # see `Find.run`.
                 j.field "error", @find_results.error
+              end
+            end
+            # The top-level task list's model-side ground truth (#180),
+            # on exactly the contract the `find` object above keeps and
+            # emitted in every mode for the same reason: a field that
+            # only exists on some frames is one nobody can rely on.
+            #
+            # It carries three things no golden can. `filter` says *which*
+            # chip is lit -- a tag view and the unfiltered list are the
+            # same rows in the same places with fewer of them, so a
+            # photograph cannot tell "filtered to +burl" from "this file
+            # only has two tasks". `tags` is the derived vocabulary,
+            # which is the one part of this feature that is a computation
+            # rather than a layout: it proves the chips came out of the
+            # file's own text rather than out of a list somebody stored.
+            # And `count` is the number the header prints, so a scenario
+            # can assert the filter actually filtered.
+            #
+            # A frame that never opened the panel reports `all`, zero and
+            # no tags, and that is honest rather than a placeholder: the
+            # scan is what *opening* costs (`Burl::Tasks` prices it and
+            # says so), and nothing has scanned.
+            j.field "tasks" do
+              j.object do
+                j.field "filter", TaskList.chip_label(@tasks_filter)
+                j.field "count", @tasks.size
+                j.field "tags" { j.array { @tasks_tags.each { |t| j.string t.label } } }
               end
             end
             # The wikilink dropdown's model-side ground truth (ticket
@@ -299,6 +414,39 @@ module Burl
             j.field "menu" do
               j.array { @file_menu.entries.each { |e| j.string e.label } }
             end
+            # The file browser's hint line (ticket #200): the message in
+            # full, the lines it was actually drawn as, and the band
+            # they went into.
+            #
+            # Both halves of the message, because the failure this
+            # exists to catch is the *difference* between them.
+            # `#browse_hint_lines` wraps the hint to the panel and then
+            # truncates at `HINT_MAX_LINES`, so a refusal that outgrew
+            # its budget is still a perfectly well-formed array of
+            # lines -- the last one just ends in `Footer.truncate`'s
+            # `..` with the half that says what to do instead gone.
+            # Nothing structural can see that without the untruncated
+            # string beside it, and a golden sees it only where somebody
+            # happened to photograph that panel: #195 lengthened two
+            # refusals in another file for another ticket and put the
+            # bug straight back, three commits after #197 was called
+            # fixed.
+            #
+            # Emitted only while the browser is up. `#browse_hint`
+            # answers for a shut panel too -- it reads `@browse_purpose`,
+            # which is never nil -- and a hint reported for a frame that
+            # drew none would be a rule asserting something invisible.
+            if @mode == Mode::FileBrowser
+              j.field "browse_hint" do
+                j.object do
+                  j.field "full", browse_hint
+                  j.field "lines" { j.array { browse_hint_lines.each { |l| j.string l } } }
+                  j.field "bbox" do
+                    j.array { file_browser_hint_bounds.each { |v| j.number v } }
+                  end
+                end
+              end
+            end
             # The `[[links]]` the *body pane* drew this frame, with the
             # rectangles their glyphs went into (ticket #17). Both
             # renderers report through it -- the structural view's laid
@@ -357,8 +505,8 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
-            # Which of `notes.format`'s four values the body pane is
-            # drawing under (ticket #2). `@body_format`, which is what
+            # Which of `notes.format`'s five values the body pane is
+            # drawing under (ticket #2, and `code` with #160). `@body_format`, which is what
             # `#draw_body_pane` actually branches on -- not the selected
             # row's column, which is the same thing for all but the
             # length of a flush and is therefore the wrong one to
@@ -373,6 +521,19 @@ module Burl
             # Empty string when no note is selected, rather than omitted,
             # so a rule naming it in the empty state fails on the value.
             j.field "format", @body_format || ""
+            # The selected note's `notes.extension` (ticket #160), for
+            # the reason `format` above has a field: a code note's
+            # extension changes which keyword table coloured the buffer
+            # and not one character of it, so the *only* thing a golden
+            # can see is that the same source is now blue in different
+            # places -- and a rule that can say "and the model agrees it
+            # is Crystal now" is what separates that from a renderer
+            # that changed its mind.
+            #
+            # Empty string for a note with no extension, rather than
+            # omitted, so a rule naming it fails on the value the way
+            # `format none` does rather than on a missing key.
+            j.field "extension", @body_extension || ""
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not
@@ -419,8 +580,36 @@ module Burl
                     j.field "text", r.text
                     j.field "selected", r.selected
                     j.field "rendered_as", r.rendered_as
+                    # **Clipped to the panel**, because the tree column
+                    # is drawn inside a scissor (`app_draw.cr`) and this
+                    # manifest's job is to describe ink that reached the
+                    # framebuffer, not ink a draw call asked for.
+                    #
+                    # A title wider than its column is the only case
+                    # where the two differ, and before this it reported
+                    # the unclipped extent: a 66-character title
+                    # measured `[10, 32, 495, 18]`, whose right edge sat
+                    # 129px past a panel ending at 376, describing ink
+                    # the GPU had already discarded. `rules.cr`'s
+                    # "row N is inside the panel" caught exactly that --
+                    # a global invariant that held across every scenario
+                    # only because each demo title happens to fit.
+                    #
+                    # This narrows what the rectangle *claims*; it does
+                    # not decide what the row *reads*. The ellipsis
+                    # question `app_draw.cr` leaves open -- what a user
+                    # sees on a row too narrow for its title -- is
+                    # untouched, and would change the glyphs rather than
+                    # this measurement.
+                    #
+                    # Clamped rather than dropped when a row is entirely
+                    # outside: `w` floors at zero, so a rule keyed to
+                    # this reads "nothing visible" instead of a negative
+                    # width that would silently invert every comparison.
                     j.field "text_bbox" do
-                      j.array { [r.text_x, r.text_y, r.text_w, r.text_h].each { |v| j.number v } }
+                      panel_right = PANEL_X + @panel_w
+                      visible_w = { {r.text_x + r.text_w, panel_right}.min - r.text_x, 0 }.max
+                      j.array { [r.text_x, r.text_y, visible_w, r.text_h].each { |v| j.number v } }
                     end
                     j.field "band_bbox" do
                       j.array { [r.band_x, r.band_y, r.band_w, r.band_h].each { |v| j.number v } }

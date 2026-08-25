@@ -1,0 +1,11 @@
+# The REFLOW section in the CONTEXT column (#158), drawn because this is
+# a markdown note in EditBody. Three rows under LINKS OUT: the label, the
+# `-`/`+` pair beside the column readout, and `Unwrap`/`Apply`.
+#
+# `body_text` is the seeded body untouched, and that is what this file
+# exists to say: opening the controls is not using them.
+rows 6
+selected 0
+mode EditBody
+format markdown
+body_text Start here.

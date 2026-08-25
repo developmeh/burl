@@ -1,6 +1,6 @@
 require "raylib-cr"
+require "raylib-widgets/context_memo"
 require "./app"
-require "./context_memo"
 require "./footer"
 
 module Burl
@@ -183,10 +183,10 @@ module Burl
       struct ContextLinksKey
         getter note_id : Int64?
         getter data_version : Int64
-        getter tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note))
+        getter tree_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))
 
         def initialize(@note_id : Int64?, @data_version : Int64,
-                       @tree_rows : Fingerprint(RaylibWidgets::TreeView::Row(Note)))
+                       @tree_rows : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note)))
         end
 
         def ==(other : ContextLinksKey) : Bool
@@ -211,10 +211,11 @@ module Burl
       # one place that is not true (`App#reset_to!` clears `@links_out`
       # in place).
       struct LinksOutRowsKey
-        getter links_out : Fingerprint(Note)
-        getter dangling : Fingerprint(DanglingLink)
+        getter links_out : RaylibWidgets::Fingerprint(Note)
+        getter dangling : RaylibWidgets::Fingerprint(DanglingLink)
 
-        def initialize(@links_out : Fingerprint(Note), @dangling : Fingerprint(DanglingLink))
+        def initialize(@links_out : RaylibWidgets::Fingerprint(Note),
+                       @dangling : RaylibWidgets::Fingerprint(DanglingLink))
         end
 
         def ==(other : LinksOutRowsKey) : Bool
@@ -235,9 +236,9 @@ module Burl
       # `@db_data_version`, so every key taken against the new database
       # differs from every key taken against the old one. A memo holding
       # the previous file's answer cannot serve it.
-      @backlinks_memo = ContextMemo(Array(Note), ContextLinksKey).new
-      @links_out_memo = ContextMemo(Array(Note), ContextLinksKey).new
-      @links_out_rows_memo = ContextMemo(Array(String), LinksOutRowsKey).new
+      @backlinks_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
+      @links_out_rows_memo = RaylibWidgets::ContextMemo(Array(String), LinksOutRowsKey).new
 
       CONTEXT_PANE_W = 170
 
@@ -299,13 +300,18 @@ module Burl
       # `@body_pane_width`, which they are computed alongside and must
       # agree with.
 
-      # Where the column starts. Clamped to the window so a pathologically
-      # narrow window gives the column what is left rather than a
-      # negative origin; the body pane's own `{..., 1}.max` does the
-      # matching job from the other side.
-      def context_pane_left : Int32
-        {@window_w - CONTEXT_PANE_W, 1}.max
-      end
+      # Where the column starts used to be computed here, as
+      # `{@window_w - CONTEXT_PANE_W, 1}.max`, and read by both of
+      # `App`'s two copies of the pane arithmetic. #211 moved the whole
+      # row into Clay, so `@context_pane_x` is the CONTEXT column's Clay
+      # bounding box now (`Burl::UI::Layout.pane_row`) and the clamp went
+      # with it -- expressed there as the left group's fixed width, which
+      # is the same sentence said from the other side.
+      #
+      # `CONTEXT_PANE_W` stays here, because this file is what that
+      # number is about, and is handed to the layout as an argument
+      # rather than restated inside it. One of it, in the file that owns
+      # it.
 
       # --- vertical geometry: where each section starts ------------------
       #
@@ -354,7 +360,7 @@ module Burl
       # cost a per-frame allocation and make every key trivially unequal.
       private def context_links_key : ContextLinksKey
         ContextLinksKey.new(@body_note_id, @db_data_version,
-          Fingerprint.of(@tree.visible_rows))
+          RaylibWidgets::Fingerprint.of(@tree.visible_rows))
       end
 
       # The backlinks of whatever note is selected, as of this frame.
@@ -582,6 +588,26 @@ module Burl
         draw_context_section(x, context_links_out_top, "LINKS OUT",
           links_out_rows, CONTEXT_LINK_OUT_MARKER,
           record: @drawn_links_out, dimmed_from: @links_out.size)
+        # #158's REFLOW controls (`app_reflow.cr`), last in the column
+        # and only for a markdown note being edited. Last is what lets it
+        # come and go with the mode without moving a single row above it;
+        # its own file for the reason the two above are in theirs.
+        draw_reflow_section(x) if reflow_section_visible?
+        # #160's EXTENSION control (`app_code.cr`), in the same slot and
+        # never at the same time -- one wants a markdown note, the other
+        # a code note. Unlike REFLOW it is *not* gated on the mode:
+        # setting a file's extension is not an editing act, so this
+        # section behaves like the three above it and appears whenever
+        # the selected note is code. Its own file, for the reason the
+        # others are in theirs.
+        draw_extension_section(x) if extension_section_visible?
+        # #178's TODO section (`app_todo_context.cr`), in that same slot
+        # and never at the same time as either: the three are decided by
+        # `@body_format`, which has one value. It is the first *per-line*
+        # section in this column -- the other two are about the note --
+        # and its own file says at length why that makes it mode-gated
+        # like REFLOW rather than selection-gated like EXTENSION.
+        draw_todo_section(x) if todo_section_visible?
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:
@@ -625,7 +651,8 @@ module Burl
       # discipline and because the filter is O(dangling x resolved) --
       # the half that grows fastest as a note gains links.
       def links_out_rows : Array(String)
-        key = LinksOutRowsKey.new(Fingerprint.of(@links_out), Fingerprint.of(@dangling_links))
+        key = LinksOutRowsKey.new(RaylibWidgets::Fingerprint.of(@links_out),
+          RaylibWidgets::Fingerprint.of(@dangling_links))
         @links_out_rows_memo.get(key) do
           dangling = @dangling_links.reject do |(id, target)|
             id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
@@ -746,7 +773,10 @@ module Burl
       private def context_list_row_at(top : Int32, count : Int32,
                                       px : Int32, py : Int32) : Int32?
         return nil if count.zero?
-        return nil if px < @context_pane_x
+        # `@panes.context.contains_x?`, not `@context_pane_x` directly
+        # (#217). The y band below is per-row arithmetic against `top`
+        # and `count`, which a single `Rect#contains_y?` cannot express.
+        return nil unless @panes.context.contains_x?(px)
         # Past the section label, which is a row of the grid and not a
         # row of the list.
         first = top + ROW_HEIGHT

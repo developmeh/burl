@@ -9,12 +9,9 @@ trust the ADR/code.
 
 Open work lives on the sr.ht todo tracker `burl`
 (<https://todo.sr.ht/~ninjapanzer/burl>), not in a markdown checklist.
-Use the `hut` CLI — it is on `PATH` and already authenticated:
-
-    hut todo ticket list -t burl              # what's open
-    hut todo ticket show -t burl <id>         # one ticket
-    hut todo ticket create -t burl            # stdin: subject line, then Markdown body
-    hut todo ticket update-status -t burl <id>
+`hut` is on `PATH` and already authenticated; the commands and the
+tracker/`HANDOFF.md`/`docs/adr/` split are in the README's
+[Where work is tracked](README.md#where-work-is-tracked).
 
 Conventions:
 
@@ -67,31 +64,137 @@ Conventions:
   open ticket claims something is pending. Those stay documented in
   `HANDOFF.md`.
 
-`HANDOFF.md` records what happened and why; the tracker records what is
-left; `docs/adr/` records decisions future work has to live with.
-
 ## Verifying changes
 
-`crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
-which has no dependencies at all. **`backend/` and `ui/` no longer do**:
-both depend on the `cmark` shard, whose `postinstall` git-clones and
-cmake-builds cmark-gfm — `cmake` is not on this host and a nix sandbox
-could not do it anyway — so a checkout's `lib/cmark/ext/*.a` is missing
-and `require "cmark"` fails. Run those two under nix instead
-(`nix flake check` covers all three suites), or hand-vendor once with
-`shards install --skip-postinstall` plus copying `libcmark-gfm.a` and
-`libcmark-gfm-extensions.a` out of `nixpkgs#cmark-gfm` into
-`lib/cmark/ext/`.
+Full command reference, the checks `nix flake check` runs, and the traps
+around exit codes and the render harness live in the README's
+[Verifying a change](README.md#verifying-a-change) — read that before
+debugging either. Two things worth restating here, since both are easy
+to trip on from inside a session and costly once tripped:
 
-Anything input-facing needs more than specs. `BURL_UI_SCRIPT` dispatches
-straight into `App#build_actions`, never touching raylib's real keyboard/
-mouse pipeline, so scripted scenarios are structurally blind to bugs that
-only exist there. Use `nix shell nixpkgs#xdotool` against the real binary
-on the real display — that pass is what has found the showstoppers.
+- `crystal spec` only runs outside nix for `raylib-widgets/`.
+  **`backend/` and `ui/` no longer do** — both depend on the `cmark`
+  shard, whose `postinstall` git-clones and cmake-builds cmark-gfm, so a
+  plain checkout's `lib/cmark/ext/*.a` is missing and `require "cmark"`
+  fails. Run those two under nix instead, or hand-vendor once with
+  `shards install --skip-postinstall` plus copying `libcmark-gfm.a` and
+  `libcmark-gfm-extensions.a` out of `nixpkgs#cmark-gfm` into
+  `lib/cmark/ext/`. `just spec` does the `nix develop` half for you and
+  refuses with those instructions when the archives are missing, which
+  is the failure you would otherwise meet as a linker error.
+- `BURL_UI_SCRIPT` dispatches straight into `App#build_actions`, never
+  touching raylib's real keyboard/mouse pipeline — scripted scenarios
+  are structurally blind to bugs that only exist there. Drive the real
+  binary on a real display with `nix shell nixpkgs#xdotool` for
+  anything input-facing; that pass is what has found the showstoppers.
 
-    crystal spec                  # raylib-widgets/ only, outside nix
-    nix build .#burl-ui           # links against raylib/raygui
-    nix flake check               # all five spec suites + 111 golden renders + the macOS bundle
+## The runbook is a justfile (#199)
+
+Everything above is *why*, and a recipe cannot carry why. What it should
+no longer be is something you have to have read to get a green run.
+`./justfile` encodes the same paragraphs as gates that fail:
+
+    nix develop -c just --list           # the default dev shell carries `just`
+    nix shell nixpkgs#just -c just check # or don't take the shell at all
+
+    just check      # refuse on untracked files, then flake check, then print the counts
+    just spec       # the local Crystal loop -- one shard or all three
+    just ui         # nix build .#burl-ui --out-link result-ui
+    just render     # verify the render goldens here; never writes them
+    just goldens    # re-record them (destructive), then say what moved
+    just play       # seed the playground pair, diverged and not yet drained
+    just scenarios  # the named reintegration scenarios, files left behind
+    just diagrams   # re-export docs/diagrams/*.svg from their .drawio sources
+    just shots      # regenerate docs/how-to/img/
+
+The traps each one closes, every one of them written down somewhere
+first and hit anyway:
+
+- **`git add` before `nix flake check`.** Nix builds this flake from
+  git's tracked set, so a new spec or golden is invisible to the sandbox
+  and the check passes without ever reading it. Edits to a *tracked*
+  file are picked up from the working tree, which is what makes this
+  feel like it works. `just check` refuses and prints the list rather
+  than staging for you: it cannot tell a new spec from a scratch file,
+  and the index is yours.
+- **A stripped environment for anything that starts an Xvfb.** Measured
+  three ways on one machine, changing only the environment:
+
+  | `DISPLAY` | `LD_LIBRARY_PATH` | result |
+  |---|---|---|
+  | `:0` | host mesa + `/run/opengl-driver/lib` | **fails**, "Xvfb came up without the GLX extension" |
+  | unset | kept | 172 passed |
+  | `:0` | unset | 172 passed |
+
+  **Neither variable breaks it alone; the combination does** — a real
+  display *and* a host GL stack on the library path. That is why this
+  has produced three different answers from three different sessions,
+  each right about its own shell and wrong as a rule. `just goldens`,
+  `just render` and `just shots` strip unconditionally, which is the one
+  thing that does not depend on which shell you came from.
+- **`.rules` before goldens.** The harness refuses to record a golden for
+  a frame its rules already reject, which is right. It does **not** do so
+  silently: it counts the refusal and exits 1, and has since it was
+  written. What exits 0 is `nix run .#update-render-golden | tail`,
+  reporting `tail`'s status — the identical symptom from a different
+  cause, and the two have been sharing one sighting. `just goldens` pipes
+  nothing and reprints the refusals underneath everything else.
+- **Nix's exit code off a file, never off a pipe.** Every recipe here
+  redirects and reads `$?`.
+- **Counts printed, never remembered.** A commit in this repo carries
+  example counts its own run never printed, because the derivations were
+  cached and nix said nothing. `just check` reads them back out of each
+  check's build log with `nix log`, which works on a cached derivation
+  and costs nothing.
+- **The playground pair, always re-seeded.** Seventeen seconds, rather
+  than reusing what is there, because the state the screenshots need is
+  *diverged and not yet drained* — and a drained pair still opens, still
+  renders, and is silently the wrong picture. Since #221 `play.cr --
+  fork` also *asserts* that state before it returns, through
+  `Import.report` — the same question the app's merge dialog asks, and a
+  read of both files rather than a write to either.
+
+One gap the recipes surface that nothing else does: `render-rules` reads
+an expectations file only `if File.exists?`, so a scenario with no
+`.rules` is checked against the built-in invariants and reports `ok`
+forever (#205). That is a **refusal** now rather than the warning it
+started as, and it runs in three places off one script
+(`ui/spec/render/census.sh`): `just render`, `just goldens`, and
+`just check`, through `checks.burl-render-census`. So is a `.rules`
+holding nothing but comments, which is the same gap one file later, and
+so is a `.rules` or a golden with no scenario behind it. There is
+deliberately **no way to mark a scenario as needing no expectations**:
+#205 walked the seventeen that had none expecting to find deliberate
+ones and found that every one of them was simply unfinished, and an
+escape hatch is a thing the next scenario inherits by copying its
+neighbour.
+
+## The playground is also an integration suite (#221)
+
+`play.cr`'s by-hand verbs — `list`, `revert`, `compact`, `compact-all`,
+`fork`, `merge` — are unchanged and still the point of it. What is new is
+that the reintegration paths it used to only *print* are named scenarios
+that **assert**, and they live in `backend/spec/playground/` rather than
+in `play.cr`, with two entry points over one library:
+
+    just scenarios [name|--list]  # by hand; leaves playground-scenarios/<name>/*.burl
+    just check                    # the identical bodies, via backend/spec/playground_spec.cr
+
+`backend/spec/playground/harness.cr` argues the split at length. The
+short version: what must not rot is the *assertion*, what must stay
+hand-runnable is the *world*, and there is no reason those two live in
+the same file. The scenarios reach the layer `backend/spec/import_spec.cr`
+cannot — whole files closed and reopened between every step, WAL
+checkpoints, and the polyglot lean tail, which does not exist until
+something calls `#save` — and they deliberately do not repeat what that
+suite already owns.
+
+Two rules if you add one:
+
+- **A scenario that asserts nothing fails.** #205's shape in a new
+  place, so `Playground.judge` refuses rather than warns.
+- **The spec enumerates the registry**, which is what makes "registered
+  but never run" impossible. Do not replace that with a list of names.
 
 ## The MCP server
 
@@ -100,9 +203,14 @@ and it is meant to be used *while burl has the same file open*, which is
 the whole point and also the hard part. `nix build .#burl-mcp`, then
 point an MCP client at `<store-path>/bin/burl-mcp /path/to/notes.burl`.
 The database is chosen in the client's config; there is deliberately no
-tool that opens another file.
+tool that opens another file. `burl_database_create` *makes* one and
+never binds to it — the rule the tool surface actually defends is
+**reach, not authorship**: nothing changes which database the other
+tools act on. ADR-0015's 2026-08-22 amendment states the three
+properties that keep that a distinction rather than a dodge, and
+`mcp_spec.cr` asserts it rather than trusting it.
 
-Two rules for anyone editing it:
+Three rules for anyone editing it:
 
 - **stdout belongs to the protocol.** One compact JSON object per line,
   and nothing else may ever be written there — a single stray `puts`
@@ -117,6 +225,15 @@ Two rules for anyone editing it:
   each other's committed pages, and with one writer removing them
   changes nothing observable. `backend/spec/concurrency_spec.cr` is the
   guard.
+- **Reintegration is read-only here (#149).** `burl_merge_report` and
+  `burl_conflict_list` say what a drain *would* do and what a past drain
+  left queued; nothing in the table drains a copy or resolves a
+  conflict, though `Import.apply!` and `Conflicts.resolve!` are both one
+  method call away. Both answers to a conflict discard something
+  somebody wrote — which is why burl's own resolver binds neither to
+  `Enter` — so that decision stays with the person at the screen.
+  `mcp_spec.cr` asserts no tool name matches `resolve|import|drain`, so
+  adding one has to be a decision rather than a drift.
 
 Driving it by hand is the fastest way to check a change, and needs no
 client:

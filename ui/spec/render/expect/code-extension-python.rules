@@ -1,0 +1,28 @@
+# Half of #160's discriminating pair: one buffer, two profiles. Every
+# difference between this golden and `code-extension-sql`'s is a colour,
+# and the two `.rules` files differ in exactly one line.
+#
+# Under Python:
+#
+#   - `# select the notes` is a comment. In *markdown* that line is a
+#     level-one heading, which is the other half of what `code` means --
+#     a code note's body is code from the first byte, so
+#     `BodyTokens.for_lines` skips the fence scan and `#` never gets to
+#     be a heading.
+#   - `SELECT`, `FROM` and `WHERE` are nothing at all. Python's profile
+#     is case-sensitive and knows only the lowercase `from`, so the
+#     middle line is plain code here and lit up next door.
+#   - `-- and the ones that are not` is plain text with one keyword in
+#     it: `not`. Coloured here, swallowed by a comment in the SQL frame.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format code
+extension .py
+
+# The pasted source, exact and unrewritten -- which is also what says the
+# `clipboard:`/`paste`/`escape` fixture actually landed. A body that
+# never arrived would draw an empty pane, and an empty pane passes any
+# rule that only looks at the tree.
+body_text # select the notes\nSELECT count(*) FROM notes WHERE format = 'code'\n-- and the ones that are not

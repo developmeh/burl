@@ -1,0 +1,34 @@
+# #177's date picker, open over the CONTEXT column.
+#
+# The line has no due date, so `DatePicker.new` opens on today with
+# nothing selected -- which is the constructor's own documented
+# behaviour and why it takes `selected` rather than making every caller
+# write `selected || today`. Today is `BURL_UI_TODAY`, pinned by the
+# harness to 2026-08-23 for exactly the reason `BURL_UI_CLOCK` is
+# pinned: an unpinned calendar golden would expire at midnight and be a
+# different picture every month.
+#
+# What the image is asserting beyond "a calendar appeared":
+#
+#   - **Six rows, always**, even though August 2026 fits in five. A grid
+#     that changed height would move every control under it as you paged.
+#   - Spill at both ends, dimmed rather than blank -- they are real dates
+#     and clicking one pages to its month.
+#   - Today marked with a bar *under* the number rather than a ring
+#     around it, because a ring is `draw_rectangle_lines`, which HANDOFF
+#     records rasterising ~122 pixels differently between hardware GL and
+#     llvmpipe.
+#   - The cursor on today and **nothing selected**, which is the
+#     focus/selection split: paging around to check a date has not
+#     thereby changed when the task is due.
+#   - Every pixel of it inside the column, which is what lets it need no
+#     manifest region of its own -- 7 * 22 = 154 fits the 158 the column
+#     has between its padding, and the bottom rule lands at 429 rather
+#     than on the footer's first row.
+#
+# And the body is untouched: opening the picker is not choosing a day.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

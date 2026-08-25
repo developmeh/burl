@@ -1,0 +1,39 @@
+# The other half of ticket #155's pair: the same body as
+# `markdown-palette-reading`, same note, same paste -- and no `escape`,
+# so the caret is in the body and this is the raw source view.
+#
+# `mode EditBody` is the whole point of the scenario existing. Before
+# #155 this frame and its sibling shared a document and not a palette:
+# the heading was DARKBLUE here and BLACK there, the fence MAROON here
+# and DARKGREEN there, `**strong**` and `*emphasis*` were one purple
+# because `SyntaxHighlighter.tokenize` emitted one kind for both, and
+# the `-` markers were coloured as ordinary prose. Nothing in the suite
+# compared the two, which is how they drifted.
+#
+# **Ticket #157 is the same failure surviving in the two constructs
+# #155's table did not list**, and this frame is where it was visible:
+# the fence's contents were flat `Palette::CODE` green in here and blue,
+# maroon and grey next door, because the two views ran different
+# *tokenizers* rather than different palettes -- and `---` was
+# uncoloured prose in here against `Palette::MARKER` there. Both are the
+# reading view's colours now: `def`/`end` blue, `"hi"` maroon,
+# `# a comment` grey, the rest of each fenced line green, and the `---`
+# a marker. The fence lines themselves stay one flat green run, which is
+# not a miss -- they are the block's delimiters and the rendered view
+# does not draw them at all.
+#
+# What this frame still deliberately does not show is a heading that is
+# also *bigger* while it is being edited. See `TOKEN_BOLD` in
+# app_body.cr: the fixed `ROW_HEIGHT` grid makes that a caret bug rather
+# than a feature, and it is closed rather than pending.
+#
+# `selected 2` and the row rules are unchanged from the reading half on
+# purpose: the note, the tree and the buffer are the same, and the
+# *only* thing that differs between the two frames is which renderer
+# drew them. That is what makes the golden pair a comparison.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+row 2 depth 1
+body_text # Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n---\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```

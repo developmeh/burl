@@ -36,7 +36,7 @@ end
 database = Burl::Database.open(path)
 begin
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
-  Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools)).run
+  Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run
 ensure
   # Reached on EOF, which is the ordinary end of a session rather than an
   # exceptional one. Closing here matters more than it looks: with WAL

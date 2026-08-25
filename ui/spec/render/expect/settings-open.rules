@@ -1,10 +1,36 @@
-# The settings panel as it opens, and the first rules any settings
-# scenario has ever had.
+# The settings panel as it opens -- and the baseline the other six
+# settings frames are read as deltas from (ticket #205).
 #
-# The shader-trust row (ticket #128) is what they are here for. It is
-# the panel's one row that is not a preference — it reports whether the
-# open `.burl`'s GLSL may run (ADR-0023 §5) — and both halves of what it
-# says are invisible to a golden:
+# Every row at its shipped default, spelled out. That is more than
+# bookkeeping: `settings-font-increased` and the four beside it assert
+# one changed value each, and "changed" is only a statement if something
+# says what it changed *from*. Without this file that reference lived in
+# a golden, where the difference between 30 and 31 is eighty-seven
+# pixels.
+#
+# It also pins the defaults themselves. `Settings::DEFAULT_FONT_SIZE`
+# and its five neighbours are policy -- the autosave interval's own
+# comment argues at length for 30 over the 60 nobody had chosen -- so a
+# change to any of them shows up here as an edit somebody makes on
+# purpose rather than as six goldens quietly re-recorded.
+#
+# `theme` rather than `setting theme`: `Palette.current.id` is the live
+# palette, which is the stronger of the two claims (a scheme selected
+# and not applied satisfies the preference and not this), and the
+# manifest deliberately carries the fact once.
+mode Settings
+theme burl
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+
+# The shader-trust row (ticket #128), which is the panel's eighth row
+# and the one row here that is not a preference at all: it reports
+# whether the open `.burl`'s GLSL may run (ADR-0023 §5). Both halves of
+# what it says are invisible to a golden:
 #
 #   - the sentence, because "No shaders in this file" and
 #     "2 shaders, not enabled" are a few pixels apart in a diff and
@@ -15,7 +41,24 @@
 #     pixel comparison would happily bless as an intended new golden.
 #
 # Every render fixture is a freshly seeded demo tree carrying no shaders
-# at all, which is exactly the case the row's wording was chosen for.
-mode Settings
+# at all, which is exactly the case the row's wording was chosen for --
+# and it is why `settings_shader_button` reads `none` rather than
+# `Turn off`: nothing to turn off.
 settings_shaders No shaders in this file
 settings_shader_button none
+
+# The panel's own rectangle, on `settings-narrow-tree`'s reasoning
+# (#174): the "nothing outside the declared regions" invariant reads
+# only the union, so a panel that grew would satisfy it just as well by
+# widening its declaration. Here that number is the *closed* panel's
+# rows plus the popup menu, which is what makes
+# `settings-wrap-dropdown-open` beside it able to claim the open list
+# needs no extra room.
+#
+# **228 -> 254, and the 26 is one `SETTINGS_ROW_H`.** The shader-trust
+# row (#128) made `SETTINGS_FORM_ROWS` 8 where it was 7, and the region
+# comes from `#settings_panel_bounds` rather than from a number written
+# down beside it, so the declaration grew with the panel and no code
+# changed at that line. The four other files carrying this rectangle
+# moved with it for the same one reason.
+region settings_panel 39 59 302 254

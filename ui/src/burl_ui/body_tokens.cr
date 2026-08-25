@@ -1,5 +1,6 @@
 require "raylib-widgets/syntax_highlighter"
 require "burl-backend/burl"
+require "./external_links"
 
 module Burl
   module UI
@@ -16,7 +17,7 @@ module Burl
     # directly and `ui/bench/body_frame_bench.cr` time *this code*
     # rather than a copy of it that could drift from it.
     #
-    # `markdown.cr`/`todotxt.cr` next door are the standing precedent
+    # `markdown.cr` next door and `Burl::Todotxt` are the standing precedent
     # for the shape: the parse half is raylib-free and separately
     # testable, and the part that knows what a pixel is stays in the
     # renderer.
@@ -38,13 +39,254 @@ module Burl
       # doing this sixty times a second to a buffer that has not
       # changed, which is the caller's problem (`BodyMemo`), not this
       # function's.
-      def self.for_lines(lines : Array(String)) : Array(Array(Token))
-        in_code_block = false
-        lines.map do |line|
-          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block)
-          in_code_block = result.in_code_block
-          with_link_tokens(line, result.tokens)
+      #
+      # **A line *inside* a fence is tokenized as code** (ticket #157),
+      # which is the one place this function does not simply forward
+      # `SyntaxHighlighter.tokenize`'s answer. `#tokenize` emits one
+      # whole-line `:code` token in there and stops, so the block was
+      # flat `Palette.code` green while you typed in it and
+      # blue/maroon/grey the moment you pressed Escape -- the reading
+      # view has run
+      # `tokenize_code` over every such line since ticket #85. The state
+      # needed to tell the two apart was already here: `Result
+      # #in_code_block`, threaded for the reason the paragraph above
+      # gives.
+      #
+      # **So is a line inside an *indented* block** (ticket #161), and
+      # for the same reason one construct over: cmark reports a
+      # four-space block as a code block exactly as it reports a fence,
+      # so the reading view has been running `tokenize_code` over both
+      # since #85 while this side had no rule for the second one at all.
+      # `Result#indented_code` is the lexer's answer to where those
+      # blocks are, and the arm below treats it as the fence arm treats
+      # its own. What it deliberately does not do is colour every
+      # indented line: the lexer only claims the ones it can prove, so
+      # an indented line inside a list item stays prose here because the
+      # reading view draws it as prose.
+      #
+      # **Every fence is highlighted, tagged or not, and its tag picks
+      # the rules — both halves read off the reading view rather than
+      # chosen here.**
+      #
+      # This paragraph used to say the opposite of its second half, and
+      # correctly at the time: `app_markdown.cr`'s code-block branch
+      # deliberately did not consult `Markdown.code_language(node)`,
+      # there was one language-less tokenizer, and ```` ```crystal ````,
+      # ```` ```sql ```` and a bare ```` ``` ```` were all coloured
+      # identically. It closed by saying that if a per-language pass ever
+      # landed it would plug into `#code_language` and this side would
+      # follow rather than decide separately. Ticket #160 is that pass,
+      # and this is that following.
+      #
+      # So the rule that survives is the one that mattered: **whatever
+      # the answer, it has to be the same answer in both views.** A fence
+      # with no tag, and a fence with a tag nothing recognises, still
+      # light up — `SyntaxHighlighter.language` resolves both to `SHARED`,
+      # which is the language-less rule set this file used to describe.
+      # A `sql` fence gets SQL's `--` comments in the editor because it
+      # gets them in the reading view.
+      #
+      # The two views reach that answer through different scanners and
+      # that is deliberate, not drift: the reading view has cmark's
+      # `fence_info`, this side has `SyntaxHighlighter.fence_language`
+      # off the fence *line*, because a buffer being typed into has no
+      # parse tree. Both hand what they found to the same `#language`,
+      # so there is one table and one normalisation — the shape #156's
+      # two URL scanners established, for the same reason.
+      # **`code_language` is ticket #160's other half: a note that *is*
+      # a source file.**
+      #
+      # A code note is a note whose entire body is one fenced block --
+      # that framing is the whole design, because it means there is no
+      # new rendering path here. The lines are tokenised by exactly the
+      # `#code_tokens` the inside of a fence already goes through; what
+      # changes is only where the language came from, since a code note
+      # has no fence line to read a tag off. `App#code_language`
+      # resolves `notes.extension` through the same
+      # `SyntaxHighlighter.language` a fence tag goes through, so `.cr`
+      # and ```` ```crystal ```` reach one profile by construction.
+      #
+      # `nil` -- every format that is not `"code"` -- is the markdown
+      # walk below, unchanged.
+      #
+      # Note what a code note deliberately does *not* get: the fence
+      # scan. Its body is code from the first byte, so a line reading
+      # ```` ``` ```` in the middle of it is three backticks of source
+      # and not a delimiter, and `#` at the start of a line is a comment
+      # in three of the five profiles rather than a heading. Running the
+      # markdown lexer first and the code lexer inside it would make a
+      # Python file's every comment a heading.
+      def self.for_lines(lines : Array(String),
+                         code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil) : Array(Array(Token))
+        # Built into an explicitly typed array rather than with `map`,
+        # and not for style: this is an early return out of a method the
+        # compiler is still inferring, and `map`'s block there comes back
+        # as "can't infer block return type" -- an error that names
+        # neither the method nor the type actually involved. Stating
+        # `Array(Array(Token))` once removes the question. The markdown
+        # walk below keeps its `map`, where there is no early return to
+        # confuse it.
+        if language = code_language
+          coded = Array(Array(Token)).new(lines.size)
+          # A code note is the one buffer where a block comment can span
+          # the *whole* body, so this is the loop #165's state matters
+          # most in: without it a `.c` note's file header is grey for one
+          # line and plain for the next eight.
+          open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+          lines.each do |line|
+            code = code_tokens(line, language, open)
+            open = code.open
+            coded << with_link_tokens(line, code.tokens)
+          end
+          return coded
         end
+        in_code_block = false
+        # #157's other half: `---` under a paragraph is a setext h2
+        # underline and everywhere else it is a thematic break, so the
+        # lexer needs to be told what was above the line as well as what
+        # block it is in. Same shape as `in_code_block` and threaded in
+        # the same loop; `SyntaxHighlighter::Result` documents which
+        # lines set it.
+        after_paragraph = false
+        # #161's half, and the third flag threaded for the third reason:
+        # four spaces is an indented code block at the top level and the
+        # hanging indent of a list item inside one, so the lexer needs
+        # to be told whether a container is still open above the line.
+        # `SyntaxHighlighter::Container` documents how much of that it
+        # is willing to know and what it therefore refuses to decide.
+        container = RaylibWidgets::SyntaxHighlighter::Container::None
+        # The profile the *open* fence's tag resolved to (ticket #160).
+        # Threaded like the two flags above and for the same reason: the
+        # tag is on a line the tokenizer has already walked past by the
+        # time its contents arrive. Resolved once at the opening fence
+        # rather than per line, since `#language` normalises a string on
+        # every call and every line of a block is in the same language by
+        # definition.
+        language = RaylibWidgets::SyntaxHighlighter::SHARED
+        # The block comment or multi-line string still open inside the
+        # fence (ticket #165). A fourth thing threaded through this one
+        # loop, and the one that is *not* on `Result`: it belongs to the
+        # language inside the fence rather than to the markdown around
+        # it, which is why `SyntaxHighlighter` gives it a `CodeResult` of
+        # its own.
+        open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+        lines.map do |line|
+          was_inside = in_code_block
+          result = RaylibWidgets::SyntaxHighlighter.tokenize(line, in_code_block, after_paragraph, container)
+          in_code_block = result.in_code_block
+          after_paragraph = result.paragraph
+          container = result.container
+          # An opening fence -- not inside a block before, inside one
+          # after. A *closing* fence takes the other arm and leaves the
+          # profile alone; nothing reads it again until the next opener
+          # overwrites it, so there is no stale value to clear.
+          #
+          # `open` *is* cleared here, and it is the one piece of this
+          # state that has to be: a fence whose `/*` never closed must
+          # not colour the next fence, and there is no closing event to
+          # clear it on. A new block starts outside every delimiter by
+          # definition, so the opener is exactly where it is known.
+          if !was_inside && in_code_block
+            language = RaylibWidgets::SyntaxHighlighter.language(
+              RaylibWidgets::SyntaxHighlighter.fence_language(line))
+            open = nil
+          end
+          # Both halves: `was_inside` alone would catch the *closing*
+          # fence, which belongs to the block and stays one `:code` run,
+          # exactly as the opening one does.
+          tokens = if was_inside && in_code_block
+                     code = code_tokens(line, language, open)
+                     open = code.open
+                     code.tokens
+                   elsif result.indented_code
+                     # An indented code block (ticket #161), through the
+                     # same `#code_tokens` a fence's contents go through
+                     # and for the same reason: the reading view runs
+                     # `tokenize_code` over *every* cmark code block,
+                     # fenced or not, so a block coloured flat green
+                     # here would be #157's bug again one construct
+                     # over.
+                     #
+                     # `SHARED` because an indented block has no tag to
+                     # read — which is exactly what the reading view
+                     # does with it: `Markdown.code_language` answers
+                     # nil for a block with no fence info, and
+                     # `#language` turns that into `SHARED`. One table,
+                     # one normalisation, two views.
+                     #
+                     # No delimiter threaded, and that is a claim about
+                     # `SHARED` rather than an omission: it declares no
+                     # `blocks`, so `tokenize_code` cannot leave one
+                     # open and there is nothing for the next line to
+                     # carry. A `blocks` entry on `SHARED` would need
+                     # this arm to thread `open` the way the fence arm
+                     # above does — and would need it *per block*, since
+                     # cmark keeps an interior blank line inside an
+                     # indented block while the lexer restarts at one.
+                     code_tokens(line, RaylibWidgets::SyntaxHighlighter::SHARED, nil).tokens
+                   else
+                     result.tokens
+                   end
+          with_link_tokens(line, tokens)
+        end
+      end
+
+      # One line inside a fence, as `tokenize_code`'s spans with the gaps
+      # between them filled in as `:code` (ticket #157).
+      #
+      # The filling is not decoration. `App#token_runs` fills a gap with
+      # `:plain`, which is `Palette.text` grey, so a bare `[:keyword]`
+      # token would leave the rest of `def greet` in body-text grey
+      # instead of
+      # `Palette.code` green -- and green is what the reading view leaves
+      # there (`app_markdown.cr#code_spans` uses `Palette.code` as the base
+      # and `|| Palette.code` as its fallback, for the same reason). Tiling
+      # the line here says it once, in the tokens, rather than teaching
+      # the draw loop that a gap sometimes means something else.
+      #
+      # Complete coverage also keeps `#with_link_tokens`' rule intact
+      # without it having to know about any of this: its comment records
+      # that "a line inside a fence [is] one `:code` token each", and
+      # that a `[[link]]` overlapping an existing token is dropped. A
+      # non-empty line in here is still covered end to end, so a
+      # wikilink or a URL written inside a fence is still dropped rather
+      # than coloured -- which is what `app_markdown.cr` does too, where
+      # a fenced `[[like this]]` is drawn verbatim and is not clickable.
+      #
+      # `language` is the profile the block's opening fence resolved to
+      # (ticket #160), passed in for the reason `#code_spans` next door
+      # in `app_markdown.cr` takes it too: this is per line, a tag is per
+      # block, and the caller is the one walking the fences.
+      #
+      # `open` is the delimiter the *previous* line left unclosed
+      # (ticket #165) and is threaded straight through — the tiling
+      # below neither reads it nor changes it, since a line inside a
+      # block comment comes back as one token covering the whole line
+      # and the gap-filling has nothing to fill. It is handed back in
+      # the `CodeResult` rather than dropped because this is the only
+      # place the caller's loop can get it from.
+      #
+      # An empty line still returns no tokens at all, and now has to say
+      # so without losing the state: an empty line in the middle of a
+      # `/* */` keeps the block open, and returning `[] of Token` alone
+      # would end it.
+      private def self.code_tokens(line : String,
+                                   language : RaylibWidgets::SyntaxHighlighter::Language,
+                                   open : RaylibWidgets::SyntaxHighlighter::Delimiter?) : RaylibWidgets::SyntaxHighlighter::CodeResult
+        return RaylibWidgets::SyntaxHighlighter::CodeResult.new([] of Token, open) if line.empty?
+        result = RaylibWidgets::SyntaxHighlighter.tokenize_code(line, language, open)
+        inner = result.tokens
+        return RaylibWidgets::SyntaxHighlighter::CodeResult.new(
+          [Token.new(0, line.size, :code)], result.open) if inner.empty?
+        tokens = [] of Token
+        at = 0
+        inner.each do |token|
+          tokens << Token.new(at, token.start_col, :code) if token.start_col > at
+          tokens << token
+          at = token.end_col
+        end
+        tokens << Token.new(at, line.size, :code) if at < line.size
+        RaylibWidgets::SyntaxHighlighter::CodeResult.new(tokens, result.open)
       end
 
       # D7's `[[...]]`, merged into the markdown tokens as a `:link`
@@ -72,18 +314,59 @@ module Burl
       # splitting it. That keeps `App#token_runs`' contract
       # (non-overlapping, ascending) trivially true, and gives the right
       # answer for every case that actually produces an overlap -- and
-      # they are all whole-line or whole-span tokens: a fenced line and
-      # a line inside a fence are one `:code` token each, a heading is
-      # one `:heading`, and a code span is one `:code`. In all four the
-      # brackets are part of something whose colour says more than the
-      # link's would.
+      # they are all whole-line or whole-span tokens: a fence line is one
+      # `:code`, a heading is one `:heading`, and a code span is one
+      # `:code`. In all three the brackets are part of something whose
+      # colour says more than the link's would.
+      #
+      # A line *inside* a fence used to be a fourth entry on that list
+      # and is now several tokens rather than one (`#code_tokens`,
+      # ticket #157) -- and it belongs on the list anyway, because those
+      # tokens *tile* the line. A `[[link]]` in there still overlaps one
+      # of them whatever it spans, so it is still dropped, and the rule
+      # this comment states did not have to change to keep it that way.
+      # An `http`/`https` URL is merged in as the same `:link` kind
+      # (ticket #156), and deliberately the *same* kind rather than a
+      # `:url` of its own.
+      #
+      # Two reasons, and the second is the one that matters. A new kind
+      # would need a colour in `App::TOKEN_COLORS`, and the honest
+      # colour for it is the one `:link` already has -- burl has exactly
+      # one thing to say about both, which is "this is text that names
+      # somewhere else, and clicking it goes there". And `App`'s draw
+      # loop keys its whole record-and-follow path off `kind == :link`;
+      # a second kind would fork that into two arms that must stay
+      # identical, which is the shape this file's neighbours refuse in
+      # the same words.
+      #
+      # Wikilinks are extracted **first** and URLs are dropped where they
+      # overlap one, on the same rule the markdown tokens already impose
+      # here. That is what makes `[[see https://x.test]]` one wikilink
+      # rather than a wikilink with a hole in it -- and it is the same
+      # precedence `App#source_link_at` resolves a click by, so the
+      # colour and the hit test agree by construction rather than by
+      # coincidence.
       def self.with_link_tokens(line : String, tokens : Array(Token)) : Array(Token)
-        return tokens unless line.includes?(Burl::WikiLinks::OPEN)
+        has_wiki = line.includes?(Burl::WikiLinks::OPEN)
+        has_url = line.includes?("://")
+        return tokens unless has_wiki || has_url
         merged = tokens.dup
-        Burl::WikiLinks.extract(line).each do |ref|
-          overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
-          next if overlaps
-          merged << Token.new(ref.start, ref.end_index, :link)
+        if has_wiki
+          Burl::WikiLinks.extract(line).each do |ref|
+            overlaps = tokens.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
+            next if overlaps
+            merged << Token.new(ref.start, ref.end_index, :link)
+          end
+        end
+        if has_url
+          ExternalLinks.extract(line).each do |ref|
+            # Checked against `merged`, not `tokens`: the wikilinks just
+            # added are what a URL inside one has to lose to, and they
+            # are not in `tokens`.
+            overlaps = merged.any? { |t| ref.start < t.end_col && t.start_col < ref.end_index }
+            next if overlaps
+            merged << Token.new(ref.start, ref.end_index, :link)
+          end
         end
         merged.sort_by!(&.start_col)
       end

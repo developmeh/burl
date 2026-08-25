@@ -1,0 +1,36 @@
+# Ticket #160: `Welcome` made a code note, in `Mode::Tree`.
+#
+# **The mode line is the assertion this file exists for.** The EXTENSION
+# section is drawn in this frame and nothing here has ever entered
+# `Mode::EditBody`, which is the interface decision #160 made and the one
+# #158's REFLOW section made the other way, one slot up in the same
+# column.
+#
+# REFLOW is gated on `editing_body?` because its two verbs act on a
+# selection or a caret that is not visible outside the editor -- a button
+# acting on a caret you cannot see reflows whichever paragraph you last
+# left it in. An extension has no such dependency: it is a property of
+# the note, and the note is named by the tree selection, which is visible
+# in every mode. So this section behaves like BACKLINKS, LINKS OUT and
+# ATTACHMENTS above it, not like the section directly above it.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+
+# The switch itself, said in a way a golden cannot: switching rewrites no
+# text and moves no row, so the only thing the pixels show is that the
+# same eleven characters are drawn by a different path.
+format code
+
+# And no extension yet, which is a real state rather than a missing one:
+# `SyntaxHighlighter.language` reads nil as its language-less rules --
+# byte-for-byte what every fenced block got before #160 -- so a code note
+# with no extension is coloured exactly as it always was. `none` is the
+# lit button in the golden.
+extension none
+
+# The body is the seeded string, untouched. Switching a format is not an
+# edit, in this direction or the other: no fence is added on the way in
+# and none is stripped on the way out.
+body_text Start here.

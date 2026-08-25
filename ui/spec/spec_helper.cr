@@ -16,11 +16,19 @@ def with_test_db(&)
   end
 end
 
-# `FileBrowser` reads a real directory (it is a *file* browser -- stubbing
-# the filesystem out would leave the only interesting part untested), so
-# its specs need a real one. Same shape as `with_test_db` above: make the
-# fixture, hand it to the block, delete it in an `ensure` so a failing
-# expectation still cleans up after itself.
+# A real directory, for a spec whose subject reads or writes one.
+#
+# **It was deleted and is back, for a different caller.** `2c2a186` moved
+# `FileBrowser` into `raylib-widgets` and took this with it, because the
+# browser was its only user and stubbing a filesystem out from under a
+# *file* browser would have left the only interesting part untested.
+# `ShaderTrust::Store` and `ShaderLog` want the same thing for the same
+# reason -- both are files on disk outside the `.burl` (ADR-0023 §5), and
+# a store that never touched a filesystem would be asserting a Hash.
+#
+# Same shape as `with_test_db` above: make the fixture, hand it to the
+# block, remove it in an `ensure` so a failing expectation still cleans
+# up after itself.
 def with_test_dir(&)
   path = File.tempname("burl-ui-spec-dir")
   Dir.mkdir_p(path)

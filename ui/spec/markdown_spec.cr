@@ -197,6 +197,63 @@ describe Burl::UI::Markdown do
     Burl::UI::Markdown.table_columns(paragraph).should eq 0
     Burl::UI::Markdown.table_alignments(paragraph).should be_empty
     Burl::UI::Markdown.table_header_row?(paragraph).should be_false
+    # #213's one source position, absent for everything that is not a
+    # table row -- nil rather than the 0 the field holds, on
+    # `.heading_level`'s rule that 0 is not an answer.
+    Burl::UI::Markdown.table_row_line(paragraph).should be_nil
+  end
+
+  it "puts a table row's source line on the node (#213)" do
+    # The write-back's only anchor, and it cannot be counted by hand
+    # from the table's own line: the delimiter row is consumed by the
+    # parser and never appears in this tree, so the first body row is
+    # two lines below the header rather than one.
+    source = "# Heading\n\nprose\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n"
+    table = Burl::UI::Markdown.tables(Burl::UI::Markdown.parse(source)).first
+    rows = table.children.select { |row| Burl::UI::Markdown.table_row?(row) }
+    rows.map { |row| Burl::UI::Markdown.table_row_line(row) }.should eq [5, 7, 8]
+    # ...and the lines it names really are those rows (1-based).
+    lines = source.split('\n')
+    lines[4].should eq "| A | B |"
+    lines[6].should eq "| 1 | 2 |"
+  end
+
+  it "finds tables in document order, however deeply nested" do
+    # `App#append_block` recurses, so a table inside a list item or a
+    # block quote is a table on screen -- and #213 identifies a cell by
+    # which table it is in, so this walk and that one have to agree.
+    source = <<-MD
+    | first | table |
+    | --- | --- |
+    | a | b |
+
+    - a list item
+
+      | second | table |
+      | --- | --- |
+      | c | d |
+
+    > | third | table |
+    > | --- | --- |
+    > | e | f |
+    MD
+    tables = Burl::UI::Markdown.tables(Burl::UI::Markdown.parse(source))
+    tables.size.should eq 3
+    tables.map { |t| Burl::UI::Markdown.text(t.children.first) }
+      .should eq ["firsttable", "secondtable", "thirdtable"]
+  end
+
+  it "counts a table's grid columns as the wider of the two claims" do
+    # The number `App#append_table` lays its grid out with and the
+    # number #213 numbers cells against, which have to be one function
+    # or a click focuses a cell that is not the one under the pointer.
+    # cmark truncates an over-long body row, so in practice this is the
+    # delimiter row's declaration -- asserted so a change in either
+    # direction is visible rather than silent.
+    document = Burl::UI::Markdown.parse("| A | B | C |\n| --- | --- | --- |\n| 1 |\n| 1 | 2 | 3 | 4 |\n")
+    Burl::UI::Markdown.table_grid_columns(Burl::UI::Markdown.tables(document).first).should eq 3
+    paragraph = Burl::UI::Markdown.blocks(Burl::UI::Markdown.parse("prose\n")).first
+    Burl::UI::Markdown.table_grid_columns(paragraph).should eq 0
   end
 
   it "returns an empty block list for empty source" do

@@ -1,0 +1,29 @@
+# The aggregate actually aggregating: `Getting started` is switched to
+# todotxt first (`set-format-todotxt`, ticket #2's own action), so the
+# file has two todo.txt notes and the list has two groups.
+#
+# The demo fixture ships exactly one todotxt note, which means the plain
+# `tasks-overview` frame cannot tell "every task in the file" from "one
+# note's tasks". This one can: five tasks under two headers, in
+# `notes.id` order, which is the order `Burl::Tasks#all` documents and
+# the first thing that depends on it.
+mode Tasks
+footer_chip tasks
+tasks_count 5
+rows 5
+
+# Note 2's one task first (a markdown body reads perfectly well as a
+# one-line task list -- todo.txt has no syntax a sentence can fail), then
+# note 6's four. The `Getting started` and `Second root note` headers
+# between them are labels, not rows, which is why this is 5 and not 7.
+row 0 title [ ] D2 tree spike.
+row 1 title [ ] (A) Call Mom @phone +family
+row 2 title [x] Buy milk @errands
+row 3 title [ ] Write the +burl design addendum @desk, see [..
+row 4 title [ ] (B) Review the render goldens +burl
+
+# The vocabulary is unchanged: `D2 tree spike.` carries no tags, so a
+# note joining the aggregate does not necessarily join the chip row.
+tasks_filter all
+tasks_tags +burl, +family, @desk,, @errands, @phone
+selected 1

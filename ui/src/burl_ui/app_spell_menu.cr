@@ -97,12 +97,22 @@ module Burl
       # hit test in buffer columns would offer suggestions for whichever
       # word happens to sit an id's width away.
       private def body_misspelling_at(px : Int32, py : Int32) : SpellTarget?
-        return nil unless px >= @body_pane_x && px < @context_pane_x
+        # `@panes.body.contains?`, not `px >= @body_pane_x && px < @context_pane_x`
+        # (#217): the hand-rolled band ran all the way to the CONTEXT
+        # column's edge, which claims the gutter between the two that
+        # `@panes.body`'s own right edge excludes. Harmless today because
+        # this method's only caller (`#open_spell_menu_at`, reached
+        # through `App#handle_right_click`) already gates on
+        # `@panes.body.contains?(px, py)` before it calls in, but that
+        # made this band redundant *and* wrong rather than redundant and
+        # right -- asking the same rectangle here ties the two together
+        # instead of trusting they stay in step by hand.
+        return nil unless @panes.body.contains?(px, py)
         wrapped = body_wrapped_lines
         visual_row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
         return nil if visual_row < 0
         return nil unless wl = wrapped[visual_row]?
-        col = wl.start_col + visual_column_for_pixel(wl.text, px - @body_pane_x)
+        col = wl.start_col + visual_column_for_pixel(wl, px - @body_pane_x)
         rich = @body_format == "richtext"
         misspellings = body_misspellings(body_layout, rich)
         return nil unless line = misspellings[wl.logical_row]?

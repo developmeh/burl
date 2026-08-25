@@ -8,20 +8,28 @@ require "raylib-widgets/splitter"
 require "raylib-widgets/scrollbar"
 require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
+require "raylib-widgets/file_browser"
+require "raylib-widgets/three_way_merge"
+require "./layout"
+require "./clay_render"
 require "./edit_controller"
 require "./body_blocks"
 require "./autosaver"
 require "./settings"
 require "./spell"
 require "./footer"
+require "./tree_hit"
 require "./find"
 require "./link_picker"
 require "./fonts"
-require "./file_browser"
 require "./rich_text"
 require "./shader_cache"
 require "./shader_inventory"
 require "./shader_trust"
+require "./platform"
+require "./external_links"
+require "./palette"
+require "./task_list"
 
 module Burl
   module UI
@@ -45,7 +53,10 @@ module Burl
     # read-only views' layout engine, with `app_markdown.cr` and
     # `app_todotxt.cr` the two producers feeding it; `app_settings.cr` is the
     # settings panel; `app_footer.cr` is the footer bar; `app_find.cr`
-    # is find-as-you-type;
+    # is find-as-you-type; `app_tasks.cr` is the top-level task list,
+    # which is the *other* occupant of the outline column and is written
+    # on find's own shape for that reason (its raylib-free half is
+    # `task_list.cr`, as `find.cr` is find's);
     # `app_context_pane.cr` is the CONTEXT column's frame and its two
     # link sections; `app_attachments.cr` is that column's ATTACHMENTS
     # section, whole -- its query, its rows, its hit testing and the
@@ -104,10 +115,18 @@ module Burl
         # it, so that "the file browser is up" stays one fact.
         FileMenu
         FileBrowser
-        # Find-as-you-type (Ctrl-K, mockup rev 2 frame 4). The one mode
-        # here that is *not* a modal overlay over the tree: it takes the
-        # outline column's contents rather than floating above them, and
-        # is a third place the keyboard can genuinely be -- which is why
+        # The theme editor (#166): sixteen swatches, a colour picker and
+        # a hex field, over the tree. A modal overlay over the tree
+        # exactly as `Settings` is -- it is opened *from* that panel and
+        # Escape goes back to `Tree` -- so it takes the `Settings`
+        # shape whole rather than the `SpellMenu` one, and in particular
+        # `#editing_body?` gets no arm for it: the keyboard was never in
+        # the body. See `app_theme_editor.cr`.
+        ThemeEditor
+        # Find-as-you-type (Ctrl/Cmd+F, mockup rev 2 frame 4). The first
+        # mode here that is *not* a modal overlay over the tree: it takes
+        # the outline column's contents rather than floating above them,
+        # and is a third place the keyboard can genuinely be -- which is why
         # it is the case the footer's `find` chip exists for
         # (`app_footer.cr`'s `#mode_chip`, which had already reserved
         # it), while every overlay above still falls to `nav`. Leaves by
@@ -120,6 +139,46 @@ module Burl
         # selected. See `app_icon_picker.cr`, including for why it is a
         # mode where the wikilink dropdown deliberately is not.
         IconPicker
+        # The top-level task list (#180): every todo.txt task in the
+        # file, and the same list filtered to one `+project` or one
+        # `@context`. The *second* mode that is not an overlay -- it
+        # replaces the outline column's contents exactly as `Find` does,
+        # and for the same reason it is a mode at all rather than a row
+        # in the tree: the tree is notes, an aggregate of task lines is
+        # not a note, and it must never become one. `app_tasks.cr` argues
+        # that out against the two alternatives the ticket named (a
+        # synthetic tree root, a pane).
+        #
+        # Its own footer chip, like `Find`'s and for the same reason:
+        # this is a place the keyboard genuinely is, not an overlay over
+        # the tree. `#editing_body?` gets no arm for it -- the keyboard
+        # was never in the body -- and `"escape"` needs no cleanup arm,
+        # because everything the panel holds is rebuilt on the way *in*
+        # (`#open_tasks!`).
+        Tasks
+        # The merge conflict resolver (#149): what a drain could not
+        # merge, one row at a time, with the two answers. A modal overlay
+        # over the tree, so it takes the `Settings`/`ThemeEditor` shape
+        # whole -- `#editing_body?` gets no arm for it (the keyboard was
+        # never in the body), it leaves by the one `"escape"` action
+        # every other mode leaves by, and its bounds go in
+        # `#modal_overlay_bounds`' switch.
+        #
+        # Reached from `#import_copy!` and not from a menu row, which is
+        # the wiring rather than an omission: the queue only ever exists
+        # because a drain just made it, so the surface that shows it is
+        # where that drain lands. A "Merge conflicts" row reading zero on
+        # every day but two is an entry that teaches people to skip over
+        # it. See `app_conflicts.cr`.
+        Conflicts
+        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
+        # "Edit..." button opens on the one conflict currently on screen.
+        # Same modal-overlay shape as `Conflicts` itself -- `#modal_overlay_bounds`
+        # gets an arm, `#editing_body?` gets none -- but it leaves back to
+        # `Conflicts`, not to `Tree`, because confirming or cancelling an
+        # edit is answering *one row* of a queue that is still open, not
+        # leaving the resolver. See `app_merge_editor.cr`.
+        MergeEditor
       end
 
       ROW_HEIGHT = 22
@@ -201,12 +260,6 @@ module Burl
       FILE_MENU_ROW_H  = ROW_HEIGHT
       FILE_MENU_WIDTH  = 160
 
-      # A mixed-case-plus-digits sample for `#update`'s body-wrap-column
-      # estimate -- long enough that per-glyph rounding averages out, and
-      # representative of real note text rather than e.g. an all-narrow
-      # "iiii" that would under-estimate every other line's width.
-      BODY_WRAP_SAMPLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-
       # Pixels the pointer must move from its mouse-down point before a
       # press on a tree row becomes a drag rather than a click -- without
       # this, every ordinary click (which never lands at the exact same
@@ -220,11 +273,32 @@ module Burl
       # it would land.
       DEPTH_INDENT_PX = 16
 
-      BACKGROUND = Raylib::RAYWHITE
-      HIGHLIGHT  = Raylib::SKYBLUE
+      # The page colour used to be `App::BACKGROUND` here, aliasing
+      # `Palette::BACKGROUND` so that `ui.cr`'s `clear_background`,
+      # every popup panel that fills itself so the text underneath
+      # cannot show through, and `app_manifest.cr` could keep the short
+      # name they already used.
+      #
+      # **It is `Palette.background` at every one of those call sites
+      # now (#164), and the alias could not survive.** A constant is
+      # fixed at compile time; a theme chosen from the settings panel
+      # changes the page colour while the app is running, and an alias
+      # would have gone on returning `RAYWHITE` after the page stopped
+      # being white. There is no way to write that alias correctly, so
+      # there is no alias -- which is the same conclusion `Palette`
+      # reached about its own ten constants, for the same reason.
+      #
+      # `HIGHLIGHT` stays a constant, and stays here, because the
+      # selection band is chrome rather than ink: it is the app's
+      # furniture, not a glyph in the user's note, which is exactly the
+      # line `palette.cr`'s scope section draws. `Theme::BURL` records
+      # it in `base02` ("Selection Background") and nothing reads that
+      # slot; reading it is the smallest first step of #171, which is
+      # where the app's furniture becomes themed.
+      HIGHLIGHT = Raylib::SKYBLUE
       # The rename field's own fill: pure white against the page's
       # off-white, the ordinary desktop convention for "this is a box you
-      # type into". Deliberately *not* `BACKGROUND` -- the field is drawn
+      # type into". Deliberately *not* `Palette.background` -- the field is drawn
       # over the selected row's highlight, so painting it the page colour
       # would leave the row being renamed looking less active than every
       # other selected row in the app, and would break the render rule
@@ -283,7 +357,7 @@ module Burl
       # The file browser (open a database, or pick where to write a new
       # one/a copy/an export), non-nil only while `Mode::FileBrowser` is
       # up -- see `app_file_menu.cr`.
-      getter file_browser : FileBrowser?
+      getter file_browser : RaylibWidgets::FileBrowser?
       # Set by the File menu's "Quit" entry; `ui.cr`'s frame loop reads it
       # (`until Raylib.close_window? || app.quit_requested?`). Deliberately
       # a flag rather than a `Raylib.close_window` call from inside the
@@ -297,19 +371,56 @@ module Burl
       getter frame : Int32 = 0
       getter window_w : Int32 = 800
       getter window_h : Int32 = 450
-      getter tree_pane_width : Int32
-      getter panel_w : Int32
+      # The four pane rectangles Clay placed this frame (#211,
+      # ADR-0028). The `@tree_pane_width`/`@body_pane_x`/
+      # `@body_pane_width`/`@context_pane_x`/`@context_pane_width` below
+      # are reads of these boxes -- see `#apply_pane_row!` -- and every
+      # hit test that used to re-assert a pane boundary by hand asks one
+      # of these four `#contains?` instead.
+      #
+      # Kept beside the ivars it feeds rather than replacing them: a lot
+      # of drawing code reads those five names, and renaming them in the
+      # same change that moved where they come from would have made the
+      # diff unreadable.
+      getter panes : Layout::Panes = Layout::Panes.zero
+      # Zero until `#apply_pane_row!` runs, which is the last thing
+      # `#initialize` does with the layout and the first thing every
+      # frame does. The defaults exist so the five of them can be
+      # assigned from *one* place: Crystal wants a non-nilable ivar
+      # assigned directly inside `initialize`, and moving that assignment
+      # into a method called from there -- which is the whole point of
+      # collapsing the two copies -- means declaring them here instead.
+      getter tree_pane_width : Int32 = 0
+      getter panel_w : Int32 = 0
       getter panel_h : Int32 = 0
-      getter body_pane_x : Int32
+      getter body_pane_x : Int32 = 0
       getter body_pane_width : Int32 = 0
-      getter body_wrap_columns : Int32 = 48
+      # How wide a visual row of the body pane may be (ticket #209).
+      #
+      # A `WrapWidth`, not the column count this was for its whole life,
+      # and the difference is the whole ticket: the default carries the
+      # pane's width **in pixels** plus the function that measures a
+      # segment against it, so a row of `WWWW` and a row of `iiii` break
+      # at the same place on screen instead of at the same character
+      # count. `Settings#wrap_columns` still produces a column wrap, and
+      # `RaylibWidgets::TextEditor` still implements both -- see
+      # `#recompute_layout!` for which is chosen when, and `WrapWidth`
+      # itself for why a column count is the wrong unit for a
+      # proportional font.
+      #
+      # The 48 columns here are only ever read before the first
+      # `#recompute_layout!`, which is the first line of the first
+      # frame; they are the same placeholder the column count was.
+      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth =
+        RaylibWidgets::TextEditor::WrapWidth.columns(48)
+
       getter visible_rows : Int32 = 0
       # The CONTEXT column (`app_context_pane.cr`): a fixed width off the
       # right edge, which the body pane above now stops short of. Ivars
       # rather than the methods the footer's geometry uses -- see the
       # geometry note in that file for the difference.
-      getter context_pane_x : Int32
-      getter context_pane_width : Int32
+      getter context_pane_x : Int32 = 0
+      getter context_pane_width : Int32 = 0
 
       # The database's size on disk and its note count, refreshed once
       # per frame in `#update` for the footer's file-details zone. Ivars
@@ -487,6 +598,12 @@ module Burl
         # format off the selection there would write one note's spans
         # against another note's format.
         @body_format = nil.as(String?)
+        # The selected note's `notes.extension` (ticket #160), beside
+        # `@body_format` and loaded from the same row for the same
+        # reason: the CONTEXT column's EXTENSION control and
+        # `#code_language` both read the ivar rather than the row, so
+        # neither can be looking at a different note than the pane is.
+        @body_extension = nil.as(String?)
         @rich_spans = [] of RichText::Span
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
@@ -509,6 +626,31 @@ module Burl
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
 
+        # The top-level task list's state (`app_tasks.cr`, ticket #180):
+        # the tag vocabulary the chips are drawn from, which chip is lit,
+        # the tasks that chip selects, the rows they group into, and
+        # which task is highlighted -- `@tasks_selected` indexes
+        # `@tasks`, and `TaskList::Row#task_index` is an index into the
+        # same array, precisely so that one number means the same thing
+        # to the arrow keys and to the draw loop.
+        #
+        # All empty here rather than scanned: `App.new` has no window
+        # yet, and a scan is what *opening the panel* costs
+        # (`Burl::Tasks` prices it and says outright that it is a view
+        # opening, not a frame). A frame that never opened this panel
+        # therefore reports zero tasks and no tags in the manifest, which
+        # is a true statement about a file nothing has asked about.
+        #
+        # `@tasks_filter` is deliberately not in `Settings`: which tag
+        # you were last looking at is a moment, not a preference, and
+        # `#open_tasks!` clears it anyway.
+        @tasks_tags = [] of TaskList::Tag
+        @tasks_filter = nil.as(TaskList::Tag?)
+        @tasks = [] of Burl::Tasks::Task
+        @tasks_rows = [] of TaskList::Row
+        @tasks_selected = 0
+        @tasks_scroll = RaylibWidgets::Scrollbar.new
+
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
         # becomes non-nil once the pointer has actually moved past
@@ -519,6 +661,17 @@ module Burl
         @press_y = 0
         @drag_item_id = nil.as(Int64?)
         @drag_target = nil.as(RaylibWidgets::TreeView::DropTarget(Note)?)
+
+        # Did the press that started the gesture currently under the
+        # mouse select a word in the body (#231)? Written by both of the
+        # body's press sites -- `#handle_click`'s body arm and
+        # `#update_edit_body`'s -- and read only by the latter's drag
+        # path, which must not sweep away a selection the same gesture's
+        # press just made. Here rather than in `app_body.cr` for the
+        # reason that file's header gives: Crystal rejects indirect
+        # initialization, so every ivar is declared in this `initialize`
+        # whatever else owns it.
+        @body_word_selected = false
 
         # App-level preferences (currently just font size) -- loaded once
         # at startup and saved back immediately on every change (a JSON
@@ -564,6 +717,20 @@ module Burl
         # resolved now, once, for the reason `@shader_trust_path` above
         # is. Nothing compiles here; see `app_shader_icons.cr`.
         @shader_cache = ShaderCache.new
+        # The text palette, before anything can draw with it (#164).
+        # `Palette` is module state rather than something `App` holds,
+        # because everything that draws a glyph reaches it directly and
+        # threading a `Theme` through eleven call sites would be a
+        # parameter nobody could forget to pass *and* nobody could see.
+        # An id `Theme.find?` does not know -- a scheme removed since
+        # this `settings.json` was written, or one a newer burl added --
+        # falls back to burl's own rather than raising, matching what
+        # `Settings#theme_index` shows in the dropdown for it. Since
+        # #166 that resolution also has to rebuild `"custom"` out of
+        # sixteen stored hex strings, which is why it is a method
+        # (`#settings_theme`, app_theme_editor.cr) rather than the one
+        # expression it used to be.
+        Palette.current = settings_theme
         # The spellchecker (ADR-0022), opened only if the setting says
         # so -- a session with it off never loads a dictionary, which is
         # what makes "off" mean the work does not happen. `.open` answers
@@ -587,6 +754,32 @@ module Burl
         # spinners need nothing like this: they mutate their value
         # through the pointer they are given and are done.
         @wrap_dropdown_open = false
+        # The THEME row's own copy of the same flag (#164). A second
+        # `Bool` rather than one "which dropdown is open" index because
+        # raygui's contract is per control: each `GuiDropdownBox` is
+        # handed *its* `editMode` every frame, and an index would have
+        # to be unpacked back into two booleans at both call sites.
+        @theme_dropdown_open = false
+        # The theme editor's two pieces of state (#166): which of the
+        # sixteen slots is selected, and what is in the hex field.
+        #
+        # Here rather than in `app_theme_editor.cr` for the reason every
+        # other reopened file's ivars are here -- Crystal rejects
+        # indirect initialization, so `initialize` has to name them all.
+        #
+        # There is deliberately no third ivar holding the theme being
+        # edited. `Palette.current` is the theme being edited: it is
+        # what the app draws with, `Theme` is a struct so there is
+        # nothing to alias, and a copy here would be a second answer to
+        # "what colours are we looking at" that could disagree with the
+        # screen.
+        @theme_slot = 0
+        @theme_hex = ""
+        # Whether the mouse button that opened the editor is still
+        # down. One frame's worth of "this press was not for you" --
+        # `#open_theme_editor!` says what happens without it, and it is
+        # not a hypothetical.
+        @theme_press_swallowed = false
         # The File dropdown, the same widget the settings panel uses --
         # `PopupMenu`'s own comment calls out "a menu-bar dropdown (open
         # below a label)" as the second shape it was built for, and this
@@ -596,7 +789,7 @@ module Burl
         # how tall it will be before it can say where its top edge goes
         # (see `FILE_MENU_X`).
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
-        @file_browser = nil.as(FileBrowser?)
+        @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
@@ -638,21 +831,23 @@ module Burl
         @tail_autosaver = Autosaver.new(idle_seconds: 5.0,
           max_interval_seconds: @settings.autosave_interval_seconds.to_f64)
 
-        @tree_pane_width = INITIAL_TREE_PANE_WIDTH
-        @panel_w = @tree_pane_width - 8
-        @body_pane_x = @tree_pane_width + DIVIDER_GAP
-        @context_pane_x = context_pane_left
-        @context_pane_width = @window_w - @context_pane_x
-        # Given a real value here, not left at the getter's 0 until the
-        # first `#update`, because `#in_body_pane?` now has an upper
-        # bound and `#run_script` hit-tests against it *before* any
-        # frame has run: a zero-width body pane made every scripted
-        # click into the editor land in the tree instead. Found by the
-        # render harness, which failed `body-click-to-edit` and
-        # `body-two-carets-typed` the moment the bound went in -- the
-        # pane's pre-first-frame width had simply never been able to
-        # matter before.
-        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
+        # The pane geometry, given real values here rather than left at
+        # the getters' zeros until the first `#update`, because
+        # `#in_body_pane?` has an upper bound and `#run_script`
+        # hit-tests against it *before* any frame has run: a zero-width
+        # body pane made every scripted click into the editor land in
+        # the tree instead. Found by the render harness, which failed
+        # `body-click-to-edit` and `body-two-carets-typed` the moment
+        # the bound went in.
+        #
+        # The five formulas that used to stand here -- byte-identical to
+        # the five in `#recompute_layout!` except for reading
+        # `INITIAL_TREE_PANE_WIDTH` where that one reads
+        # `@splitter.position` -- are gone (#211). The divider's starting
+        # position is still the only difference between the two calls,
+        # but it is now an *argument* to one layout rather than the first
+        # line of a second copy of it.
+        apply_pane_row!(INITIAL_TREE_PANE_WIDTH)
         @backlinks = [] of Note
         @drawn_backlinks = [] of String
         # D7's other half of the same pair. `@links_out` is the resolved
@@ -768,6 +963,7 @@ module Burl
         @body_editor = RaylibWidgets::TextEditor.new
         @body_note_id = nil
         @body_format = nil
+        @body_extension = nil
         @rich_spans = [] of RichText::Span
         @press_item_id = nil
         @drag_item_id = nil
@@ -784,6 +980,20 @@ module Burl
         @find_results = Find::EMPTY
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
+        # The task list names rows of the file just closed, and its tag
+        # vocabulary describes that file's text -- both are meaningless
+        # against the one being opened, and a `Task#note_id` from the old
+        # database would reveal an unrelated note in the new tree. The
+        # same rule the find results above follow, and the filter goes
+        # with them for the same reason (a `+project` that existed there
+        # need not exist here), unlike find's *scope*, which is a
+        # property of the person rather than of the document.
+        @tasks_tags = [] of TaskList::Tag
+        @tasks_filter = nil
+        @tasks = [] of Burl::Tasks::Task
+        @tasks_rows = [] of TaskList::Row
+        @tasks_selected = 0
+        @tasks_scroll = RaylibWidgets::Scrollbar.new
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -1028,6 +1238,18 @@ module Burl
       # would be missing whatever was typed just before the menu opened.
       # (`#open_database!` flushes too, but that is one flush *after* the
       # copy is written -- far too late to be in it.)
+      #
+      # The two cases this has always been are worth naming, because #220
+      # was the difference between them going unnoticed. From a
+      # file-backed session the old file stays on disk as a real parent,
+      # and the fork stamp `#save_copy_to` writes is the point: the two
+      # can be drained back together. From the never-saved session
+      # (`Database.in_memory`) there is no parent -- the session *becomes*
+      # the file, and `#open_database!` closes the in-memory database on
+      # the next line -- so there is nowhere for the home half of a
+      # lineage to live. `Database#save_copy_to` is the one that knows
+      # the difference and declines to stamp; see it for what stamping
+      # anyway cost.
       def save_as!(path : String) : Nil
         flush_body! if @body_autosaver.dirty?
         @db.save_copy_to(path)
@@ -1084,8 +1306,35 @@ module Burl
         @db.close
       end
 
+      # Is the file behind this session owed a `Database#save` before the
+      # handle goes away?
+      #
+      # Two questions, and it needed both (#220). `@tail_autosaver` knows
+      # about *body edits* — the thing the ADR-0011 lean tail is derived
+      # from — and that is all it knows about. Every other write burl
+      # makes to a `.burl` is invisible to it: the `published_copies` row
+      # and the `fork:<copy_id>` pin *Save as…* stamps into the outgoing
+      # database (`Database#save_copy_to`), the rows a drain writes
+      # (`#import_from!`), an attachment added and nothing typed since.
+      # All four leave a clean autosaver, so all four were closed without
+      # a flush by the three callers of this — `#open_database!`,
+      # `#new_database!` and `#shutdown!`, which is every way a database
+      # is put down.
+      #
+      # `Database#unflushed?` is the other half and it asks the file,
+      # not the session: is there committed state the `.burl` does not
+      # carry on its own? See it for what that costs when the answer is
+      # yes and nobody asked — the short version is that with a second
+      # writer attached (ADR-0015) SQLite's checkpoint-on-last-close does
+      # not run, and the fork stamp *Save as…* just wrote stays in the
+      # `-wal` where copying, mailing or syncing the `.burl` loses it.
+      #
+      # `db_on_disk?` still gates both, unchanged: a session with nothing
+      # at `@db.path` has nowhere to write, and `Database#save` raises
+      # rather than guess.
       def dirty_needs_save? : Bool
-        @tail_autosaver.dirty? && db_on_disk?
+        return false unless db_on_disk?
+        @tail_autosaver.dirty? || @db.unflushed?
       end
 
       # The autosave write, with ticket #15's reclaim folded into it: an
@@ -1328,6 +1577,14 @@ module Burl
         # when the query was last run, so an open find panel would go on
         # offering rows that have been renamed or deleted.
         refresh_find_results! if @mode == Mode::Find
+        # ...and the task list, which is a view over exactly the bodies
+        # that just changed underneath it. An open aggregate is the
+        # surface most likely to be *wrong* after an external write:
+        # `burl-mcp` completing a task (#181) rewrites one line of one
+        # note, and a panel that went on listing the old text would be
+        # showing a task as open that the assistant beside it has just
+        # ticked off.
+        refresh_tasks! if @mode == Mode::Tasks
         true
       end
 
@@ -1354,6 +1611,7 @@ module Burl
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.
         @body_format = row.try(&.item.format)
+        @body_extension = row.try(&.item.extension)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
       end
@@ -1452,607 +1710,61 @@ module Burl
         end
       end
 
-      # Named UI actions.
+      # --- burl as a Clay render target (#216) ---
       #
-      # The keyboard bindings in `#update` and the scripted steps
-      # `#run_script` replays both dispatch through this one table, and
-      # that is the point of it: a harness that poked the widget through
-      # some private back door would be verifying a code path no user
-      # ever takes. Binding a key and making that behaviour testable are
-      # the same act here.
+      # `Burl::UI::ClayRender` walks a `ClayCR::RenderCommands` and calls
+      # these four; the walk itself names no raylib and knows nothing
+      # about burl. This is deliberately *here*, immediately under the
+      # text pair above, because that adjacency is the whole argument for
+      # the seam being an interface rather than a pair of injected procs:
+      # #216's second requirement is "text through burl's own path, not a
+      # second one", and `#clay_draw_text` below is one line long and
+      # calls the same `#draw_text` every other glyph in this app goes
+      # through. A proc parameter would have let each call site restate
+      # that, and the shortest thing to pass would have been a raw
+      # `Raylib.draw_text_ex` closure -- the second text pipeline,
+      # arriving as a convenience. See `clay_render.cr`'s header.
       #
-      # Anything added to the keyboard model belongs here, and a render
-      # scenario naming it belongs in ui/spec/render/scenarios.tsv.
-      private def build_actions : Hash(String, Proc(Nil))
-        actions = {
-          "up"    => ->{ @tree.move_selection(-1); nil },
-          "down"  => ->{ @tree.move_selection(1); nil },
-          "left"  => ->{ @tree.move_left; nil },
-          "right" => ->{ @tree.move_right; nil },
+      # Public rather than private only because Crystal will not accept a
+      # private method as the implementation of a `Target` abstract def.
+      # Nothing outside `ClayRender` should call them.
+      include ClayRender::Target
 
-          # D3 tree editing. The `tail_autosaver.edited` calls live here
-          # rather than at the binding sites, so a scripted run and a
-          # real keypress leave exactly the same state behind, autosave
-          # timers included.
-          # `#announce_new_links!` (app_context_pane.cr) is ticket #42's
-          # half: creating a note is what makes every `[[that title]]`
-          # elsewhere resolve, and the footer says how many. Here rather
-          # than inside `EditController` for the same reason the
-          # autosaver tick is -- one path, scripted and real alike.
-          # A new note opens in its own title field (ticket #24). Both
-          # create actions end in `#begin_rename!` rather than leaving a
-          # row called "New note" selected for the user to then go and
-          # rename -- which was the complaint, and it is a real one: the
-          # default title is never what anybody wanted, so the only
-          # thing a create was ever a prelude to was a rename.
-          #
-          # `#begin_rename!` and not `@actions["rename"].call`: the
-          # table is the dispatch for *input*, and one entry reaching
-          # into it for another by string would make the table its own
-          # caller. The shared method is the thing both of them mean.
-          #
-          # Safe when nothing was created. `create_child_of_selected`
-          # returns nil exactly when there is no selected row, and
-          # `#begin_rename!` asks for that same row and does nothing
-          # without it, so the empty-tree case stays a no-op instead of
-          # opening a field over a note that does not exist.
-          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
-          # myBase's `[Outline - New child item]`. No keyboard binding
-          # yet -- the right-click menu
-          # (`burl_ui/app_context_menu.cr`) is its first and only
-          # trigger, which is precisely why it belongs in this table
-          # anyway: a menu entry that called `EditController` directly
-          # would be exactly the second path `build_actions` exists to
-          # prevent, and would be unscriptable besides.
-          # myBase's `[Outline - New child item]`, bound to Shift+Enter
-          # since this item (mockup rev 2, frame 7). It was in this table
-          # with no key at all before that, reachable only from the
-          # right-click menu -- which is exactly why it was one line away
-          # from having one.
-          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
-          # Alt+Up / Alt+Down: reorder within the sibling list, leaving
-          # the parent alone. Two entries rather than one taking a
-          # direction, like `font-increase`/`font-decrease` above and for
-          # the same reason -- every entry in this table is
-          # zero-argument, so "up" and "down" are two verbs here even
-          # though they are one method with a sign underneath.
-          "reorder-up"     => ->{ @ctl.reorder_selected(-1); @tail_autosaver.edited },
-          "reorder-down"   => ->{ @ctl.reorder_selected(1); @tail_autosaver.edited },
-          "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
-          "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
-          "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
-          "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
-          "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
+      def clay_fill_rect(x : Int32, y : Int32, width : Int32, height : Int32,
+                         color : LibClay::Color) : Nil
+        Raylib.draw_rectangle(x, y, width, height, raylib_color(color))
+      end
 
-          "rename" => ->{ begin_rename!; nil },
+      # No `bold` argument, and that is not an oversight -- see
+      # `clay_render.cr`'s "What is *not* claimed here". Clay's text
+      # config carries a `font_id`, not a weight, and no surface burl
+      # declares through Clay asks for the bold atlas yet, so the bold
+      # face `#prefix_width` selects is unexercised through this path
+      # rather than covered by it.
+      def clay_draw_text(text : String, x : Int32, y : Int32, size : Int32,
+                         color : LibClay::Color) : Nil
+        draw_text(text, x, y, size, raylib_color(color))
+      end
 
-          # Ctrl+V, wherever the caret happens to be (ticket #16). One
-          # entry rather than one per field, and a router rather than a
-          # guard, for exactly the reason `#type_char` is one:
-          # "paste" is a single gesture whose only variable is which
-          # surface currently owns the caret, and a second table entry
-          # per field would be a second place that has to remember what
-          # mode it is in. `#paste_from_clipboard!` is that router.
-          #
-          # Zero-argument like everything else here, which it can be
-          # because the text is not a parameter -- it comes from the
-          # clipboard, which is process-wide state
-          # (`RaylibWidgets::Clipboard`). That is what lets a render
-          # scenario reach the real paste path at all: the `clipboard:`
-          # script step plays the part of the *other* application, and
-          # this action is then the same one a Ctrl+V dispatches.
-          "paste" => ->{ paste_from_clipboard! },
+      # Replaces the current scissor rather than nesting under it --
+      # raylib's own semantics, and what `ClayRender` expects, because
+      # the nesting is the executor's stack rather than this method's
+      # business.
+      def clay_begin_clip(x : Int32, y : Int32, width : Int32, height : Int32) : Nil
+        Raylib.begin_scissor_mode(x, y, width, height)
+      end
 
-          # D4. Hands the caret to the body pane. It no longer *opens*
-          # anything: the selected note's body is already loaded and
-          # already on screen (`#sync_body_to_selection!`), so all that
-          # is left here is who receives keystrokes. Still calls the
-          # sync first, because a scripted run replays these actions
-          # before the first `#update` ever runs (`ui.cr` calls
-          # `run_script` before the frame loop), so "the sync already
-          # happened this frame" is true for a real keypress and not for
-          # a script step -- `run_script` calls it per step for the same
-          # reason, and a second call is a no-op once the ids agree.
-          "edit-body" => ->{
-            sync_body_to_selection!
-            @mode = Mode::EditBody if @tree.selected_row
-            nil
-          },
+      def clay_end_clip : Nil
+        Raylib.end_scissor_mode
+      end
 
-          # "Exactly one way back from every state" (design 0003), so a
-          # scenario can exercise leaving a mode and not only entering it.
-          # Leaving `EditBody` now gives the caret back to the tree and
-          # saves immediately; it does *not* hide the body, which stays
-          # on screen as the read-only view of the selected note. The
-          # `body-closed-again` golden is the visible record of that
-          # difference.
-          # Doubles as the settings panel's "Close" entry and its
-          # click-away dismissal -- nothing settings-specific needs
-          # saving here since `font-increase`/`font-decrease` already
-          # persist immediately, unlike the body editor's debounced flush.
-          # D7 (ticket #1). Both in the table rather than called from
-          # their key handlers for the reason the table exists: a render
-          # scenario naming `"follow-link"` drives the same code a
-          # Ctrl+Enter does, and neither is a path the other cannot
-          # take.
-          "follow-link" => ->{ follow_link_at_caret! },
-          "nav-back"    => ->{ navigate_back! },
-
-          # The shader-trust boundary's three verbs (ADR-0023 §5, ticket
-          # #124). In the table rather than called from the strip's two
-          # buttons directly, for the reason everything else here is: a
-          # security decision reachable only through a mouse press is a
-          # security decision no spec and no render scenario can drive,
-          # and this is the last surface in the app that should be
-          # exercised by a path no user takes.
-          #
-          # `"untrust-shaders"` had no button and no key when #124 landed
-          # — it was here because a trust boundary whose only door opens
-          # one way is not a boundary, and the entry cost a line. Ticket
-          # #128 gave it, and `"reoffer-shaders"` beside it, the settings
-          # panel's shader row (`app_settings.cr`); which is also why
-          # `"trust-shaders"` still has exactly one surface, the strip.
-          # See `app_shader_offer.cr`.
-          "trust-shaders"        => ->{ trust_shaders! },
-          "dismiss-shader-offer" => ->{ dismiss_shader_offer! },
-          "reoffer-shaders"      => ->{ reoffer_shaders! },
-          "untrust-shaders"      => ->{ revoke_shaders! },
-
-          "escape" => ->{
-            # `SpellMenu` alongside `EditBody`: this action is the global
-            # "back to the tree", and leaving the editor is leaving the
-            # editor whether or not a suggestion menu happens to be open
-            # over it. The menu's *own* Escape is `#update_spell_menu`'s
-            # and returns to the body instead (#115).
-            flush_body! if @mode == Mode::EditBody || @mode == Mode::SpellMenu
-            close_spell_menu if @mode == Mode::SpellMenu
-            if @mode == Mode::Settings
-              @settings_menu.close
-              # Leaving the panel with the dropdown still flagged open
-              # would reopen it that way next time -- the flag is the
-              # control's whole memory (see `@wrap_dropdown_open`), and
-              # nothing else clears it.
-              @wrap_dropdown_open = false
-            end
-            close_file_browser! if @mode == Mode::FileBrowser
-            # `Mode::Find` needs no cleanup branch of its own, and that
-            # is a property of the mode rather than an omission: the
-            # query is cleared on the way *in* (see `#open_find!` for
-            # why), the results are recomputed from it, and the note the
-            # last keystroke landed on is a real tree selection that the
-            # tree should keep. Leaving with the found note selected is
-            # the whole point of having found it.
-            # ...and abandons a drag-to-reparent in progress. Added by
-            # the footer item rather than found there: the status line
-            # the mockup specifies for a drag ends in `esc cancels`, and
-            # nothing implemented that -- a drag could only ever be
-            # committed, by releasing. Shipping the sentence without the
-            # behaviour would make the footer lie about the one operation
-            # it is narrating, and this is the same "exactly one way back
-            # from every state" rule (docs/design/0003-ui-patterns.md)
-            # every other mode already follows.
-            #
-            # It clears the *press* as well as the drag, so the still-held
-            # button cannot immediately start a second drag from the same
-            # gesture: `#handle_tree_mouse`'s drag branch is guarded on
-            # `@press_item_id`, so a cancelled drag stays cancelled until
-            # the button goes up and comes down again.
-            cancel_drag
-            # ...and abandons an armed attachment removal, for the same
-            # "exactly one way back from every state" reason: the
-            # CONTEXT column's red `remove outline.md?` row is a state
-            # the app can sit in, and Escape is what every other such
-            # state leaves by. Unconditional rather than gated on there
-            # being one, unlike `cancel_drag`'s caller in `#update_tree`
-            # -- this is a two-field reset with no side effects, and
-            # `Mode::Tree`'s Escape is already gated on the drag anyway.
-            disarm_attachment!
-            # ...and waves away the shader-trust offer (ticket #124),
-            # which is the third state the app can *sit* in that no key
-            # otherwise left. Same "exactly one way back from every
-            # state" rule, and the reason it is not left to the strip's
-            # own "Not now" button: an offer reachable only by mouse is
-            # an offer somebody navigating by keyboard cannot get out
-            # from under, and it is sitting on top of nothing they can
-            # do about it.
-            #
-            # Unconditional, like `disarm_attachment!` above: it sets one
-            # boolean, it can never grant anything, and Escape from a
-            # mode that has its own cleanup is still Escape. The offer
-            # comes back on the next open of the file — nothing here is
-            # persisted (see `#dismiss_shader_offer!`).
-            dismiss_shader_offer!
-            @mode = Mode::Tree
-            nil
-          },
-
-          # Settings/fonts (this session) -- a small floating panel built
-          # on `RaylibWidgets::PopupMenu`, the same widget a future
-          # right-click context menu will use. `refresh_settings_menu`
-          # rebuilds the entries so the "Font size: N" label reflects the
-          # new value immediately rather than on next open.
-          "settings" => ->{
-            @mode = Mode::Settings
-            refresh_settings_menu
-            nil
-          },
-          # The keyboard's (and a scenario's) way to every value the
-          # panel's raygui controls can set with the mouse. They are not
-          # a parallel implementation of those controls: each one calls
-          # the very same `set_*!` method the control's own read-back
-          # calls (see `#draw_settings_panel`), so "clicked the spinner"
-          # and "pressed +" cannot drift apart in what they persist or in
-          # what they push into the live autosaver.
-          #
-          # Zero-argument, like every other entry in this table, which is
-          # what decides their shape: stepping verbs rather than setters.
-          # A `"wrap-at"` that took a value would need a second dispatch
-          # mechanism for exactly one caller.
-          "font-increase" => ->{ set_font_size!(@settings.font_size + 1) },
-          "font-decrease" => ->{ set_font_size!(@settings.font_size - 1) },
-          "autosave-interval-increase" => ->{
-            set_autosave_interval!(@settings.autosave_interval_seconds + 1)
-          },
-          "autosave-interval-decrease" => ->{
-            set_autosave_interval!(@settings.autosave_interval_seconds - 1)
-          },
-          "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
-          "spellcheck-toggle"    => ->{ set_spellcheck!(!@settings.spellcheck) },
-          # #115's menu entries. `MAX_SPELL_SUGGESTIONS` of them,
-          # registered unconditionally, exactly as the recent-files list
-          # registers `MAX_RECENT_PATHS` `open-recent:n` entries: the
-          # *contents* vary per open, the length does not, and an action
-          # table that grew and shrank would be a table nothing could
-          # dispatch against by name.
-          "spell-learn"          => ->{ learn_spell_word! },
-          # Ctrl+A / Cmd+A in the body editor (ticket #99). Registered
-          # unconditionally like every other entry; it is the *binding*
-          # that is mode-gated, in `#update_edit_body`, exactly as the
-          # clipboard verbs are.
-          "select-all"           => ->{ @body_editor.select_all },
-          "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
-          # D5's attachment threshold, in the same stepping-verb shape as
-          # the autosave interval above. Here for the same reason all of
-          # these are: a render scenario cannot manufacture the click that
-          # drives the spinner, so this is how the value path gets
-          # photographed at all.
-          "attachment-threshold-increase" => ->{
-            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb + 1)
-          },
-          "attachment-threshold-decrease" => ->{
-            set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
-          },
-          # Not a preference -- the dropdown's open/closed state, which
-          # is the one thing about these three rows a click can change
-          # without changing a value. In the table because a render
-          # scenario has no other way to photograph an *open* dropdown:
-          # scripted steps run before the first frame, so raygui never
-          # sees the mouse press that would open it.
-          "wrap-dropdown-toggle" => ->{
-            @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
-            nil
-          },
-
-          # Find-as-you-type (this item) -- see `app_find.cr` for the
-          # panel itself. Ctrl-K opens it; every other entry below is
-          # something the panel's own keys and clicks dispatch by name,
-          # which is what makes a render scenario able to reach a typed
-          # query, a different scope chip and a moved selection without
-          # an interactive user.
-          #
-          # Deliberately *not* here: a `"find-type"` step. Typing goes
-          # through `#type_char` (app_body.cr) like every other typed
-          # character in the app, so `BURL_UI_SCRIPT`'s existing
-          # `"type:"` already reaches the query field -- adding a second
-          # typing primitive would be exactly the parallel path this
-          # table exists to prevent.
-          "find" => ->{ open_find! },
-          # Stepping verbs rather than setters, like `wrap-at-next`
-          # above and for the identical reason: every entry in this
-          # table is zero-argument, and a `"find-scope"` that took a
-          # value would need a second dispatch mechanism for one caller.
-          "find-scope-next" => ->{ set_find_scope!(Find.next_scope(@find_scope)) },
-          "find-up"         => ->{ move_find_selection(-1) },
-          "find-down"       => ->{ move_find_selection(1) },
-          "find-backspace"  => ->{ find_backspace! },
-          # Enter: accept the highlighted result and go back to the tree.
-          # The note is already selected and already shown -- moving the
-          # highlight did that (see `#sync_find_selection!`) -- so all
-          # this does is hand the keyboard back, which is why it is a
-          # no-op on an empty list rather than an exit.
-          "find-open" => ->{
-            @mode = Mode::Tree unless @find_results.empty?
-            nil
-          },
-
-          # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
-          # for the surface itself, and for why it is a sub-state of
-          # `Mode::EditBody` rather than a mode.
-          #
-          # Deliberately *not* here: an entry that opens it. Nothing
-          # opens this list; it appears because the caret is inside an
-          # unclosed `[[`, which is a fact about the text and is decided
-          # once, in `#sync_link_picker!`. A `"link-picker"` action would
-          # be a second way into a state that has no trigger -- and a
-          # scenario would then be able to photograph a dropdown with no
-          # `[[` above it, which is a frame the app cannot produce.
-          # `"type:see [[note"` is how a script gets here, through the
-          # same `#type_char` a keyboard uses.
-          "link-picker-up"      => ->{ move_link_picker_selection(-1) },
-          "link-picker-down"    => ->{ move_link_picker_selection(1) },
-          # Enter, and a click on a row. One entry for both, so the
-          # create-on-miss path cannot be reached one way and not the
-          # other.
-          "link-picker-accept"  => ->{ accept_link_picker! },
-          # Escape. Its own entry rather than a branch inside `"escape"`:
-          # that action flushes the body and hands the keyboard back to
-          # the tree, and dismissing a suggestion list should do neither
-          # -- the caret stays exactly where it is, mid-sentence, with the
-          # `[[` still typed.
-          "link-picker-dismiss" => ->{ dismiss_link_picker! },
-
-          # File menu (this session) -- see `app_file_menu.cr` for the
-          # panel itself, and for why F10 opens it. Every entry in the
-          # dropdown dispatches through this same table by name, exactly
-          # as the settings panel's entries do, so "click File > Quit"
-          # and the scripted `"quit"` step are the same code path rather
-          # than two that have to be kept agreeing.
-          "file-menu" => ->{ open_menu_with(file_menu_entries) },
-          # "Open recent >" -- replaces the dropdown's contents with the
-          # remembered databases (ticket #11). See `open_recent_menu!`
-          # (`app_file_menu.cr`) for why that is the same panel rather
-          # than a second one.
-          "open-recent" => ->{ open_recent_menu! },
-          # The five entries that lead to the file browser. Each closes
-          # the dropdown and opens the one panel with a different purpose
-          # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about
-          # them differs, which is the point of there being one panel.
-          "open-database" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::OpenDatabase)
-            nil
-          },
-          # Starts over against a brand-new database that has never been
-          # written to disk -- the same `Database.in_memory` `ui.cr`
-          # opens with when burl is launched with no `.burl` argument,
-          # reached from inside a running app instead of at startup. The
-          # empty-state screen (`app_empty_state.cr`) is what that leaves
-          # on screen.
-          #
-          # It exists here, and not only in `ui.cr`, for two reasons.
-          # The first is that a first launch is otherwise the *only* way
-          # to see this screen: someone who opened a real `.burl` could
-          # never get back to "no database yet" without quitting.
-          # The second is the rule `build_actions`' own comment states --
-          # a state no named action can reach is a state no render
-          # scenario can photograph, and `ui/spec/render/harness.sh`
-          # hands every scenario a `.burl` path by construction, so the
-          # startup path alone is unphotographable.
-          #
-          # Named `new-empty-database`, not `new-database`: Item A2 of
-          # this batch adds a File > "New database..." entry that asks
-          # for a path first, and these are two different verbs -- that
-          # one should be built *on* this one (pick a path, then write
-          # this database to it), not instead of it.
-          "new-empty-database" => ->{
-            @file_menu.close
-            flush_body! if @mode == Mode::EditBody
-            # Same ordering `#open_database!` documents: the replacement
-            # is constructed before anything about the current database
-            # is touched, so a failure leaves the user looking at the
-            # file they had.
-            fresh = Burl::Database.in_memory(App.untitled_path)
-            @db.save if dirty_needs_save?
-            @db.close
-            reset_to!(Notes.new(fresh.db), fresh)
-            nil
-          },
-          # "New database...": the menu's own way to reach the same
-          # destination as `"new-empty-database"` above, but via a real
-          # path the user picks instead of an in-memory placeholder --
-          # see `BrowsePurpose::NewDatabase` (`app_file_menu.cr`) for
-          # why these are two verbs, not one.
-          "new-database" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::NewDatabase)
-            nil
-          },
-          # "Save as...": give this session a file and keep working in
-          # it. Distinct from `"save-copy"` directly below, which
-          # snapshots and leaves the session where it was --
-          # `BrowsePurpose::SaveAs` says why both exist.
-          "save-as" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::SaveAs)
-            nil
-          },
-          "save-copy" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::SaveCopy)
-            nil
-          },
-          "export-sql" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::ExportSql)
-            nil
-          },
-          "export-markdown" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::ExportMarkdown)
-            nil
-          },
-          # D8 (ticket #6): the same browser again, writing a directory
-          # of linked HTML pages instead of one of markdown files.
-          "export-html" => ->{
-            @file_menu.close
-            open_file_browser!(BrowsePurpose::ExportHtml)
-            nil
-          },
-          # D5's `+ add file` row in the CONTEXT column
-          # (`app_attachments.cr`), which is the mockup's own affordance
-          # for this and the only one it draws. A sixth
-          # `BrowsePurpose`, not a second browser-opening mechanism --
-          # see `BrowsePurpose::AttachFile`.
-          #
-          # Guarded on there being a note to attach *to*: the row is
-          # only drawn when one is selected, but this entry is also
-          # reachable from a script and from any future keybinding, and
-          # `Attachments#add_file` takes a `note_id` that would
-          # otherwise have to be invented.
-          "add-attachment" => ->{
-            open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id
-            nil
-          },
-          # "Save" / Ctrl+S. One entry, two callers, no second save path
-          # -- see `#save_now!` for why this one does not go through
-          # `#update`'s announce-then-write delay.
-          "save" => ->{
-            @file_menu.close
-            save_now!
-          },
-          # Sets a flag the frame loop reads; it does *not* call
-          # `Raylib.close_window` (see `quit_requested?`). The actual
-          # flush/save/close is `#shutdown!`, which runs once after the
-          # loop for every way of leaving it -- so quitting from the menu
-          # and closing the window with the title bar's X save exactly the
-          # same amount.
-          "quit" => ->{
-            @file_menu.close
-            @quit_requested = true
-            nil
-          },
-
-          # Rich text (this item). One entry per toolbar button, because
-          # every entry in this table is zero-argument and "bold" and
-          # "red" are different verbs, not one verb with an argument --
-          # the same shape the settings panel's `font-increase`/
-          # `font-decrease` pair already has.
-          #
-          # These are in the table rather than called from the toolbar's
-          # click handler directly for the reason the whole table exists:
-          # a button that reached `RichText.apply` by itself would be a
-          # path no render scenario could take, and the scenarios that
-          # cover this feature name these strings.
-          #
-          # No keyboard bindings yet (no Ctrl+B): the toolbar is this
-          # item's stated surface, and a binding would need a decision
-          # about what Ctrl+B does in a *non*-richtext note that nothing
-          # has asked for yet. Being in this table is what makes adding
-          # one later a one-line change in `#update_edit_body`.
-          "rich-bold"       => ->{ rich_apply_to_selection(bold: true) },
-          "rich-italic"     => ->{ rich_apply_to_selection(italic: true) },
-          "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
-          "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
-
-          # Format switching (ticket #2). One entry per format for the
-          # same reason the four above are one per button: every entry
-          # here is zero-argument, so "make this note todo.txt" and
-          # "make this note plain" are two verbs, not one verb with a
-          # parameter. The names are `App.format_action`'s, which is what
-          # the right-click menu's entries build too, so the menu cannot
-          # name an action this table doesn't have.
-          #
-          # No keyboard bindings: the context menu is this feature's
-          # stated surface, and four more chords would need four free
-          # keys and a decision about what they mean while the caret is
-          # in the body. Being in this table is what makes adding one
-          # later a one-line change -- and what makes the switch
-          # scriptable, and therefore photographable, today.
-          # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
-          # finally writes `notes.icon`. See `app_icon_picker.cr`.
-          #
-          # `"icon"` *does* open it, unlike the wikilink dropdown three
-          # screens up which deliberately has no opening action: that
-          # list has no trigger (it is a fact about the text under the
-          # caret), where this one is opened by a deliberate act and is
-          # otherwise unreachable. It is what the context menu's
-          # `"Icon..."` entry dispatches, and it is how a render scenario
-          # or a spec would reach the panel at all.
-          "icon"                => ->{ open_icon_picker! },
-          "icon-picker-up"      => ->{ move_icon_picker_selection(-1) },
-          "icon-picker-down"    => ->{ move_icon_picker_selection(1) },
-          # Enter, and a click on a row. One entry for both, so the write
-          # cannot be reached one way and not the other -- the same rule
-          # `"link-picker-accept"` follows for its create-on-miss path.
-          "icon-picker-accept"  => ->{ accept_icon_picker! },
-          # Escape, and a click away. Its own entry rather than a branch
-          # inside `"escape"`: this mode has nothing to land, and folding
-          # it in would grow that action a fifth mode's worth of
-          # special-casing for no behaviour.
-          "icon-picker-dismiss" => ->{ close_icon_picker! },
-
-          "set-format-plain"    => ->{ set_selected_format!("plain") },
-          "set-format-markdown" => ->{ set_selected_format!("markdown") },
-          "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
-          "set-format-richtext" => ->{ set_selected_format!("richtext") },
-
-          # The file browser's own verbs. Keyboard (arrows/Enter in
-          # `update_file_browser`), a double-click on a row, the panel's
-          # two buttons, and a scripted step all go through these three
-          # rather than each poking `FileBrowser` directly.
-          "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
-          "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
-          "browse-open" => ->{ activate_browser_selection; nil },
-          # ...and the verb the other four purposes confirm with: write
-          # the new database/copy/export into the directory on screen.
-          # Separate from `"browse-open"` because they are separate
-          # gestures (Enter walks into a folder, Ctrl+Enter or the button
-          # writes) -- and because being a named action is what lets a
-          # render scenario reach the written state at all, the same
-          # reason every other entry here is one.
-          "browse-confirm" => ->{ confirm_browse_destination; nil },
-
-          # Not a keybinding — a harness convenience, so a scenario can
-          # reach a deep tree without spelling out a long path of arrow
-          # presses. Still goes through the same public expand API the
-          # right-arrow does.
-          "expand-all" => ->{
-            loop do
-              collapsed = @tree.visible_rows.select { |r| r.has_children && !r.expanded }
-              break if collapsed.empty?
-              collapsed.each { |r| @tree.expand(r.item.id) }
-            end
-            nil
-          },
-        }
-
-        # "Open recent" (ticket #11), one entry per row the recent menu
-        # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up
-        # front whether or not that many databases have been opened
-        # yet -- the table is built once in `#initialize` and the list
-        # grows while the app runs.
-        #
-        # ## Why these are named actions and `open-attachment:n` is not
-        #
-        # Both are "do the thing at index n" and the table holds only
-        # zero-argument entries, so both faced the same choice.
-        # `open-attachment:n` answered it by staying *out* of `@actions`
-        # and living in `#run_script`, and it was right to: the CONTEXT
-        # column's rows are hit-tested by pixel, so nothing but a script
-        # ever names one, and n is bounded by however many files a note
-        # happens to have.
-        #
-        # A menu entry cannot take that route. `PopupMenu::Entry` carries
-        # an action *string* and `#update_file_menu` raises if `@actions`
-        # has no such key -- the index has to be in the name for a click
-        # to reach anything at all. What makes that affordable here and
-        # not there is the bound: this list is capped at
-        # `MAX_RECENT_PATHS` on both write and read, so "N named actions"
-        # is a fixed, small, statically known set rather than one that
-        # grows with the database. A script step reaches them for free,
-        # which is what makes the whole feature photographable.
-        Settings::MAX_RECENT_PATHS.times do |i|
-          actions["open-recent:#{i}"] = ->{ open_recent!(i); nil }
-        end
-
-        # #115's suggestion entries, on exactly the pattern above and
-        # bounded the same way -- `MAX_SPELL_SUGGESTIONS` names, whatever
-        # hunspell happens to return for a given word.
-        MAX_SPELL_SUGGESTIONS.times do |i|
-          actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
-        end
-
-        actions
+      # Clay's colours are `Float32` per channel; raylib's are `UInt8`.
+      # Lives here beside the two methods that need it rather than in
+      # `clay_render.cr`, which is written entirely in `LibClay::Color`
+      # so that the walk compiles and specs without linking raylib at
+      # all.
+      private def raylib_color(c : LibClay::Color) : Raylib::Color
+        Raylib::Color.new(r: c.r.to_u8, g: c.g.to_u8, b: c.b.to_u8, a: c.a.to_u8)
       end
 
       # Keeps the body pane showing whatever the tree has selected, and
@@ -2077,6 +1789,16 @@ module Burl
       private def sync_body_to_selection! : Nil
         id = @tree.selected_row.try(&.item.id)
         return if id == @body_note_id
+
+        # #213: the selection is leaving the note a table cell is being
+        # edited in, so the cell is written *now*, while the buffer it
+        # was numbered against is still the one loaded. This is the same
+        # gap the `EditBody` flush below closes, one surface further in
+        # -- and it is the reason `#commit_table_cell!` exists as
+        # something other than a keybinding. Arrowing off a note
+        # mid-edit keeps the cell, exactly as arrowing off it mid-
+        # sentence keeps the sentence.
+        commit_table_cell! if table_cell_focused?
 
         if @mode == Mode::EditBody
           flush_body!
@@ -2143,7 +1865,21 @@ module Burl
         sync_body_to_selection!
       end
 
-      # Ctrl+Enter: follow the `[[...]]` the caret is inside.
+      # Ctrl+Enter: follow the `[[...]]` -- or, since #156, the
+      # `http`/`https` URL -- the caret is inside.
+      #
+      # **This is the editing view's whole gesture**, and it is the
+      # binding that already existed rather than a new one. The rule
+      # `app_body.cr` states at length is that a click follows a link in
+      # the read-only body and places the caret in the editable one, with
+      # Ctrl+Enter as the caret's way to follow; a URL joins that rule
+      # instead of getting a third. Ctrl+click was asked for and is
+      # the caret's way to follow while editing, and Ctrl+click is
+      # the *pointer's* -- `#add_body_cursor` (app_body.cr) gives a URL
+      # priority over multi-cursor in the one place the two overlap.
+      # Two gestures for the same verb because the caret and the pointer
+      # are two places a person can be pointing from; neither is a
+      # special case of the other.
       #
       # Reads the *editor buffer*, not the note's saved body, because
       # the caret is an offset into the buffer -- and because a link
@@ -2156,8 +1892,28 @@ module Burl
       # would be a worse way to learn the same fact.
       def follow_link_at_caret! : Nil
         return unless @body_note_id
-        ref = Burl::WikiLinks.at(@body_editor.text, body_caret_offset)
-        return unless ref
+        text = @body_editor.text
+        offset = body_caret_offset
+        ref = Burl::WikiLinks.at(text, offset)
+        unless ref
+          # The URL half (#156). Asked second, the same precedence the
+          # click hit test and the source view's colouring use -- a
+          # caret inside `[[see https://x.test]]` follows the wikilink,
+          # because that is the run the editor drew blue.
+          #
+          # `Platform.open_url` is what enforces the `http`/`https`
+          # allowlist and what makes this the *same* call site the click
+          # path uses rather than a second way to reach the OS. Its
+          # `false` is dropped here rather than surfaced, matching the
+          # dangling-target no-op two paragraphs up: a keystroke that
+          # opened an error box for a `javascript:` link would be a worse
+          # way to learn the same fact than the stderr line it already
+          # prints.
+          if url = ExternalLinks.at(text, offset)
+            Platform.open_url(url.url)
+          end
+          return
+        end
         # `#resolve_ref`, not `#resolve_title` (ticket #42): the id is
         # authoritative and the text half is presentation, so once the
         # target has been renamed this is the whole difference between
@@ -2194,14 +1950,28 @@ module Burl
       # A click in the body pane hands the caret to the editor *and*
       # positions it in the same gesture; anything else is a tree click.
       def handle_click(px : Int32, py : Int32) : Nil
-        # The CONTEXT column, checked first because it is the one arm
-        # that is decided by x alone and is disjoint from the other
-        # three. Before D5's interaction item there was no arm for it at
-        # all and a press out here fell through to `#handle_tree_click`,
-        # which happily resolved its y into a *tree* row -- so clicking a
-        # backlink selected an unrelated note. See
-        # `#handle_context_click` (app_attachments.cr).
-        if px >= @context_pane_x
+        # #213: a click anywhere that is not the cell the caret is in
+        # commits that cell first. Here rather than inside one of the
+        # arms below because *every* arm is "somewhere else" -- a tree
+        # row, a backlink, another cell, the blank space under the table
+        # -- and the one thing none of them may do is discard what
+        # somebody typed. See `#commit_table_cell_on_click!` for why
+        # commit and not cancel, and for the same-cell test that stops a
+        # second click inside the focused cell resetting its caret.
+        commit_table_cell_on_click!(px, py) if table_cell_focused?
+        # The CONTEXT column, checked first because it is disjoint from
+        # the other three. Before D5's interaction item there was no arm
+        # for it at all and a press out here fell through to
+        # `#handle_tree_click`, which happily resolved its y into a
+        # *tree* row -- so clicking a backlink selected an unrelated
+        # note. See `#handle_context_click` (app_attachments.cr).
+        #
+        # It used to say "decided by x alone", and that was the residue
+        # of the same bug rather than a property worth having (#211):
+        # the pane stops at the footer, and a press on the footer at
+        # this x is not a press in this column. It asks the rectangle
+        # Clay placed now, so the arm and the pixels cannot drift apart.
+        if @panes.context.contains?(px, py)
           handle_context_click(px, py)
           # While Find is up the outline column is the results list, not
           # the tree, so a press in that column is a chip or a result --
@@ -2209,8 +1979,14 @@ module Burl
           # user cannot even see. Only the column: a click in the body pane
           # still means "put the caret here" and still leaves Find, which
           # is the same click-into-the-body path every other mode has.
-        elsif @mode == Mode::Find && px < @tree_pane_width
+        elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
           handle_find_click(px, py)
+          # ...and the same for the task list (#180), which replaces that
+          # column on identical terms: a press in it is a chip, a tag
+          # inside a task, or a task, and resolving it against
+          # `visible_rows` would select a note that is not on screen.
+        elsif @mode == Mode::Tasks && @panes.tree.contains?(px, py)
+          handle_tasks_click(px, py)
         elsif in_body_pane?(px, py)
           # Ticket #17's gesture rule, and the one place it is decided:
           # while the body pane is read-only, a click that lands on a
@@ -2223,7 +1999,17 @@ module Burl
           # `run_script`'s `click:x:y` arrives at this same method in
           # every mode, so a guard written on this side would let a
           # scripted click reach an outcome a real one cannot.
-          unless follow_body_link_at?(px, py)
+          #
+          # #176 adds the second half of the same rule and deliberately
+          # in the same `unless`: a click on a todo.txt `[ ]` ticks the
+          # task instead of taking the caret. The two are asked in
+          # drawing order rather than in priority order, because there
+          # is no priority to settle -- a span carries a link or an
+          # action and never both (`StyledSpan#action`), so no pixel can
+          # answer yes to both and swapping these two lines would change
+          # nothing. Everything else in the pane still falls through to
+          # the click this has always been.
+          unless trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
             # Safe to switch mode before positioning only because the body
             # pane's origin does not depend on the mode -- see
             # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
@@ -2231,7 +2017,16 @@ module Burl
             # reintroduce.
             @mode = Mode::EditBody
             position_body_cursor(px, py, extending: false)
-            select_word_on_double_click!
+            # The latch is set from *both* body press sites (#231), not
+            # only from the editor's own. This one is the press that
+            # enters the editor, and the frames that follow it -- the
+            # hold, before the button comes up -- are answered by
+            # `#update_edit_body`, which is where the latch is read. A
+            # site that positioned a caret without writing it would
+            # leave whatever the previous gesture decided in place, so
+            # a drag begun from `Tree` would inherit a `true` from a
+            # double-click two gestures ago and refuse to select.
+            @body_word_selected = select_word_on_double_click!
           end
         else
           handle_tree_click(px, py)
@@ -2246,16 +2041,23 @@ module Burl
       # click could ever mean, and `"right-click:x:y"` called
       # `#open_context_menu_at` directly.
       #
-      # Two arms, decided by x alone: the CONTEXT column arms (or
-      # confirms) an attachment removal, and everything else opens the
-      # tree's own context menu. The tree menu keeps its own `in_tree_pane`
+      # Three arms, each of them a pane Clay placed (#211): the CONTEXT
+      # column arms (or confirms) an attachment removal, the body pane
+      # offers spelling suggestions, and everything else opens the tree's
+      # own context menu. The tree menu keeps its own `in_tree_pane`
       # guard at its call site rather than being re-guarded here, so the
-      # divider, its gap and the body pane stay exactly as unresponsive
-      # to a right-click as they were.
+      # divider and its two gaps stay exactly as unresponsive to a
+      # right-click as they were.
+      #
+      # The middle arm used to read `px >= @body_pane_x`, which claimed
+      # the gutter and the CONTEXT column as well and got away with it
+      # because the column is answered above and `#open_spell_menu_at`
+      # declines the gutter on its own. Asking the pane is the same
+      # answer arrived at once instead of twice.
       def handle_right_click(px : Int32, py : Int32) : Nil
-        if px >= @context_pane_x
+        if @panes.context.contains?(px, py)
           handle_context_right_click(px, py)
-        elsif px >= @body_pane_x
+        elsif @panes.body.contains?(px, py)
           # The body pane's arm (#115). It was the third case all along
           # and used to fall through to `#open_context_menu_at`, whose
           # own `in_tree_pane` guard then declined it -- so a right-click
@@ -2292,6 +2094,18 @@ module Burl
         # at 16px while the marker drew out to 24, so clicking the
         # chevron did nothing and clicking the padding at 2 toggled), and
         # for why the icon cell is deliberately live too (#132/#134).
+        #
+        # **This is also #208's fix, and it supersedes it.** That ticket
+        # found the same bug from the other side and answered it with
+        # `TreeHit.marker_column_width`, an estimate widened to include
+        # `TEXT_X` -- 26px at depth 0, "two pixels short of the label"
+        # against a title that then started at 28. With the icon gutter
+        # the title starts at 45, so that number now stops halfway
+        # through the icon cell: right about the old layout, wrong about
+        # this one, and wrong silently. `#title_pen_x` cannot drift that
+        # way because it is the expression the draw pass uses. See
+        # `tree_hit.cr`, which still holds #208's arithmetic and its
+        # spec and is no longer what this line asks.
         if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not
@@ -2421,7 +2235,13 @@ module Burl
 
       private def handle_tree_mouse : Nil
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        in_tree_pane = mx < @tree_pane_width
+        # The pane, not its x-band (#211). Below the footer's top edge is
+        # the footer, and every one of the three gestures this guard
+        # gates -- the context menu, the press half of a drag, the wheel
+        # -- already had to decline a y down there on its own account
+        # (`#tree_item_at` and `#handle_tree_click` both open with the
+        # same `py >= footer_y` return).
+        in_tree_pane = @panes.tree.contains?(mx, my)
 
         # Right-click opens the row's context menu
         # (`burl_ui/app_context_menu.cr`) and consumes the frame -- it
@@ -2463,305 +2283,6 @@ module Burl
         @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
       end
 
-      # Replays a comma-separated action list before the first frame is
-      # drawn, which is how a render scenario reaches a specific view
-      # without an interactive user. Safe to call before the window even
-      # opens: these mutate widget state only, and `#draw` is a pure
-      # function of that state. `"click:x:y"` steps call
-      # `handle_tree_click` directly rather than going through `actions`
-      # -- everything else here is zero-argument by design, and a click
-      # fundamentally isn't. Colon, not comma, between x and y -- the
-      # outer script itself splits on comma, so a step containing one
-      # would silently fragment into two garbage steps instead of one
-      # click. Found by running it: the first attempt used "click:x,y"
-      # and the harness caught it immediately as an IndexError, not a
-      # comment that would have caught it first.
-      def run_script(script : String) : Nil
-        script.split(',').each do |step|
-          step = step.strip
-          next if step.empty?
-          # One step stands in for one frame's input, so the body/
-          # selection sync `#update` runs before dispatching a frame's
-          # input has to run before dispatching a step's too -- otherwise
-          # a scripted "down, then edit-body" would open the body of the
-          # row that *was* selected. `run_script` runs before the first
-          # `#update` (see `ui.cr`), so there is no earlier sync to lean
-          # on here.
-          #
-          # The layout goes first, for one step further along the same
-          # argument: a hit test has to resolve against the pane width,
-          # row count and wrap column count the frame this step is
-          # setting up will actually be drawn with, or a scripted click
-          # lands where no real click could. See `#recompute_layout!`,
-          # which is this problem written down.
-          recompute_layout!
-          sync_body_to_selection!
-          # ...and the two lists `#update` refreshes right after that
-          # sync, for exactly the same reason one step down: the CONTEXT
-          # column's own geometry is a function of how many backlinks
-          # there are, and its clicks and its `open-attachment:n` /
-          # `remove-attachment:n` steps resolve against
-          # `@attachments`. Without these, a script would hit-test a
-          # column with no rows in it and index an array that is still
-          # empty -- every attachment step would silently do nothing,
-          # which is the quietest possible way for a harness to pass.
-          refresh_backlinks
-          refresh_links_out
-          refresh_attachments
-          # ...and the wikilink dropdown (ticket #41), for exactly the
-          # reason the three above are here: a step *is* a frame's input,
-          # and this is the one thing a real frame does between one
-          # keystroke and the next that decides whether the list is up.
-          # Without it `"type:see [[note"` would leave the picker closed
-          # and the `"link-picker-down"` step after it would silently do
-          # nothing -- which is the quietest possible way for a harness to
-          # pass. Gated on the mode because that is what
-          # `#update_after_layout` gates the real call on.
-          sync_link_picker! if @mode == Mode::EditBody
-          # ...and the rich-text spans, which is the last thing a real
-          # frame does *after* a keystroke that a script step did not
-          # (ticket #62).
-          #
-          # `#update_edit_body` re-maps `@rich_spans` across whatever the
-          # frame's input did to the buffer, by comparing the text before
-          # and after. A script step is that frame's input, so without
-          # the same compare here a scripted `"type:"` into a richtext
-          # note leaves every span at the offset it had before the
-          # insertion -- the note draws with its colours on the wrong
-          # words, and the harness photographs a state the running app
-          # cannot be in. Which is the exact failure mode HANDOFF.md
-          # warns scripted scenarios have: they are only evidence about
-          # the real path where they take it.
-          #
-          # The dispatch moved into `#run_script_step` to make room for
-          # this: it leaves through a dozen early exits, and inside the
-          # loop those were `next`es that would have jumped straight past
-          # any line written after them.
-          #
-          # Guarded on the note not having changed under us: `escape` and
-          # a click-away both flush and hand the caret back to the tree,
-          # and diffing the old note's text against the new note's would
-          # shift the *new* note's spans by the difference between two
-          # unrelated bodies. `#update_edit_body` cannot meet that case
-          # (it is the branch that returns early); this can.
-          #
-          # Deliberately *not* `@body_autosaver.edited`, the other half
-          # of the pair `#update_edit_body` runs these two as. That one
-          # is about the footer's save state, which every scenario here
-          # pins on purpose, and adding it would re-record two dozen
-          # goldens to assert nothing this ticket is about.
-          note_before = @body_note_id
-          text_before = body_text
-          run_script_step(step)
-          sync_rich_spans!(text_before, body_text) if @body_note_id == note_before
-        end
-      end
-
-      # One step of the list `#run_script` replays, dispatched.
-      #
-      # Its own method only so that the per-step bookkeeping above
-      # reads as a sequence rather than as an `ensure` wrapped round
-      # two hundred lines: every branch here leaves through a bare
-      # `return`, and a bare `return` in the middle of a loop body
-      # cannot be followed by anything.
-      private def run_script_step(step : String) : Nil
-        if step.starts_with?("click:")
-          x_s, y_s = step[6..].split(':')
-          handle_click(x_s.to_i, y_s.to_i)
-          return
-        end
-        # "drag:x1:y1:x2:y2" -- picks up whatever's at (x1,y1) and drops
-        # it at (x2,y2), computed the same way a real mouse-down/move/up
-        # would (`tree_item_at` + `TreeView#drop_target` +
-        # `commit_drag`), just without needing intermediate frames the
-        # way a real drag's threshold detection does -- there's no
-        # partial-drag state to script here, only the outcome.
-        if step.starts_with?("drag:")
-          x1_s, y1_s, x2_s, y2_s = step[5..].split(':')
-          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
-            @tree.select_item(item_id)
-            target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
-            commit_drag(target)
-          end
-          return
-        end
-        # "drag-hover:x1:y1:x2:y2" -- same pickup/target math as "drag:"
-        # but leaves the drag in progress (`@drag_item_id`/`@drag_target`
-        # set, nothing committed) for the captured frame instead of
-        # releasing it -- the only way to render the actual
-        # insertion-line/dashed-row/highlighted-parent visual, since
-        # every other scripted mutation captures the frame *after* it
-        # lands, not mid-gesture.
-        if step.starts_with?("drag-hover:")
-          x1_s, y1_s, x2_s, y2_s = step[11..].split(':')
-          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
-            @drag_item_id = item_id
-            @tree.select_item(item_id)
-            @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
-          end
-          return
-        end
-        # "right-click:x:y" -- opens the tree context menu on the row
-        # at (x,y), through the very same `open_context_menu_at` a real
-        # right-click in `#handle_tree_mouse` calls. Same shape and same
-        # reason as `"click:x:y"` above: a coordinate-taking gesture
-        # can't be a zero-argument entry in `@actions`, but it still
-        # gets exactly one implementation. What this step deliberately
-        # does *not* do is fake a mouse event: it reaches the open
-        # menu, not an entry inside it. Choosing an entry is still
-        # `#update_context_menu` reading `MouseButton::Left.pressed?`
-        # on a real frame -- the half a scripted run cannot manufacture
-        # (which is what the live xdotool pass this landed with was
-        # for). That half is no longer *unreachable* now the menu is a
-        # `PopupMenu` whose rows are plain geometry, since a hit test
-        # on plain geometry is something a step could drive; it simply
-        # has no step yet.
-        if step.starts_with?("right-click:")
-          x_s, y_s = step[12..].split(':')
-          handle_right_click(x_s.to_i, y_s.to_i)
-          return
-        end
-        # "open-attachment:n" / "remove-attachment:n" -- the CONTEXT
-        # column's ATTACHMENTS rows by index into `@attachments` (the
-        # order `Attachments#list` returns, which is `ORDER BY
-        # filename` across all three storage shapes, so `n` means the
-        # same row on every run).
-        #
-        # Index-taking rather than zero-argument, which is what keeps
-        # them out of `@actions` -- the same fact `"click:x:y"` and
-        # `"add-cursor:x:y"` live with. They call the very methods a
-        # mouse press calls (`app_attachments.cr`'s `#open_attachment`/
-        # `#remove_attachment`), one layer below the hit test rather
-        # than around it: `"click:x:y"` already exercises the hit test
-        # itself through `#handle_click`, so between the two nothing on
-        # the real path goes unscripted and nothing is reimplemented
-        # for the harness. Adding the *bytes* half is the point of
-        # having them at all -- `remove-attachment:0` is a mutation a
-        # golden can photograph the result of, and `open-attachment:0`
-        # is how the extract-and-launch path gets exercised at all
-        # outside a live pass.
-        if step.starts_with?("open-attachment:")
-          open_attachment(step[16..].to_i)
-          return
-        end
-        if step.starts_with?("remove-attachment:")
-          remove_attachment(step[18..].to_i)
-          return
-        end
-        # "attach:/path/to/file" -- the whole remainder is the path,
-        # unsplit, since a path may legitimately contain a colon (it
-        # may not contain a comma: the outer script splits on that, the
-        # same limitation every step here has). Goes through
-        # `#attach_file!`, which is exactly what confirming the file
-        # browser calls, so a scenario reaches the real
-        # `Attachments#add_file` with the real settings threshold
-        # rather than a harness-only insert.
-        if step.starts_with?("attach:")
-          attach_file!(step[7..])
-          return
-        end
-        # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
-        # body pane, which is two calls to the very same
-        # `#position_body_cursor` a real press and the frames of hold
-        # that follow it make (see `#update_edit_body`: a drag is
-        # nothing more than "move with extending: true"). Not a new
-        # capability, and not a call into `TextEditor`'s selection
-        # internals -- there was simply no way to reach a *selected
-        # range* from a script before, which left the one thing the
-        # rich-text toolbar acts on unscriptable.
-        if step.starts_with?("select:")
-          x1_s, y1_s, x2_s, y2_s = step[7..].split(':')
-          position_body_cursor(x1_s.to_i, y1_s.to_i, extending: false)
-          position_body_cursor(x2_s.to_i, y2_s.to_i, extending: true)
-          return
-        end
-        # "add-cursor:x:y" -- Ctrl+click, through the same
-        # `#add_body_cursor` a real Ctrl+click in the body pane goes
-        # through (see `#update_edit_body`). Same colon-separated
-        # shape as "click:x:y", and for the same reason: the outer
-        # script splits on comma.
-        if step.starts_with?("add-cursor:")
-          x_s, y_s = step[11..].split(':')
-          add_body_cursor(x_s.to_i, y_s.to_i)
-          return
-        end
-        # "type:hello" -- one `#type_char` per character, which is
-        # literally the body of the real `GetCharPressed` drain loop
-        # in `#update_edit_body`. It used to call
-        # `TextEditor#insert_char` here directly; that was the same
-        # thing only for as long as there could be one cursor, and a
-        # scripted "type" that fed a single hardcoded cursor while
-        # the real keyboard fed every one of them would be a harness
-        # verifying a path no user takes. `#type_char` is the no-op
-        # outside EditBody mode now, so this step behaves like a real
-        # keypress in Tree/Rename too (nothing listens for chars).
-        if step.starts_with?("type:")
-          step[5..].each_char { |c| type_char(c) }
-          return
-        end
-        # "clipboard:some text" -- puts text on the clipboard, which is
-        # the one thing a paste scenario needs and the one thing no
-        # action in this table can be: the text is an argument, exactly
-        # like `"type:"`'s is, so it cannot be a zero-argument entry
-        # (the same fact `"click:x:y"` and `"attach:path"` live with).
-        #
-        # This step is deliberately *not* a back door into the paste
-        # path -- it plays the part of the **other application**, the
-        # one that did the copying, and the paste itself still goes
-        # through `@actions["paste"]` like a real Ctrl+V. It writes
-        # through `RaylibWidgets::Clipboard.write`, so under the render
-        # harness (which runs against a real Xvfb) it goes out to
-        # raylib/GLFW and comes back in through the same
-        # `Raylib.get_clipboard_text` binding a real paste reads --
-        # including the `Char*`-to-`UInt8*` cast that #8 records as its
-        # own bug. Installing a fake provider here would be simpler and
-        # would stop exercising precisely that.
-        #
-        # The cost, stated rather than hidden: on a machine with a real
-        # `DISPLAY` (`nix run .#verify-render`) this replaces the
-        # developer's system clipboard for the length of the run. `env
-        # -u DISPLAY` avoids it, which is already the recipe for
-        # recording goldens.
-        #
-        # A literal `\n` means a real newline. The script format is one
-        # comma-separated line, so a multi-line clipboard is otherwise
-        # inexpressible -- and a multi-line clipboard is the whole
-        # point of the paste rule (`#clipboard_single_line`). Same
-        # escape, and same reasoning, as `rules.cr`'s `body_text`.
-        if step.starts_with?("clipboard:")
-          RaylibWidgets::Clipboard.write(step[10..].gsub("\\n", "\n"))
-          return
-        end
-        # "wait:5" -- advances the autosave clocks by that many
-        # seconds of *synthetic* time, without acting on the result.
-        # The next `#update` ticks them again with a real frame's `dt`,
-        # finds the save due, and announces it exactly as if the user
-        # had stopped typing for five seconds.
-        #
-        # Synthetic rather than a real sleep because that is precisely
-        # what `Autosaver` was built for (see its own comment: explicit
-        # elapsed-time ticks, no clock of its own), and because a
-        # scenario that slept five seconds per capture would add
-        # minutes to every render run. Same family as
-        # `"drag-hover:"` above: a primitive whose only purpose is
-        # reaching a state the app really passes through but that
-        # nothing else can hold still long enough to photograph.
-        if step.starts_with?("wait:")
-          seconds = step[5..].to_f
-          @body_autosaver.tick(seconds)
-          @tail_autosaver.tick(seconds)
-          return
-        end
-        unless action = @actions[step]?
-          STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{@actions.keys.sort.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
-          Raylib.close_window
-          @db.close
-          exit 2
-        end
-        action.call
-      end
-
       # One frame's worth of input handling plus the layout recompute
       # every other method here depends on. Call once per frame, before
       # `#draw`.
@@ -2779,6 +2300,37 @@ module Burl
         update_after_layout
       end
 
+      # The pane row, laid out by Clay, and the five ivars that are now
+      # reads of what it placed (#211, ADR-0028).
+      #
+      # The one place either of the two former copies survives. Both of
+      # them wrote the same five formulas -- `@panel_w`, `@body_pane_x`,
+      # `@context_pane_x`, `@context_pane_width`, `@body_pane_width` --
+      # and differed only in where the divider was: `#initialize` passed
+      # `INITIAL_TREE_PANE_WIDTH`, `#recompute_layout!` passes
+      # `@splitter.position`. That difference is this method's only
+      # argument, which is what it always should have been.
+      #
+      # `@panel_w` stays arithmetic rather than becoming a fifth
+      # rectangle: it is the tree pane inset by `PANEL_X` either side and
+      # is drawn, not hit-tested, so nothing can drift out of step with
+      # it the way the pane boundaries could.
+      private def apply_pane_row!(tree_pane_width : Int32) : Nil
+        @panes = Layout.pane_row(
+          window_w: @window_w,
+          content_h: content_h,
+          tree_pane_width: tree_pane_width,
+          divider_gap: DIVIDER_GAP,
+          context_pane_w: CONTEXT_PANE_W,
+        )
+        @tree_pane_width = @panes.tree.w
+        @panel_w = @tree_pane_width - 2 * PANEL_X
+        @body_pane_x = @panes.body.x
+        @body_pane_width = @panes.body.w
+        @context_pane_x = @panes.context.x
+        @context_pane_width = @panes.context.w
+      end
+
       # Every layout number the rest of this class reads, recomputed
       # from the window and the divider.
       #
@@ -2787,8 +2339,8 @@ module Burl
       # everything downstream is concerned -- and a hit test resolved
       # against numbers no frame ever had is a scripted gesture that
       # cannot reach what a real one reaches. That was live, not
-      # theoretical: `@visible_rows` and `@body_wrap_columns` sat at
-      # their declaration defaults (0 and 48) until the first `#update`,
+      # theoretical: `@visible_rows` and `@body_wrap` sat at
+      # their declaration defaults (0 and 48 columns) until the first `#update`,
       # so a scripted `click:x:y` into the body pane resolved against a
       # one-row-tall pane wrapped at 48 columns while the frame it was
       # photographing drew nineteen rows wrapped at twenty-seven.
@@ -2814,8 +2366,6 @@ module Burl
         # hit-tested against one height and drew at another would put a
         # tree row underneath it. See `#settle_shader_offer!`.
         settle_shader_offer!
-        @tree_pane_width = @splitter.position
-        @panel_w = @tree_pane_width - 8
         # `content_h`, not `@window_h`: the footer owns the bottom
         # `FOOTER_H` pixels now, and a row count computed against the
         # whole window would draw its last row underneath it -- which the
@@ -2823,42 +2373,138 @@ module Burl
         # catches, but only after it has already looked wrong.
         @visible_rows = {(content_h - PANEL_Y) // ROW_HEIGHT, 1}.max
         @panel_h = ROW_HEIGHT * @visible_rows
-        @body_pane_x = @tree_pane_width + DIVIDER_GAP
-        # The CONTEXT column takes its fixed width off the right edge
-        # first, and the body pane gets what is left between the divider
-        # and it (`app_context_pane.cr`). The gutter subtracted here is
-        # `DIVIDER_GAP` again -- the same air the divider already leaves
-        # on the body's *other* side, so the editor sits in the middle
-        # with equal space either side rather than pressed against one
-        # of its two neighbours.
-        @context_pane_x = context_pane_left
-        @context_pane_width = @window_w - @context_pane_x
-        @body_pane_width = {@context_pane_x - DIVIDER_GAP - @body_pane_x, 1}.max
-        # A real font metric at last (HANDOFF.md's last-remaining flat
-        # guess): the average glyph width of a representative sample,
-        # measured with `#measure_text` against the actual font and font
-        # size settings now control, the same "measure the real glyphs"
-        # fix `App#visual_column_for_pixel`/`app_draw.cr`'s cursor math
-        # already made for click/cursor positioning. Still an average,
-        # not a real line-wrap layout pass -- the font is proportional,
-        # so no single column count is exactly right for every line --
-        # but it now tracks the pane width *and* the font size instead
-        # of being blind to either.
+        apply_pane_row!(@splitter.position)
+        # A real line-wrap layout pass at last (ticket #209), and the
+        # end of HANDOFF.md's last-remaining flat guess.
         #
-        # `Settings#wrap_at` is the one new axis here: a fixed column
-        # count short-circuits the measurement entirely (the whole point
+        # What stood here divided the pane width by the average glyph
+        # width of a representative sample and handed the quotient to
+        # `TextEditor#wrapped_lines` as a **column count**. Its own
+        # comment was honest that no single column count is exactly
+        # right for a proportional font, and understated what that
+        # costs, twice over:
+        #
+        #   - A row of wide glyphs reached the column count while its
+        #     pixels were still well short of the pane's right edge, so
+        #     the body sat inside a gutter nobody chose and that the
+        #     *reading* view -- which has measured its own wrap since
+        #     #33 (`app_structured_view.cr#wrap_rows`) -- never had. The
+        #     report that opened this ticket is exactly that asymmetry:
+        #     "the edit view's right margin is much greater than the nav
+        #     margin".
+        #   - The column count was a step function of `@body_pane_width`,
+        #     so dragging the splitter one pixel either changed nothing
+        #     or re-wrapped every paragraph in the note at once. That is
+        #     the other half of the same report, "which makes the text
+        #     reflow aggressively".
+        #
+        # So the budget handed down is the pane's width in pixels, and
+        # `#body_measure_with` measures a candidate segment against it.
+        # The
+        # full `@body_pane_width` and not some inset of it, because the
+        # body's text starts at `@body_pane_x` exactly: the air either
+        # side of this pane is `DIVIDER_GAP`, subtracted above, and the
+        # margins are equal precisely when the wrap may use everything
+        # between them. It is also, by construction, the same budget
+        # `#wrapped_spans` gives the reading view, which is what makes
+        # Escape out of an edit stop moving the line breaks.
+        #
+        # `Settings#wrap_at` is unchanged and still short-circuits: a
+        # fixed column count is a column count, because the whole point
         # of asking for 80 columns is that it does *not* follow the
-        # window), and "window" -- the default, and everything burl did
-        # before this -- keeps the estimate below. Nothing downstream
-        # changes either way: `TextEditor#wrapped_lines` has always taken
-        # a column count, and this is still the only place that number is
-        # decided.
-        @body_wrap_columns = if columns = @settings.wrap_columns
-                               columns
-                             else
-                               avg_char_px = measure_text(BODY_WRAP_SAMPLE, @settings.font_size) / BODY_WRAP_SAMPLE.size.to_f
-                               {(@body_pane_width / avg_char_px).to_i, 1}.max
-                             end
+        # window. That path now short-circuits the *measurement* rather
+        # than an estimate, which is the same sentence with the middle
+        # term removed.
+        @body_wrap = if columns = @settings.wrap_columns
+                       RaylibWidgets::TextEditor::WrapWidth.columns(columns)
+                     else
+                       # The tokens are fetched *here*, once, and closed
+                       # over -- see `#body_measure_with` for why that is
+                       # not an optimisation but the difference between
+                       # affordable and not.
+                       tokens = @body_format == "richtext" ? NO_LINE_TOKENS : body_line_tokens(body_layout)
+                       RaylibWidgets::TextEditor::WrapWidth.pixels(
+                         @body_pane_width, body_wrap_key(tokens), body_measure_with(tokens))
+                     end
+      end
+
+      # How wide a candidate segment will be **as drawn**, which is the
+      # only definition of width under which the wrap and the caret
+      # cannot disagree.
+      #
+      # It goes through `#prefix_width`, the one place in this app that
+      # converts a column to an x: the caret, the selection band, every
+      # coloured run's origin, the misspelling squiggles and the click
+      # hit-test all come through it, so they agree about where a column
+      # is by construction. Wrapping through anything else would be a
+      # second opinion about that, which is the exact bug this pane's
+      # comments record being found by hand.
+      #
+      # The bold ranges are why a `WrappedLine` is the argument rather
+      # than a `String`: while a markdown note is being *edited*, a
+      # heading's source is drawn in the bold atlas (`TOKEN_BOLD`), so
+      # the same eight characters are two different widths depending on
+      # which logical row they sit on.
+      #
+      # ## Why `tokens` is a parameter and not `#segment_bold_ranges`
+      #
+      # `#segment_bold_ranges` is the same three lines and asks
+      # `#body_line_tokens` for the array itself. That is right for a
+      # click -- one call, and the memo is already warm -- and wrong
+      # here by two orders of magnitude, because `BodyMemo` validates by
+      # comparing *every* line object in the buffer and this function is
+      # called several times per line per wrap. On a 60 KB note that is
+      # a few thousand O(lines) validations to avoid a re-tokenise that
+      # would have been one.
+      #
+      # So the caller fetches the array once and this closes over it,
+      # and `#body_wrap_key` carries the array's identity so that a
+      # re-tokenise invalidates the wrap cache. Identity and not
+      # contents: `BodyMemo` returns the very same array while the
+      # buffer is unchanged, and hands back a new one when it is not.
+      private def body_measure_with(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : RaylibWidgets::TextEditor::WrapWidth::Measure
+        ->(wl : RaylibWidgets::TextEditor::WrappedLine) do
+          line_tokens = tokens[wl.logical_row]? || NO_TOKENS
+          prefix_width(wl.text, bold_ranges(token_runs(wl, line_tokens)), wl.text.size)
+        end
+      end
+
+      # Everything `#body_measure_with`'s closure reads that is not the
+      # segment it is handed, as one integer -- see `WrapWidth#key`, which exists
+      # because a `Proc` cannot be compared and the wrap cache has to
+      # know when the same pane width means a different answer.
+      #
+      # Each term is here because the measurement genuinely moves with
+      # it, and the list is the checkable half of that claim:
+      #
+      #   - `font_size` scales every glyph.
+      #   - the two font atlases: `ui.cr` assigns the real faces after
+      #     the GL context exists, so the very first frames measure
+      #     against raylib's default bitmap font and every later one
+      #     does not. `MeasureCache` guards itself with the same three
+      #     fields, for the same reason and against the same trap --
+      #     raylib recycles GL texture names, so the id alone is not an
+      #     identity.
+      #   - the token array's identity: the tokens decide which runs are
+      #     drawn bold, `BodyMemo` hands back the same array for as long
+      #     as they have not changed, and a fresh one the moment they
+      #     have. That covers the note's `extension` and every other
+      #     input to tokenising without naming any of them, which is the
+      #     point of using the array rather than its inputs.
+      #   - the format: `#recompute_layout!` branches on it before the
+      #     tokens are asked for at all (a richtext body has no token
+      #     bold), so it is an input to the measurement that the token
+      #     array cannot speak for.
+      #
+      # What is deliberately *absent* is the buffer. `TextEditor`
+      # validates its wrap cache against its own line objects, which is
+      # a stronger test than anything this could carry and is already
+      # paid for.
+      private def body_wrap_key(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : Int32
+        {@settings.font_size,
+         @font.texture.id, @font.base_size, @font.glyph_count,
+         @bold_font.texture.id, @bold_font.base_size, @bold_font.glyph_count,
+         @body_format, tokens.object_id}.hash.to_i32!
       end
 
       # The rest of one frame: the selection/body sync, the CONTEXT
@@ -2961,6 +2607,8 @@ module Burl
             link_picker_open? ? update_link_picker : update_edit_body
           when Mode::Settings
             update_settings
+          when Mode::ThemeEditor
+            update_theme_editor
           when Mode::ContextMenu
             update_context_menu
           when Mode::IconPicker
@@ -2973,6 +2621,12 @@ module Burl
             update_file_browser
           when Mode::Find
             update_find
+          when Mode::Conflicts
+            update_conflicts
+          when Mode::MergeEditor
+            update_merge_editor
+          when Mode::Tasks
+            update_tasks
           else
             update_tree
           end
@@ -3080,6 +2734,12 @@ module Burl
         when Mode::EditBody then @body_editor.paste
         when Mode::Find     then find_paste!
         when Mode::Rename   then rename_paste!
+        # ADR-0027 (#215): the Resolution pane is the one editable buffer
+        # of the three -- `.try` rather than `.not_nil!`, matching every
+        # other `@merge_editor` read in `app_merge_editor.cr`, because a
+        # scripted `"paste"` step reaching this table entry with the mode
+        # somehow stale is a no-op instead of a crash.
+        when Mode::MergeEditor then @merge_editor.try &.resolution.paste
         end
       end
 
@@ -3224,28 +2884,50 @@ module Burl
         @repeat_fires && @repeat_key == key.to_i
       end
 
+      # Accept the rename field's contents and go back to the tree.
+      #
+      # Its own method, on the `#begin_rename!` precedent next door,
+      # because committing a rename had exactly one caller -- the
+      # `Enter.pressed?` branch below -- and that made it the one input
+      # path in the app a script could not reach. `BURL_UI_SCRIPT` can
+      # open the field (`create-sibling` ends in `#begin_rename!`) and
+      # can type into it (`type:` reaches `#rename_type_char` through
+      # `#type_char`), and then had nowhere to go: `"escape"` abandons
+      # the edit, and nothing else finishes it. So no render scenario
+      # could put a title of its own choosing on a row, which is why
+      # there was no scenario for a title too long for its column until
+      # this existed.
+      def commit_rename! : Nil
+        # An all-whitespace title is as unusable as an empty one and
+        # arrives the same way (select-all, space, Enter), so both are
+        # refused by the same guard -- refused as in "keep the old
+        # title", not as in an error: there is nothing to tell the user
+        # that the row still showing its name does not already say.
+        title = @rename_text.strip
+        unless title.empty?
+          # Measured across the rename (ticket #42): a title that
+          # starts existing is what makes every `[[that title]]`
+          # elsewhere resolve and get bound, and the difference in
+          # backlinks is exactly how many notes that was. See
+          # `#announce_new_links!` (app_context_pane.cr) for why the
+          # count is measured here rather than returned from the
+          # backend.
+          before = selected_backlink_count
+          @ctl.rename_selected(title)
+          announce_new_links!(@tree.selected_row.try(&.item), before)
+        end
+        @tail_autosaver.edited
+        @mode = Mode::Tree
+      end
+
       private def update_rename : Nil
         if Raylib::KeyboardKey::Enter.pressed? || Raylib::KeyboardKey::KpEnter.pressed?
-          # An all-whitespace title is as unusable as an empty one and
-          # arrives the same way (select-all, space, Enter), so both are
-          # refused by the same guard -- refused as in "keep the old
-          # title", not as in an error: there is nothing to tell the user
-          # that the row still showing its name does not already say.
-          title = @rename_text.strip
-          unless title.empty?
-            # Measured across the rename (ticket #42): a title that
-            # starts existing is what makes every `[[that title]]`
-            # elsewhere resolve and get bound, and the difference in
-            # backlinks is exactly how many notes that was. See
-            # `#announce_new_links!` (app_context_pane.cr) for why the
-            # count is measured here rather than returned from the
-            # backend.
-            before = selected_backlink_count
-            @ctl.rename_selected(title)
-            announce_new_links!(@tree.selected_row.try(&.item), before)
-          end
-          @tail_autosaver.edited
-          @mode = Mode::Tree
+          # `#commit_rename!` and not `@actions["rename-commit"].call`,
+          # for the reason `build_actions`' own comment gives about
+          # `#begin_rename!`: this method *is* the input path, and
+          # reaching into the table from inside it would make the table
+          # its own caller.
+          commit_rename!
           return
         end
 
@@ -3302,6 +2984,26 @@ module Burl
       end
 
       private def update_tree : Nil
+        # #213: a focused table cell owns this frame's keyboard, and
+        # this line is where that is *decided* rather than left to
+        # whichever handler happens to be polled first.
+        #
+        # The three bindings it takes back from the tree are the ones
+        # the tree also wants and a caret needs more: the arrows (walk
+        # the outline / move in the text), Escape (abandon a drag /
+        # abandon the edit) and the plain-key chain at the bottom, which
+        # is where **Tab** lives -- `Tab` indents the selected note here
+        # and moves to the next cell there. `#update_table_cell_keys`
+        # holds the whole Tab argument, including why #187's body Tab is
+        # not a collision with this one.
+        #
+        # Only the keyboard. The mouse blocks below run either way, so a
+        # click on a tree row, a drag, a wheel scroll and a press in the
+        # CONTEXT column all still work with a caret in a table -- and
+        # `#handle_click` commits the cell on the way through, which is
+        # what makes "click somewhere else" a way of finishing an edit
+        # rather than a way of losing it.
+        cell_keys = update_table_cell_keys
         # Every tree-mode binding dispatches through `@actions` — see
         # the note on `build_actions`. Anything reachable only by a
         # direct call here is unreachable from a render scenario, and so
@@ -3338,24 +3040,26 @@ module Burl
         # choose" -- after a wheel scroll, an arrow is the gesture that
         # means "back to where I am".
         alt = @alt_down.call
-        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
-           Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
-          @tree_scroll.follow!
+        unless cell_keys
+          if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
+             Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
+            @tree_scroll.follow!
+          end
+          @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
+          @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
+          if alt
+            # The one arrow that does *not* repeat. Alt+Left is "go back
+            # through followed links", a history command rather than a
+            # motion, and there is no forward to undo it with
+            # (`#navigate_back!`) -- so a hold at 25 a second would unwind
+            # the whole bounded history past every note the person was
+            # trying to stop at, irrecoverably.
+            @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
+          else
+            @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
+          end
+          @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
         end
-        @actions[alt ? "reorder-up" : "up"].call if key_repeated?(Raylib::KeyboardKey::Up)
-        @actions[alt ? "reorder-down" : "down"].call if key_repeated?(Raylib::KeyboardKey::Down)
-        if alt
-          # The one arrow that does *not* repeat. Alt+Left is "go back
-          # through followed links", a history command rather than a
-          # motion, and there is no forward to undo it with
-          # (`#navigate_back!`) -- so a hold at 25 a second would unwind
-          # the whole bounded history past every note the person was
-          # trying to stop at, irrecoverably.
-          @actions["nav-back"].call if Raylib::KeyboardKey::Left.pressed?
-        else
-          @actions["left"].call if key_repeated?(Raylib::KeyboardKey::Left)
-        end
-        @actions["right"].call if key_repeated?(Raylib::KeyboardKey::Right)
 
         # Click into the shown body to start editing it -- the discovery
         # path that replaces "you had to know about Ctrl+E". Handled on
@@ -3382,7 +3086,7 @@ module Burl
         # because this column is the one surface where they mean two
         # different things (open, and arm-then-remove) -- see
         # `app_attachments.cr`.
-        if mx >= @context_pane_x
+        if @panes.context.contains?(mx, my)
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
           return if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
@@ -3400,7 +3104,7 @@ module Burl
         # unconditionally would still be harmless today, but it would
         # quietly make Tree mode a consumer of every side effect a future
         # `"escape"` entry grows.
-        if Raylib::KeyboardKey::Escape.pressed? &&
+        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || @armed_attachment || shader_offer_visible?)
           @actions["escape"].call
           return
@@ -3413,8 +3117,19 @@ module Burl
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a
         # real, readable view now, not a pane that only exists while it
         # has the caret.
+        #
+        # Over the body *pane*, which is narrower than the `mx >=
+        # @body_pane_x` this used to ask (#211): that reached everything
+        # to the right of the divider, so a wheel over the CONTEXT
+        # column's backlink list scrolled the note underneath it.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && mx >= @body_pane_x
+        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && @panes.body.contains?(mx, my)
+
+        # #213: the focused cell already answered this frame's keys, and
+        # this is the chain that holds `Tab` -> indent. Returning rather
+        # than wrapping it in an `unless` keeps the whole "who owns the
+        # keyboard" question to the two lines that ask it.
+        return if cell_keys
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
@@ -3427,27 +3142,60 @@ module Burl
             @actions["settings"].call
           elsif Raylib::KeyboardKey::I.pressed?
             # Ctrl-I: the icon picker (ADR-0023 §4, ticket #123). Beside
-            # Ctrl-E and Ctrl-, for the reason Ctrl-K is -- it is the same
+            # Ctrl-E and Ctrl-, for the reason Ctrl-F is -- it is the same
             # kind of binding, "go to that surface", and one `if` chain
             # is what keeps the keyboard model readable in one place.
             #
-            # A chord rather than the tree's context menu, which is where
-            # this verb actually belongs and where the mockups would put
-            # it: three render goldens photograph that menu open at zero
-            # allowed differing pixels, so a fifth row moves all three.
-            # `app_context_menu.cr` has the full argument and the ticket.
-            # This binding is not a workaround for that -- a per-note verb
-            # deserves a chord regardless, the same way "rename" has F2
-            # as well as its menu entry -- but it is why the chord is
-            # currently the only way in.
+            # It has a context-menu row beside it (`Icon...`, ticket
+            # #130) and keeps the chord anyway, on the rule `Rename`
+            # already established with F2: a chord is for the person who
+            # knows the verb exists, a menu row is how anyone finds out,
+            # and a per-note verb wants both.
             @actions["icon"].call
-          elsif Raylib::KeyboardKey::K.pressed?
-            # Ctrl-K: find-as-you-type (mockup rev 2, frame 4). Beside
-            # Ctrl-E and Ctrl-, because it is the same kind of binding --
-            # "go to that surface" -- and because keeping every chord in
-            # one `if` chain is what makes the keyboard model readable in
-            # one place.
+          elsif Raylib::KeyboardKey::F.pressed?
+            # Ctrl/Cmd+F: find-as-you-type (ticket #150; mockup rev 2,
+            # frame 4 drew this as Ctrl-K). Beside Ctrl-E and Ctrl-,
+            # because it is the same kind of binding -- "go to that
+            # surface" -- and because keeping every chord in one `if`
+            # chain is what makes the keyboard model readable in one
+            # place.
+            #
+            # `F` rather than `K` because search is not the place to be
+            # original: every other application the user has open binds
+            # it here, and the cost of being wrong is that people
+            # conclude burl has no search. "Or Cmd" needed nothing new --
+            # `@accel_down` has meant "Ctrl on Linux, Cmd on darwin"
+            # since it was written.
+            #
+            # Ctrl-K is *not* kept as an alias, and that is a decision
+            # rather than an oversight (#150 left it open). Two `elsif`
+            # arms are free at runtime but not free in the keyboard
+            # model, which is a document people read; and in an app whose
+            # bodies are full of `[[wiki links]]`, `K` is the letter an
+            # insert-link chord will want, which an alias for a verb that
+            # already has a menu row would be squatting on. The
+            # discoverable route #150 named as the condition for retiring
+            # it -- the File menu's "Find" row -- landed with this change
+            # (#151), so the condition is met rather than deferred.
             @actions["find"].call
+          elsif Raylib::KeyboardKey::T.pressed?
+            # Ctrl/Cmd+T: the top-level task list (#180). Beside Ctrl+F
+            # because it is the same kind of binding -- "go to that
+            # surface" -- and in this same `if` chain because keeping
+            # every chord in one place is what makes the keyboard model
+            # readable at all.
+            #
+            # `T` for tasks, and it was free: this app has no tabs for it
+            # to mean what a browser means by it, and nothing else here
+            # wanted the letter. The closing half of the binding lives in
+            # `#update_tasks` (Ctrl+T again dismisses), which is the same
+            # one-binding-written-twice `Ctrl+F` documents above.
+            #
+            # The File menu's "Tasks" row is the discoverable route --
+            # #150's own condition for a chord not being the only way to
+            # learn a feature exists, met on the way in rather than
+            # deferred this time.
+            @actions["tasks"].call
             # The four file verbs the mockup's keyboard model gives a
             # chord (frame 7). `"open-database"` and `"quit"` already
             # existed and were reachable only through the menu; this is

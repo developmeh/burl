@@ -70,31 +70,85 @@ module Burl
       # used for the footer's size string, and the reason ticket #124
       # gives for it: a golden re-recorded in the same commit as the
       # change stops being evidence that the change was intentional.
+      # `Copy reference` (ticket #154) sits *above* `Delete` rather than
+      # after it, which is the only placement decision this row had, and
+      # it is about the row below it rather than the rows above. `Delete`
+      # is the one entry here with no undo prompt in front of it, and
+      # today the thing under it is `CONTEXT_MENU_FORMAT_HEADER` -- a
+      # `PopupMenu::Entry.heading`, which is never hit-tested, so a click
+      # that overshoots `Delete` downwards costs nothing. Adding a live
+      # row in that gap would have spent that accidental safety on the
+      # most benign verb in the menu. Grouped with `Rename` instead,
+      # which is where it belongs anyway: both act on the selected note
+      # without changing the tree.
+      #
+      # `Copy reference`, not `Copy note reference`: the menu is 170px
+      # wide (`CONTEXT_MENU_WIDTH`) and draws at `MENU_FONT_SIZE`, and
+      # the longer label runs into that border. Every other verb here is
+      # unqualified for the same reason `Rename` and `Delete` are -- the
+      # menu acts on the row it was opened over, and saying "note" once
+      # per entry would be saying it four times.
+      #
+      # **Six verbs now, not five**, and each paragraph above was written
+      # when there were four. Both placements still hold: `Icon...` is
+      # between `Rename` and `Delete`, `Copy reference` is above
+      # `Delete`, and `Delete` is still the last live row with only a
+      # never-hit-tested heading beneath it. What changed is the
+      # arithmetic each of them quotes -- the menu is
+      # `rows * CONTEXT_MENU_ROW_H` tall, so the three frames that
+      # photograph it open are 44px taller than either branch alone
+      # recorded them, not 22.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
+        {label: "Copy reference", action: "copy-note-ref"},
         {label: "Delete", action: "delete"},
       ]
 
-
-      # `notes.format`'s four values (ticket #2), in the order they are
-      # offered. schema.sql's `CHECK (format IN (...))` is the authority
-      # on the *set* -- `Notes#set_format` deliberately does no
-      # validation of its own for exactly that reason -- and this list is
-      # only an order to show them in, which is a UI decision.
+      # The order `notes.format`'s values are offered in, and *only* the
+      # order -- ticket #170's distinction, and the reason this is no
+      # longer a list of the values themselves.
       #
-      # Four flat entries rather than a nested submenu: a submenu would
-      # hide the one thing this feature exists to show (which format a
-      # note is in) behind a hover, and `PopupMenu` has no notion of one
-      # anyway. A cycling "Format: markdown >" entry was the other
-      # candidate and loses the same way -- it shows the current value
-      # but never the choices, so switching to `todotxt` from `plain`
-      # means clicking a menu entry twice and reading it in between.
-      CONTEXT_MENU_FORMATS = ["plain", "markdown", "todotxt", "richtext"]
+      # schema.sql's `CHECK (format IN (...))` is the authority on the
+      # set (`Notes#set_format` deliberately does no validation of its
+      # own for exactly that reason) and `Burl::Note::FORMATS` mirrors
+      # it, so what the menu needs from this file is a UI decision -- in
+      # which sequence to show them -- not a second census of what
+      # exists. Written out as a preference and applied to the canonical
+      # list below.
+      #
+      # `code` last, and not merely because it is newest: the four before
+      # it are ways of reading prose and it is the one that says this
+      # note is not prose at all. It is also the only entry with a second
+      # control behind it -- picking it makes an EXTENSION section appear
+      # in the CONTEXT column (`app_code.cr`) -- and putting it at the
+      # end keeps the four that are complete in themselves together.
+      CONTEXT_MENU_FORMAT_ORDER = ["plain", "markdown", "todotxt", "richtext", "code"]
 
-      # The header those four sit under. A `PopupMenu::Entry.heading`,
+      # The menu's format rows: `CONTEXT_MENU_FORMAT_ORDER` applied to
+      # `Burl::Note::FORMATS`, which is what makes "missing from the
+      # menu" unrepresentable. A format nobody thought to order lands at
+      # the end in the canonical list's own order -- visible, clickable,
+      # and merely in an unconsidered position -- where before #170 it
+      # was simply absent and the only symptom was a note the UI could
+      # display but never switch to. The reverse also holds: a value
+      # dropped from the schema leaves the menu without anyone editing
+      # this file.
+      #
+      # Flat entries rather than a nested submenu: a submenu would hide
+      # the one thing this feature exists to show (which format a note is
+      # in) behind a hover, and `PopupMenu` has no notion of one anyway.
+      # A cycling "Format: markdown >" entry was the other candidate and
+      # loses the same way -- it shows the current value but never the
+      # choices, so switching to `todotxt` from `plain` means clicking a
+      # menu entry twice and reading it in between.
+      CONTEXT_MENU_FORMATS =
+        CONTEXT_MENU_FORMAT_ORDER.select { |f| Burl::Note::FORMATS.includes?(f) } +
+          Burl::Note::FORMATS.reject { |f| CONTEXT_MENU_FORMAT_ORDER.includes?(f) }
+
+      # The header those rows sit under. A `PopupMenu::Entry.heading`,
       # which is a row the menu draws and lays out but never hit-tests
       # (see `RaylibWidgets::PopupMenu::Entry`) -- exactly what a section
       # header should do, and the gap this port had to close in the
@@ -323,6 +377,44 @@ module Burl
         # same as every other structural edit -- announce it to the
         # tail autosaver rather than waiting for the next body edit.
         @tail_autosaver.edited
+      end
+
+      # Ticket #154: put a description of the selected note on the
+      # system clipboard, so it can be pasted into a chat with an
+      # assistant holding `burl-mcp` tools.
+      #
+      # The one caller is the `"copy-note-ref"` entry in
+      # `#build_actions`, on the same "no back door" rule
+      # `#set_selected_format!` follows: the menu names an action, the
+      # table owns the verb, and a scripted step reaches exactly the
+      # same code a click does.
+      #
+      # `RaylibWidgets::Clipboard.write`, never `Raylib.set_clipboard_text`
+      # -- that seam is process-wide state a render scenario can read
+      # back through a `paste`, which is the only way this feature is
+      # testable at all (there is no manifest field for the clipboard,
+      # and a golden of a menu row proves nothing about what it wrote).
+      #
+      # Reads the tree's own snapshot rather than re-querying: the row
+      # holds a whole `Note`, `id`/`stable_id`/`title` included, and the
+      # tree is re-snapshotted after every write that could change them.
+      # A read of `@notes` here would be a second source for values the
+      # user is looking at on screen.
+      #
+      # Nothing is marked dirty and nothing is saved. Copying is a pure
+      # read of the database -- deliberately not an `updated_at` bump,
+      # for the reason `#set_selected_format!`'s no-op guard states.
+      def copy_selected_note_ref! : Nil
+        return unless row = @tree.selected_row
+        note = row.item
+        RaylibWidgets::Clipboard.write(NoteRef.clipboard_text(
+          db_path: @db.path, id: note.id, stable_id: note.stable_id, title: note.title))
+        # The clipboard leaves no mark on screen, so without this the
+        # entry is indistinguishable from one that does nothing. Same
+        # two ivars `#announce_new_links!` sets, and the same
+        # `LINK_STATUS_FRAMES` window.
+        @link_status = Footer.copied_note_ref(note.id, note.title)
+        @link_status_frame = @frame
       end
 
       # No flush, no save, nothing else: this menu never touches body or

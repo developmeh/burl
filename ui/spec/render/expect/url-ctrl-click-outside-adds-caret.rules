@@ -1,0 +1,21 @@
+# ...and one character outside the address, Ctrl+click is multi-cursor
+# exactly as it has always been (ticket #156).
+#
+# The other half of the pair, and the half that makes the exception
+# narrow rather than a rewrite of the gesture. (415, 21) is on `see`,
+# ten pixels left of the link box `url-ctrl-click-opens` records at
+# 430 -- same body, same modifier, same row.
+#
+# **Two `X`s is the assertion.** `seXe ... hereX` says a second caret
+# was added at the clicked column and the typed character went in at
+# both, which is multi-cursor working. Nothing was opened: the
+# scenario's own log carries no launch line, unlike its sibling's.
+#
+# Kept as a separate scenario rather than folded into one frame because
+# the boundary is the thing under test, and a boundary needs a point on
+# each side of it.
+rows 2
+selected 0
+mode EditBody
+body_text seXe https://ex.test/a hereXStart here.
+body_links https://ex.test/a

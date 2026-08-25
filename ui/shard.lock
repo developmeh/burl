@@ -4,6 +4,10 @@ shards:
     path: ../backend
     version: 0.1.0
 
+  clay-cr:
+    git: https://git.sr.ht/~ninjapanzer/clay-cr
+    version: 0.1.0+git.commit.6c49a50c913a1420863d5007f5256aeddaf3d483
+
   cmark:
     git: https://github.com/amauryt/cr-cmark-gfm.git
     version: 0.1.3

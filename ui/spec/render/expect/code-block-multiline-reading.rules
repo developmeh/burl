@@ -1,0 +1,18 @@
+# A `/* */` spanning two lines inside a ```` ```c ```` fence in
+# `Examples`' body, drawn by the structural view (ticket #165).
+# `mode Tree` for the reason code-block-highlighted.rules gives: the
+# same buffer in `EditBody` is the raw source, and this is the frame the
+# rendering produced.
+#
+# What this file pins and the golden cannot is the *text*, which is the
+# whole comparison with `code-block-multiline-editing`: the two frames
+# are two renderers over one buffer, so if the buffers ever stopped
+# matching, a colour difference between the frames would prove nothing.
+# `body_text` is what holds them together rather than a reviewer's eye
+# on two PNGs.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+row 2 depth 1
+body_text ```c\n/* a note\n   over lines */\n#include <x>\n```

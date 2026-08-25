@@ -16,3 +16,9 @@ mode FileBrowser
 row 1 title Second root note
 # Unchanged: opening the picker attaches nothing.
 attachments outline.md (1.2 KB), talk.pdf (link)
+
+# The hint, before it is wrapped (#200). "Attach", not "Open": the verb
+# comes from the confirm button this panel actually draws, and the
+# reason `App.file_browser_hint` takes a parameter at all is that a
+# hardcoded one told the user to press a button that is not there.
+hint Double-click, Enter or Attach to choose, Esc to cancel

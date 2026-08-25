@@ -1,0 +1,16 @@
+# The narrow half of ticket #209's pair (see scenarios.tsv for the
+# measurements and for why there are two).
+#
+# Lowercase prose is what almost every note is made of and is narrower
+# per character than the mixed-case sample the old wrap estimate
+# averaged, so this is the frame that carried the reported bug: the
+# same paragraph, on this tree, stopped 48px short of the pane's right
+# edge under the estimate and stops 11px short measured. 20 is the
+# threshold between those two answers, and it is set by the text -- the
+# longest word here is three characters, so no row can end more than
+# about one short word from the edge.
+rows 2
+selected 0
+mode EditBody
+body_text one two six ten the and but for you all can had her was our out day get has him his how man new now old see two way who did its let put say she too use
+body_right_margin 20

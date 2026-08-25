@@ -1,0 +1,21 @@
+# One press of the autosave spinner: 30s -> 31s (ticket #205).
+#
+# **This is the frame the ticket is about.** It differs from
+# `settings-open` by eighty-seven pixels inside an 8x12 box -- one digit
+# -- and until this file the golden was the only thing standing behind
+# it. A photograph proves a digit moved; it cannot say to what, and a
+# raygui or font bump re-records a difference that size without anybody
+# reading the number.
+#
+# The step is +1 rather than a jump to the next "sensible" interval, and
+# asserting 31 says so. `#set_autosave_interval!` clamps to
+# `MIN_/MAX_AUTOSAVE_INTERVAL_SECONDS` (5..600) and a spinner that
+# stepped by ten would still land inside that range and still look
+# entirely reasonable in the panel.
+mode Settings
+setting autosave_interval_seconds 31
+setting font_size 18
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true

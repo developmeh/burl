@@ -1,0 +1,21 @@
+# Two presses of the font spinner, and nothing else (ticket #205).
+#
+# 18 -> 20, which is `Settings::MAX_FONT_SIZE`: a third press would be
+# refused by `#set_font_size!`, so this frame is also the ceiling being
+# reached rather than merely a number going up. That is worth having
+# written down, because the ceiling is not derived from `ROW_HEIGHT` --
+# `settings.cr` says it is "kept in sync by eye" -- and a raised
+# `MAX_FONT_SIZE` should have to edit this line.
+#
+# The other five rows are restated on purpose. What a font control most
+# plausibly gets wrong is reaching a neighbour: two spinners sit
+# directly under this one and share a hit-testing scheme, and a frame
+# where +1 to the font also nudged the autosave interval differs from a
+# correct one by a single digit in a box nobody is looking at.
+mode Settings
+setting font_size 20
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true

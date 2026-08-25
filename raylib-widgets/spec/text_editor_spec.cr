@@ -19,6 +19,25 @@ private def wrapped18 : RaylibWidgets::TextEditor
   RaylibWidgets::TextEditor.new("xxxxxxxxxx\nabcde fghij klmno")
 end
 
+# Ticket #209's proportional stand-in for a real font: `M` is three
+# units wide, `i` is one, everything else is two. Top-level rather than
+# inside the `describe` that uses them because Crystal cannot declare a
+# method inside a block, and shared by every measured-wrap example so
+# that "what this font thinks is wide" is stated exactly once.
+#
+# No inter-character spacing, so the arithmetic in each example stays
+# readable. A real owner's measure function (burl's) adds raylib's
+# per-glyph spacing and consults two font atlases; nothing in
+# `TextEditor` cares which.
+def wrap_units(text : String) : Int32
+  text.chars.sum { |c| c == 'M' ? 3 : (c == 'i' ? 1 : 2) }
+end
+
+def wrap_width_px(px : Int32, key : Int32 = 0) : RaylibWidgets::TextEditor::WrapWidth
+  RaylibWidgets::TextEditor::WrapWidth.pixels(px, key,
+    ->(wl : RaylibWidgets::TextEditor::WrappedLine) { wrap_units(wl.text) })
+end
+
 describe RaylibWidgets::TextEditor do
   it "round-trips text through lines" do
     ed = RaylibWidgets::TextEditor.new("first\nsecond\nthird")
@@ -83,6 +102,48 @@ describe RaylibWidgets::TextEditor do
       3.times { ed.move_right }
       ed.move_to(Pos.new(0, 8), extending: true)
       ed.selected_text.should eq("lo wo")
+    end
+
+    # The three below are what Shift+click is, once the pixel has become
+    # a `Pos` (burl #232). Asserted here rather than at the App level
+    # because this is where the behaviour actually lives and where it
+    # can be read without a window -- and because "the anchor is kept"
+    # was an assumption about `#set_cursor` before it was a test.
+    it "move_to with extending: true keeps the anchor an existing selection already had" do
+      # Shift+click after a double-click. `#select_word_at_primary`
+      # leaves the caret at the word's *end* and the anchor at its
+      # start, so re-anchoring at the caret here would silently drop the
+      # word from the result -- the difference between extending a
+      # selection and starting a new one from its far edge.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 8))
+      ed.select_word_at_primary
+      ed.selected_text.should eq("beta")
+      ed.move_to(Pos.new(0, 16), extending: true)
+      ed.selected_text.should eq("beta gamma")
+    end
+
+    it "move_to with extending: true can extend back across its own anchor" do
+      # Shift+click *before* the selection rather than after it. The
+      # anchor does not move, so the range simply flips sides -- there
+      # is no separate "extend backwards" rule to get wrong.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 8))
+      ed.select_word_at_primary
+      ed.move_to(Pos.new(0, 0), extending: true)
+      ed.selected_text.should eq("alpha ")
+    end
+
+    it "move_to with extending: false drops the anchor a previous extend left" do
+      # The other half of the same decision: an *unmodified* click after
+      # a Shift+click must land a bare caret, not keep growing the
+      # selection the Shift+click started.
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_to(Pos.new(0, 6))
+      ed.move_to(Pos.new(0, 10), extending: true)
+      ed.selected_text.should eq("beta")
+      ed.move_to(Pos.new(0, 2))
+      ed.selection_range.should be_nil
     end
 
     it "moves up/down across wrapped visual lines, not just logical ones" do
@@ -274,6 +335,148 @@ describe RaylibWidgets::TextEditor do
       ed = RaylibWidgets::TextEditor.new("one two three")
       pos = ed.position_at(8, 1, 2) # second visual row ("three"), col 2
       pos.should eq(Pos.new(0, 8 + 2))
+    end
+  end
+
+  # Burl ticket #209. Every editor before this one had exactly one
+  # notion of "too wide": more than N characters. A proportional font
+  # has no such N, and the specs below are written against a font that
+  # is deliberately, crudely proportional -- `M` is three units wide,
+  # `i` is one, everything else is two -- because that is the only kind
+  # of font for which the two answers differ at all.
+  describe "wrapping on a measured width" do
+    it "fills the same pixel budget whatever the glyphs are worth" do
+      # The bug in one example. Both lines are 12 characters; at any
+      # single column count they wrap identically, and they must not:
+      # one is 36 units wide and the other is 12.
+      wide = RaylibWidgets::TextEditor.new("MM MM MM MM MM MM")
+      narrow = RaylibWidgets::TextEditor.new("ii ii ii ii ii ii")
+
+      budget = 20
+      wide.wrapped_lines(wrap_width_px(budget)).each { |wl| wrap_units(wl.text.rstrip(' ')).should be <= budget }
+      narrow.wrapped_lines(wrap_width_px(budget)).each { |wl| wrap_units(wl.text.rstrip(' ')).should be <= budget }
+
+      # ...and the narrow one uses the budget it was given rather than
+      # stopping where the wide one had to. This is the gutter, stated
+      # as an assertion: a column count cannot make both of these true.
+      wide.wrapped_lines(wrap_width_px(budget)).size.should eq(3)   # "MM MM " is 15, a third "MM" would be 24
+      narrow.wrapped_lines(wrap_width_px(budget)).size.should eq(2) # "ii ii ii ii " fits in 20
+    end
+
+    it "moves a break point one pixel at a time, not one column at a time" do
+      # The other half of #209: a column count is a step function of the
+      # pane width, so dragging a splitter re-wraps every paragraph at
+      # once or does nothing at all. Sweeping the budget one unit at a
+      # time, the number of visual rows must never jump by more than the
+      # width actually justifies -- and must change *somewhere* in the
+      # sweep rather than only at column boundaries.
+      ed = RaylibWidgets::TextEditor.new("Mi Mi Mi Mi Mi Mi Mi Mi")
+      counts = (8..40).map { |px| ed.wrapped_lines(wrap_width_px(px)).size }
+      counts.first.should be > counts.last
+      # Monotonic: a wider pane never needs more rows.
+      counts.each_cons(2) { |(a, b)| b.should be <= a }
+      # And it moves in more places than a column count could: the
+      # 8..40 sweep is 33 widths and 4 characters' worth of columns.
+      counts.uniq.size.should be > 4
+    end
+
+    it "still tiles each logical row exactly" do
+      ed = RaylibWidgets::TextEditor.new("MMi one Mii two iiiM three")
+      wrapped = ed.wrapped_lines(wrap_width_px(14))
+      wrapped.map(&.text).join.should eq("MMi one Mii two iiiM three")
+      wrapped.each { |wl| wl.logical_row.should eq(0) }
+      wrapped.each_cons(2) do |(a, b)|
+        b.start_col.should eq(a.start_col + a.text.size)
+      end
+    end
+
+    it "hard-breaks a word too wide for any line, and always makes progress" do
+      ed = RaylibWidgets::TextEditor.new("MMMMMM")
+      # A budget narrower than a single glyph: every segment is one
+      # character, and the loop terminates.
+      wrapped = ed.wrapped_lines(wrap_width_px(1))
+      wrapped.map(&.text).should eq(["M", "M", "M", "M", "M", "M"])
+    end
+
+    it "leaves an empty line as one empty segment" do
+      ed = RaylibWidgets::TextEditor.new("Mi\n\nMi")
+      ed.wrapped_lines(wrap_width_px(10)).map(&.text).should eq(["Mi", "", "Mi"])
+    end
+
+    it "puts the caret where the measured wrap put the break" do
+      # Home/End/Up/Down and the click hit-test all take the same width
+      # the layout did, so a measured wrap moves them together with it.
+      ed = RaylibWidgets::TextEditor.new("MM MM MM MM")
+      w = wrap_width_px(20)
+      ed.wrapped_lines(w).map(&.text).should eq(["MM MM ", "MM MM"])
+      ed.move_to(Pos.new(0, 2))
+      ed.move_end(w)
+      ed.cursor.should eq(Pos.new(0, 5)) # before the space the wrap absorbed
+      ed.move_to(Pos.new(0, 8))
+      ed.move_home(w)
+      ed.cursor.should eq(Pos.new(0, 6))
+      ed.position_at(w, 1, 1).should eq(Pos.new(0, 7))
+    end
+
+    it "columns and pixels are the same wrap when the font is not proportional" do
+      # A measure function of one unit per character is a column count
+      # spelled in pixels, and the two paths must agree exactly --
+      # which is what makes `Settings#wrap_columns` a short-circuit
+      # rather than a second wrapper.
+      flat = RaylibWidgets::TextEditor::WrapWidth.pixels(8, 0,
+        ->(wl : RaylibWidgets::TextEditor::WrappedLine) { wl.text.size })
+      ed = RaylibWidgets::TextEditor.new("one two three\nsupercalifragilistic\na    bbbbbb")
+      ed.wrapped_lines(flat).map(&.text).should eq(ed.wrapped_lines(8).map(&.text))
+    end
+  end
+
+  # The cache `#wrapped_lines` grew in #209, asserted rather than
+  # assumed: a memo that quietly recomputes is still correct and is
+  # exactly the failure worth catching, because the whole reason
+  # measured wrapping is affordable is that it does not happen twice.
+  describe "wrap caching" do
+    it "computes once for repeated asks and recomputes after an edit" do
+      calls = 0
+      measure = ->(wl : RaylibWidgets::TextEditor::WrappedLine) { calls += 1; wl.text.size }
+      w = RaylibWidgets::TextEditor::WrapWidth.pixels(8, 1, measure)
+
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      first = ed.wrapped_lines(w)
+      after_first = calls
+      after_first.should be > 0
+
+      3.times { ed.wrapped_lines(w) }
+      calls.should eq(after_first)
+      ed.wrapped_lines(w).should be(first)
+
+      ed.insert_char('x')
+      ed.wrapped_lines(w)
+      calls.should be > after_first
+    end
+
+    it "recomputes when the width or the owner's key moves" do
+      calls = 0
+      measure = ->(wl : RaylibWidgets::TextEditor::WrappedLine) { calls += 1; wl.text.size }
+      ed = RaylibWidgets::TextEditor.new("one two three")
+
+      ed.wrapped_lines(RaylibWidgets::TextEditor::WrapWidth.pixels(8, 1, measure))
+      a = calls
+      ed.wrapped_lines(RaylibWidgets::TextEditor::WrapWidth.pixels(9, 1, measure))
+      b = calls
+      b.should be > a
+      # Same width, different key -- a font size change, say. The struct
+      # is otherwise identical and the cache must still miss.
+      ed.wrapped_lines(RaylibWidgets::TextEditor::WrapWidth.pixels(9, 2, measure))
+      calls.should be > b
+    end
+
+    it "never serves a column wrap for a pixel width of the same number" do
+      ed = RaylibWidgets::TextEditor.new("one two three")
+      by_columns = ed.wrapped_lines(6).map(&.text)
+      by_pixels = ed.wrapped_lines(
+        RaylibWidgets::TextEditor::WrapWidth.pixels(6, 0,
+          ->(wl : RaylibWidgets::TextEditor::WrappedLine) { wl.text.size * 2 })).map(&.text)
+      by_pixels.should_not eq(by_columns)
     end
   end
 

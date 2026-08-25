@@ -1,7 +1,7 @@
 # Find, just opened: the mode is entered, the query is empty, and
 # nothing has been searched for.
 #
-# `rows 0` is the assertion, not a concession. Ctrl-K must not run a
+# `rows 0` is the assertion, not a concession. Ctrl+F must not run a
 # query of its own -- a preserved or implied query would auto-select its
 # first hit and so *navigate* the tree just by opening the find box (see
 # `App#open_find!`). Zero rows is how that stays visible.
