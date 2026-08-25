@@ -489,6 +489,23 @@ module Burl
       # the drawing code touches every frame is the one that earns it.
       @attachment_store : Attachments
 
+      # The personal dictionary of the currently-open database (ADR-0022,
+      # ticket #116), and the spellchecker holding its words.
+      #
+      # Both are per-*file*, which is the whole of #116's decision, so
+      # both are rebuilt by `#reset_to!` beside `@attachment_store` and
+      # for the same reason -- a `Dictionary` carried across a database
+      # swap would query the file that was just closed, and a `Checker`
+      # carried across one would go on accepting words from a document
+      # nobody is looking at any more.
+      #
+      # `@speller` is nil for two different reasons that need no telling
+      # apart: the setting is off (#117), or no dictionary was baked in
+      # and `Checker.open` answered nil. Every reader treats nil as "no
+      # spellcheck".
+      @dictionary : Dictionary
+      @speller : Spell::Checker?
+
       # A `Database#save` that has been announced in the footer and not
       # yet performed, plus the frame the announcement went up on.
       #
@@ -694,15 +711,15 @@ module Burl
         # (`#settings_theme`, app_theme_editor.cr) rather than the one
         # expression it used to be.
         Palette.current = settings_theme
-        # The spellchecker (ADR-0022), opened only if the setting says
-        # so -- a session with it off never loads a dictionary, which is
-        # what makes "off" mean the work does not happen. `.open` answers
-        # nil when no dictionary was baked in (a `crystal build` outside
-        # nix) or the files are gone, and every reader below treats nil
-        # as "no spellcheck" rather than as an error: a notebook that
-        # refuses to start because a word list moved would be a poor
-        # trade for a squiggle.
-        @speller = @settings.spellcheck ? Spell::Checker.open : nil
+        # The spellchecker (ADR-0022) and this file's personal dictionary
+        # (#116) are both opened by `#reset_to!` at the bottom of this
+        # method, because both are functions of the *database* rather
+        # than of the session -- the words hunspell is told about come
+        # out of the file, so the two cannot be opened at different
+        # times. These are what the compiler needs to see assigned here;
+        # `#reopen_speller!` is what actually decides.
+        @dictionary = Dictionary.new(@db.db)
+        @speller = nil
         # Wider than `PopupMenu`'s 160px default so both blocks of the
         # settings panel share one edge -- the form block's labels and
         # controls need the room, and a popup narrower than the form
@@ -923,6 +940,14 @@ module Burl
         # swap would keep querying the file that was just closed -- the
         # same reason `Notes` is handed in freshly by every caller here.
         @attachment_store = Attachments.new(db.db)
+        # The same rule, one layer further: the personal dictionary is
+        # this file's (#116), so the checker holding its words is too.
+        # `#reopen_speller!` closes the old handle rather than
+        # subtracting from it -- see `Checker#learn_all` for why that is
+        # the only way to be sure none of the previous file's words
+        # survive.
+        @dictionary = Dictionary.new(db.db)
+        reopen_speller!
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
@@ -1026,6 +1051,36 @@ module Burl
         @db_data_version = db.data_version
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
         record_recent_database!
+      end
+
+      # A spellchecker holding exactly the words `@dictionary` holds, or
+      # nil (ADR-0022, ticket #116).
+      #
+      # The one place a `Checker` is opened, so that "which words does it
+      # know" has one answer: a database swap goes through `#reset_to!`
+      # above and the settings toggle through `#set_spellcheck!`, and
+      # both arrive here. A second `Checker.open` anywhere else would be
+      # a handle with an empty personal dictionary that nothing says is
+      # empty.
+      #
+      # Opened only if the setting says so -- a session with spellcheck
+      # off never loads a dictionary, which is what makes "off" mean the
+      # work does not happen. `.open` answers nil when no dictionary was
+      # baked in (a `crystal build` outside nix) or the files are gone,
+      # and every reader treats nil as "no spellcheck" rather than as an
+      # error: a notebook that refuses to start because a word list moved
+      # would be a poor trade for a squiggle.
+      #
+      # The words are read once, here. `Checker#generation` is what tells
+      # `@misspellings_memo` that the answers moved, and it is bumped by
+      # the same `#learn` this uses -- so a file whose dictionary has
+      # words invalidates the memo on open for free, exactly as a
+      # right-click does.
+      private def reopen_speller! : Nil
+        @speller.try(&.close)
+        speller = @settings.spellcheck ? Spell::Checker.open : nil
+        speller.try(&.learn_all(@dictionary.words))
+        @speller = speller
       end
 
       # Ticket #11's one recording point.

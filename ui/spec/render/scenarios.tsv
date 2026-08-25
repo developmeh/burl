@@ -1703,6 +1703,22 @@ spell-menu-open	edit-body,type:teh recieve. ,right-click:405:17
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
 # in the body.
 spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-suggest:0
+# ...and the menu's other entry, which is #116's whole loop in one frame.
+#
+# `spell-learn` writes `teh` into the `dictionary` table of this
+# scenario's own `.burl` and tells the open hunspell handle about it, so
+# the squiggle under that word goes at once. The two `spellcheck-toggle`s
+# afterwards are what make this a test of the *file* rather than of the
+# handle: off closes the checker, on opens a new one, and the only place
+# a new one can have learned `teh` is the row. Drop the loading half and
+# the word comes back squiggled -- which nothing else here would notice,
+# since no `ui/spec` example builds an `App` and `Burl::Dictionary`'s own
+# spec has never heard of hunspell.
+#
+# `recieve` is the control, and it is why this frame is worth a golden
+# rather than a rule: it is still misspelled, still squiggled, and it
+# sits four characters from the word that is not.
+spell-word-learned	edit-body,type:teh recieve. ,right-click:405:17,spell-learn,spellcheck-toggle,spellcheck-toggle
 
 # Ticket #99's two selection gestures, neither of which burl had.
 #
