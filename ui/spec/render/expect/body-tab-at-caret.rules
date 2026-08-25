@@ -1,0 +1,21 @@
+# Tab with no selection and a caret four characters into the line
+# (#187): the indent goes in **at the caret**, and the line's own start
+# is untouched.
+#
+# `alph    a beta` is the whole assertion, and it is the one that
+# separates the two implementations of this key that both look right in
+# a screenshot. A Tab that indented the *line* would read
+# `    alpha beta`; a Tab that aligned to the next tab stop from column
+# 4 would insert nothing at all, since 4 already is a stop. burl inserts
+# one whole indent wherever the caret is, on the argument in
+# `App#indent_body_lines!`: the UI font is proportional, so a column
+# rounded to a multiple of four lines nothing up on screen, and what
+# tab-stop alignment would buy is a key whose effect depends invisibly
+# on where the caret happens to be.
+mode EditBody
+body_text alph    a beta
+body_lines 1
+# Nothing was selected going in and nothing is selected coming out --
+# which is what says this frame took the insert branch rather than the
+# line branch with a one-line selection.
+body_selection 0

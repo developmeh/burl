@@ -274,6 +274,20 @@ module Burl
           # that is mode-gated, in `#update_edit_body`, exactly as the
           # clipboard verbs are.
           "select-all"           => ->{ @body_editor.select_all },
+          # #187's Tab and Shift+Tab in the body, named for what they do
+          # to *text*. The ticket is explicit about why they are not
+          # `"indent"`/`"outdent"`: those two are already in this table,
+          # bound to the very same keys in `Mode::Tree`, and they
+          # reparent a *note* in the outline. Mode-scoping means there
+          # is no runtime conflict and never was -- but two different
+          # things called "indent" one table apart is how a later reader
+          # picks the wrong one, and a scenario naming `indent` would
+          # look like it was about text.
+          #
+          # Registered unconditionally like every other entry; it is the
+          # *binding* that is mode-gated, in `#update_edit_body`.
+          "indent-lines"         => ->{ indent_body_lines! },
+          "outdent-lines"        => ->{ outdent_body_lines! },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a

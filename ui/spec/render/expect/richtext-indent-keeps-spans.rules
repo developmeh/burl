@@ -1,0 +1,28 @@
+# Indenting the richtext fixture, and `rich_spans` is the whole of this
+# file (#187).
+#
+# The four seeded runs are "Bold" [0,4), "italic" [6,12), "coloured"
+# [18,26) and -- the one that earns its place -- "beside" [38,44), which
+# lives on the *third* line. Two of the three lines gain four characters
+# each, so every run below the first has to move by the sum of the
+# indents above it, and the one on line three has to move by eight.
+#
+# This is the frame the obvious implementation fails.
+# `App#sync_rich_spans!`'s before/after compare (`RichText.diff`) trims a
+# common prefix and a common suffix and reports the single region
+# between them -- which, for an edit that changed the start of the first
+# line and the start of the last, is the entire body. `RichText.shift`
+# collapses every span *inside* a replaced region onto its edges, so all
+# four runs would arrive zero-width and be dropped, and the note would
+# render with no colour on it at all. `#shift_rich_spans_by_row!` is
+# what this file is standing behind.
+#
+# The blank second line is not indented, which is why "beside" moves by
+# eight rather than twelve: `TextEditor#indent_lines` skips an empty
+# line rather than filling it with spaces nobody typed. `body_text`
+# below says so -- the `\n\n` in the middle is unchanged.
+mode EditBody
+selected 4
+format richtext
+body_text     Bold, italic, and coloured runs\n\n    live beside the plain text, not inside it.
+rich_spans [{"from":4,"to":8,"bold":true,"italic":false},{"from":10,"to":16,"bold":false,"italic":true},{"from":22,"to":30,"bold":false,"italic":false,"color":[230,41,55]},{"from":46,"to":52,"bold":false,"italic":false,"color":[0,121,241]}]

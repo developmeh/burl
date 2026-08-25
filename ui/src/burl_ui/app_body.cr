@@ -1138,6 +1138,146 @@ module Burl
         @body_editor.move_each { |_| i += 1; selected[i] }
       end
 
+      # --- #187: Tab in the body ---------------------------------------
+      #
+      # ## Soft tabs, and what hard tabs would have cost
+      #
+      # Tab inserts **spaces**. The buffer, and therefore the `.burl`
+      # file, never holds a `\t` that burl put there.
+      #
+      # The decision turns on one measured fact: `Fonts.load` calls
+      # `LoadFontEx` with a null codepoint list, which bakes raylib's
+      # default 95 glyphs ordered from codepoint 32 — so **tab is
+      # codepoint 9 and is below the atlas entirely**. There is no glyph
+      # for one, `#measure_text` returns whatever the fallback measures,
+      # and nothing anywhere expands one to a tab stop.
+      #
+      # Hard tabs would therefore not have been "store a different
+      # character". Every place this app turns characters into pixels
+      # would have to compute a stop: `#prefix_width` and
+      # `#visual_column_for_pixel` (the caret's two directions),
+      # `#token_runs` and the hit test — the cluster #167 declined to
+      # split precisely because it is called from both the drawing and
+      # the input sides — plus `TextEditor#wrap_measured`,
+      # `Reflow`'s column counting (#158), the structural markdown and
+      # richtext views, which measure their own runs, and a decision
+      # about what the atlas does with codepoint 9. Every one of those
+      # is a place a golden would move. Against that, soft tabs are a
+      # keybinding and an edit operation, and every existing
+      # measurement, wrap and caret calculation keeps working untouched.
+      #
+      # What that costs, stated rather than hidden: a note whose author
+      # wanted literal tabs cannot have them, and the width is baked in
+      # at the moment the key is pressed rather than being a view
+      # preference somebody can change afterwards. If hard tabs are ever
+      # wanted, the list above is the bill.
+      #
+      # A `\t` that reached a body some other way — a paste, an import,
+      # the MCP server — is left exactly where it is. Rewriting stored
+      # text on the way past is not something a Tab key gets to do, and
+      # `TextEditor#outdent_lines` takes a leading one as a whole indent
+      # so Shift+Tab can at least get it back out. It draws as the
+      # atlas's fallback glyph, which is the pre-existing bug #187 asks
+      # about and is filed rather than fixed here.
+      #
+      # ## What each format does with an indent
+      #
+      # All five go through this one buffer, so none of them is
+      # *prevented* from being indented. Two have opinions:
+      #
+      #   * **markdown** — four leading spaces on a top-level line that
+      #     does not follow a paragraph is an indented code block, in
+      #     #161's editing lexer and in cmark alike. With the default
+      #     `tab_size` of 4 that is what one Tab at a paragraph start
+      #     does, and it is the format's own rule being honoured rather
+      #     than a surprise burl invented. Inside a list, no indent
+      #     changes the colouring at all.
+      #   * **todo.txt** — indentation is not part of the grammar.
+      #     `Todotxt.parse_line` lstrips and keeps the indent verbatim
+      #     in `Layout#indent`, so an indented task still parses (`x `,
+      #     `(A) `, `+project`, `@context`, `due:` and the dates all
+      #     match against the stripped remainder) and still round-trips
+      #     byte for byte. The *reading* view draws every task flush
+      #     left, so the indent is invisible there — filed, not fixed.
+      #
+      # **plain** keeps it literally, **code** is where leading
+      # whitespace is the whole point, and **richtext** is the one that
+      # needed real work: its spans are character offsets into the body,
+      # which is what `#shift_rich_spans_by_row!` is for. Verified
+      # rather than assumed: nothing on the save path strips or
+      # normalises leading whitespace, so what Tab inserts is what the
+      # database holds.
+
+      # Tab. With no selection anywhere this inserts one indent at each
+      # caret; with any selection it indents every line the selection
+      # touches, keeping the selection.
+      #
+      # **Any selection, not only a multi-line one.** The alternative —
+      # replacing a selected word with an indent, which is what a code
+      # editor does — loses text somebody selected to a key they pressed
+      # to move it, and burl is a notes app whose Tab has no history of
+      # doing anything at all. One rule reads better than two, and
+      # Shift+Tab has only ever had the one meaning anyway.
+      #
+      # **A caret mid-line inserts a whole indent rather than aligning
+      # to the next tab stop.** Alignment is what a soft-tab code editor
+      # does and it buys nothing here: the UI font is proportional (an
+      # `i` and a `w` are not the same width — `#position_body_cursor`
+      # is a whole method about that), so a column computed to a
+      # multiple of four lines nothing up on screen. What it would cost
+      # is that Tab's effect depends on where the caret happens to be,
+      # invisibly. "One press, one indent" is the rule at every caret,
+      # in every selection, on every line.
+      def indent_body_lines! : Nil
+        return unless editing_body?
+        # Typing hands the body view back to the caret after a wheel
+        # scroll (#75), and so does this: the line that grew may be off
+        # screen.
+        @body_scroll.follow!
+        if @body_editor.selection_ranges.empty?
+          # `#insert_text` inserts at every cursor in one undo step and
+          # reports nothing per line, which is right -- these insertions
+          # are mid-line at arbitrary columns and have no per-line
+          # shape. Nothing is left for `#sync_rich_spans!` to do
+          # differently: the ordinary before/after compare is exact for
+          # one caret, and for several it is the same approximation
+          # typing at several carets already makes.
+          @body_editor.insert_text(@settings.indent_string)
+        else
+          before = body_text
+          changed = @body_editor.indent_lines(@settings.indent_string)
+          @rich_row_shifts = {changed, before} unless changed.empty?
+        end
+      end
+
+      # Shift+Tab: outdent every line the selection touches, or the
+      # caret's own line when nothing is selected.
+      #
+      # No insert half, deliberately -- Shift+Tab has exactly one
+      # meaning, which is why this is not the mirror image of
+      # `#indent_body_lines!` and does not consult the selection at all
+      # beyond asking the editor which rows it covers.
+      #
+      # A press that changes nothing -- no line had any indent to lose --
+      # leaves no trace at all: `#outdent_lines` reports an empty list
+      # and pushes no undo entry, so the frame's own before/after
+      # compare finds the text unchanged and the note is never marked
+      # dirty for it.
+      #
+      # Neither of these two tells the autosaver anything itself, and
+      # neither re-maps a span. Both are the caller's job, and the
+      # caller is whichever of `#update_edit_body`'s end-of-frame
+      # compare and `#run_script`'s per-step one is running -- see
+      # `#sync_rich_spans!` for why the description is left for them
+      # rather than acted on here.
+      def outdent_body_lines! : Nil
+        return unless editing_body?
+        @body_scroll.follow!
+        before = body_text
+        changed = @body_editor.outdent_lines(@settings.tab_size_clamped)
+        @rich_row_shifts = {changed, before} unless changed.empty?
+      end
+
       # One typed character arriving somewhere -- the single place that
       # decision is made, for the real per-frame `GetCharPressed` drains
       # (`#update_edit_body`, `#update_find`) and for `#run_script`'s
@@ -1419,6 +1559,38 @@ module Burl
         # would split the line *and* jump, leaving a stray newline in a
         # note the user has just navigated away from.
         @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
+        # Tab and Shift+Tab (#187), beside Enter because they are the
+        # same kind of binding -- a bare key that edits the buffer -- and
+        # because keeping every chord in one readable place is the rule
+        # `#update_tree`'s own chain states.
+        #
+        # **The key is free in this mode, checked rather than assumed.**
+        # Tab is bound in three other places and none of them is here:
+        # `#update_tree`'s reparenting `"indent"`/`"outdent"`, a
+        # different pair of verbs on a different subject (which is why
+        # these two are `"indent-lines"`/`"outdent-lines"` -- two things
+        # called "indent" one table apart is how a later reader picks
+        # the wrong one); `#update_find`'s scope chip; and
+        # `#update_tasks`' filter chip. All three run only in their own
+        # modes. #213's table cell is the fourth and is the one that had
+        # to be *decided* rather than observed --
+        # `TableCell.tab_owner(cell_focused, editing_body)` answers
+        # `Surface` whenever the body has the caret, which is this arm,
+        # and `table_cell_spec.cr` asserts all four combinations.
+        #
+        # Deliberately not repeating while held, exactly as Enter above
+        # does not: a motion is a rate request and a held Tab inserting
+        # twenty-five indents a second is nobody's gesture.
+        #
+        # Dispatched through `@actions` rather than called directly, for
+        # the reason `"select-all"` and `"paste"` in the Ctrl chain
+        # below are: a scenario cannot manufacture a keypress, so the
+        # named verbs are the only way the *operations* get exercised at
+        # all -- and the chord itself is what no scenario can reach,
+        # which is why it was driven by hand with xdotool instead.
+        if Raylib::KeyboardKey::Tab.pressed?
+          @actions[@shift_down.call ? "outdent-lines" : "indent-lines"].call
+        end
         # The four motions above and these two deletions all repeat while
         # held (`App#key_repeated?`, ticket #32) -- "I have to press
         # backspace repeatedly instead of holding it" is the report that
