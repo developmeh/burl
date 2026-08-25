@@ -359,6 +359,74 @@ module Burl
         with_text(Todotxt.rewrite_token(text, CONTEXT, name.try { |n| "@#{n}" }))
       end
 
+      # --- the set edits (ticket #183) --------------------------------------
+      #
+      # The four above are *positional*: they act on the first token of a
+      # kind, because the control behind them names one tag. #183's tag
+      # editor acts on the **set** -- add this tag, take that one off --
+      # and neither `#with_project` nor `#with_text` is the right
+      # primitive for it. `#with_project` rewrites whichever token comes
+      # first regardless of which tag the user pointed at, and
+      # `#with_text` makes every caller reimplement the separator rules
+      # that `.rewrite_token` documents at length (take the leading
+      # whitespace out with the token, and the *trailing* one when the
+      # token was at position 0, or a retagged line comes back with a
+      # double space in it -- a formatting change to a line the user
+      # only asked to retag).
+      #
+      # So: a new pair beside them, and **the names carry the difference
+      # rather than leaving it to be inferred**. #183 warns against
+      # `#add_project`/`#remove_project` next to a `#with_project` that
+      # means "replace the first", and it is right: that pair reads as a
+      # mutation/copy distinction, which is not the distinction. Every
+      # method here returns a new record, so they all keep the `with_`
+      # prefix and the set-ness goes in the noun -- `#with_project_added`
+      # is about a *project*, `#with_project` is about *the* project.
+      #
+      # Both are idempotent, which is what makes them safe behind a
+      # control that reads its own state back every frame: adding a tag
+      # the line already carries is `self`, and removing one it does not
+      # carry is `self`, so neither can retype the user's task at frame
+      # rate or fill the undo stack with identical entries.
+
+      # This line with `+name` added at the end of the sentence, or
+      # unchanged if it is already on the line.
+      #
+      # At the end because that is the only place an *added* tag can go:
+      # the existing tokens are indices into a sentence somebody wrote,
+      # and there is no position inside it that a new tag belongs at more
+      # than any other. `#with_project` appends on the same terms when
+      # the line has no project at all.
+      def with_project_added(name : String) : TodoLine
+        return self if name.blank? || projects.includes?(name)
+        with_text(Todotxt.append_tag(text, "+#{name}"))
+      end
+
+      # This line with every `+name` token taken out, wherever they sit.
+      #
+      # **Every one, not the first**, and that is the difference from
+      # `#with_project(nil)`. `Todotxt.tags` deduplicates, so a line
+      # reading `Ship it +burl +docs +burl` has two projects as far as
+      # every reader in burl is concerned; a removal that took one `+burl`
+      # out would leave the tag on the line, the editor would redraw the
+      # chip the user just clicked, and the only visible effect would be
+      # that the sentence lost a word.
+      def with_project_removed(name : String) : TodoLine
+        return self unless projects.includes?(name)
+        with_text(Todotxt.remove_tag(text, PROJECT, name))
+      end
+
+      # `@context`, on exactly the terms above.
+      def with_context_added(name : String) : TodoLine
+        return self if name.blank? || contexts.includes?(name)
+        with_text(Todotxt.append_tag(text, "@#{name}"))
+      end
+
+      def with_context_removed(name : String) : TodoLine
+        return self unless contexts.includes?(name)
+        with_text(Todotxt.remove_tag(text, CONTEXT, name))
+      end
+
       # This line with a different sentence, and the three indices into
       # it rebuilt from that sentence.
       #
@@ -564,6 +632,58 @@ module Burl
         rest = rest.lstrip if lead.empty?
         "#{text[0...start]}#{rest}"
       end
+    end
+
+    # Put `token` at the end of `text`, which is where a tag that was not
+    # on the line already goes (ticket #183).
+    #
+    # The empty-line case is the whole reason this is not a `"#{text}
+    # #{token}"` at the call site: a `TodoLine` with no text at all is a
+    # real record -- `.parse_line("")` produces one -- and joining with a
+    # space would give it a leading one, which `#to_line` would then
+    # write out as a line that starts with whitespace nobody typed.
+    # `.rewrite_token` makes the same allowance for the same case.
+    def self.append_tag(text : String, token : String) : String
+      return token if text.empty?
+      "#{text} #{token}"
+    end
+
+    # Take **every** `pattern` token whose name is `name` out of `text`
+    # (ticket #183), with the separator that belongs to it.
+    #
+    # The separator rule is `.rewrite_token`'s and is copied here rather
+    # than shared because the two functions differ in what they scan for:
+    # that one takes the first token of a *kind*, this one takes every
+    # token with a *name*. `match[0]` carries the word-start anchor's
+    # whitespace as well as the token, so removing the whole match takes
+    # one space with it and never leaves `Call Mom  @phone` behind -- and
+    # a token at position 0 had no leading separator to take, so its
+    # trailing one is the one that would be orphaned instead.
+    #
+    # Cut back to front, so that an earlier cut's indices are still the
+    # indices of the string being cut. Scanning is non-overlapping and
+    # each match's anchor consumes only the whitespace before its own
+    # token, so `+a +b` yields two matches and neither eats the other's
+    # separator.
+    def self.remove_tag(text : String, pattern : Regex, name : String) : String
+      cuts = [] of Tuple(Int32, Int32)
+      text.scan(pattern) do |match|
+        cuts << {match.begin(0), match.end(0)} if match[1] == name
+      end
+      return text if cuts.empty?
+      result = text
+      cuts.reverse_each do |(start, finish)|
+        whole = result[start...finish]
+        # The whitespace the anchor consumed, empty only when the token
+        # was at the very start of the sentence -- in which case there is
+        # no leading separator to take, and the *trailing* one is the one
+        # that would be orphaned.
+        lead = whole[0, whole.size - whole.lstrip.size]
+        rest = result[finish..]
+        rest = rest.lstrip if lead.empty?
+        result = "#{result[0...start]}#{rest}"
+      end
+      result
     end
 
     # Deduplicated, in first-appearance order: "+home +home" is one

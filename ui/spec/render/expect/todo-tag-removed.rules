@@ -1,0 +1,19 @@
+# `todo-context-tag-remove`: a tag taken off the line, and the separator
+# taken with it.
+#
+# `Call Mom @phone @home` becoming `Call Mom  @home` -- two spaces where
+# a tag used to be -- would be burl reformatting a file somebody else
+# wrote, which is the one thing `todotxt.cr` promises not to do.
+# `body_text` is what says it did not.
+#
+# The tag also comes back into ADD, because the note still has it: line
+# 1 does not carry `@phone`, but the *pool* is every context in the
+# note, and this line's own copy was the only one -- so `@phone` leaves
+# the vocabulary with it. `@errands` is what is left to offer.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_context @home
+todo_tag_panel REMOVE @home | ADD @errands
+body_text Buy milk @errands +burl\n(A) Call Mom @home +family +urgent

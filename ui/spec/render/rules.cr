@@ -217,6 +217,22 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # Its TODO section's four row labels, as drawn (ticket #182) --
+  # `PRIORITY`, `DUE`, `PROJECT`, `CONTEXT`, each with the `1/3` scope
+  # qualifier the line's own tag count gives it. Empty on every frame
+  # where the section is not drawn, which is every frame outside
+  # `EditBody` on a todo.txt note, and for any manifest that predates
+  # the field.
+  getter todo_labels : Array(String)
+  # Its two tag rows, as drawn (ticket #183) -- `+family +urgent`, or
+  # `+family (3)` where the column could not hold all three. Empty on
+  # every frame where the section is not drawn or the caret is not on a
+  # task, and for any manifest that predates the field.
+  getter todo_project : String
+  getter todo_context : String
+  # The open tag editor's two sections, as one line:
+  # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
+  getter todo_tag_panel : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -329,6 +345,11 @@ class Manifest
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
+    todo_tags = j["todo_tags"]?
+    @todo_project = todo_tags.try(&.["project"].as_s) || ""
+    @todo_context = todo_tags.try(&.["context"].as_s) || ""
+    @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -916,6 +937,10 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
+  #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT
+  #   todo_project +family +urgent
+  #   todo_context @phone (3)
+  #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
@@ -1517,6 +1542,58 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "todo_labels"
+        # The CONTEXT column's TODO section, as its four labels were
+        # drawn, comma-separated and in row order --
+        # `todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3` -- or
+        # `todo_labels none` for a frame where the section is absent.
+        #
+        # The `1/3` is ticket #182 and it is what this rule is for. The
+        # PROJECT and CONTEXT controls name the *first* tag of their
+        # kind and edit that one in place, deliberately (#178), and
+        # before this they looked exactly like controls that named all
+        # of them. A golden can only say that some grey glyphs beside
+        # the word PROJECT changed; this says the row admits to three
+        # projects and names one.
+        #
+        # Same comma split and same `none` spelling as `attachments`
+        # and `links_out` below and above: a label never contains a
+        # comma, and an empty list has to be *sayable* or "the section
+        # is not drawn here" is an assertion no scenario can make.
+        want_todo = line.split(' ', 2)[1]? || ""
+        want_todo = "" if want_todo == "none"
+        expected_todo = want_todo.split(',').map(&.strip).reject(&.empty?)
+        check "todo_labels: expected #{expected_todo.inspect}, got #{@manifest.todo_labels.inspect}" do
+          @manifest.todo_labels == expected_todo
+        end
+      when "todo_project", "todo_context", "todo_tag_panel"
+        # The TODO section's two tag rows and its editor (ticket #183),
+        # each the rest of the line unquoted, like `hint` and
+        # `footer_file` -- a tag is `\S+` and may contain a comma
+        # (`@desk,` is in the demo fixture), so the comma split the
+        # sections above use would cut one in half.
+        #
+        #   todo_project +family +urgent
+        #   todo_context @phone (3)
+        #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+        #
+        # The bare keyword with nothing after it asserts the empty
+        # string, which is what the rows say when the section is not
+        # drawn and what the panel says when it is shut.
+        #
+        # These are the assertions a golden cannot make. `+family
+        # +urgent` and `+family` differ by seven grey glyphs in a 100px
+        # box; the difference between them is whether burl's one
+        # tag-editing control still edits one tag of a set.
+        want_tag = line.split(' ', 2)[1]? || ""
+        got_tag = case parts[0]
+                  when "todo_project" then @manifest.todo_project
+                  when "todo_context" then @manifest.todo_context
+                  else                     @manifest.todo_tag_panel
+                  end
+        check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do
+          got_tag == want_tag
         end
       when "attachments"
         # The CONTEXT column's ATTACHMENTS rows, as drawn,

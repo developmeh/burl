@@ -1,0 +1,27 @@
+# `todo-context-tag-add`: the one context this note has that this line
+# does not, put on the line.
+#
+# **Appended to the end of the sentence**, which `body_text` is what
+# proves, and it is the only place an added tag can go: the tokens
+# already on the line are indices into a sentence somebody wrote, and
+# there is no position inside it a new tag belongs at more than any
+# other. `#with_project` has appended on the same terms since #178 for
+# a line with no project at all; this is that case generalised to a set.
+#
+# The panel is a view of the line rather than a list it built when it
+# opened, which is what the two sections trading a chip says: `@errands`
+# left ADD and joined REMOVE in one gesture, and ADD is now `(none)`
+# because the note's whole vocabulary is on this line.
+#
+# The *row* above it is the case the count exists for: three contexts do
+# not fit a 96px box, so it drops the last whole tag rather than half of
+# one and says `(3)`. The panel is where all three stay legible, which
+# is the division of labour between the two -- the row summarises, the
+# editor edits.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_context @phone @home (3)
+todo_tag_panel REMOVE @phone @home @errands | ADD (none)
+body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent @errands

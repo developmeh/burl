@@ -1,0 +1,20 @@
+# The chip row with a mouse, which is the only thing that can assert the
+# second half of "one layout walked by both the drawing and the hit
+# test" (#184). `tasks-chip-clicked` is the same frame for #180's filter
+# chips.
+#
+# **The click lands on the second chip, and that is the whole point.**
+# `@home` is the line's second context, so a hit test that resolved
+# every chip to index 0 -- or a removal that went through
+# `#with_context(nil)`, which takes the *first* context on the line
+# regardless of which chip was pointed at -- would take `@phone` off
+# instead and pass `todo-tag-removed` next door while failing here.
+# That is exactly why `TodoLine` grew `#with_context_removed(name)`
+# rather than the panel reusing the setter beside it.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_context @phone
+todo_tag_panel REMOVE @phone | ADD @errands
+body_text Buy milk @errands +burl\n(A) Call Mom @phone +family +urgent

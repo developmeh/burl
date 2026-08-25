@@ -2110,29 +2110,27 @@ tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 # implies.
 todo-controls	expand-all,down,down,down,down,down,edit-body
 
-# The three dropdowns' `*-next` verbs, which are the only way a scenario
-# reaches these values at all: `GuiDropdownBox` reads the real mouse
-# inside the draw, and scripted steps run before the first frame exists.
-# `(A) Call Mom @phone +family` becomes `(C) Call Mom @errands +burl` --
-# three tokens moved, one line, nothing else in the note touched.
+# PRIORITY's `-next` verb, which is the only way a scenario reaches that
+# value at all: `GuiDropdownBox` reads the real mouse inside the draw,
+# and scripted steps run before the first frame exists. `(A) Call Mom`
+# becomes `(C) Call Mom` -- one token moved, one line, nothing else in
+# the note touched.
+#
+# It was `todo-tags-stepped` beside this until #183, stepping the
+# PROJECT and CONTEXT dropdowns the same way. Those rows have no index
+# to step any more: a dropdown picks one option out of a list, a task's
+# tags are a set, and the frames that replace it are the panel ones
+# below.
 todo-priority-stepped	expand-all,down,down,down,down,down,edit-body,todo-priority-next,todo-priority-next
-todo-tags-stepped	expand-all,down,down,down,down,down,edit-body,todo-project-next,todo-context-next
 
-# An open list, photographed the only way it can be (`#164`'s trick, one
-# column over). Four entries -- `(none)` plus the note's three contexts
-# -- because `#todo_tag_limit` computes how many fit above the footer
-# from this section's live top, and at this note's geometry that is
-# three. A cap that ever grew past its budget would show up here as a
-# list running into the footer.
-todo-context-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-context-dropdown-toggle
-# The *top* row's list, which is the one that overhangs the three rows
-# below it -- and the frame that would have caught the z-order bug this
+# The *top* row's list, which is the one that overhangs the rows below
+# it -- and the frame that would have caught the z-order bug this
 # section shipped with for an afternoon. raygui draws in call order, so
-# the three dropdowns are drawn in reverse row order; before that,
-# `+family` and `@phone` were painted straight across the middle of this
-# list. `todo-context-dropdown-open` above cannot see it: CONTEXT is the
-# bottom row and overhangs nothing, which is exactly why one scenario per
-# end of the section is worth having.
+# what floats is drawn in reverse row order; before that, `+family` and
+# `@phone` were painted straight across the middle of this list. The
+# CONTEXT dropdown this used to be paired with could not see it, being
+# the bottom row and overhanging nothing -- which is why the pairing
+# existed, and why losing that half to #183 costs this frame nothing.
 todo-priority-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-priority-dropdown-toggle
 
 # #177's picker, opened on a line with no due date -- so it opens on
@@ -2161,6 +2159,94 @@ todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,t
 # end of a task is how every user arrives here and a section that
 # vanished under the pointer while they typed would be the worst of both.
 todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste
+
+# --- ticket #182: the section admits how many tags it is not naming ---
+#
+# The demo fixture's tasks carry one `+project` and one `@context` each,
+# which is exactly the case that cannot show this: `PROJECT [ +family ]`
+# is a complete account of that line, and the qualifier is absent
+# because there is nothing to admit to. So this scenario types its own
+# task -- `select-all` then `type:`, the recipe
+# `body-wrap-fills-the-pane` already uses -- with two projects and three
+# contexts, deliberately different counts so that a row reading the
+# wrong list shows up as `1/2` and `1/3` swapped rather than as two
+# identical strings.
+#
+# The assertion is `todo_project`/`todo_context` rather than the image.
+# Seven grey glyphs in a 96px box are what separates "names every tag on
+# the line" from "names the first of five", and a golden can only say
+# those pixels changed.
+#
+# **#182 asserted `todo_labels PROJECT 1/2` here**, because the control
+# was a `Raygui.dropdown_box` and a count could not go inside one
+# without becoming a selectable option. #183 took both tag rows back
+# from raygui, so the count moved to where the tags are and the label
+# went back to being a label. The frame is the same question either way:
+# does this section admit to the whole set?
+todo-tags-counted	expand-all,down,down,down,down,down,edit-body,select-all,type:(A) Call Mom @phone @home @work +family +urgent
+
+# --- ticket #183: the tag set editor ----------------------------------
+#
+# Every frame below pastes its own two-line note and then works on the
+# *second* line, which is where the caret lands after a paste. The
+# fixture's own tasks carry one tag of each kind, and a set editor over
+# a set of one asserts nothing; two lines rather than one so that the
+# ADD section has something in it -- the pool is the note's own
+# vocabulary, so a single-line note offers only the tags already on that
+# line.
+#
+# `Buy milk @errands +burl` first, `(A) Call Mom @phone @home +family
+# +urgent` second. The line under the caret therefore carries two
+# contexts and two projects, and the note offers one more of each.
+todo-tag-panel-open	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle
+# Adding one, by name rather than by pixel: `@errands` is the one
+# context this note has that this line does not, so the ADD section is
+# emptied and the REMOVE section gains a third chip. The write is a
+# token appended to the end of the sentence -- which is where an *added*
+# tag can go and the only place it can, the rest being indices into a
+# sentence somebody wrote.
+todo-tag-added	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-context-tag-add
+# ...and taking one off, which is the half `#with_context(nil)` could
+# not do: it removes the *first* context, and the panel has to remove
+# the one that was clicked. Here they happen to be the same tag, and the
+# frame that proves they are not is the click below.
+todo-tag-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-context-tag-remove
+# The chip row with a mouse, which is the only thing that can assert the
+# second half of "one layout walked by both the drawing and the hit
+# test" (#184). `tasks-chip-clicked` is the same frame for #180's filter
+# chips, and it is the same argument: a chip drawn by one arithmetic and
+# clicked by another answers somewhere other than where it looks.
+#
+# The click lands on the **second** REMOVE chip, `@home`, deliberately.
+# The first would be indistinguishable from `todo-context-tag-remove`
+# above *and* from `#with_context(nil)`, which takes the first context
+# on the line -- so a hit test that resolved every chip to index 0 would
+# pass both of those and fail only this.
+todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:700:360
+# The PROJECT row's editor, which is the other half of #183's "one
+# control or two": one panel, two rows, and which row it is serving is
+# state. Opened straight from the CONTEXT one being open, so this frame
+# also asserts that the panel *moves* rather than needing to be closed
+# first -- and that it moves up a row with it.
+todo-tag-panel-project	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-project-tags-toggle
+# The row cap doing what #184 built `Placement#dropped` for: a note with
+# twelve contexts, of which the ADD section fits eight, and a header
+# that says how many it did not rather than stopping at eight and
+# leaving the reader to wonder.
+#
+# **A cap that reported nothing would be this pair of tickets' own bug,
+# one layer down.** #180's filter chips truncate silently and are right
+# to -- Tab reaches every tag there -- and the widget cannot know which
+# of the two callers it is serving, which is exactly why the count comes
+# back out instead of being spent inside the layout. Nor is it a dead
+# end here: the way to reach a tag past the cap is the way to reach one
+# that does not exist yet, which is to type it into the task.
+#
+# It is also the frame that keeps the panel's height honest. Three chip
+# rows and two headers anchored under the bottom row is the tallest this
+# panel gets, so a cap that grew would show up here as a panel running
+# into the footer -- the way #164's budget shows up one column over.
+todo-tag-panel-capped	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 @c11 @c12 +burl\n(A) Call Mom @phone +family,paste,todo-context-tags-toggle
 
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).

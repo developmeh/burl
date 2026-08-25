@@ -35,3 +35,12 @@ body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the
 # that silently stopped being attached would otherwise only fail one
 # scenario, and this is the Tree-mode half of the same claim.
 attachments outline.md (1.2 KB), talk.pdf (link)
+
+# ...and the TODO section is *not* here, which is the same claim from
+# the other side (#182 gave the manifest a way to say it). This is a
+# todo.txt note in `Mode::Tree`: that section is about the line the
+# caret is on, and a control naming a task the user cannot see it is
+# pointing at would be one click from rewriting that task's text.
+todo_labels none
+todo_project
+todo_context

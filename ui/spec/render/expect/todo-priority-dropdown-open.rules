@@ -7,9 +7,12 @@
 # row order, the DUE, PROJECT and CONTEXT controls were painted straight
 # across the middle of this one and the list read `(none) ... C D` with
 # `+family` and `@phone` in place of `A` and `B`.
-# `todo-context-dropdown-open` is structurally blind to that -- CONTEXT
-# is the bottom row and overhangs nothing -- which is why there is one
-# scenario at each end of the section rather than one in the middle.
+# The CONTEXT dropdown photographed beside this was structurally blind
+# to that -- CONTEXT is the bottom row and overhangs nothing -- which is
+# why there was one scenario at each end of the section rather than one
+# in the middle. That row has no dropdown since #183 and this is the
+# only raygui list left in the column, so this frame is the whole of the
+# z-order assertion now.
 #
 # It was found by driving the real binary with xdotool, not by this
 # harness, and that is the standing warning in HANDOFF in its exact
@@ -19,8 +22,10 @@
 #
 # Five entries: `(none)` and A-D, which is `TODO_PRIORITY_OPTIONS`
 # whole. The list is `(items + 1)` rows tall below its own control, so
-# from row 1 it ends well inside the content area -- the reason the
-# priority list needs no computed cap while the two tag lists do.
+# from row 1 it ends well inside the content area -- which is why this
+# one never needed the computed cap the two tag lists had, and why it is
+# the row a set editor was never the right shape for: a line has one
+# priority and the format says so.
 #
 # Nothing is written: opening a list is not picking from one.
 rows 6

@@ -287,6 +287,59 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The TODO section's four row labels, as drawn, or an empty
+            # array on every frame where the section is not (ticket
+            # #182).
+            #
+            # Worth a field for the reason `attachments` above is: the
+            # label carries a fact the pixels only imply. `PROJECT 1/3`
+            # says this control names the first of three tags on this
+            # line, and a golden can say that about eleven pixels of
+            # grey only by being compared with an earlier golden
+            # somebody looked at. This says the count.
+            #
+            # `#todo_section_drawn?`, which is the same predicate the
+            # draw returns on rather than a second reading of the same
+            # conditions: a window too short for the section leaves it
+            # out of both, and a manifest claiming labels no pixel
+            # carries is exactly what this file exists to prevent.
+            j.field "todo_labels" do
+              j.array do
+                if todo_section_drawn?
+                  (0...TODO_ROWS).each do |row|
+                    next if row == TODO_ROW_LABEL
+                    j.string todo_row_label(row)
+                  end
+                end
+              end
+            end
+            # What the two tag rows say (ticket #183), and what the tag
+            # editor is showing if it is open.
+            #
+            # `project` and `context` are the *drawn* strings, dropped
+            # tags and count and all -- `+family +urgent`, or
+            # `+family (3)` in a column too narrow for three. A golden
+            # says a row of small grey glyphs changed; this says the row
+            # named every tag on the line, which is the whole of what
+            # #183 is.
+            #
+            # `panel` is `""` when the editor is shut, and otherwise the
+            # two sections it is offering -- so a scenario can assert
+            # that clicking a chip took the tag out of REMOVE *and* put
+            # it back into ADD, which is the round trip that proves the
+            # panel is a view of the line rather than a list it built
+            # once when it opened.
+            j.field "todo_tags" do
+              j.object do
+                shown = todo_section_drawn? && !todo_line.nil?
+                bounds = todo_control_bounds(TODO_ROW_PROJECT)
+                j.field "project", shown ? todo_tag_control_text(
+                  TodoTagKind::Project, bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "context", shown ? todo_tag_control_text(
+                  TodoTagKind::Context, bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "panel", todo_tag_panel_summary
+              end
+            end
             # The palette's model-side ground truth (ticket #166), and
             # emitted in every mode for the reason the `find` object
             # below is: "the scheme is `burl` and its `base0D` is
