@@ -1121,6 +1121,42 @@ find-caret-cut	find,type:onexyz,field-select-left,field-select-left,field-select
 # harness-only one.
 attach-browser-open	down,add-attachment
 
+# ...and the same panel with a **directory** in it (#254), which no
+# frame in this suite had until this one and which is why #249's fourth
+# mark shipped photographed by nothing.
+#
+# The obvious fixture change is the wrong one. Putting a subdirectory in
+# the temp directory the harness builds would put one in *every* browser
+# listing, and directories sort before files, so the row a `browse-down`
+# count lands on moves in all five scenarios that navigate by counting
+# -- `import-nothing-to-drain`, `import-refusal-wrapped`,
+# `merge-editor-open`, `file-menu-conflict-queued` and
+# `conflict-resolved-from-menu`. All five would have to be re-counted
+# and every browser golden re-recorded, for a mark one scenario can
+# photograph without touching either.
+#
+# (They would at least fail rather than drift: each of the five pins
+# something only the intended pick produces -- a refusal that names the
+# file, a `nothing to drain` that is true of one file in that directory,
+# or a `conflicts_queued 1`. That is a reason the re-count would be
+# survivable, not a reason to make it.)
+#
+# So the directory is made the way a user makes one: "Export
+# Markdown..." writes a folder (`#{base}-markdown`, one `.md` per note
+# -- see `#destination_name`), and it writes it into the directory the
+# picker was already showing, which is this scenario's own temp dir and
+# nobody else's. No new harness vocabulary, no `mkdir` step, and no
+# other scenario's listing changes by a row.
+#
+# `down,add-attachment` after it is `attach-browser-open`'s script
+# verbatim, deliberately: the two frames differ by the `scenario-markdown/`
+# row and nothing else, so the golden diff between them *is* the folder
+# mark. `Listing::AnyFile` is also the only listing that shows all four
+# kinds at once -- the parent, this folder, `scenario.burl`, and the
+# plain files beside it -- so this is the frame where the whole #249
+# vocabulary appears together rather than one mark per picture.
+attach-browser-folder	export-markdown,browse-confirm,down,add-attachment
+
 # A real add, all the way through `Attachments#add_file` with the real
 # settings threshold: `%ATTACH%` is a 2048-byte file the harness writes
 # beside the scenario's `.burl` (see harness.sh -- scenarios.tsv cannot

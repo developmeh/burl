@@ -1391,6 +1391,68 @@ module Burl
         @db.needs_compaction? ? @db.compact! : @db.save
       end
 
+      # `BURL_UI_FRAME_TIME` pins how much time `#update` believes has
+      # passed since the last frame, which is the same testability
+      # pattern `BURL_UI_CLOCK` and `BURL_UI_TODAY` already use one axis
+      # over -- and, like those two, it is not optional decoration.
+      #
+      # `Raylib.get_frame_time` is a wall clock, and it drives the two
+      # autosavers, and the footer *draws* what they say: `unsaved -
+      # autosave in 5s` counts down in real seconds. So a frame whose
+      # capture takes longer than usual is a frame with different ink in
+      # it, and how long a frame takes is a fact about how busy the
+      # machine is (#263).
+      #
+      # #263 guessed this was about the two scenarios that create a
+      # database, on the strength of those being the only two ever seen
+      # to flake. Counting the manifests says otherwise: **80 scenarios
+      # end dirty** and draw this countdown -- 68 at `5s` from
+      # the tail autosaver, 12 at `2s` from the body one, which debounces
+      # at 1.5s and so has half a second of margin rather than a whole
+      # one. What singles the two database scenarios out is not exposure
+      # but cost, and it is the first frames that are dear:
+      # `get_frame_time` after `InitWindow` bills the font atlas upload
+      # and llvmpipe's warm start, and `#run_script` replays *before* the
+      # first frame, so `Database.create` plus a seeded schema plus a
+      # note all land inside that first sample. Those two bank the most
+      # elapsed time and so cross a whole second first.
+      #
+      # The digit is 8x11 pixels at the right edge of the footer, and a
+      # `5s` that should have stayed `5s` costs 11 -- which is exactly
+      # what #116 measured, and what #233's first sighting (still open
+      # for it) measured on the other scenario.
+      #
+      # Pinned, not disabled. The autosavers still tick, still fire, and
+      # still put `saved 14:32` in the footer when a scenario runs long
+      # enough to reach one -- what changes is that "long enough" becomes
+      # a count of frames rather than a question about the host. A
+      # regression that moved the autosave interval would still move
+      # these goldens, which is the property that makes them worth
+      # keeping at `MAX_DIFF_PIXELS=0`.
+      #
+      # Unparseable is fatal rather than ignored: this is a knob only the
+      # harness sets, and a silently-ignored value would restore the
+      # flake while looking fixed.
+      #
+      # **This is `get_frame_time` and nothing else, and the difference
+      # matters** -- do not read it as "the app's clocks are pinned".
+      # `Raylib.get_time`, the absolute one, still runs real and still
+      # reaches ink: `#flush_link_picker_query!` will not re-run a query
+      # until `LINK_PICKER_DEBOUNCE_SECONDS` of *wall* time have passed,
+      # so which rows the link picker has on screen at capture is a race
+      # of the same family as this one, in a different clock and over a
+      # different set of scenarios. `#update`'s key-repeat timer is the
+      # second site. Neither was measured here and neither is covered by
+      # this constant; #268 is where that lives.
+      FRAME_TIME_OVERRIDE = ENV["BURL_UI_FRAME_TIME"]?.try do |raw|
+        raw.to_f64? || raise ArgumentError.new(
+          "BURL_UI_FRAME_TIME is #{raw.inspect}, which is not a number of seconds")
+      end
+
+      private def frame_seconds : Float64
+        FRAME_TIME_OVERRIDE || Raylib.get_frame_time.to_f64
+      end
+
       # Is there a file at `@db.path` for `Database#save` to rewrite?
       #
       # Two states say no, and both are real: a `Database.in_memory` that
@@ -2611,7 +2673,7 @@ module Burl
         # (app_body.cr).
         update_body_link_cursor
 
-        dt = Raylib.get_frame_time.to_f64
+        dt = frame_seconds
         flush_body! if @body_autosaver.tick(dt)
         # Announce, then write -- see the `saving?` getter for why the
         # write is deliberately not done on the frame that finds it due.
