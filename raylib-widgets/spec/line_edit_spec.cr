@@ -1,0 +1,267 @@
+require "./spec_helper"
+require "../src/raylib-widgets/line_edit"
+
+# The whole point of this class living in a raylib-free shard: the
+# editing model burl's three hand-built fields share is checkable here,
+# with no GPU and no display, where the risk actually is -- every bug
+# this class can have is an off-by-one in an index.
+describe RaylibWidgets::LineEdit do
+  describe "the caret" do
+    it "starts at the end of whatever it was given" do
+      f = RaylibWidgets::LineEdit.new("hello")
+      f.caret.should eq 5
+      f.selecting?.should be_false
+    end
+
+    it "moves one character at a time and stops at both ends" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.move_left
+      f.caret.should eq 2
+      3.times { f.move_left }
+      f.caret.should eq 0
+      5.times { f.move_right }
+      f.caret.should eq 3
+    end
+
+    it "goes home and end" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.move_home
+      f.caret.should eq 0
+      f.move_end
+      f.caret.should eq 3
+    end
+
+    it "hands over the prefix a caller measures the caret by" do
+      f = RaylibWidgets::LineEdit.new("hello")
+      f.move_home
+      2.times { f.move_right }
+      f.before_caret.should eq "he"
+      f.prefix(4).should eq "hell"
+      # Out of range rather than raising: a caller drawing a selection
+      # band asks for both ends without checking either.
+      f.prefix(99).should eq "hello"
+      f.prefix(-1).should eq ""
+    end
+  end
+
+  describe "editing at the caret" do
+    it "inserts in the middle" do
+      f = RaylibWidgets::LineEdit.new("ac")
+      f.move_left
+      f.insert_char('b').should be_true
+      f.text.should eq "abc"
+      f.caret.should eq 2
+    end
+
+    it "backspaces the character before the caret, not the last one" do
+      f = RaylibWidgets::LineEdit.new("abcd")
+      f.move_left
+      f.move_left
+      f.delete_backward.should be_true
+      f.text.should eq "acd"
+      f.caret.should eq 1
+    end
+
+    it "deletes forward at the caret" do
+      f = RaylibWidgets::LineEdit.new("abcd")
+      f.move_home
+      f.delete_forward.should be_true
+      f.text.should eq "bcd"
+      f.caret.should eq 0
+    end
+
+    it "answers false rather than changing anything at the ends" do
+      f = RaylibWidgets::LineEdit.new("ab")
+      f.move_home
+      f.delete_backward.should be_false
+      f.move_end
+      f.delete_forward.should be_false
+      f.text.should eq "ab"
+    end
+
+    # The ticket's own worked example: twenty characters, a typo in the
+    # third, and the fix is two keystrokes rather than seventeen.
+    it "fixes a typo in the third character without touching the rest" do
+      f = RaylibWidgets::LineEdit.new("thq quick brown fox!")
+      f.move_home
+      3.times { f.move_right }
+      f.delete_backward
+      f.insert_char('e')
+      f.text.should eq "the quick brown fox!"
+    end
+  end
+
+  describe "the selection" do
+    it "is nothing at all until a move extends it" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.selecting?.should be_false
+      f.selection_range.should be_nil
+      f.selected_text.should eq ""
+      f.move_left(extending: true)
+      f.selecting?.should be_true
+      f.selection_range.should eq({2, 3})
+      f.selected_text.should eq "c"
+    end
+
+    it "normalises the range whichever way it was swept" do
+      f = RaylibWidgets::LineEdit.new("abcde")
+      f.move_home
+      3.times { f.move_right(extending: true) }
+      f.selection_range.should eq({0, 3})
+      f.selected_text.should eq "abc"
+    end
+
+    it "collapses to the near end on a plain arrow, keeping the text" do
+      f = RaylibWidgets::LineEdit.new("title")
+      f.select_all
+      f.move_left
+      f.caret.should eq 0
+      f.selecting?.should be_false
+      f.text.should eq "title"
+
+      f.select_all
+      f.move_right
+      f.caret.should eq 5
+      f.text.should eq "title"
+    end
+
+    it "is replaced by the next character typed" do
+      f = RaylibWidgets::LineEdit.new("New note")
+      f.select_all
+      f.insert_char('x')
+      f.text.should eq "x"
+      f.selecting?.should be_false
+    end
+
+    it "is deleted by Backspace and by Delete alike" do
+      f = RaylibWidgets::LineEdit.new("abcdef")
+      f.move_home
+      3.times { f.move_right(extending: true) }
+      f.delete_backward.should be_true
+      f.text.should eq "def"
+
+      g = RaylibWidgets::LineEdit.new("abcdef")
+      g.move_home
+      3.times { g.move_right(extending: true) }
+      g.delete_forward.should be_true
+      g.text.should eq "def"
+      g.caret.should eq 0
+    end
+
+    it "reports covering the whole field, and does not on an empty one" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.all_selected?.should be_false
+      f.select_all
+      f.all_selected?.should be_true
+      f.deselect
+      f.all_selected?.should be_false
+
+      RaylibWidgets::LineEdit.new("").tap do |e|
+        e.select_all
+        e.all_selected?.should be_false
+      end
+    end
+
+    it "arrives selected when a caller asks for it" do
+      f = RaylibWidgets::LineEdit.new
+      f.set("Meeting notes", select_all: true)
+      f.all_selected?.should be_true
+      f.insert_char('M')
+      f.text.should eq "M"
+    end
+  end
+
+  describe "max_chars" do
+    it "refuses the character that would overflow" do
+      f = RaylibWidgets::LineEdit.new("abc", max_chars: 3)
+      f.insert_char('d').should be_false
+      f.text.should eq "abc"
+    end
+
+    it "truncates a paste rather than dropping it" do
+      f = RaylibWidgets::LineEdit.new("ab", max_chars: 4)
+      f.insert("cdef").should be_true
+      f.text.should eq "abcd"
+    end
+
+    it "measures the room after the selection is gone, not before" do
+      # A full field, entirely selected, replaced by one character: the
+      # order this is done in is the difference between working and
+      # being refused for being one over.
+      f = RaylibWidgets::LineEdit.new("abcd", max_chars: 4)
+      f.select_all
+      f.insert_char('z').should be_true
+      f.text.should eq "z"
+    end
+
+    it "caps whatever it is handed up front" do
+      f = RaylibWidgets::LineEdit.new("abcdef", max_chars: 3)
+      f.text.should eq "abc"
+      f.caret.should eq 3
+    end
+  end
+
+  describe "one line, always" do
+    it "keeps the first line of a multi-line insert" do
+      f = RaylibWidgets::LineEdit.new
+      f.insert("first\nsecond")
+      f.text.should eq "first"
+    end
+
+    it "normalises CRLF before deciding where the first line ends" do
+      f = RaylibWidgets::LineEdit.new
+      f.insert("first\r\nsecond")
+      f.text.should eq "first"
+    end
+
+    it "drops control characters that are not line breaks" do
+      f = RaylibWidgets::LineEdit.new
+      f.insert("a\tb")
+      f.text.should eq "ab"
+    end
+  end
+
+  describe "the clipboard" do
+    it "copies the selection and nothing when there is none" do
+      RaylibWidgets::Clipboard.reset!
+      f = RaylibWidgets::LineEdit.new("hello")
+      f.copy.should be_false
+      RaylibWidgets::Clipboard.read.should eq ""
+
+      f.move_home
+      3.times { f.move_right(extending: true) }
+      f.copy.should be_true
+      RaylibWidgets::Clipboard.read.should eq "hel"
+      f.text.should eq "hello"
+    end
+
+    it "cuts the selection out" do
+      RaylibWidgets::Clipboard.reset!
+      f = RaylibWidgets::LineEdit.new("hello")
+      3.times { f.move_left(extending: true) }
+      f.cut.should be_true
+      f.text.should eq "he"
+      RaylibWidgets::Clipboard.read.should eq "llo"
+    end
+  end
+
+  describe "#set" do
+    it "puts the caret at the end and forgets any selection" do
+      f = RaylibWidgets::LineEdit.new("abc")
+      f.select_all
+      f.set("longer")
+      f.text.should eq "longer"
+      f.caret.should eq 6
+      f.selecting?.should be_false
+    end
+  end
+
+  it "counts characters, not bytes" do
+    f = RaylibWidgets::LineEdit.new("naïve")
+    f.size.should eq 5
+    f.move_left
+    f.move_left
+    f.delete_backward
+    f.text.should eq "nave"
+  end
+end
