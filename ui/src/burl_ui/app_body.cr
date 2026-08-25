@@ -1350,6 +1350,12 @@ module Burl
         # through this one method is what makes `type:#1d2021` a
         # scenario step.
         when Mode::ThemeEditor then theme_type_char(ch)
+        # #248's filename field, and the fourth destination this router
+        # has. `#browse_type_char` is a no-op unless the open browser's
+        # purpose actually writes something -- the same shape the
+        # `Mode::Tree` arm above has, where the mode alone does not
+        # decide whether there is anywhere for a character to go.
+        when Mode::FileBrowser then browse_type_char(ch)
         end
       end
 
@@ -1528,12 +1534,32 @@ module Burl
         # binding that only worked in the mode you were not in would be
         # the worse half of implementing it. Alt is checked here rather
         # than in the arrow line below so the two cannot both fire.
+        #
+        # **Ctrl+Left/Right are word-wise since #258** and are checked
+        # before the plain motion for the same reason Alt is: without
+        # the guard a Ctrl+Left would move a word *and* a character,
+        # which reads as a caret that overshoots by one. They are
+        # dispatched by name, unlike the plain arrows beside them,
+        # because they are the surface the `"word-left"` router
+        # (`app_text_field.cr`) exists to reach -- the plain arrows have
+        # no such router and never had a name.
+        word_wise = @accel_down.call
         if @alt_down.call && Raylib::KeyboardKey::Left.pressed?
           @actions["nav-back"].call
         elsif key_repeated?(Raylib::KeyboardKey::Left)
-          @body_editor.move_left(extending)
+          if word_wise
+            @actions[extending ? "select-word-left" : "word-left"].call
+          else
+            @body_editor.move_left(extending)
+          end
         end
-        @body_editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
+        if key_repeated?(Raylib::KeyboardKey::Right)
+          if word_wise
+            @actions[extending ? "select-word-right" : "word-right"].call
+          else
+            @body_editor.move_right(extending)
+          end
+        end
         # The four wrap-aware motions run over the *drawn* grid when one
         # exists (ticket #42, `#body_move_visual`) and are otherwise the
         # single unchanged call they have always been -- `#body_move_visual`

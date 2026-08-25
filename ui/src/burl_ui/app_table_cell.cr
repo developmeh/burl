@@ -448,6 +448,26 @@ module Burl
             paste_table_cell!
             return true
           end
+          # Ctrl+Left/Right (#258). By name, so that the cell reaches
+          # word movement through the same `App#move_word!` router the
+          # body editor and the three fields do -- its `Mode::Tree` arm
+          # is non-nil exactly when `@table_cell_editor` is, which is
+          # exactly when this method is running at all.
+          #
+          # `return true` for both, which is what keeps the chord from
+          # also reaching the tree underneath: every other arm of this
+          # `@accel_down` branch already claims or disclaims the frame's
+          # keyboard the same way, and the tree's own Ctrl chain has no
+          # arrows in it only by luck.
+          extending = @shift_down.call
+          if key_repeated?(Raylib::KeyboardKey::Left)
+            @actions[extending ? "select-word-left" : "word-left"].call
+            return true
+          end
+          if key_repeated?(Raylib::KeyboardKey::Right)
+            @actions[extending ? "select-word-right" : "word-right"].call
+            return true
+          end
           return false
         end
 

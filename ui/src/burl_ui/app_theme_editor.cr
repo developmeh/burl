@@ -161,6 +161,51 @@ module Burl
       THEME_ROW_FIELD    = 132 # the hex field and the two reset buttons
       THEME_ROW_PICKER   = 162 # raygui's saturation/value square
 
+      # The panel's one key hint, and #259 in a constant: #188 moved the
+      # swatch grid from the bare arrows to Ctrl+arrows so the hex field
+      # could have a caret, and nothing on screen said so.
+      #
+      # ## Why it is eleven characters and not a sentence
+      #
+      # The obvious fix -- a hint *row* under the picker -- is the one
+      # thing this panel cannot have. `THEME_PANEL_Y + THEME_PANEL_H` is
+      # 274 against the 280px `ui.cr`'s minimum 500x300 window leaves
+      # above the footer, so there are six pixels of slack and a row of
+      # text is twenty. Every other way of finding twenty costs
+      # something a reader can see: shrinking the picker makes value
+      # selection coarser, and giving the panel a real minimum window is
+      # #191's answer and #191's price.
+      #
+      # So the hint goes on a row that already exists, right-aligned,
+      # and the row is the **caption** -- the line naming the selected
+      # slot. That is the closest thing in this panel to a label for the
+      # grid, it sits directly under it, and somebody wondering how the
+      # selection moves is already reading that line to find out what is
+      # selected.
+      #
+      # What that buys is roughly 110 free pixels, measured against the
+      # longest caption the panel can draw (`base0E   code_keyword`) in
+      # the 284 between the padding. `Ctrl+arrows` fits with room to
+      # spare; `Ctrl+arrows pick a slot` does not, and would truncate a
+      # caption that is saying something in order to make room for a
+      # hint repeating what its own position already says. The verb is
+      # the adjacency. `#draw_theme_editor` truncates the caption
+      # against this regardless, so the two cannot overlap even if a
+      # future slot name is longer than every current one.
+      #
+      # Ctrl+Up/Down are deliberately not named. They do the
+      # geometrically obvious thing once Ctrl+Left/Right are known, and
+      # a hint listing four keys in a panel with room for one is a hint
+      # the first long theme name cuts in half.
+      #
+      # ASCII only, like every string this app draws: the atlas holds
+      # raylib's default 95 glyphs, so an arrow character would render
+      # as tofu -- `#browse_hint` records the same trap for an en dash.
+      THEME_KEY_HINT = "Ctrl+arrows"
+      # Between the caption and the hint, so a caption truncated to its
+      # exact budget still reads as two things rather than one.
+      THEME_HINT_GAP = 10
+
       THEME_FIELD_W  =  96
       THEME_FIELD_H  =  22
       # `#rrggbb` is the whole grammar, so seven characters is the whole
@@ -469,19 +514,23 @@ module Burl
         # "this is a command, not text" modifier (`@accel_down`), which
         # is exactly what moving a swatch is.
         #
-        # What that borrows against: if burl ever grows word-wise caret
-        # movement, Ctrl+Left/Right is where every other editor puts it,
-        # and this mode would have to move again. That is #258, it does
-        # not exist anywhere in burl today, and its own text names this
-        # binding as the thing it has to answer first -- a debt with a
-        # name rather than a surprise.
+        # **That debt came due and was paid the other way** (#258).
+        # Word-wise movement now exists in every text surface in burl,
+        # bound to Ctrl+Left/Right, which is where every other editor
+        # puts it and is exactly what #188 predicted would force this
+        # binding to move a second time. It did not move, and
+        # `#field_word_motion?` (app_text_field.cr) is where that is
+        # decided: this hex field is word movement's one exception,
+        # because `#rrggbb` holds a single word and Ctrl+arrows there
+        # would be Home and End under another name, while the seventeen
+        # destinations they reach here are worth having. So the grid
+        # keeps them, permanently rather than provisionally.
         #
-        # What it costs *now* is discoverability, and that is #259: this
-        # panel draws no key hints, there is no room for a row of them
-        # (the panel ends six pixels inside `ui.cr`'s minimum window),
-        # and somebody who knew the old arrows has no reason to guess a
-        # modifier. The swatches stay clickable, which is the reason
-        # this is a ticket and not a blocker.
+        # What that costs is discoverability, and #259 is where it is
+        # paid: the caption row draws `Ctrl+arrows` right-aligned, in
+        # the panel's only spare horizontal room, because a hint *row*
+        # is twenty pixels and this panel has six. See
+        # `THEME_KEY_HINT`.
         #
         # **The hex field's typing is the second thing driving the real
         # binary found that no scenario could**, and it is why the drain
@@ -708,8 +757,23 @@ module Burl
 
         draw_theme_swatches(theme)
 
-        draw_text(theme_caption_text, inner_x, py + THEME_ROW_CAPTION,
+        # The caption, and the panel's one key hint sharing its row
+        # (#259). The hint is measured first and the caption truncated
+        # against what is left, so the two cannot overlap for any slot
+        # name -- `THEME_KEY_HINT` argues why this row and why it is
+        # this short. Drawn in the credit line's grey at the credit
+        # line's size, two pixels lower so the two baselines agree
+        # rather than the two tops: it is a note about the panel, not a
+        # second caption.
+        hint_w = measure_text(THEME_KEY_HINT, FOOTER_FONT_SIZE)
+        caption = Footer.truncate(theme_caption_text, inner_w - hint_w - THEME_HINT_GAP) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
+        draw_text(caption, inner_x, py + THEME_ROW_CAPTION,
           MENU_FONT_SIZE, Raylib::BLACK)
+        draw_text(THEME_KEY_HINT, inner_x + inner_w - hint_w,
+          py + THEME_ROW_CAPTION + MENU_FONT_SIZE - FOOTER_FONT_SIZE,
+          FOOTER_FONT_SIZE, Raylib::GRAY)
         # The one line in this panel that changes colour to make its
         # point: an unreadable slot is reported in a colour that is
         # itself readable, which is the whole joke and also the reason

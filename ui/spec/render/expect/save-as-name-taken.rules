@@ -1,0 +1,30 @@
+# A *chosen* collision, which is refused -- the one behaviour in #248
+# that is a decision rather than a field.
+#
+# Same state as `save-as-name-suffixed`: burl proposed `untitled-2`
+# because `untitled.burl` is already there. Here the user has typed
+# `untitled` back over it, which is not a name burl would ever have
+# produced and is therefore not a name burl may quietly turn into
+# `untitled-2`. Writing `untitled-2.burl` would answer a question
+# nobody asked; the panel says so instead, and the Create button does
+# nothing while it does.
+mode FileBrowser
+field_text untitled
+field_caret 8
+field_selection none
+
+# The refusal, in the hint line the panel already had. It is drawn in
+# `FILE_BROWSER_ERROR` red rather than the chrome grey -- see
+# `#browse_hint_error?` -- which is what the golden beside this file
+# asserts and this cannot.
+hint untitled.burl is already here; type another name
+
+# **Zero rows**, and that is an assertion rather than an absence:
+# `new-database` writes an empty `.burl` and switches to it, so the tree
+# behind this panel is genuinely empty where every other scenario in
+# this suite renders the demo tree's six. `new-database-created` next
+# door reaches one row only because it presses `create-sibling`.
+# Nothing else on this frame can say the app is looking at a different
+# database -- which is what makes `untitled` a real collision here
+# rather than a name that merely resembles one.
+rows 0

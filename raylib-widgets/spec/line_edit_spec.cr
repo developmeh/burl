@@ -245,6 +245,48 @@ describe RaylibWidgets::LineEdit do
     end
   end
 
+  describe "word movement (#258)" do
+    it "steps to the start of the word on the left and past the end on the right" do
+      f = RaylibWidgets::LineEdit.new("alpha beta gamma")
+      f.move_word_left
+      f.caret.should eq 11
+      f.move_word_left
+      f.caret.should eq 6
+      f.move_word_right
+      f.caret.should eq 10
+    end
+
+    it "saturates at both ends instead of wrapping" do
+      f = RaylibWidgets::LineEdit.new("one two")
+      f.move_home
+      f.move_word_left
+      f.caret.should eq 0
+      f.move_end
+      f.move_word_right
+      f.caret.should eq 7
+    end
+
+    it "extends a selection when asked" do
+      f = RaylibWidgets::LineEdit.new("alpha beta")
+      f.move_home
+      f.move_word_right(extending: true)
+      f.selection_range.should eq({0, 5})
+      f.selected_text.should eq "alpha"
+    end
+
+    # The one place it deliberately differs from `#move_left`, which
+    # collapses onto the selection's near boundary without moving at
+    # all -- a chord that did that would visibly do nothing on a field
+    # opened select-all, which is the state a rename arrives in.
+    it "moves out of a full selection rather than collapsing onto its edge" do
+      f = RaylibWidgets::LineEdit.new("alpha beta")
+      f.select_all
+      f.move_word_left
+      f.caret.should eq 6
+      f.selecting?.should be_false
+    end
+  end
+
   describe "#set" do
     it "puts the caret at the end and forgets any selection" do
       f = RaylibWidgets::LineEdit.new("abc")

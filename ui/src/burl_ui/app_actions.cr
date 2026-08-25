@@ -177,6 +177,27 @@ module Burl
           "field-backspace" => ->{ field_edit &.delete_backward },
           "field-delete"    => ->{ field_edit &.delete_forward },
 
+          # --- word-wise movement (#258) --------------------------------
+          #
+          # Not `field-*`, and the missing prefix is the whole point:
+          # these four route on the *mode* the way `"copy"` and
+          # `"paste"` above do, so one name reaches the body editor, the
+          # merge editor's resolution pane, a focused table cell or
+          # whichever hand-built field has the keyboard.
+          # `App#move_word!` (app_text_field.cr) is that router and
+          # argues the shape.
+          #
+          # Named at all for the same reason the eleven `field-*`
+          # entries above are: `BURL_UI_SCRIPT` cannot manufacture a
+          # Ctrl+Left, so a motion reachable only from a chord is a
+          # motion no scenario can photograph. The chords themselves
+          # were driven by hand against the real binary, which is the
+          # only thing that ever could have checked them.
+          "word-left"         => ->{ move_word!(left: true, extending: false) },
+          "word-right"        => ->{ move_word!(left: false, extending: false) },
+          "select-word-left"  => ->{ move_word!(left: true, extending: true) },
+          "select-word-right" => ->{ move_word!(left: false, extending: true) },
+
           # D4. Hands the caret to the body pane. It no longer *opens*
           # anything: the selected note's body is already loaded and
           # already on screen (`#sync_body_to_selection!`), so all that

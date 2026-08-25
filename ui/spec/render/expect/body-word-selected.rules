@@ -1,0 +1,16 @@
+# One Shift+Ctrl+Left from the end of the typed run. The band covers
+# `gamma` and is one row's worth, which is what says the scan stopped
+# at the space before it rather than running back to the start of the
+# line.
+#
+# The band's left edge is x=481 while `alpha` begins at 402, so a
+# selection that had run away would be four times this wide -- and the
+# golden beside these rules is the axis that sees a width change. What
+# the rule adds is *which* word: `double-click-selects-word` further
+# down this directory draws a band of a very similar shape over a
+# different one, and the pair only means something because each names
+# its own pixels.
+mode EditBody
+body_text alpha beta gammaStart here.
+body_selection 1
+body_selection_covers 509 19

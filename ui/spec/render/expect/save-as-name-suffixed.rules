@@ -1,0 +1,23 @@
+# A *derived* collision, which keeps counting.
+#
+# `browse-confirm` wrote `untitled.burl` and left the app editing it, so
+# the Save As that follows proposes `untitled` into a directory that now
+# holds one. `untitled-2` in the field is the uniquifier's answer --
+# unchanged behaviour, moved somewhere it can be seen and overruled.
+# Before #248 that `-2` existed only as one word inside the hint
+# sentence below.
+mode FileBrowser
+field_text untitled-2
+field_caret 10
+field_selection 0 10
+
+hint writes untitled-2.burl here; double-click or Enter opens a folder
+
+# The database underneath is the one `new-database` created, and it is
+# **empty** -- zero rows where every other scenario in this suite
+# renders the demo tree's six, because a fresh `.burl` has no notes in
+# it and `new-database-created` next door reaches one only by pressing
+# `create-sibling`. That is what says `browse-confirm` really switched
+# files, and therefore that the `untitled.burl` this proposal is
+# counting past is a real file rather than the scenario's own.
+rows 0

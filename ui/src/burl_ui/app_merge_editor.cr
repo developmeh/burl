@@ -288,8 +288,30 @@ module Burl
         _res_left_w, _res_mid_w, res_w = editor.pane_widths(pw, MERGE_DIVIDER_W)
         wrap_cols = merge_wrap_columns(res_w)
         extending = @shift_down.call
-        res.move_left(extending) if key_repeated?(Raylib::KeyboardKey::Left)
-        res.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
+        # Ctrl+Left/Right are word-wise (#258), checked before the plain
+        # motion exactly as `#update_edit_body` checks them: without the
+        # guard the chord would move a word *and* a character, which
+        # reads as a caret overshooting by one. Through `@actions` for
+        # the two that have names -- `App#move_word!`'s
+        # `Mode::MergeEditor` arm lands right back on this same `res`,
+        # so the behaviour is identical and the *operation* becomes
+        # something a scenario can name, which is the one half of this
+        # pane's keyboard no chord can be.
+        word_wise = @accel_down.call
+        if key_repeated?(Raylib::KeyboardKey::Left)
+          if word_wise
+            @actions[extending ? "select-word-left" : "word-left"].call
+          else
+            res.move_left(extending)
+          end
+        end
+        if key_repeated?(Raylib::KeyboardKey::Right)
+          if word_wise
+            @actions[extending ? "select-word-right" : "word-right"].call
+          else
+            res.move_right(extending)
+          end
+        end
         res.move_up(wrap_cols, extending) if key_repeated?(Raylib::KeyboardKey::Up)
         res.move_down(wrap_cols, extending) if key_repeated?(Raylib::KeyboardKey::Down)
         res.move_home(wrap_cols, extending) if Raylib::KeyboardKey::Home.pressed?

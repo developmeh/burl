@@ -1,0 +1,22 @@
+# Home, then one Shift+Ctrl+Right: the band covers `Getting` and stops
+# at the space rather than at a character count.
+#
+# `field_selection 0 7` is what separates this from
+# `rename-caret-selected` three scenarios up, which reaches a band of
+# `0 3` by pressing Shift+Right exactly three times. Both draw a
+# rectangle behind part of a title; only one of them was bounded by the
+# text.
+mode Rename
+field_text Getting started
+field_caret 7
+field_selection 0 7
+
+# `false`, and it is the interesting false: something is selected, and
+# what the flag means is "the next keystroke throws the *whole* title
+# away", which after this press it would not.
+rename_text Getting started
+rename_select_all false
+
+rows 6
+selected 1
+row 1 title Getting started

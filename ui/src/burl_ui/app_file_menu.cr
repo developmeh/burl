@@ -127,11 +127,17 @@ module Burl
         # Derived from `#listing` rather than listed a second time,
         # because they are one fact: a destination browser is exactly the
         # one that lists directories only, and the reason is the same in
-        # both directions -- there is no filename field anywhere in this
-        # app to type a destination into (see `FileBrowser::Listing`), so
-        # a purpose that names its own output file has nothing for a file
-        # row to mean, and a purpose that picks an existing file has
-        # nothing for a derived name to mean.
+        # both directions -- a purpose that names its own output file has
+        # nothing for a file row to mean, and a purpose that picks an
+        # existing file has nothing for a typed name to mean.
+        #
+        # **It also decides whether the panel has a filename field**
+        # (#248), and that is the same question rather than a second
+        # one: the five purposes that write are the five that have to be
+        # told what to call it. What this comment used to say, and was
+        # right to say until #248, is that there was "no filename field
+        # anywhere in this app to type a destination into" -- which is
+        # the whole of the ticket.
         def destination? : Bool
           listing.directories?
         end
@@ -143,6 +149,30 @@ module Burl
       # class, which is how `@file_browser_scroll` below is already
       # declared) -- it belongs beside the enum it names.
       @browse_purpose : BrowsePurpose = BrowsePurpose::OpenDatabase
+
+      # What a destination purpose is going to call the thing it writes
+      # (#248), and the proposal it was seeded with.
+      #
+      # **The pair is the model, and the second half is what stops this
+      # needing a flag.** Whether the name is *derived* or *chosen*
+      # decides two different things -- a derived name that collides
+      # takes the `-2` suffix it always did, a chosen one is refused --
+      # so the app has to be able to tell them apart. The obvious way is
+      # a `@browse_name_edited` boolean set from every door text can
+      # enter by, which is three doors today (typing, paste, and the
+      # deletions routed through `#field_edit`) and four the moment
+      # somebody adds one. A comparison against the proposal has one
+      # writer, cannot be forgotten, and gets one case right that a flag
+      # gets wrong: typing over the proposal and then deleting back to
+      # it leaves the name derived again, which is what it is.
+      #
+      # 200 characters rather than 255: the field holds the *stem* and
+      # burl appends `.burl` or `-markdown` to it, so the cap has to
+      # leave room for the longest of those inside a filesystem's own
+      # 255-byte limit.
+      BROWSE_NAME_MAX_CHARS = 200
+      @browse_name_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new(max_chars: BROWSE_NAME_MAX_CHARS)
+      @browse_name_proposed : String = ""
 
       FILE_BROWSER_TITLE = "Open database"
       # The browser is centred and clamped rather than fixed: the window
@@ -168,6 +198,22 @@ module Burl
       FILE_BROWSER_HINT_H     = 22
       FILE_BROWSER_BUTTON_H   = 28
       FILE_BROWSER_BUTTON_GAP =  8
+      # The filename row (#248), drawn for a destination purpose and for
+      # nothing else -- a browser picking a file that already exists has
+      # no name to be told.
+      #
+      # **The room comes off the list**, exactly as a wrapped refusal's
+      # extra lines do (`#file_browser_chrome_h`), and for the reason
+      # that comment gives: the other two ways to fit a row are to clip
+      # it, which is the bug, or to grow the panel, which moves the
+      # buttons out from under a cursor on its way to them. The panel is
+      # also clamped to a 500x300 window (`#file_browser_bounds`), so
+      # growing it is not a thing this panel can do at the size where it
+      # would matter.
+      FILE_BROWSER_NAME_H     = 26
+      # The box the name is typed into, inside that row.
+      FILE_BROWSER_FIELD_H    = 22
+      FILE_BROWSER_NAME_LABEL = "Name"
       # How many lines a hint may take before it starts truncating again.
       # A hint that can grow without limit is a message that eats the
       # list it is telling you to pick from, so there is a cap (#197).
@@ -771,7 +817,15 @@ module Burl
         # and reopening the picker somewhere else with a mid-list offset
         # would show a directory scrolled to a row nobody chose.
         @file_browser_scroll = RaylibWidgets::Scrollbar.new
+        # #248: cleared rather than left holding the last browser's
+        # name, and cleared to `""` rather than to the proposal --
+        # `#sync_browse_name!` computes that against the directory this
+        # browser actually opened in, and it can only tell an untouched
+        # field from a typed one if both halves start equal.
+        @browse_name_proposed = ""
+        @browse_name_field.clear
         @mode = Mode::FileBrowser
+        sync_browse_name!
       end
 
       private def close_file_browser! : Nil
@@ -813,11 +867,15 @@ module Burl
         end
       end
 
-      # What a destination purpose will write, in the directory the
-      # browser is currently showing: `{stem, extension}`, before the
-      # collision check below. Derived from the open database's own name
-      # rather than asked for, because there is nowhere to ask -- see
-      # `FileBrowser#directories_only?`.
+      # What a destination purpose *proposes* to write, in the directory
+      # the browser is currently showing: `{stem, extension}`, before
+      # the collision check below.
+      #
+      # Derived from the open database's own name, which until #248 was
+      # the whole story because there was nowhere to ask. It is now the
+      # opening offer: `#sync_browse_name!` loads the stem into
+      # `@browse_name_field`, and what actually gets written is whatever
+      # is in that field when the button is pressed.
       private def destination_name : Tuple(String, String)?
         base = File.basename(@db.path, RaylibWidgets::FileBrowser::EXTENSION)
         case @browse_purpose
@@ -846,28 +904,110 @@ module Burl
         end
       end
 
-      # The full path a destination purpose would write right now, or nil
-      # for "Open database" (which writes nothing).
+      # The stem this purpose proposes for `dir`, with the collision
+      # already counted out: `untitled`, then `untitled-2`, and so on.
       #
-      # Never an existing path: `untitled.burl`, then `untitled-2.burl`,
-      # and so on. Every write path behind this refuses to overwrite
+      # **This loop is where it always was, one method over.** Until
+      # #248 it lived in `#destination_path` and ran on every frame the
+      # hint line was drawn, which is what made it track the directory
+      # the browser navigated to. It now runs when the field is seeded
+      # -- at open, and again on every directory change while the name
+      # is still untouched (`#sync_browse_name!`) -- which tracks the
+      # same thing, and additionally puts the answer somewhere the user
+      # can see and overrule.
+      #
+      # Note for #263, which is measuring exactly this loop: the
+      # nondeterminism it is investigating has not moved anywhere. Which
+      # name comes out still depends on what is in the directory at that
+      # instant; the instant is now "when the browser opened" rather
+      # than "this frame", and for a scenario that opens the browser
+      # once those are the same instant.
+      private def uniquified_stem(dir : String, stem : String, extension : String) : String
+        return stem unless File.exists?(File.join(dir, "#{stem}#{extension}"))
+        suffix = 2
+        while File.exists?(File.join(dir, "#{stem}-#{suffix}#{extension}"))
+          suffix += 1
+        end
+        "#{stem}-#{suffix}"
+      end
+
+      # Load the proposal into the field, if the user has not made the
+      # name their own.
+      #
+      # Called once per frame from `#update_file_browser` rather than
+      # only when the browser opens, because a destination browser is a
+      # list of folders to walk into and the proposal is about the
+      # folder it is currently showing: navigating from a directory
+      # holding `untitled.burl` to one that does not should stop
+      # proposing `untitled-2`. Comparing against `@browse_name_proposed`
+      # is what keeps that from throwing away a name somebody typed
+      # before navigating -- see the ivar for why that comparison rather
+      # than a flag.
+      private def sync_browse_name! : Nil
+        return unless browser = @file_browser
+        return unless @browse_purpose.destination?
+        return unless name = destination_name
+        return unless @browse_name_field.text == @browse_name_proposed
+        stem, extension = name
+        proposed = uniquified_stem(browser.directory, stem, extension)
+        return if proposed == @browse_name_proposed
+        @browse_name_proposed = proposed
+        # `select_all`, which is what every Save As dialog does and what
+        # the rename row already does here (#188): the proposal is a
+        # guess, and the first character typed should replace it rather
+        # than land in the middle of it.
+        @browse_name_field.set(proposed, select_all: true)
+      end
+
+      # Whether the name in the field is the user's rather than burl's.
+      # The distinction #248 is about: a derived name that collides
+      # takes a suffix, a chosen one is refused.
+      private def browse_name_chosen? : Bool
+        @browse_name_field.text != @browse_name_proposed
+      end
+
+      # The full path a destination purpose would write right now, or nil
+      # for "Open database" (which writes nothing) and for a field that
+      # cannot name a file.
+      #
+      # **It can now be an existing path**, which it never used to be,
+      # and that is #248's real change rather than the field itself.
+      # Every write path behind this refuses to overwrite
       # (`Database#save_copy_to`/`#export_sql`/`#export_markdown`, and
-      # `Database.create` before all of them), so uniquifying here is
-      # what turns "that would have clobbered your backup" from an error
-      # message into a filename the user can simply accept -- and it is
-      # computed fresh on every frame the hint line is drawn, so it
-      # tracks the directory the browser has navigated to.
+      # `Database.create` before all of them), so nothing is at risk
+      # either way; what differs is who gets told. A *derived* collision
+      # is burl's own proposal landing on a file burl also named, and
+      # counting past it is the right answer and the one this has always
+      # given. A *chosen* collision is somebody typing the name of a
+      # file that is already there, and silently writing `notes-2.burl`
+      # answers a question they did not ask. So the path comes back as
+      # typed and `#confirm_browse_destination` refuses it, with
+      # `#browse_hint` saying so before the button is ever pressed.
+      #
+      # `nil` for an empty field or for `.`/`..`, which are the two
+      # strings that are neither a filename nor something to explain: a
+      # separator cannot get in here at all, because `#browse_type_char`
+      # and `#browse_paste!` filter it at the two doors the way
+      # `#theme_type_char` filters a non-hex character.
       def destination_path : String?
         return nil unless browser = @file_browser
         return nil unless name = destination_name
-        stem, extension = name
-        candidate = File.join(browser.directory, "#{stem}#{extension}")
-        suffix = 2
-        while File.exists?(candidate)
-          candidate = File.join(browser.directory, "#{stem}-#{suffix}#{extension}")
-          suffix += 1
-        end
-        candidate
+        _stem, extension = name
+        typed = @browse_name_field.text.strip
+        return nil if typed.empty? || typed == "." || typed == ".."
+        File.join(browser.directory, "#{typed}#{extension}")
+      end
+
+      # A chosen name that is already taken. Not an error the app has
+      # hit -- it is a state the panel is *in*, recomputed per frame,
+      # which is why it is a predicate here rather than a string in
+      # `@browse_error`: navigating to a different folder should clear
+      # it without anything having to remember to.
+      private def browse_name_taken? : Bool
+        return false unless @browse_purpose.destination?
+        return false unless browse_name_chosen?
+        return false unless path = destination_path
+        File.exists?(path)
       end
 
       # The line under the list: whatever went wrong, or what this panel
@@ -879,7 +1019,17 @@ module Burl
         return @browse_error.not_nil! if @browse_error
         hint = App.file_browser_hint(browse_confirm_label)
         return hint unless @browse_purpose.destination?
-        return hint unless path = destination_path
+        # #248's two refusals, said *before* the button is pressed,
+        # which is the entire difference between a prompt and an error
+        # message. Recomputed per frame like the "writes X here" line
+        # below it has always been, so typing a different name or
+        # navigating to a different folder clears them with nothing
+        # having to remember to -- which is why neither of these is a
+        # `@browse_error`.
+        if browse_name_taken? && (taken = destination_path)
+          return "#{File.basename(taken)} is already here; type another name"
+        end
+        return "type a name for what to write here" unless path = destination_path
         # "Double-click" first and "Enter" second, now that both work:
         # the mouse is what someone looking at a list of folders reaches
         # for, and a hint that names only the keyboard is why the
@@ -963,7 +1113,19 @@ module Burl
       # message in it.
       private def confirm_browse_destination : Nil
         return unless @browse_purpose.destination?
+        # #248's two refusals: a field that names nothing, and a chosen
+        # name that is already taken.
+        #
+        # Neither sets `@browse_error`, and that is deliberate rather
+        # than an omission. `#browse_hint` is already saying both of
+        # them, in red, on every frame -- so the panel has been refusing
+        # since before the button was pressed, which is what makes this
+        # a prompt rather than an error message. A copy in
+        # `@browse_error` would be a second statement of the same fact
+        # that nothing clears: typing a different name would fix the
+        # live hint and leave the stale sentence sitting on top of it.
         return unless path = destination_path
+        return if browse_name_taken?
         begin
           flush_body! if @body_autosaver.dirty?
           case @browse_purpose
@@ -1029,7 +1191,34 @@ module Burl
       # cursor that is on its way to them.
       private def file_browser_chrome_h : Int32
         FILE_BROWSER_TITLE_H + browse_hint_lines.size * FILE_BROWSER_HINT_H +
-          FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD
+          FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
+          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0)
+      end
+
+      # The filename row's band (#248), between the list and the hint.
+      #
+      # Stacked upward from the hint the way the hint stacks upward from
+      # the buttons, and for the same reason that comment gives: the
+      # hint grows a line when a refusal wraps, and a name row anchored
+      # to the top of the chrome would slide under it.
+      #
+      # A method rather than arithmetic in `#draw_file_browser_name`
+      # because two things read it -- the drawing and
+      # `#file_browser_name_field_bounds` below, which the caret has to
+      # agree with to the pixel.
+      def file_browser_name_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, y, w, _ = file_browser_bounds
+        _, hint_top, _, _ = file_browser_hint_bounds
+        {x + FILE_BROWSER_PAD, hint_top - FILE_BROWSER_NAME_H,
+         w - 2 * FILE_BROWSER_PAD, FILE_BROWSER_NAME_H}
+      end
+
+      # The box inside that row: everything right of the label.
+      private def file_browser_name_field_bounds : Tuple(Int32, Int32, Int32, Int32)
+        nx, ny, nw, _ = file_browser_name_bounds
+        label_w = measure_text(FILE_BROWSER_NAME_LABEL, MENU_FONT_SIZE) + FILE_BROWSER_PAD
+        {nx + label_w, ny + (FILE_BROWSER_NAME_H - FILE_BROWSER_FIELD_H) // 2,
+         {nw - label_w, 0}.max, FILE_BROWSER_FIELD_H}
       end
 
       # The hint, wrapped to the panel's width.
@@ -1129,23 +1318,54 @@ module Burl
           return
         end
 
-        # Typed characters are drained and discarded for as long as the
-        # panel is up. raylib queues them until *someone* reads them, and
-        # this panel has no field to type into -- so without this a
-        # letter pressed here would sit in the queue and land in the body
-        # editor on the first frame after the browser closed, minutes
-        # later. `#open_find!` documents the same trap from the other
-        # side (it drains on the way *in*, because the tree never reads
-        # the queue at all). Until this port the drain happened by
-        # accident, inside a toolkit call that consumed the same queue
-        # without being asked to -- the second input path ADR-0018 is
-        # about. Written down here, it is one line anyone can see.
-        while Raylib.get_char_pressed != 0
-        end
+        # The proposal follows the directory the browser is showing, for
+        # as long as nobody has typed over it. First, because everything
+        # below reads the field or the path derived from it.
+        sync_browse_name!
 
         if Raylib::KeyboardKey::Escape.pressed?
           @actions["escape"].call
           return
+        end
+
+        # The keyboard, split on whether this panel has a field in it
+        # (#248).
+        #
+        # **The `else` branch is what this whole block used to be**, and
+        # its reasoning is unchanged and still load-bearing for the
+        # three file-picking purposes: raylib queues typed characters
+        # until *someone* reads them, so a letter pressed over a browser
+        # with nothing to type into would sit in the queue and land in
+        # the body editor on the first frame after the panel closed,
+        # minutes later. `#open_find!` documents the same trap from the
+        # other side. Until ADR-0018's port the drain happened by
+        # accident, inside a toolkit call that consumed the queue
+        # without being asked to.
+        #
+        # A destination browser now has somewhere for those characters
+        # to go, so it reads the queue instead of throwing it away --
+        # which is the same drain, one line different, and not a new
+        # input path.
+        #
+        # `#update_text_field_keys` claims Left/Right/Home/End,
+        # Backspace and Delete; Up, Down and Enter are untouched and
+        # still belong to the list, which is what keeps the two halves
+        # of this panel usable at once. Enter descends into a folder and
+        # Ctrl+Enter writes, exactly as before -- a filename field does
+        # not change what Enter means here, and the comment below says
+        # why it must not.
+        if @browse_purpose.destination?
+          if @accel_down.call
+            update_text_field_accel
+          else
+            update_text_field_keys
+            while (ch = Raylib.get_char_pressed) != 0
+              type_char(ch.chr)
+            end
+          end
+        else
+          while Raylib.get_char_pressed != 0
+          end
         end
         # Every key below moves or activates the selection, so any of them
         # hands the view back to it (`Scrollbar#follow!`). Read once,
@@ -1233,6 +1453,50 @@ module Burl
         # already go through -- the one-router rule the rest of this file
         # follows.
         @actions["browse-open"].call
+      end
+
+      # A character typed into the filename field (#248).
+      #
+      # **The path separator is filtered here rather than refused
+      # later**, which is the shape `#theme_type_char` already uses for
+      # a non-hex character and is the right one for the same reason: a
+      # field that cannot hold an illegal value never has to explain
+      # one. `/` in the stem would make `#destination_path` name a file
+      # in some other directory than the one on screen -- silently, and
+      # in the one panel whose entire job is to say where a file is
+      # going.
+      #
+      # `\` goes with it. It is a legal character in a Linux filename
+      # and burl claims no other platform (`meta.platforms`), so this is
+      # not portability: it is that a name containing one reads as a
+      # path to every person and every tool that later sees it, which
+      # makes it the same trap one step removed.
+      #
+      # `LineEdit` has already dropped control characters and anything
+      # past the first newline by the time it stores this, so those are
+      # not repeated here.
+      def browse_type_char(ch : Char) : Nil
+        return unless @browse_purpose.destination?
+        return if ch == '/' || ch == '\\'
+        @browse_name_field.insert_char(ch)
+      end
+
+      # Ctrl+V into the filename field. The same filter as above, over
+      # a whole string: a pasted path contributes its characters and
+      # none of its separators, rather than being refused outright --
+      # pasting `~/notes/project.burl` and getting `~notesproject.burl`
+      # is visible and fixable, while a paste that does nothing is
+      # indistinguishable from a clipboard that was empty.
+      #
+      # `#clipboard_single_line` first, like the rename field's paste
+      # (#16): the first line of a multi-line clipboard is what a
+      # one-line field can hold, and `LineEdit` would truncate there
+      # anyway.
+      def browse_paste! : Nil
+        return unless @browse_purpose.destination?
+        text = clipboard_single_line.gsub('/', "").gsub('\\', "")
+        return if text.empty?
+        @browse_name_field.insert(text)
       end
 
       # A trailing "/" marks a directory apart from a file at a glance,
@@ -1389,6 +1653,7 @@ module Burl
           x + w - 1, y + FILE_BROWSER_TITLE_H, FILE_BROWSER_BORDER)
 
         draw_file_browser_list(browser)
+        draw_file_browser_name
         draw_file_browser_hint
 
         # raygui sizes its own text from a global style property rather
@@ -1427,6 +1692,18 @@ module Burl
       # it would make the browser's goldens unrecordable rather than
       # merely ugly (see `scenarios.tsv`), and entry names plus ".." are
       # enough to navigate by until the harness can pin a directory.
+      #
+      # **#248 landed the filename field and left this half open, on
+      # purpose.** The two are one ticket because they are the same
+      # complaint -- the panel would not be told a name and would not
+      # say a place -- and they are not the same work: a name is a
+      # `LineEdit` and a place is a harness that can put the browser in
+      # a stable, named directory. The recommendation recorded on the
+      # ticket is a *substituted display root* rather than a committed
+      # fixture tree: a fixture tree changes which files the browser
+      # opens on top of, which changes what `#uniquified_stem` counts
+      # past, which is the exact mechanism #263 is measuring. A display
+      # root changes only what is drawn.
       private def draw_file_browser_list(browser : RaylibWidgets::FileBrowser) : Nil
         lx, ly, lw, lh = file_browser_list_bounds
         return if lh <= 0
@@ -1459,6 +1736,41 @@ module Burl
         end
       end
 
+      # The filename row (#248): a label, and the box the name is typed
+      # into.
+      #
+      # Drawn the way the other three hand-built fields are, from their
+      # constants and through `#draw_line_edit`, rather than as a
+      # `Raygui.text_box`. The reason is `app_text_field.cr`'s and is
+      # sharper here than anywhere: raygui's box reads the keyboard
+      # inside its own draw call, every `BURL_UI_SCRIPT` step runs
+      # before the first frame, and this panel is the one surface in the
+      # app whose *whole* new behaviour is what a scenario needs to
+      # photograph. A raygui field here would have been alive under
+      # fingers and invisible to every golden.
+      #
+      # No extension is drawn beside the box, though the field holds
+      # only the stem. The hint line one row down already says the whole
+      # filename -- "writes project-notes.burl here" -- and it says it
+      # for the two purposes whose extension is a *directory suffix*
+      # (`-markdown`, `-html`) as correctly as for the three with a real
+      # one. A grey `.burl` pinned to the right of the box would be a
+      # second, worse copy of that sentence, and wrong on two of the
+      # five purposes.
+      private def draw_file_browser_name : Nil
+        return unless @browse_purpose.destination?
+        nx, ny, _, _ = file_browser_name_bounds
+        fx, fy, fw, fh = file_browser_name_field_bounds
+        return if fw <= 0
+        draw_text(FILE_BROWSER_NAME_LABEL, nx,
+          ny + (FILE_BROWSER_NAME_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+          FILE_BROWSER_LABEL)
+        Raylib.draw_rectangle(fx, fy, fw, fh, RENAME_FIELD_BG)
+        Raylib.draw_rectangle_lines(fx, fy, fw, fh, FIND_BORDER)
+        draw_line_edit(@browse_name_field, fx + 4,
+          fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
+      end
+
       # The band the hint's lines occupy, however many there are.
       #
       # Anchored to the button row and stacked *upward*, so the last
@@ -1486,9 +1798,24 @@ module Burl
 
       # The line under the list: an error in red, or what this panel is
       # about to do in the chrome grey.
+      # Whether the hint line is currently saying that something is
+      # wrong, rather than what the panel is about to do.
+      #
+      # `@browse_error` was the whole of this until #248: a refusal that
+      # had already happened, held in a string. The two the filename
+      # field adds have not happened and will not -- they are a state
+      # the panel is in, recomputed per frame -- and they still have to
+      # be red, because a refusal drawn in the same grey as "writes
+      # notes.burl here" is a refusal nobody reads.
+      private def browse_hint_error? : Bool
+        return true if @browse_error
+        return false unless @browse_purpose.destination?
+        browse_name_taken? || destination_path.nil?
+      end
+
       private def draw_file_browser_hint : Nil
         hx, top, _, _ = file_browser_hint_bounds
-        colour = @browse_error ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
+        colour = browse_hint_error? ? FILE_BROWSER_ERROR : FILE_BROWSER_LABEL
         browse_hint_lines.each_with_index do |line, i|
           draw_text(line, hx,
             top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,
