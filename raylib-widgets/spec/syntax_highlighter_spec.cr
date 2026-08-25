@@ -134,6 +134,45 @@ describe RaylibWidgets::SyntaxHighlighter do
       # tokens are non-overlapping by contract.
       spans("# a **bold** title").should eq([{0, 18, :heading}])
     end
+
+    # Ticket #257. Up to three leading spaces is a heading in
+    # CommonMark and four is an indented code block, and this module
+    # knew that for every other block marker before it knew it for this
+    # one -- so an indented heading drew as prose in the editing pane
+    # while cmark drew it as a heading in the reading one. #187's Tab is
+    # what made anyone type one on purpose.
+    it "reads a heading indented by up to three spaces" do
+      (1..3).each do |indent|
+        line = "#{" " * indent}# Title"
+        spans(line).should eq([{indent, line.size, :heading}])
+      end
+    end
+
+    it "starts the token at the indent, not at the margin" do
+      # The leading whitespace is not part of the token, for
+      # `#list_marker`'s stated reason: a space has no ink, so a token
+      # covering one only makes the run boundaries harder to reason
+      # about. Column 0 is still column 0 for an unindented heading.
+      spans("# Title").should eq([{0, 7, :heading}])
+      spans("  ## Deeper").should eq([{2, 11, :heading}])
+    end
+
+    it "leaves four spaces to the code block, which is CommonMark's rule" do
+      # Not a heading by any of the three routes this line can arrive
+      # on. At the top level `#indented_code?` claims it first; under a
+      # paragraph and inside a container it claims nothing, and the
+      # heading rule has to refuse on its own -- otherwise four spaces
+      # would mean code in one context and a heading in the other two.
+      spans("    # not a heading").should eq([{0, 19, :code}])
+      para_spans("    # not a heading").should be_empty
+      container_spans("    # not a heading").should be_empty
+    end
+
+    it "still refuses an indented #hashtag" do
+      # The space after the hashes is required at every indent: the
+      # scan moved, the rule did not.
+      spans("   #hashtag").should be_empty
+    end
   end
 
   describe "emphasis" do

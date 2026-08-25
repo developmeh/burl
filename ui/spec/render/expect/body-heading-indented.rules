@@ -1,0 +1,26 @@
+# Three headings-or-not in the editing pane (ticket #257), and the
+# frame is the assertion: line 1 and line 2 in the heading colour, line
+# 3 in the code colour.
+#
+# The middle line is the whole ticket. CommonMark allows up to three
+# spaces before a block marker, `SyntaxHighlighter` honoured that for
+# thematic breaks, setext underlines, block quotes and paragraphs, and
+# `#heading_level` scanned from column zero -- so `   # Three spaces in`
+# drew as prose here while cmark drew it as a heading in the reading
+# view. That disagreement is what the shared lexer exists to prevent,
+# and it only became reachable when #187 gave the body a Tab key.
+#
+# Line 3 is the control, and it is why the fix is a guard rather than
+# an lstrip: four spaces is an indented code block in CommonMark, at
+# the default `tab_size` it is what one Tab produces, and it must keep
+# meaning code. An implementation that simply stripped the indent
+# before scanning turns this line into a fourth heading and looks
+# entirely correct on the other two.
+#
+# `body_lines 3` because a wrap would put the claim about "line 2" in
+# doubt: these are short enough that the visual rows and the buffer
+# lines are the same three.
+mode EditBody
+format markdown
+body_text # Flush left\n   # Three spaces in\n    # Four spaces in
+body_lines 3
