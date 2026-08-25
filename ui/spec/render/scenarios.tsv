@@ -2162,6 +2162,23 @@ todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,t
 # vanished under the pointer while they typed would be the worst of both.
 todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste
 
+# --- ticket #182: the section admits how many tags it is not naming ---
+#
+# The demo fixture's tasks carry one `+project` and one `@context` each,
+# which is exactly the case that cannot show this: `PROJECT [ +family ]`
+# is a complete account of that line, and the qualifier is absent
+# because there is nothing to admit to. So this scenario types its own
+# task -- `select-all` then `type:`, the recipe
+# `body-wrap-fills-the-pane` already uses -- with two projects and three
+# contexts, deliberately different counts so that a row reading the
+# wrong list shows up as `1/2` and `1/3` swapped rather than as two
+# identical strings.
+#
+# The assertion is `todo_labels` rather than the image. `PROJECT 1/2` is
+# eleven pixels of grey in a 170px column, and a golden can only say
+# those pixels changed.
+todo-tags-counted	expand-all,down,down,down,down,down,edit-body,select-all,type:(A) Call Mom @phone @home @work +family +urgent
+
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
 #

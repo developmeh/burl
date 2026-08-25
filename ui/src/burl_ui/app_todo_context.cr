@@ -112,8 +112,18 @@ module Burl
       TODO_ROWS         = 5
 
       # Their labels, in row order, so the label column can be *measured*
-      # rather than guessed -- see `#todo_label_w`.
+      # rather than guessed -- see `#todo_label_w`. What is actually
+      # drawn is `#todo_row_label`, which is these plus the scope
+      # qualifier #182 added.
       TODO_ROW_LABELS = ["", "PRIORITY", "DUE", "PROJECT", "CONTEXT"]
+
+      # What separates a label from its `1/3` (#182). A space, and the
+      # qualifier is part of the same string rather than a second
+      # `draw_text` beside it: `measure_text` rounds to whole pixels, so
+      # measuring a label in pieces and summing is not the same width as
+      # measuring it once (HANDOFF records eleven goldens disagreeing
+      # over exactly that), and the label column is *measured*.
+      TODO_LABEL_SCOPE_GAP = " "
 
       # Chrome sizes, fixed rather than `@settings.font_size`, the same
       # call the rest of this column makes (`CONTEXT_FONT_SIZE`): the
@@ -415,6 +425,75 @@ module Burl
         ROW_HEIGHT * TODO_ROWS
       end
 
+      # A row's label as it is actually drawn: `PROJECT`, or
+      # `PROJECT 1/3` on a line carrying three of them (ticket #182).
+      #
+      # ## The control names one of them and used to look like it named
+      # ## all of them
+      #
+      # `PROJECT [ +family ▾ ]` reads `projects.first?`, and a task
+      # carrying `Call Mom @phone @home +family +urgent` renders all four
+      # tokens in the body, filters under all four chips in the
+      # aggregate, and comes back from `burl_task_list` with all four.
+      # The section showed two of them with nothing on screen saying so,
+      # which is a reader concluding the task has one project.
+      #
+      # **This is not a data-loss bug and the fix is not to the setter.**
+      # `#with_project` replaces the first token in place and leaves the
+      # rest alone deliberately -- #178 argued that at length and it
+      # still holds: the edit is the same size as the gesture, and a
+      # setter that dropped a line's second project would be losing text
+      # the user can see. What was wrong was the *honesty* of the
+      # control, so what changes is what the row says about its own
+      # scope.
+      #
+      # ## `1/3`, and why it is on the label rather than in the control
+      #
+      # `1/3` rather than `+2` because it says the whole fact in three
+      # characters: this control names the **first** of three, which is
+      # exactly what `#with_project` does. `+2` says how many are hidden
+      # and leaves which one is shown to be inferred, and its `+` is the
+      # project sigil, one column away from a list of `+family` entries.
+      #
+      # It goes on the label because the control column cannot carry it.
+      # The other three controls are `Raygui.dropdown_box`, which draws
+      # the option string it is handed and nothing else -- a count added
+      # there would be added to an *option*, i.e. to a tag that a click
+      # then writes into the file. The label column, by contrast, is
+      # already measured rather than declared (`#todo_label_w`), so it
+      # can grow by three characters and the control follows; and
+      # `#todo_label_w`'s clamp already refuses to shrink a control below
+      # `TODO_MIN_CONTROL_W`, so the widening cannot squeeze the control
+      # off the column. #178's 98px of spare room was vertical and this
+      # spends none of it: no new row, no taller section, and no change
+      # to what an open dropdown reaches.
+      #
+      # **Display only, and therefore no entry in `App#build_actions`.**
+      # Every control in this section resolves a name (ADR-0018) because
+      # every control here can *write*; this writes nothing and is a
+      # function of the line under the caret, so there is no verb for a
+      # scenario to call and nothing for one to call it on.
+      def todo_row_label(row : Int32) : String
+        label = TODO_ROW_LABELS[row]? || ""
+        count = todo_row_tag_count(row)
+        return label if count < 2
+        "#{label}#{TODO_LABEL_SCOPE_GAP}1/#{count}"
+      end
+
+      # How many tags of this row's kind the caret's line carries. Zero
+      # for the rows that are not about a tag, and for a line-less
+      # section -- `#todo_line` is nil on a blank line, and a qualifier
+      # on a row reading `(none)` would be counting a task that is not
+      # there.
+      private def todo_row_tag_count(row : Int32) : Int32
+        return 0 unless todo = todo_line
+        case row
+        when TODO_ROW_PROJECT then todo.projects.size
+        when TODO_ROW_CONTEXT then todo.contexts.size
+        else                       0
+        end
+      end
+
       # The label column's width, *measured* rather than declared.
       #
       # `PRIORITY` is the longest of the four and the UI font is
@@ -423,12 +502,23 @@ module Burl
       # measurement is cached by `App#measure_text` and the size is fixed
       # chrome, so this is stable frame to frame.
       #
+      # Measured over `#todo_row_label` rather than over the constant
+      # since #182, because what the column has to hold is what the
+      # column draws: `PROJECT 1/3` is wider than `PRIORITY` and a
+      # measurement taken from the bare labels would have truncated the
+      # qualifier away on the very lines it exists for. It is still
+      # stable frame to frame -- the qualifier is a function of the
+      # caret's line, so it changes when the caret moves and not
+      # otherwise.
+      #
       # It gives way before the control does on a narrow window: a
       # dropdown too small to show `2026-09-01` is useless in a way a
       # clipped `PRIORIT` is not.
       def todo_label_w : Int32
         inner = {@window_w - CONTEXT_PAD - (@context_pane_x + CONTEXT_PAD), 1}.max
-        wanted = TODO_ROW_LABELS.max_of { |label| measure_text(label, TODO_FONT_SIZE) }
+        wanted = (0...TODO_ROWS).max_of do |row|
+          measure_text(todo_row_label(row), TODO_FONT_SIZE)
+        end
         {wanted + TODO_LABEL_GAP, {inner - TODO_MIN_CONTROL_W, 0}.max}.min
       end
 
@@ -699,6 +789,20 @@ module Burl
 
       # --- drawing -------------------------------------------------------
 
+      # Whether this section reaches the framebuffer at all: visible, and
+      # with room above the footer for its five rows.
+      #
+      # One predicate rather than the same expression in `#draw` and in
+      # the manifest, which is `app_manifest.cr`'s own rule -- a region
+      # declared without being drawn into (or the reverse) is the
+      # "manifest disagrees with the pixels" case that whole file exists
+      # to prevent, and #182 gave the manifest something to say about
+      # this section for the first time.
+      def todo_section_drawn? : Bool
+        todo_section_visible? &&
+          context_todo_top + context_todo_height <= content_h
+      end
+
       def draw_todo_section(x : Int32) : Nil
         top = context_todo_top
         # Same `content_h` bound every other section in this column
@@ -707,13 +811,13 @@ module Burl
         # half over it. That is also what keeps this column's ink inside
         # the `context` region `app_manifest.cr` declares -- ink outside
         # a declared region fails every render scenario at once.
-        return if top + context_todo_height > content_h
+        return unless todo_section_drawn?
         place_todo_controls!
         draw_context_row(x, top, TODO_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         live = !todo_line.nil?
-        TODO_ROW_LABELS.each_with_index do |label, row|
+        (0...TODO_ROWS).each do |row|
           next if row == TODO_ROW_LABEL
-          draw_todo_label(label, row, live)
+          draw_todo_label(row, live)
         end
         # `GuiLock` while anything is open, which is raygui's own answer
         # to an immediate-mode control hit-testing itself against the
@@ -759,9 +863,9 @@ module Burl
       # Truncated with `Footer.truncate` and this column's own
       # `#measure_text`, not a copy of it -- the call `#draw_context_row`
       # already makes, for the same reason: the UI font is proportional.
-      private def draw_todo_label(label : String, row : Int32, live : Bool) : Nil
+      private def draw_todo_label(row : Int32, live : Bool) : Nil
         bounds = todo_control_bounds(row)
-        drawn = Footer.truncate(label, todo_label_w - TODO_LABEL_GAP) do |s|
+        drawn = Footer.truncate(todo_row_label(row), todo_label_w - TODO_LABEL_GAP) do |s|
           measure_text(s, TODO_FONT_SIZE)
         end
         draw_text(drawn, @context_pane_x + CONTEXT_PAD,

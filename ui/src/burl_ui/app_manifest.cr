@@ -287,6 +287,32 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The TODO section's four row labels, as drawn, or an empty
+            # array on every frame where the section is not (ticket
+            # #182).
+            #
+            # Worth a field for the reason `attachments` above is: the
+            # label carries a fact the pixels only imply. `PROJECT 1/3`
+            # says this control names the first of three tags on this
+            # line, and a golden can say that about eleven pixels of
+            # grey only by being compared with an earlier golden
+            # somebody looked at. This says the count.
+            #
+            # `#todo_section_drawn?`, which is the same predicate the
+            # draw returns on rather than a second reading of the same
+            # conditions: a window too short for the section leaves it
+            # out of both, and a manifest claiming labels no pixel
+            # carries is exactly what this file exists to prevent.
+            j.field "todo_labels" do
+              j.array do
+                if todo_section_drawn?
+                  (0...TODO_ROWS).each do |row|
+                    next if row == TODO_ROW_LABEL
+                    j.string todo_row_label(row)
+                  end
+                end
+              end
+            end
             # The palette's model-side ground truth (ticket #166), and
             # emitted in every mode for the reason the `find` object
             # below is: "the scheme is `burl` and its `base0D` is

@@ -20,4 +20,10 @@ selected 5
 mode EditBody
 format todotxt
 row 5 title Second root note
+# Four bare labels, and the bareness is the assertion (#182). This
+# line's `+family` and `@phone` are each the only tag of their kind, so
+# the control naming one *is* a complete account of the line and there
+# is nothing to admit to. A qualifier that showed up here would be
+# telling the reader something untrue about a line they can see.
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
