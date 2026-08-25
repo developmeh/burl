@@ -1341,6 +1341,12 @@ module Burl
         # through this one method is what makes `type:#1d2021` a
         # scenario step.
         when Mode::ThemeEditor then theme_type_char(ch)
+        # #248's filename field, and the fourth destination this router
+        # has. `#browse_type_char` is a no-op unless the open browser's
+        # purpose actually writes something -- the same shape the
+        # `Mode::Tree` arm above has, where the mode alone does not
+        # decide whether there is anywhere for a character to go.
+        when Mode::FileBrowser then browse_type_char(ch)
         end
       end
 

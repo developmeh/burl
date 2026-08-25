@@ -1,0 +1,24 @@
+# A destination told what to call its file, which is the whole of #248.
+#
+# `project-notes` is thirteen characters typed over an eight-character
+# proposal that arrived selected, so the two assertions here are really
+# one: a field that had appended instead of replacing would read
+# `untitledproject-notes` and the caret would be at 21.
+mode FileBrowser
+field_text project-notes
+field_caret 13
+field_selection none
+
+# ...and the hint followed the field. This is the line that used to be
+# the only place the destination filename ever appeared, and it is now
+# downstream of something the user controls rather than of `@db.path`.
+hint writes project-notes.burl here; double-click or Enter opens a folder
+
+# Nothing behind the panel moved: still the demo tree, still collapsed,
+# still the same note in the body pane. A filename field is a row inside
+# the browser and not a change to the frame around it.
+rows 2
+selected 0
+row 0 title Welcome
+body_text Start here.
+footer_chip nav

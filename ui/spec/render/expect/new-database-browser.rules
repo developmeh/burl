@@ -20,3 +20,18 @@ footer_chip nav
 # screen, which is the only thing on this panel that says where the new
 # database is about to land.
 hint writes untitled.burl here; double-click or Enter opens a folder
+
+# The filename field (#248), which this frame gained a row for. Both
+# halves matter: `untitled` is burl's proposal loaded into a real
+# `LineEdit`, and the selection covering all of it is what says the
+# first key typed replaces the proposal rather than appending to it --
+# the same select-all a rename row opens with, and the reason
+# `new-database-named` beside it produces `project-notes` from one
+# `type:` step.
+#
+# The hint above still says `untitled.burl`, which is now two statements
+# agreeing rather than one: the field says the stem and the hint says
+# what the whole filename will be.
+field_text untitled
+field_caret 8
+field_selection 0 8

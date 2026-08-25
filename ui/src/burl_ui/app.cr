@@ -2719,6 +2719,11 @@ module Burl
         # scripted `"paste"` step reaching this table entry with the mode
         # somehow stale is a no-op instead of a crash.
         when Mode::MergeEditor then @merge_editor.try &.resolution.paste
+        # #248's filename field. A path is exactly what somebody has on
+        # the clipboard when they reach a Save As, which is why this arm
+        # is worth having at all -- `#browse_paste!` keeps the
+        # characters and drops the separators.
+        when Mode::FileBrowser then browse_paste!
         end
       end
 

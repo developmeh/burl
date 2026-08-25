@@ -609,6 +609,41 @@ import-browser-open	file-menu,import-copy
 # free.
 new-database-browser	new-database
 
+# --- the filename field (#248) -----------------------------------------
+#
+# Three scenarios for the thing five of the eight purposes could not do:
+# be told what to call the file. All three are `new-database` or
+# `save-as` because the field is the same field for all five and the
+# panel is the same panel -- one golden of the shape rather than five
+# near-identical images, which is the argument `new-database-browser`
+# above already makes about its own four siblings.
+#
+# A typed name. The field arrives holding burl's proposal with all of it
+# selected, so the first character replaces the whole thing -- which is
+# what makes `type:` here produce `project-notes` rather than
+# `untitledproject-notes`, and is the same select-all a rename row
+# opens with (#188).
+new-database-named	new-database,type:project-notes
+
+# A *derived* name that collides, which keeps the suffix it always got.
+# `browse-confirm` creates `untitled.burl` and leaves the app editing
+# it, so the Save As that follows proposes `untitled` into a directory
+# that now holds one -- and the field shows `untitled-2`, which is the
+# whole point of moving the uniquifier somewhere visible. Before #248
+# that `-2` appeared only in the hint line, one word inside a sentence
+# about something else.
+save-as-name-suffixed	new-database,browse-confirm,save-as
+
+# ...and a *chosen* name that collides, which is refused. The same
+# state, with `untitled` typed back over the proposal: burl's own
+# counting produced `untitled-2` and the user has overruled it with the
+# name of a file that is already there. The hint turns red and says so,
+# and the Create button does nothing while it does -- the one behaviour
+# in #248 that is a decision rather than a field, and the reason the
+# ticket says an explicit collision and a derived one are different
+# events.
+save-as-name-taken	new-database,browse-confirm,save-as,type:untitled
+
 # ...and the same flow carried through to the end, which is the only way
 # to prove a destination action really wrote something: `browse-confirm`
 # is what the panel's Create button dispatches. The tree that comes back
