@@ -21,7 +21,15 @@ row 1 marker none
 # next to what a *seeded* seventh note would have cost. That would have
 # moved every golden in the suite, because this string is drawn in every
 # frame.
-footer_file scenario.burl - 242.1 KB - 6 notes
+#
+# 242.1 -> 250.1 KB with ticket #116, and this time every golden in the
+# suite really did move, for exactly the reason the sentence above
+# gives. Eight kilobytes is two 4096-byte pages, which is what one empty
+# table with a TEXT primary key costs: the table's root page and the
+# `sqlite_autoindex` beside it. Measured on a fresh `sqlite3` database
+# built from schema.sql -- 51 pages before, 53 after -- rather than
+# inferred from the footer that is asserting it.
+footer_file scenario.burl - 250.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

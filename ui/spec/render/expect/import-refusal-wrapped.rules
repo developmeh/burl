@@ -34,7 +34,7 @@ row 0 depth 0
 # *usable* named root with it -- only the empty-forest checkpoint both
 # sides name for free. Against the seeded demo database this same pick
 # is `import-nothing-to-drain` and draws one line.
-footer_file untitled.burl - 204.8 KB - 1 note
+footer_file untitled.burl - 212.8 KB - 1 note
 footer_chip nav
 
 # A refusal must not be a write (`Import` reads both files' root hashes
