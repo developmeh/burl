@@ -1,0 +1,51 @@
+# #230: the system menu with a conflict queued in `merge_conflicts`.
+#
+# The row that was missing. `#open_conflicts!` shipped with #149 and
+# `#import_copy!` was its only caller, so the resolver opened on the
+# frame the conflicted drain landed and never again -- Escape, or a
+# quit, and the rows were stranded with every side still pinned and
+# nothing able to show them.
+mode FileMenu
+
+# The dropdown's rows in full, which is where this scenario earns its
+# keep: a golden can say a panel of about the right height changed, and
+# only this can say the fourteenth row is there, sits directly under
+# "Import from a copy...", and carries the count.
+#
+# The count is in the label because a bare "Resolve conflicts" makes the
+# user open a modal to find out how much work it is -- and this line is
+# what would fail if it were ever computed from the resolver's snapshot
+# (`conflicts_queued`) instead of from the table, since those two
+# disagree exactly when it matters.
+#
+# "Resolve conflicts (1)" is drawn only when there is something behind
+# it, which is this menu's standing policy rather than a fresh call:
+# `file-menu-open.rules` next door is the same assertion for a database
+# with an empty queue, and its thirteen rows are what says the row is
+# absent rather than present and greyed.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Tasks, Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
+
+# The resolver's own snapshot, still holding the row this script escaped
+# out of -- `app_manifest.cr` is explicit that `queued` keeps its value
+# when the panel is dismissed with rows in it. It agrees with the label
+# here by coincidence of there being one conflict; the label is not read
+# from it (see above).
+conflicts_queued 1
+
+# -1: the index field is `Mode::Conflicts`-gated, and the menu is open
+# over the tree.
+conflict_index -1
+
+# The other half of #230, and the half the menu entry cannot supply:
+# before this a database carrying a stranded queue said exactly the same
+# words in its footer as one that had never been drained into
+# (`scenario.burl - 242.1 KB - 6 notes`, which is what every other frame
+# in this suite reports for this fixture). The row is only reachable by
+# somebody who already suspects it is there; this is what gives them the
+# reason to look.
+#
+# It is drawn from a count over `merge_conflicts` and not from the
+# resolver's snapshot, which is what makes it survive the session that
+# queued it -- the distinction `App#refresh_queued_conflicts` exists to
+# keep.
+footer_file scenario.burl - 242.1 KB - 6 notes - 1 conflict

@@ -818,6 +818,17 @@ module Burl
         # recomputed them would be free to disagree with the pixels.
         @db_file_size = nil.as(Int64?)
         @note_count = 0_i64
+        # #230: how many rows `merge_conflicts` is still holding. The
+        # footer's file zone reports it and the system menu's "Resolve
+        # conflicts (n)" row is both drawn and counted from it.
+        #
+        # Deliberately *not* `app_conflicts.cr`'s `@conflicts`, which is
+        # the resolver's snapshot of a queue it is currently showing and
+        # is 0 until the panel has been opened. This one is a count over
+        # the table, and is the number that has to be right on the frame
+        # a database with a stranded queue is first drawn.
+        # `#refresh_queued_conflicts` is the only writer.
+        @queued_conflicts = 0
         # ADR-0015/ticket #30: the last `PRAGMA data_version` seen, and
         # the frame an external change was last adopted on (for the
         # footer's transient notice). Baselined by `#reset_to!`, since a
@@ -1308,6 +1319,37 @@ module Burl
       # that ask between frames.
       private def refresh_db_file_size : Nil
         @db_file_size = File.exists?(@db.path) ? File.size(@db.path) : nil
+      end
+
+      # The `COUNT(*)` behind the footer's conflict field and the system
+      # menu's "Resolve conflicts (n)" row (#230).
+      #
+      # A count query, not `pending_conflicts.size`: `Database` splits
+      # the two for exactly this caller (`#pending_conflicts` resolves
+      # three store objects per row through the merkle store, which is
+      # what the *resolver* needs and what a number in a footer must
+      # never pay for). Its own comment there already anticipated the
+      # footer asking every frame.
+      #
+      # Asked rather than cached-and-invalidated, on the argument
+      # `#update_after_layout` makes for the `stat` and the note
+      # `COUNT(*)` beside it: a cache would have to be invalidated from a
+      # drain, from every resolution, and from an external writer -- and
+      # the last of those is not a call site in this program at all
+      # (`burl merge` in a terminal, or a second window, can queue rows
+      # under a running app). A per-frame count is the only version of
+      # this that is right in that case, and it is the same shape of
+      # query as the one already here.
+      #
+      # Its own method rather than a line inside `#update_after_layout`
+      # for `#refresh_db_file_size`'s reason: `#file_menu_entries` needs
+      # the answer *between* frames. `run_script` dispatches a whole
+      # `BURL_UI_SCRIPT` before the first `#update` ever runs, so a menu
+      # built from the per-frame value alone would be built from a zero
+      # -- the scripted menu would be missing the row the real one shows,
+      # and the golden would bake that in.
+      private def refresh_queued_conflicts : Nil
+        @queued_conflicts = @db.pending_conflict_count
       end
 
       def flush_body! : Nil
@@ -2370,6 +2412,13 @@ module Burl
         # what keeps `db_on_disk?` honest between frames.
         refresh_db_file_size
         @note_count = @notes.count
+        # ...and how many conflicts a past drain left queued (#230),
+        # beside the two above rather than on an invalidation scheme of
+        # its own, for the identical reason and with the identical cost:
+        # one `COUNT(*)` over a table that is empty in almost every
+        # session. See `#refresh_queued_conflicts` for why the alternative
+        # is worse here than it is for the note count.
+        refresh_queued_conflicts
         # ADR-0015: and has anyone *else* written to this `.burl` since
         # the last frame? Beside the two above rather than on a timer of
         # its own, for the same reason and with the same justification --

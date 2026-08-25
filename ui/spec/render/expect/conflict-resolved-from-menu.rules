@@ -1,0 +1,54 @@
+# #230, end to end: the queue was reachable from the menu, and answering
+# it drained the table.
+#
+# Every line here would still pass on a build where "Resolve conflicts
+# (1)" dispatched nothing -- except the last one, which is why it is the
+# point of the frame. Before this ticket `#import_copy!` was
+# `#open_conflicts!`'s only caller, so an Escape out of the resolver
+# stranded the row for good; this script escapes out, goes to the menu,
+# comes back through the row, and answers it.
+mode Tree
+
+# The resolver retired its last row and closed itself, which is
+# `#resolve_current!`'s own rule: a queue with nothing left in it is not
+# a modal to be dismissed.
+conflicts_queued 0
+conflict_index -1
+
+# The menu is shut, so there is no row list to compare.
+menu none
+
+# **The assertion.** This zone reads `merge_conflicts` rather than the
+# resolver's snapshot (`App#refresh_queued_conflicts`), so a `1 conflict`
+# here would mean the row is still unresolved -- which is exactly what a
+# menu entry that dispatched nothing would leave behind, since
+# `conflict-take-theirs` acts on the snapshot the entry was supposed to
+# have filled. The field's absence says the whole chain ran.
+#
+# Its neighbours are pinned in the same breath and are not decoration:
+# `6 notes` is what says the import merged rather than duplicating the
+# tree, and the size is what every other frame in this suite reports for
+# this fixture.
+footer_file scenario.burl - 242.1 KB - 6 notes
+
+# **This line records something that is wrong, so that fixing it is
+# loud.**
+#
+# "Take theirs" wrote `THEIRS on the train` over this block: the row is
+# stamped `theirs` and `blocks` holds theirs' text, both confirmed
+# against a real database driven with xdotool. The *body pane* is still
+# showing what was there before, because `#resolve_current!`'s
+# `#refresh_tree_after_resolution!` rebuilds `@tree` and `@ctl` and
+# nothing else, while `#sync_body_to_selection!` returns early when the
+# selected id has not changed -- and the four body ivars are only ever
+# loaded by `#reload_body_from_tree!`, which nothing on the resolution
+# path calls.
+#
+# Pre-existing, and #149's rather than #230's: `#import_copy!` goes
+# through `#reset_to!`, which reloads everything, so a *drain* shows the
+# right text and only a *resolution* leaves the pane stale. It had gone
+# unphotographed because until this scenario there was no frame past a
+# resolution at all. Asserted rather than left to the golden alone, so
+# that whoever fixes it is handed the line to change instead of a pixel
+# diff to interpret.
+body_text MINE at the desk
