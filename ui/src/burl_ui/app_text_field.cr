@@ -47,14 +47,18 @@ module Burl
     #
     # Left/Right/Home/End move the caret, Shift+them extend a
     # selection, Backspace and Delete cut either side of it, and
-    # Ctrl+A/C/X/V select, copy, cut and paste. **Word-wise movement is
-    # not here.** No text surface in burl has it -- not the body
-    # editor, which is a full `TextEditor` over multi-paragraph prose
-    # -- so binding Ctrl+Left/Right in a seven-character hex field
-    # would make the smallest fields in the app more capable than the
-    # editor. It is one decision across every surface or none, and it
-    # is #258, which also has to answer the theme editor's arrows below
-    # before it can bind anything.
+    # Ctrl+A/C/X/V select, copy, cut and paste.
+    #
+    # **Ctrl+Left/Right are here since #258**, and they were not
+    # before. What kept them out was never that a field does not want
+    # them: it was that no text surface in burl had word movement at
+    # all, so binding it in a seven-character hex field first would
+    # have made the smallest fields more capable than the body editor.
+    # #258 bound it everywhere at once over one
+    # `RaylibWidgets::WordBoundary`, which is what makes it a binding
+    # here rather than a promotion of these three fields --
+    # `#move_word!` below is the router, and `#field_word_motion?` is
+    # the one exception it kept.
     #
     # The bindings themselves are what no render scenario can check:
     # `BURL_UI_SCRIPT` dispatches into `App#build_actions` and never
@@ -119,14 +123,55 @@ module Burl
         @actions["field-delete"].call if key_repeated?(Raylib::KeyboardKey::Delete)
       end
 
-      # Ctrl/Cmd+A, C, X and V. Called from inside each mode's
-      # `@accel_down` branch, which is where that mode's own chords
-      # already live.
+      # Whether Ctrl+Left/Right in this mode is a word motion in the
+      # field, or belongs to whatever else the mode has bound them to
+      # (#258).
+      #
+      # **The theme editor's hex field is the one exception, and it is
+      # the field where word movement is worth least.** `#rrggbb` is
+      # seven characters with exactly one word in it, so Ctrl+Left there
+      # would land on index 1 and Ctrl+Right on 7 -- Home and End, under
+      # a second name. The swatch grid's Ctrl+arrows (#188) are the
+      # other claimant and they are worth a great deal: seventeen
+      # destinations, in a geometry the bare arrows had to give up so
+      # this field could have a caret at all.
+      #
+      # So #258's "one decision across every surface" is honoured in the
+      # place it means something -- the body editor, the merge editor's
+      # resolution pane, a table cell, the find query, a note title and
+      # #248's filename field all move by words -- and the exception is
+      # written here rather than left as an absence somebody reads as an
+      # oversight. #259 is what it costs: the grid's chord is still
+      # undiscoverable, and it is now permanent rather than temporary.
+      private def field_word_motion? : Bool
+        !!focused_field && @mode != Mode::ThemeEditor
+      end
+
+      # Ctrl/Cmd+A, C, X and V, plus Ctrl+Left/Right (#258). Called
+      # from inside each mode's `@accel_down` branch, which is where
+      # that mode's own chords already live.
       #
       # Returns whether it recognised the key, so a caller with chords
       # of its own can tell -- the theme editor has four, and a
       # keystroke belonging to a field should not also move a swatch.
+      #
+      # The arrows are `#key_repeated?` while the letters are
+      # `.pressed?`, the same split `#update_text_field_keys` makes and
+      # for the identical reason: holding Ctrl+Right across a sentence
+      # is the gesture, and holding Ctrl+V to paste twenty-five times a
+      # second is not.
       private def update_text_field_accel : Bool
+        if field_word_motion?
+          extending = @shift_down.call
+          if key_repeated?(Raylib::KeyboardKey::Left)
+            @actions[extending ? "select-word-left" : "word-left"].call
+            return true
+          end
+          if key_repeated?(Raylib::KeyboardKey::Right)
+            @actions[extending ? "select-word-right" : "word-right"].call
+            return true
+          end
+        end
         return false unless focused_field
         if Raylib::KeyboardKey::A.pressed?
           @actions["field-select-all"].call
@@ -208,6 +253,45 @@ module Burl
         when Mode::EditBody then @body_editor.select_all
         else
           focused_field.try &.select_all
+        end
+      end
+
+      # Ctrl+Left / Ctrl+Right and their extending halves (#258),
+      # wherever the caret is.
+      #
+      # Routed on the mode rather than bound per surface, which is the
+      # shape `#type_char` (app_body.cr) and `#paste_from_clipboard!`
+      # already have and for the reason both give: a gesture whose only
+      # variable is which surface owns the caret is one verb. It matters
+      # more here than for either of those, because #258's whole
+      # complaint was that word movement existed nowhere -- six
+      # surfaces, and a per-surface binding is six chances for one of
+      # them to be forgotten.
+      #
+      # `Mode::Tree` is the arm that looks wrong and is not:
+      # `@table_cell_editor` is non-nil exactly when a table cell holds
+      # the caret (#213), and it is nil the rest of the time, so what
+      # this says is the same thing `#type_char`'s `Mode::Tree` arm
+      # says -- the keyboard goes to the cell when there is one and
+      # nowhere otherwise. The tree itself has no caret to move.
+      #
+      # The five modes with neither a field nor an editor fall through
+      # to nothing, exactly as a scripted `"paste"` in the wrong mode
+      # already does.
+      private def move_word!(left : Bool, extending : Bool) : Nil
+        case @mode
+        when Mode::EditBody
+          left ? @body_editor.move_word_left(extending) : @body_editor.move_word_right(extending)
+        when Mode::MergeEditor
+          if res = @merge_editor.try &.resolution
+            left ? res.move_word_left(extending) : res.move_word_right(extending)
+          end
+        when Mode::Tree
+          if cell = @table_cell_editor
+            left ? cell.move_word_left(extending) : cell.move_word_right(extending)
+          end
+        else
+          field_move { |f| left ? f.move_word_left(extending) : f.move_word_right(extending) }
         end
       end
     end

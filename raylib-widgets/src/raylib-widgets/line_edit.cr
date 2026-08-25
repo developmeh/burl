@@ -1,4 +1,5 @@
 require "./clipboard"
+require "./word_boundary"
 
 module RaylibWidgets
   # A single-line text field: a caret you can move, a selection anchor,
@@ -40,12 +41,18 @@ module RaylibWidgets
   #   that a field with no wrapping has to invent a value for -- the
   #   table cell needed a nine-line comment to explain which value.
   #
-  # What is deliberately *not* here: undo, multiple cursors, word
-  # movement. The first two are `TextEditor`'s reason to exist and no
-  # field this small has ever wanted them. The third is absent from
-  # every text surface in burl including the body editor, and adding it
-  # to the smallest fields first would make them more capable than the
-  # editor -- it is one decision across all of them or none.
+  # What is deliberately *not* here: undo and multiple cursors. Both
+  # are `TextEditor`'s reason to exist and no field this small has ever
+  # wanted them.
+  #
+  # **Word movement used to be on that list and is not any more**
+  # (#258). The argument for leaving it out was never that a field does
+  # not want it -- it was that adding it to the smallest fields first
+  # would make them more capable than the body editor, so it had to be
+  # one decision across every surface or none. #258 is that decision:
+  # `TextEditor` and this class both move over one
+  # `RaylibWidgets::WordBoundary`, and burl binds Ctrl+Left/Right to it
+  # everywhere at once.
   #
   # ## The model
   #
@@ -166,6 +173,26 @@ module RaylibWidgets
       else
         move_to(@caret + 1, extending)
       end
+    end
+
+    # Ctrl+Left and Ctrl+Right (#258). The boundary rule is
+    # `WordBoundary`'s and the whole of what happens here is asking it
+    # where to land.
+    #
+    # **Unlike `#move_left`, a selection does not stop the motion.**
+    # The collapse-to-the-near-boundary rule above exists so that Left
+    # after a select-all is "put the caret before the first character",
+    # which is the escape hatch from an about-to-be-replaced title. A
+    # Ctrl+Left that collapsed instead of moving would be a chord that
+    # visibly does nothing on the field's most common state, which is
+    # the opposite of an escape hatch -- so it moves from the caret and
+    # drops the selection, exactly as VS Code and GTK do.
+    def move_word_left(extending : Bool = false) : Nil
+      move_to(WordBoundary.left(@text, @caret), extending)
+    end
+
+    def move_word_right(extending : Bool = false) : Nil
+      move_to(WordBoundary.right(@text, @caret), extending)
     end
 
     def move_home(extending : Bool = false) : Nil

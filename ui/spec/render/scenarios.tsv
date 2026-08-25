@@ -1283,6 +1283,52 @@ rename-caret-prefixed	expand-all,down,rename,field-home,type:2024-
 # title -- the difference between "these characters are selected" and
 # "this row is highlighted" that `#draw_line_edit` exists to keep.
 rename-caret-selected	expand-all,down,rename,field-home,field-select-right,field-select-right,field-select-right
+
+# --- word-wise movement (#258) -----------------------------------------
+#
+# Four scenarios, two surfaces, one router. `"word-left"` and its three
+# siblings resolve on the *mode* (`App#move_word!`), so what these
+# assert together is that one verb reaches two completely different
+# editors -- a `LineEdit` over a note title and a `TextEditor` over a
+# note body -- and stops at the same boundary in both.
+#
+# The chord is Ctrl+Left/Right and no scenario here can see it: the
+# harness dispatches out of `App#build_actions` and never touches
+# raylib's keyboard (#150), the same limit every caret scenario above
+# carries. The chords were driven against the real binary with xdotool.
+#
+# `rename` arrives with the whole title selected, so this one press
+# does two things and both are the decision `LineEdit#move_word_left`
+# argues: the selection is dropped, and the caret *moves* to the start
+# of `started` rather than collapsing onto an edge. A plain Left in
+# this same state lands on 0 and is the escape hatch that behaviour
+# exists for -- which is exactly why word movement could not copy it.
+rename-word-left	expand-all,down,rename,word-left
+
+# ...and the extending half, from the other end of the same title:
+# Home, then one Shift+Ctrl+Right covers `Getting` and stops before the
+# space. Three `field-select-right`s draw a band of the same shape
+# three lines up in this file; this one is a single press bounded by
+# the word rather than by the count.
+rename-word-selected	expand-all,down,rename,field-home,select-word-right
+
+# The body editor, which is the caller #258 is actually about: the
+# ticket's argument for keeping this out of #188 was that three small
+# fields having word movement while a multi-paragraph `TextEditor` did
+# not is worse than nobody having it.
+#
+# The band covers `gamma` and nothing else, which is what says the scan
+# stopped at a boundary rather than running to the start of the line.
+body-word-selected	edit-body,type:alpha beta gamma,select-word-left
+
+# The same text, and the assertion the one above cannot make: that the
+# *motion* moved. Two `word-left`s put the caret at the start of
+# `beta`, so the band the third press draws sits over `beta`. A router
+# that reached the editor but computed the wrong boundary and a motion
+# that silently did nothing both fail here on which pixels are covered
+# rather than on whether any are.
+body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-right
+
 # Clicking the blue text itself (ticket #17). The rule these three
 # scenarios exist to pin down is one sentence: a click follows a link
 # in the read-only body pane and places the caret in the editable one.

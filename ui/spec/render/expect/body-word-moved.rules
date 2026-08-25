@@ -1,0 +1,13 @@
+# Two Ctrl+Lefts, then one Shift+Ctrl+Right. The band is over `beta`,
+# 37 pixels left of where `body-word-selected` puts it on the identical
+# text -- which is the assertion that the *motion* moved, and the one a
+# selection scenario on its own cannot make.
+#
+# Both presses are needed to get here and both are load-bearing: one
+# `word-left` lands at the start of `gamma`, and it takes the second to
+# cross the space and reach `beta`. A boundary rule that stopped in the
+# whitespace would draw this band one word to the right.
+mode EditBody
+body_text alpha beta gammaStart here.
+body_selection 1
+body_selection_covers 460 19

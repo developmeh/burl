@@ -1,4 +1,5 @@
 require "./clipboard"
+require "./word_boundary"
 
 module RaylibWidgets
   # A multi-line text editor: cursor movement, selection, word wrap,
@@ -575,6 +576,34 @@ module RaylibWidgets
       each_cursor { move_right_at_active(extending) }
     end
 
+    # Ctrl+Left and Ctrl+Right (#258), over the same
+    # `RaylibWidgets::WordBoundary` `#word_range_at` below reads and the
+    # same one `LineEdit` moves by -- which is the whole point of that
+    # module existing rather than of these two methods.
+    #
+    # **A line boundary is a stop.** Ctrl+Right at the end of a line
+    # lands at the start of the next one rather than running on to the
+    # first word in it, and Ctrl+Left at column 0 lands at the end of
+    # the previous line. That is `#move_left`/`#move_right`'s own
+    # line-crossing rule, one word at a time instead of one character,
+    # and it is the conservative half of the two conventions in the
+    # wild: an editor that skips straight into the next line's first
+    # word is faster in prose and unusable in a list, where every line
+    # is a destination. Nothing is lost -- the next press does what the
+    # skipping version would have done in one.
+    #
+    # Unlike the plain arrows these do **not** collapse onto a
+    # selection's near boundary; they move from the caret and drop the
+    # selection. `LineEdit#move_word_left` argues that at length, and
+    # the two classes agreeing about it is the point.
+    def move_word_left(extending : Bool = false) : Nil
+      each_cursor { move_word_left_at_active(extending) }
+    end
+
+    def move_word_right(extending : Bool = false) : Nil
+      each_cursor { move_word_right_at_active(extending) }
+    end
+
     def move_up(wrap_width : WrapSpec, extending : Bool = false) : Nil
       each_cursor { move_visual(wrap_width, -1, extending) }
     end
@@ -687,6 +716,31 @@ module RaylibWidgets
       p = active.cursor
       new_pos = if p.col < @lines[p.row].size
                   Pos.new(p.row, p.col + 1)
+                elsif p.row < @lines.size - 1
+                  Pos.new(p.row + 1, 0)
+                else
+                  p
+                end
+      set_cursor(new_pos, extending)
+    end
+
+    private def move_word_left_at_active(extending : Bool) : Nil
+      p = active.cursor
+      new_pos = if p.col > 0
+                  Pos.new(p.row, WordBoundary.left(@lines[p.row], p.col))
+                elsif p.row > 0
+                  Pos.new(p.row - 1, @lines[p.row - 1].size)
+                else
+                  p
+                end
+      set_cursor(new_pos, extending)
+    end
+
+    private def move_word_right_at_active(extending : Bool) : Nil
+      p = active.cursor
+      line = @lines[p.row]
+      new_pos = if p.col < line.size
+                  Pos.new(p.row, WordBoundary.right(line, p.col))
                 elsif p.row < @lines.size - 1
                   Pos.new(p.row + 1, 0)
                 else
@@ -925,18 +979,14 @@ module RaylibWidgets
       col = pos.col.clamp(0, line.size)
       from = col
       to = col
-      while from > 0 && word_char?(line[from - 1])
+      while from > 0 && WordBoundary.word_char?(line[from - 1])
         from -= 1
       end
-      while to < line.size && word_char?(line[to])
+      while to < line.size && WordBoundary.word_char?(line[to])
         to += 1
       end
       return nil if from == to
       {from, to}
-    end
-
-    private def word_char?(ch : Char) : Bool
-      ch.alphanumeric? || ch == '_'
     end
 
     private def next_free_occurrence(doc : String, needle : String, start : Int32,

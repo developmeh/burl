@@ -83,6 +83,55 @@ describe RaylibWidgets::TextEditor do
       ed.cursor.should eq(Pos.new(0, 0))
     end
 
+    it "moves word-wise over the same boundary rule Ctrl+D uses (#258)" do
+      ed = RaylibWidgets::TextEditor.new("alpha beta gamma")
+      ed.move_end(999)
+      ed.move_word_left
+      ed.cursor.should eq(Pos.new(0, 11))
+      ed.move_word_left
+      ed.cursor.should eq(Pos.new(0, 6))
+      ed.move_word_right
+      ed.cursor.should eq(Pos.new(0, 10))
+    end
+
+    # A line boundary is a stop, one word at a time exactly as the plain
+    # arrows cross one character at a time. An editor that ran straight
+    # into the next line's first word would be unusable in a list.
+    it "stops at a line boundary rather than skipping into the next line's word" do
+      ed = RaylibWidgets::TextEditor.new("one two\nthree four")
+      ed.move_end(999)
+      ed.move_word_right
+      ed.cursor.should eq(Pos.new(1, 0))
+      ed.move_word_right
+      ed.cursor.should eq(Pos.new(1, 5))
+      ed.move_word_left
+      ed.cursor.should eq(Pos.new(1, 0))
+      ed.move_word_left
+      ed.cursor.should eq(Pos.new(0, 7))
+    end
+
+    it "does nothing word-wise at the very start or the very end" do
+      ed = RaylibWidgets::TextEditor.new("solo")
+      ed.move_word_left
+      ed.cursor.should eq(Pos.new(0, 0))
+      ed.move_end(999)
+      ed.move_word_right
+      ed.cursor.should eq(Pos.new(0, 4))
+    end
+
+    it "extends a selection word-wise" do
+      ed = RaylibWidgets::TextEditor.new("alpha beta")
+      ed.move_word_right(extending: true)
+      ed.selected_text.should eq("alpha")
+    end
+
+    it "moves every cursor word-wise" do
+      ed = RaylibWidgets::TextEditor.new("alpha beta\ngamma delta")
+      ed.add_cursor_at(Pos.new(1, 0))
+      ed.move_word_right
+      ed.cursors.map(&.cursor).should eq([Pos.new(0, 5), Pos.new(1, 5)])
+    end
+
     it "move_to jumps directly to an arbitrary position" do
       ed = RaylibWidgets::TextEditor.new("abc\ndef")
       ed.move_to(Pos.new(1, 2))
