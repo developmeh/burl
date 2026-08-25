@@ -1007,6 +1007,28 @@
           touch $out
         '';
 
+        # `--help`'s advertised keys still name chords `app.cr` answers
+        # (#242): `docs/adr/status-check.sh` (#234) and
+        # `docs/diagrams/manifest.sh` (#228) reads for the same shape,
+        # one directory over each time -- a hand-kept view of something
+        # else, with nothing that failed when `--help` kept saying
+        # "<accel>-K find" after #150 moved the binding to <accel>-F.
+        # `help-keys-check.sh` carries the reasoning for why this is a
+        # check rather than a generated line: the dispatch it reads is
+        # an `elsif` chain, not a table.
+        #
+        # Only the two files it reads, not the whole of `uiCode` --
+        # coreutils against two source files, so this costs nothing next
+        # to the Crystal build below.
+        burl-help-keys = pkgs.runCommand "burl-help-keys" { } ''
+          mkdir -p src/burl_ui
+          cp ${./src/ui.cr} src/ui.cr
+          cp ${./src/burl_ui/app.cr} src/burl_ui/app.cr
+          cp ${./help-keys-check.sh} help-keys-check.sh
+          bash help-keys-check.sh
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no
