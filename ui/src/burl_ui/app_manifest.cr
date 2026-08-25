@@ -362,7 +362,7 @@ module Burl
                 j.field "id", Palette.current.id
                 j.field "slots" { j.array { Palette.current.slots.each { |c| j.string c.to_hex } } }
                 j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
-                j.field "hex", @mode == Mode::ThemeEditor ? @theme_hex : ""
+                j.field "hex", @mode == Mode::ThemeEditor ? theme_hex : ""
               end
             end
             # The settings panel's own rows, as values rather than as
@@ -413,7 +413,7 @@ module Burl
             # results has no rows for the row rules to check.
             j.field "find" do
               j.object do
-                j.field "query", @find_query
+                j.field "query", find_query
                 j.field "scope", Find.chip_label(@find_scope)
                 j.field "results", @find_results.hits.size
                 # Non-nil exactly when the query was refused rather than
@@ -675,8 +675,34 @@ module Burl
             # Empty and false outside `Mode::Rename`, rather than
             # omitted: a rule that names them in the wrong mode should
             # fail on the value, not on a missing key.
-            j.field "rename_text", @mode == Mode::Rename ? @rename_text : ""
-            j.field "rename_select_all", @mode == Mode::Rename && @rename_select_all
+            j.field "rename_text", @mode == Mode::Rename ? rename_text : ""
+            j.field "rename_select_all", @mode == Mode::Rename && rename_select_all
+            # The hand-built field that has the keyboard, whichever one
+            # that is (#188, `app_text_field.cr`). One object rather
+            # than a caret key per field, on the same argument the
+            # router itself rests on: this is one field's state, and
+            # which field it belongs to is already `mode`.
+            #
+            # It is here because a caret is the one thing about these
+            # fields a golden photographs *and cannot assert*. The
+            # caret is two pixels of drawn geometry -- there is no
+            # glyph for it, the font atlas holds raylib's 95 ASCII
+            # defaults and nothing else -- so a wrong caret position is
+            # a two-pixel image diff that reads as noise. `caret` and
+            # `anchor` are the model saying where it meant to be.
+            #
+            # `-1` for both in a mode with no field, on the same "empty
+            # means it was not there" convention `theme` and `format`
+            # use: a rule naming them in the wrong mode fails on the
+            # value rather than on a missing key.
+            j.field "text_field" do
+              j.object do
+                field = focused_field
+                j.field "text", field ? field.text : ""
+                j.field "caret", field ? field.caret : -1
+                j.field "anchor", field ? field.anchor : -1
+              end
+            end
             j.field "selected", @tree.selected
             j.field "rows" do
               j.array do

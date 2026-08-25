@@ -1,0 +1,27 @@
+# The ticket's own complaint, fixed in two keystrokes: `xone` typed, the
+# caret sent Home, and the stray first character deleted forward. Before
+# #188 the only route from `xone` to `one` was Backspace four times and
+# retype three -- the field had no position other than the end.
+mode Find
+
+# The field's own model. `field_caret 0` is the whole assertion a golden
+# cannot make: the caret is two pixels of drawn geometry (there is no
+# glyph for one -- the atlas holds raylib's 95 ASCII defaults), so a
+# caret in the wrong place is an image diff indistinguishable from
+# noise.
+field_text one
+field_caret 0
+field_selection none
+
+# ...and the list underneath re-ran, which is the half that would still
+# be wrong if `field-delete` edited the string without telling anyone.
+# The same two hits in the same two groups `find-query` reaches by
+# typing `one` straight through.
+find_query one
+find_scope all
+find_results 2
+rows 2
+row 0 title Another one
+row 1 title A nested note
+
+footer_chip find

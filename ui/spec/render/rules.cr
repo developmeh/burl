@@ -287,6 +287,14 @@ class Manifest
   # double-click rename, and for every frame not in `Mode::Rename`.
   getter rename_text : String
   getter rename_select_all : Bool
+  # The hand-built field holding the keyboard, whichever one it is
+  # (#188): the find query, the rename title, or the theme editor's hex.
+  # `-1`/`-1` on a frame with no such field, and on any manifest that
+  # predates the caret -- which is what those frames meant, since the
+  # fields they photographed had no caret to record.
+  getter field_text : String
+  getter field_caret : Int32
+  getter field_anchor : Int32
   # The `[[links]]` the body pane drew, in draw order. Empty for a
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
@@ -395,6 +403,10 @@ class Manifest
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
+    text_field = j["text_field"]?
+    @field_text = text_field.try(&.["text"].as_s) || ""
+    @field_caret = text_field.try(&.["caret"].as_i) || -1
+    @field_anchor = text_field.try(&.["anchor"].as_i) || -1
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -1125,6 +1137,45 @@ class Rules
         want_text = "" if want_text == "none"
         check "expected rename field #{want_text.inspect}, got #{@manifest.rename_text.inspect}" do
           @manifest.rename_text == want_text
+        end
+      when "field_text"
+        # The hand-built field with the keyboard, whichever mode is up
+        # (#188). Rest of line unquoted and "none" for the empty field,
+        # the same convention `rename_text` above uses.
+        want_text = line.split(' ', 2)[1]? || ""
+        want_text = "" if want_text == "none"
+        check "expected field text #{want_text.inspect}, got #{@manifest.field_text.inspect}" do
+          @manifest.field_text == want_text
+        end
+      when "field_caret"
+        # The assertion a golden structurally cannot make. A caret is
+        # two pixels of drawn geometry -- there is no glyph for one, the
+        # font atlas holds raylib's 95 ASCII defaults and nothing else
+        # -- so a caret in the wrong place is a two-pixel image diff
+        # indistinguishable from noise. This is the model saying where
+        # it meant to be.
+        want_caret = parts[1].to_i
+        check "expected caret at #{want_caret}, got #{@manifest.field_caret}" do
+          @manifest.field_caret == want_caret
+        end
+      when "field_selection"
+        # `field_selection <from> <to>`, or `field_selection none`.
+        # Normalised, because the anchor and the caret can be either way
+        # round and "characters 2 to 5 are selected" is one fact rather
+        # than two.
+        # Distinct local names, not `want`/`got`, and that is not
+        # style: every branch of this `case` shares one method scope, so
+        # a `want` assigned here is the *same cell* another branch's
+        # `want` writes, and Crystal unions their types rather than
+        # complaining. HANDOFF records the same shape biting this file
+        # once already.
+        sel_caret, sel_anchor = @manifest.field_caret, @manifest.field_anchor
+        got_selection = sel_caret == sel_anchor ? nil : {
+          Math.min(sel_caret, sel_anchor), Math.max(sel_caret, sel_anchor),
+        }
+        want_selection = parts[1]? == "none" ? nil : {parts[1].to_i, parts[2].to_i}
+        check "expected selection #{want_selection.inspect}, got #{got_selection.inspect}" do
+          got_selection == want_selection
         end
       when "rename_select_all"
         # The assertion that a golden cannot make: a coloured rectangle

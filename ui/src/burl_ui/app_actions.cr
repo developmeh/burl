@@ -133,6 +133,49 @@ module Burl
           # script step plays the part of the *other* application, and
           # this action is then the same one a Ctrl+V dispatches.
           "paste" => ->{ paste_from_clipboard! },
+          # Ctrl+C and Ctrl+X, the same routers for the same reason
+          # (#188). Both were direct `TextEditor` calls in
+          # `#update_edit_body` while `"select-all"` and `"paste"` next
+          # to them went through this table -- so of the four clipboard
+          # gestures, two were nameable by a scenario and two were not,
+          # for no reason anybody had written down.
+          "copy" => ->{ copy_to_clipboard! },
+          "cut"  => ->{ cut_to_clipboard! },
+
+          # --- the hand-built fields' caret (#188) ----------------------
+          #
+          # Eleven entries, and eleven rather than eleven-times-three
+          # because every one of them acts on `#focused_field` -- the
+          # find query, the rename row's title, or the theme editor's
+          # hex, whichever mode is up. `app_text_field.cr` argues that
+          # router; the short version is that a caret motion is one verb
+          # whose only variable is which surface owns the caret, which
+          # is exactly what `"paste"` above already says about a paste.
+          #
+          # They are in this table at all because the *chords* cannot
+          # be: `BURL_UI_SCRIPT` never touches raylib's keyboard, so a
+          # scenario can only ever reach a caret through a named verb.
+          # These are those names.
+          "field-left"        => ->{ field_move &.move_left },
+          "field-right"       => ->{ field_move &.move_right },
+          "field-home"        => ->{ field_move &.move_home },
+          "field-end"         => ->{ field_move &.move_end },
+          # The extending halves. Two entries per direction rather than
+          # one taking a flag, like `reorder-up`/`reorder-down` and for
+          # the identical reason: every entry here is zero-argument, so
+          # "move" and "select" are two verbs even though they are one
+          # method with a boolean underneath.
+          "field-select-left"  => ->{ field_move &.move_left(extending: true) },
+          "field-select-right" => ->{ field_move &.move_right(extending: true) },
+          "field-select-home"  => ->{ field_move &.move_home(extending: true) },
+          "field-select-end"   => ->{ field_move &.move_end(extending: true) },
+          "field-select-all"   => ->{ field_move &.select_all },
+          # The two deletions, and they are `#field_edit` rather than
+          # `#field_move` because the query field's search has to re-run
+          # under them -- see that method for why that is said once
+          # there instead of once per verb here.
+          "field-backspace" => ->{ field_edit &.delete_backward },
+          "field-delete"    => ->{ field_edit &.delete_forward },
 
           # D4. Hands the caret to the body pane. It no longer *opens*
           # anything: the selected note's body is already loaded and
@@ -269,11 +312,17 @@ module Burl
           # table that grew and shrank would be a table nothing could
           # dispatch against by name.
           "spell-learn"          => ->{ learn_spell_word! },
-          # Ctrl+A / Cmd+A in the body editor (ticket #99). Registered
-          # unconditionally like every other entry; it is the *binding*
-          # that is mode-gated, in `#update_edit_body`, exactly as the
-          # clipboard verbs are.
-          "select-all"           => ->{ @body_editor.select_all },
+          # Ctrl+A / Cmd+A (ticket #99). Registered unconditionally like
+          # every other entry; it is the *binding* that is mode-gated,
+          # exactly as the clipboard verbs are.
+          #
+          # A router since #188 rather than a call straight into the
+          # body editor, on the same "one gesture, one entry" rule
+          # `"paste"` below states at length: select-all is one verb
+          # whose only variable is which surface owns the caret, and a
+          # second entry per field would be a second place that has to
+          # remember what mode it is in.
+          "select-all"           => ->{ select_all_in_focus! },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a
@@ -459,7 +508,11 @@ module Burl
           "find-scope-next" => ->{ set_find_scope!(Find.next_scope(@find_scope)) },
           "find-up"         => ->{ move_find_selection(-1) },
           "find-down"       => ->{ move_find_selection(1) },
-          "find-backspace"  => ->{ find_backspace! },
+          # No `"find-backspace"`. It was here until #188 and is now
+          # `"field-backspace"` above, which does the same thing to
+          # whichever field has the keyboard -- a second name for one
+          # verb is the parallel path this table exists to prevent, and
+          # the query field was only ever the first of three to want it.
           # Enter: accept the highlighted result and go back to the tree.
           # The note is already selected and already shown -- moving the
           # highlight did that (see `#sync_find_selection!`) -- so all

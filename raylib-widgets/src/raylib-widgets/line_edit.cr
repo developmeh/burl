@@ -1,0 +1,279 @@
+require "./clipboard"
+
+module RaylibWidgets
+  # A single-line text field: a caret you can move, a selection anchor,
+  # insertion and deletion relative to the caret, and a length cap.
+  # Plain Crystal over a `String` and two indices, raylib-free like
+  # everything else here, so the whole editing model is testable with
+  # `crystal spec` and no display (burl's ticket #188, which is where
+  # this was written and which the three fields below came from).
+  #
+  # ## Why this is not a degenerate `TextEditor`
+  #
+  # `TextEditor` next door is the same idea an order of magnitude
+  # larger, and the question is a fair one -- burl already answered it
+  # the other way once, in its table-cell editor (#213), which holds a
+  # real `TextEditor` and keeps it to one line by refusing a newline at
+  # each of its doors. That comment concedes what it is doing: the
+  # single-line discipline is enforced "at the two doors ..., not by a
+  # second editor type." This is that second editor type, and the case
+  # for it is three properties a multi-line editor has no way to hold.
+  #
+  # - **A length cap.** Every caller of this class has one -- a note
+  #   title is 255 characters, a find query the same, a hex colour is
+  #   seven. `TextEditor` has no concept of one, so capping through it
+  #   means every caller re-measuring after every insert and undoing
+  #   its own edit, which is exactly the per-field duplication a shared
+  #   model exists to delete. Here it is `max_chars`, checked in the
+  #   one place text can enter, and a paste that would overflow is
+  #   *truncated* rather than refused -- what every field in every
+  #   toolkit does, and what burl's rename field already did by hand.
+  # - **No newline, ever, as a property of the type.** `#insert` cannot
+  #   be made to put one in. A caller that hands over clipboard text
+  #   with a `\n` in it gets the first line, decided here, rather than
+  #   each caller remembering.
+  # - **A caret that is one integer.** These fields measure their caret
+  #   pixel offset by measuring a prefix of their own text; `#prefix`
+  #   hands that over directly. A `{row, col}` pair to a buffer that is
+  #   always one row is a coordinate system with a constant in it, and
+  #   `TextEditor`'s Home/End additionally want a `WrapSpec` argument
+  #   that a field with no wrapping has to invent a value for -- the
+  #   table cell needed a nine-line comment to explain which value.
+  #
+  # What is deliberately *not* here: undo, multiple cursors, word
+  # movement. The first two are `TextEditor`'s reason to exist and no
+  # field this small has ever wanted them. The third is absent from
+  # every text surface in burl including the body editor, and adding it
+  # to the smallest fields first would make them more capable than the
+  # editor -- it is one decision across all of them or none.
+  #
+  # ## The model
+  #
+  # `@caret` and `@anchor` are character indices in `0..size`. They are
+  # equal exactly when nothing is selected, which is why there is no
+  # third `@selecting` flag to keep in step with them: a move that is
+  # not extending sets both, a move that is extending sets only the
+  # caret, and "is anything selected" is one comparison. Every edit
+  # replaces the selection first, so "insert over a selection replaces
+  # it" is stated once here instead of once per keystroke per caller.
+  class LineEdit
+    getter text : String
+    getter caret : Int32
+    getter anchor : Int32
+
+    # `nil` is unbounded. Settable because burl's hex field would
+    # otherwise be the one caller needing a second constructor.
+    property max_chars : Int32?
+
+    def initialize(text : String = "", @max_chars : Int32? = nil)
+      @text = ""
+      @caret = 0
+      @anchor = 0
+      set(text)
+    end
+
+    def size : Int32
+      @text.size
+    end
+
+    def empty? : Bool
+      @text.empty?
+    end
+
+    # Replace the whole field. The caret lands at the end, which is
+    # where a field that has just been handed a value wants it; pass
+    # `select_all: true` for the other case -- a title opened for
+    # rename, which arrives selected so the first keystroke replaces it.
+    def set(text : String, select_all : Bool = false) : Nil
+      @text = clamp(sanitize(text))
+      if select_all
+        @anchor = 0
+        @caret = @text.size
+      else
+        @caret = @text.size
+        @anchor = @caret
+      end
+    end
+
+    def clear : Nil
+      set("")
+    end
+
+    # The first `n` characters, for a caller measuring where to draw
+    # the caret or the ends of a selection band. The one thing this
+    # class knows about pixels is that it knows nothing about them.
+    def prefix(n : Int32) : String
+      @text[0, n.clamp(0, @text.size)]
+    end
+
+    def before_caret : String
+      prefix(@caret)
+    end
+
+    def selecting? : Bool
+      @caret != @anchor
+    end
+
+    # Normalised, so `from <= to`, matching `TextEditor#selection_range`.
+    def selection_range : {Int32, Int32}?
+      return nil unless selecting?
+      @caret < @anchor ? {@caret, @anchor} : {@anchor, @caret}
+    end
+
+    def selected_text : String
+      return "" unless r = selection_range
+      @text[r[0], r[1] - r[0]]
+    end
+
+    # Whether the selection covers the whole field. Burl's rename row
+    # draws its "everything is selected, the next key replaces it"
+    # band off this, and its render manifest reports it -- which is the
+    # `@rename_select_all` boolean that used to *be* the selection
+    # model, now derived from a real one.
+    #
+    # False on an empty field: there is nothing there to be selected,
+    # and a band of no width drawn over no text says nothing.
+    def all_selected? : Bool
+      !@text.empty? && @anchor == 0 && @caret == @text.size
+    end
+
+    def select_all : Nil
+      @anchor = 0
+      @caret = @text.size
+    end
+
+    # Drop the selection without moving the caret or touching the text.
+    def deselect : Nil
+      @anchor = @caret
+    end
+
+    def move_left(extending : Bool = false) : Nil
+      # A plain Left with a selection collapses to its *start* rather
+      # than stepping back one from the caret, which is what every
+      # field does and is the escape hatch for "I meant to edit this,
+      # not replace it": Left after opening a rename puts the caret
+      # before the first character with the title intact.
+      if !extending && (r = selection_range)
+        move_to(r[0])
+      else
+        move_to(@caret - 1, extending)
+      end
+    end
+
+    def move_right(extending : Bool = false) : Nil
+      if !extending && (r = selection_range)
+        move_to(r[1])
+      else
+        move_to(@caret + 1, extending)
+      end
+    end
+
+    def move_home(extending : Bool = false) : Nil
+      move_to(0, extending)
+    end
+
+    def move_end(extending : Bool = false) : Nil
+      move_to(@text.size, extending)
+    end
+
+    def move_to(index : Int32, extending : Bool = false) : Nil
+      @caret = index.clamp(0, @text.size)
+      @anchor = @caret unless extending
+    end
+
+    # Backspace. Deletes the selection when there is one -- deleting
+    # what is selected, which happens to be everything when everything
+    # is. Answers whether the text changed, so a caller whose field
+    # drives something else (burl's find query re-runs its search) has
+    # one thing to test rather than a length comparison of its own.
+    def delete_backward : Bool
+      return delete_selection if selecting?
+      return false if @caret == 0
+      write(@text[0, @caret - 1] + @text[@caret..], @caret - 1)
+      true
+    end
+
+    def delete_forward : Bool
+      return delete_selection if selecting?
+      return false if @caret >= @text.size
+      write(@text[0, @caret] + @text[(@caret + 1)..], @caret)
+      true
+    end
+
+    def delete_selection : Bool
+      return false unless r = selection_range
+      write(@text[0, r[0]] + @text[r[1]..], r[0])
+      true
+    end
+
+    def insert_char(ch : Char) : Bool
+      insert(ch.to_s)
+    end
+
+    # Insert at the caret, replacing the selection.
+    #
+    # The order matters and is the reason this is not two calls at each
+    # site: the selection is removed *before* the room left under
+    # `max_chars` is measured, so replacing a full 255-character title
+    # with one character works instead of being refused for being one
+    # over.
+    def insert(str : String) : Bool
+      text = sanitize(str)
+      removed = delete_selection
+      return removed if text.empty?
+      if room = @max_chars
+        left = room - @text.size
+        return removed if left <= 0
+        text = text[0, left] if text.size > left
+      end
+      write(@text[0, @caret] + text + @text[@caret..], @caret + text.size)
+      true
+    end
+
+    # Copy the selection to the shared clipboard. An empty selection
+    # copies *nothing* and answers false, rather than quietly copying
+    # the whole field: "copy the whole field whether or not anything is
+    # selected" is a different verb from the Ctrl+C everywhere else,
+    # and it would overwrite a real system clipboard to do it.
+    def copy : Bool
+      return false unless selecting?
+      Clipboard.write(selected_text)
+      true
+    end
+
+    def cut : Bool
+      return false unless copy
+      delete_selection
+    end
+
+    # Everything that puts text in goes through here, so "one line, no
+    # control characters" is a property of the type. Line endings are
+    # normalised by `Clipboard` on the way in from the OS; what arrives
+    # here still carrying one is truncated at it rather than joined,
+    # for the reason burl's `#clipboard_single_line` gives: clipboard
+    # text with a trailing newline is the common multi-line case, and
+    # the first line is exactly right for it where every joining rule
+    # leaves a stray separator behind.
+    private def sanitize(str : String) : String
+      str = str.gsub("\r\n", "\n").gsub('\r', '\n')
+      if i = str.index('\n')
+        str = str[0, i]
+      end
+      return str unless str.each_char.any?(&.control?)
+      String.build do |io|
+        str.each_char { |ch| io << ch unless ch.control? }
+      end
+    end
+
+    private def clamp(str : String) : String
+      return str unless max = @max_chars
+      str.size > max ? str[0, max] : str
+    end
+
+    private def write(text : String, caret : Int32) : Nil
+      @text = text
+      @caret = caret.clamp(0, @text.size)
+      @anchor = @caret
+    end
+  end
+end

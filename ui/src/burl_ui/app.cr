@@ -325,8 +325,19 @@ module Burl
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
-      getter rename_text : String
-      getter rename_select_all : Bool
+      # The rename row's field (#188). These two used to be stored state
+      # -- a `String` and a `Bool` -- and are now reads of one
+      # `LineEdit`, which is the whole point of the change: "all of the
+      # title is still selected" *was* this field's selection model, and
+      # it is now one question a real one answers.
+      def rename_text : String
+        @rename_field.text
+      end
+
+      def rename_select_all : Bool
+        @rename_field.all_selected?
+      end
+
       @last_click_token : String?
       @last_click_at : Time::Instant
 
@@ -535,13 +546,13 @@ module Burl
         @repeat_key = nil
         @repeat_next_at = 0.0
         @repeat_fires = false
-        # The rename field's whole state: the text being edited, and
-        # whether it is still entirely selected (see `#draw_rename_field`
-        # and `#rename_type_char`). A `String`, not the C `Bytes` buffer
-        # this used to be -- nothing writes into it from outside any more
-        # now that the field is drawn by hand rather than by raygui.
-        @rename_text = ""
-        @rename_select_all = false
+        # The rename field's whole state (#188). A `LineEdit`, not the
+        # `String` plus select-all `Bool` this used to be, and not the C
+        # `Bytes` buffer it was before that: the text, the caret and the
+        # anchor are one object, and `RENAME_MAX_CHARS` is a property of
+        # it rather than a check each of its three writers remembered
+        # separately.
+        @rename_field = RaylibWidgets::LineEdit.new(max_chars: RENAME_MAX_CHARS)
         # `#double_click?`'s two-field memory. A monotonic instant rather
         # than a frame counter, so the window is a real 400ms regardless
         # of frame rate. The initial reading is never compared against
@@ -603,7 +614,7 @@ module Burl
         # `@find_results` starts as the shared empty value rather than
         # running a query here: `App.new` has no window yet, and an
         # empty query is not a search anyway.
-        @find_query = ""
+        @find_field = RaylibWidgets::LineEdit.new(max_chars: FIND_QUERY_MAX_CHARS)
         @find_scope = Find::Scope::All
         @find_results = Find::EMPTY
         @find_selected = 0
@@ -718,7 +729,7 @@ module Burl
         # "what colours are we looking at" that could disagree with the
         # screen.
         @theme_slot = 0
-        @theme_hex = ""
+        @theme_hex_field = RaylibWidgets::LineEdit.new(max_chars: THEME_HEX_MAX_CHARS)
         # Whether the mouse button that opened the editor is still
         # down. One frame's worth of "this press was not for you" --
         # `#open_theme_editor!` says what happens without it, and it is
@@ -923,7 +934,7 @@ module Burl
         # scope chip is not: which kind of search you prefer is a
         # property of the person, like the divider position, not of the
         # document.
-        @find_query = ""
+        @find_field.clear
         @find_results = Find::EMPTY
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
@@ -2595,20 +2606,23 @@ module Burl
       private def begin_rename! : Nil
         return unless row = @tree.selected_row
         @mode = Mode::Rename
-        @rename_text = row.item.title
-        @rename_select_all = true
+        # Arrives selected, so the first keystroke replaces it -- which
+        # is what a double-click rename needed and what raygui's box
+        # could not express. Since #188 that is a real selection rather
+        # than a flag: `Left` collapses it to the start of the title
+        # with the text intact, which is the escape hatch for "I meant
+        # to edit this name, not throw it away", and the caret is then
+        # somewhere rather than nowhere.
+        @rename_field.set(row.item.title, select_all: true)
       end
 
       def rename_type_char(ch : Char) : Nil
-        # The select-all state is spent by the first character, and
-        # spending it means *replacing*, which is the entire point of
-        # selecting on entry.
-        if @rename_select_all
-          @rename_text = ""
-          @rename_select_all = false
-        end
-        return if @rename_text.size >= RENAME_MAX_CHARS
-        @rename_text += ch
+        # The selection is spent by the first character, and spending it
+        # means *replacing* -- which is now `LineEdit#insert`'s general
+        # rule ("every edit replaces the selection first") rather than a
+        # special case this method had to remember, along with the
+        # `RENAME_MAX_CHARS` check that used to sit under it.
+        @rename_field.insert_char(ch)
       end
 
       # Ctrl+V's one destination-deciding method -- the same shape, and
@@ -2630,6 +2644,12 @@ module Burl
         when Mode::EditBody then @body_editor.paste
         when Mode::Find     then find_paste!
         when Mode::Rename   then rename_paste!
+        # #188. The hex field had no paste at all before it -- the
+        # editor's Ctrl guard existed only to stop a Ctrl+V typing a
+        # `v` into it -- and transcribing a scheme is exactly the
+        # gesture a paste is for. `#theme_paste!` filters what lands,
+        # which is the same thing `#theme_type_char` does to a keystroke.
+        when Mode::ThemeEditor then theme_paste!
         # ADR-0027 (#215): the Resolution pane is the one editable buffer
         # of the three -- `.try` rather than `.not_nil!`, matching every
         # other `@merge_editor` read in `app_merge_editor.cr`, because a
@@ -2685,25 +2705,15 @@ module Burl
       # "an empty selection copies nothing" rule from #8 is the same
       # decision seen from the other end -- with a real system clipboard
       # in play, a no-op is always cheaper than a surprise.
+      # A paste over a selection replaces it, exactly as the first typed
+      # character does, and the truncate-rather-than-refuse policy for a
+      # paste too long for the field are both `LineEdit`'s rules now
+      # rather than this method's -- which is why what is left here is
+      # the empty-clipboard guard and nothing else.
       def rename_paste! : Nil
         text = clipboard_single_line
         return if text.empty?
-        # A paste over a fresh selection replaces it, exactly as the
-        # first typed character does (`#rename_type_char`) -- pasting a
-        # title copied from elsewhere is the same "rename-then-retype"
-        # gesture, arriving through a different key.
-        if @rename_select_all
-          @rename_text = ""
-          @rename_select_all = false
-        end
-        # The same `RENAME_MAX_CHARS` policy a held-down key runs into,
-        # applied to what is left of the field rather than refused
-        # outright: a paste that would overflow is truncated, which is
-        # what every text field does, instead of dropping the whole
-        # thing for being one character too long.
-        room = RENAME_MAX_CHARS - @rename_text.size
-        return if room <= 0
-        @rename_text += text[0, room]
+        @rename_field.insert(text)
       end
 
       # --- key repeat (ticket #32) ------------------------------------
@@ -2799,7 +2809,7 @@ module Burl
         # refused by the same guard -- refused as in "keep the old
         # title", not as in an error: there is nothing to tell the user
         # that the row still showing its name does not already say.
-        title = @rename_text.strip
+        title = rename_text.strip
         unless title.empty?
           # Measured across the rename (ticket #42): a title that
           # starts existing is what makes every `[[that title]]`
@@ -2832,47 +2842,27 @@ module Burl
           return
         end
 
-        # Repeats (ticket #32): holding Backspace to clear a title is the
-        # same gesture the ticket reports for the body editor, and a
-        # rename field that needed one tap per character would be the
-        # most conspicuous place left without it.
-        if key_repeated?(Raylib::KeyboardKey::Backspace)
-          # Backspace over a full selection clears it, the same as
-          # everywhere else with a selection: it deletes what is
-          # selected, which happens to be everything.
-          if @rename_select_all
-            @rename_text = ""
-            @rename_select_all = false
-          else
-            @rename_text = @rename_text[0...-1] unless @rename_text.empty?
-          end
-        end
-
-        # Any deliberate move of the caret drops the selection without
-        # destroying anything -- this is the escape hatch for "I wanted
-        # to edit the existing name, not replace it." Left/Home go to the
-        # start conceptually and Right/End to the end, but with no caret
-        # position to track (this field only ever appends) both simply
-        # mean "keep the text, stop having it selected."
-        if Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed? ||
-           Raylib::KeyboardKey::Home.pressed? || Raylib::KeyboardKey::End.pressed?
-          @rename_select_all = false
-        end
-
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
         # is not text.
         if @accel_down.call
-          # Ctrl+V (ticket #16), dispatched through the table like every
-          # other binding here. Ctrl+C/Ctrl+X are deliberately *not*
-          # bound -- see `#rename_paste!`/`App#paste_from_clipboard!` and
-          # the note in HANDOFF: this field's only selection state is the
-          # binary `@rename_select_all`, so "copy" would have to mean
-          # "copy the whole field whether or not anything is selected",
-          # which is a different verb from the Ctrl+C the body editor
-          # has (where an empty selection copies nothing, on purpose).
-          @actions["paste"].call if Raylib::KeyboardKey::V.pressed?
+          # Ctrl+A/C/X/V, all four of them, in the one place all three
+          # hand-built fields share (#188). Ctrl+C and Ctrl+X used to be
+          # deliberately *unbound* here, and the reason they were is
+          # gone: this field's only selection state was the binary
+          # `@rename_select_all`, so "copy" could only have meant "copy
+          # the whole field whether or not anything is selected", which
+          # is a different verb from the body editor's Ctrl+C. With a
+          # real anchor it is the same verb, and `LineEdit#copy` keeps
+          # the same "an empty selection copies nothing" rule #8 gave
+          # the editor.
+          update_text_field_accel
         else
+          # Left/Right/Home/End, Shift+those, Backspace and Delete --
+          # also shared, and also #188. What used to be here was one
+          # branch clearing the select-all flag on any arrow key,
+          # because there was no caret position for an arrow to move.
+          update_text_field_keys
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end

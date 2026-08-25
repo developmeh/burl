@@ -1,0 +1,22 @@
+# `#c62828` edited into `#c62928` in place: two Lefts, a Backspace, a
+# `9`. Four keystrokes where the field used to demand eight, because it
+# arrives at its seven-character cap and had no position but the end
+# (#188).
+mode ThemeEditor
+theme custom
+
+# The three claims, none of which a golden makes. The slot that moved is
+# `base0D` and it holds exactly the edited value; the field agrees with
+# it, which is the field-and-swatch drift `#select_theme_slot!` exists
+# to prevent, checked here from the editing side; and the caret is
+# inside the string rather than after it.
+theme_slot 13 #c62928
+theme_hex #c62928
+field_text #c62928
+field_caret 5
+field_selection none
+
+# The heading in the note beside the panel is drawn in that colour on
+# this frame, one digit away from `theme-editor-heading-typed`'s. That
+# half is the golden's job; the lines above say the model reached the
+# state it would have to draw it from.

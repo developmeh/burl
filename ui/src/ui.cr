@@ -19,6 +19,7 @@ require "./burl_ui/app"
 require "./burl_ui/app_actions"
 require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
+require "./burl_ui/app_text_field"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
@@ -49,7 +50,8 @@ require "./burl_ui/app_todo_context"
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
 # the render-harness manifest -- lives in `Burl::UI::App` and its
 # reopened-class files (`burl_ui/app_actions.cr`,
-# `burl_ui/app_script.cr`, `burl_ui/app_draw.cr`, `burl_ui/app_body.cr`,
+# `burl_ui/app_script.cr`, `burl_ui/app_draw.cr`,
+# `burl_ui/app_text_field.cr`, `burl_ui/app_body.cr`,
 # `burl_ui/app_structured_view.cr`, `burl_ui/app_markdown.cr`,
 # `burl_ui/app_todotxt.cr`, `burl_ui/app_settings.cr`,
 # `burl_ui/app_theme_editor.cr`,

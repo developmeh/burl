@@ -1554,9 +1554,13 @@ module Burl
             # future menu entry or keybinding to name.
             @actions["select-all"].call
           elsif Raylib::KeyboardKey::C.pressed?
-            @body_editor.copy
+            # Through the table since #188, like the three chords around
+            # it. These two were the only clipboard gestures in the app
+            # still calling into `TextEditor` directly, which is what
+            # made "copy" the one of the four no scenario could name.
+            @actions["copy"].call
           elsif Raylib::KeyboardKey::X.pressed?
-            @body_editor.cut
+            @actions["cut"].call
           elsif Raylib::KeyboardKey::V.pressed?
             # Through the table, like the other two fields' Ctrl+V
             # (ticket #16): `#paste_from_clipboard!` routes on the mode
