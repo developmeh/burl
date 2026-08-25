@@ -1,5 +1,17 @@
 # Architecture decision records
 
+The Status column below is a hand-written copy of each ADR's own
+`## Status` section, and `status-check.sh` is what keeps the two from
+drifting apart: it fails naming any ADR whose file and table row
+disagree, and any ADR file the table doesn't link exactly once. Nothing
+enforced that agreement before #234 — 0026 and 0027 were both found
+reading Proposed here days after their own files said Accepted (#227),
+purely by accident of a neighbouring ticket being open. A status column
+is exactly the thing a reader trusts *instead of* opening the file, so a
+wrong one is worse than none. Run the check with `just adr-check`, or it
+runs on its own in `nix flake check` as `checks.burl-adr-status`; either
+way it is plain text parsing, no display and no network needed.
+
 | ADR | Title | Status |
 |-----|-------|--------|
 | [0001](0001-monorepo-nix-flake-parts.md) | Monorepo layout with a flake-parts nix flake | Accepted |

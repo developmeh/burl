@@ -33,6 +33,7 @@
         ./nix/crystalline/flake-module.nix
         ./nix/docs/flake-module.nix
         ./nix/diagrams/flake-module.nix
+        ./nix/adr/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:
