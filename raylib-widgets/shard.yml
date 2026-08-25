@@ -9,10 +9,12 @@ description: >
   a virtualised outline tree, a hand-built text editor (cursor, selection,
   word wrap, undo, clipboard), a headless directory browser, interaction
   primitives (draggable splitter, scrollbar, popup menu, button), a
-  calendar model and date picker over a clock-free calendar date, and the
-  small pieces that hang off those (selection-band geometry over a
-  wrapped line, content-keyed memos for values derived from an editor's
-  buffer or from a caller's own state). Zero dependencies, including on
+  calendar model and date picker over a clock-free calendar date, a
+  wrapping row of variable-width chips laid out once for the drawing and
+  the hit test both, and the small pieces that hang off those
+  (selection-band geometry over a wrapped line, content-keyed memos for
+  values derived from an editor's buffer or from a caller's own state).
+  Zero dependencies, including on
   raylib-cr itself: every widget's actual logic (hit-testing, layout,
   state transitions) is plain Crystal over plain records, deliberately
   kept independent of any renderer -- callers own drawing, the same
