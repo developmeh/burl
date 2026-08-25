@@ -217,23 +217,42 @@ module Burl
         replace_word!(target, replacement)
       end
 
-      # Teach the session's dictionary the word under the menu.
+      # Teach burl the word under the menu, in the open handle and in the
+      # file (ADR-0022, tickets #115 and #116).
       #
-      # Session-only: `Checker#learn` is `Hunspell_add`, which lives in
-      # the open handle and dies with it. Persisting it in the `.burl` is
-      # #116, and this deliberately lands first -- the menu entry is
-      # useful the moment it stops the squiggle, and where the word is
-      # *stored* is a schema decision that should not hold up the verb.
+      # Both halves, in that order, and the order is the one that reads
+      # oddly and is right: `Checker#learn` is what stops the squiggle
+      # this frame, `Dictionary#learn` is what makes it stay stopped
+      # after the window closes. If the row write raised -- a read-only
+      # file, a disk that filled -- the squiggle is already gone for this
+      # session, which is the friendlier of the two failures.
+      #
+      # **The autosave is marked only when a row actually appeared.**
+      # `Dictionary#learn` is `INSERT OR IGNORE` over a `COLLATE NOCASE`
+      # key, so adding a word this file already knows in another case
+      # writes nothing -- and `@tail_autosaver.edited` on a no-op would
+      # cost a whole-file save (ADR-0011's lean tail is rebuilt from
+      # scratch) for a click that changed nothing. It can genuinely
+      # happen: a second burl or a `burl-mcp` on the same file may have
+      # added it since this session opened.
       #
       # Nothing invalidates the misspelling cache by hand: `#learn` bumps
       # `Checker#generation`, which is part of `@misspellings_memo`'s
       # key, so the next frame recomputes because the key moved. That is
       # the whole reason the counter exists.
+      #
+      # There is no "remove from dictionary" beside this, and it is not
+      # an oversight: this menu opens on a *misspelled* word, and a word
+      # in the dictionary is by construction never misspelled again, so
+      # there is nowhere in the editor for the opposite verb to live. It
+      # needs a screen that lists the words, which is #252.
       def learn_spell_word! : Nil
         target = @spell_target
         close_spell_menu if @mode == Mode::SpellMenu
         return unless target
-        @speller.try(&.learn(target.word.text))
+        word = target.word.text
+        @speller.try(&.learn(word))
+        @tail_autosaver.edited if @dictionary.learn(word)
       end
 
       # The edit itself, in the buffer's own coordinates.

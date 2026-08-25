@@ -227,16 +227,20 @@ module Burl
       # checker and the memoised misspellings with it, which is what
       # makes "off" mean the work does not happen rather than that its
       # results are not drawn.
+      #
+      # Through `#reopen_speller!` rather than `Spell::Checker.open`
+      # here, since #116: a checker opened without this file's personal
+      # dictionary knows none of its words, so switching the setting off
+      # and on again would silently undo every "Add to dictionary" of
+      # the session -- with the words still in the file, which is the
+      # kind of disagreement nobody thinks to check. That method also
+      # closes any handle already open, which makes this branch the
+      # plain "on" it reads as rather than the `||=` it used to need.
       private def set_spellcheck!(value : Bool) : Nil
         return if value == @settings.spellcheck
         @settings.spellcheck = value
         @settings.save
-        if value
-          @speller ||= Spell::Checker.open
-        else
-          @speller.try(&.close)
-          @speller = nil
-        end
+        reopen_speller!
       end
 
       # The text palette, live (#164). The live half is the whole point,
