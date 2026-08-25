@@ -27,6 +27,14 @@ conflicts_queued 1
 # though it was opened from a row in it.
 conflict_index -1
 
+# #230 moved this scenario's golden, and moved nothing else's: its footer
+# now names the queue the frame is sitting on top of. That is not a
+# change to what this scenario is about -- it is the same fact
+# `conflicts_queued` above already claims, arriving in the one place a
+# person can see it -- and pinning it here is what keeps the re-recording
+# from being the only record of why 63 pixels moved.
+footer_file scenario.burl - 242.1 KB - 6 notes - 1 conflict
+
 # `merge_editor_panel_bounds` at this scenario's default 800x450 window:
 # margin 16 on every side, `content_h` short by `FOOTER_H` (20) --
 # `{16, 16, 768, 398}` -- and `app_manifest.cr` pads every region by 1px

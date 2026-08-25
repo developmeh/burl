@@ -143,9 +143,15 @@ module Burl
       # The file-details zone, which doubles as the transient status line
       # while an operation is in progress (mockup rev 2, frame 5) rather
       # than being a second widget that is empty almost always.
+      # The conflict field (#230) rides `Footer.file_details` rather than
+      # joining the chain of transient messages above it, which is the
+      # whole point: a stranded queue outlives the session that made it,
+      # so a notice that expired after 150 frames would be describing it
+      # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
         drag_status_text || link_status_text || external_change_text || Footer.file_details(
-          @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count)
+          @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
+          @queued_conflicts)
       end
 
       # --- ticket #42: `linked 3 notes to "Ideas"` ----------------------

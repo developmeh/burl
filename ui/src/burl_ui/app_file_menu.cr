@@ -273,10 +273,78 @@ module Burl
       # drawn *only* when that list has something openable in it -- the
       # same policy that keeps the `.nyf` import out entirely rather than
       # in and greyed: a row that leads nowhere is a claim this build
-      # cannot keep. That makes it the one entry whose presence depends
-      # on state, which is why it is appended rather than sitting in the
-      # literal.
+      # cannot keep. It was for a long time the one entry whose presence
+      # depends on state, which is why it is appended rather than sitting
+      # in the literal.
+      #
+      # ## "Resolve conflicts (n)" (#230), and why it is conditional too
+      #
+      # `#open_conflicts!` existed with no way to reach it: `#import_copy!`
+      # was its only caller, so the resolver opened on the frame a
+      # conflicted drain landed and never again. Quit without answering,
+      # or press Escape, and the rows stayed in `merge_conflicts` with
+      # every side still pinned and no surface able to show them.
+      #
+      # The row is **absent when the queue is empty, not present and
+      # greyed**, which is this menu's own standing policy rather than a
+      # fresh judgement: the two paragraphs above already decided it
+      # twice, once for `.nyf` and once for "Open recent >", in the same
+      # words both times -- a row that leads nowhere is a claim this
+      # build cannot keep.
+      #
+      # Worth being exact about, because the machinery for the other
+      # answer does exist and this is not "the widget cannot":
+      # `PopupMenu::Entry.heading` builds a non-clickable row and
+      # `#draw_popup_entries` already greys one. It is for section
+      # headers and separators -- things that must occupy a slot to keep
+      # the rows under them from laying out on top of each other -- and a
+      # permanently-greyed verb is a different claim wearing that
+      # mechanism. It also costs something measurable rather than only
+      # something arguable: `#open_menu_with` documents that this menu is
+      # already twelve rows on its own and thirteen with "Open recent >",
+      # against the 280px a 500x300 window leaves above the footer, so
+      # the top rows are *already* tucked under the clamp there. A
+      # fourteenth row that is inert in almost every session makes that
+      # worse permanently, for everyone, to advertise a feature; a
+      # conditional one makes it worse only in the sessions that have
+      # something to resolve.
+      #
+      # What that costs is discoverability -- an entry nobody ever sees
+      # teaches nobody the feature exists -- and the footer is where that
+      # is paid rather than here. A database with rows queued now says
+      # `notes.burl - 12.0 KB - 8 notes - 3 conflicts` in its file zone
+      # (`Footer.file_details`), which is the thing that was actually
+      # missing: #230's complaint is that a stranded queue looked
+      # identical to no queue, and the unreachable resolver is only how it
+      # stayed stranded. The footer says there is something; the menu is
+      # where it gets answered.
+      #
+      # **The count is in the label**, `Resolve conflicts (3)`, because a
+      # row that says only "Resolve conflicts" makes the user open a modal
+      # to find out how much work it is. It comes from `@queued_conflicts`
+      # -- refreshed at the top of this method, so the number is read the
+      # moment the menu is built rather than inherited from whenever the
+      # last frame ran.
+      #
+      # Bare, with neither `...` nor `>`, on "Find"'s argument below:
+      # every `...` in this menu opens the **file browser** and `>` means
+      # "this menu with other rows in it". This opens a modal panel over
+      # the tree that Escape comes back from, which is exactly what
+      # "Settings" does, and "Settings" is bare.
+      #
+      # Directly under "Import from a copy...", for that row's own reason
+      # for being directly under "Save as...": this is where that row
+      # lands whenever there is anything to decide, and the two being
+      # adjacent is what makes the pair legible as one path.
       private def file_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        # Between frames, deliberately. `run_script` replays an entire
+        # `BURL_UI_SCRIPT` before the first `#update`, so the per-frame
+        # refresh in `#update_after_layout` has not run yet for a scripted
+        # `import-copy,escape,file-menu` -- and a menu built from a stale
+        # zero would leave the render harness photographing a menu the
+        # real app does not draw. Same fix, same shape, as
+        # `#refresh_db_file_size`'s direct call from `#reset_to!`.
+        refresh_queued_conflicts
         entries = [
           RaylibWidgets::PopupMenu::Entry.new("New database...", "new-database"),
           RaylibWidgets::PopupMenu::Entry.new("Open database...", "open-database"),
@@ -313,6 +381,15 @@ module Burl
           # the two sources become its rows; until then the honest
           # spelling is the one that says where the click goes.
           RaylibWidgets::PopupMenu::Entry.new("Import from a copy...", "import-copy"),
+        ])
+        # #230, and the second entry here whose presence depends on state
+        # -- see the header for why absent-when-empty rather than greyed,
+        # and why the count is in the label.
+        if @queued_conflicts > 0
+          entries << RaylibWidgets::PopupMenu::Entry.new(
+            "Resolve conflicts (#{@queued_conflicts})", "resolve-conflicts")
+        end
+        entries.concat([
           # "Find" (ticket #151), beside "Settings" rather than in a block
           # of its own, because it is the same *kind* of row: both leave
           # this menu for a mode (`Mode::Find`, `Mode::Settings`) that

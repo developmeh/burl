@@ -11,8 +11,13 @@ module Burl
     # **mine** and parks theirs in `merge_conflicts` — so "import" and
     # "resolve" are not two features a user chooses between; the second
     # is where the first lands whenever there is anything to decide.
-    # `#import_copy!` is what routes between the two outcomes, and it is
-    # the only caller of `#open_conflicts!`.
+    # `#import_copy!` is what routes between the two outcomes. It was for
+    # a long time the *only* caller of `#open_conflicts!`, which is #230:
+    # the resolver opened on the frame the conflicted drain landed and
+    # never again, so a queue left unanswered outlived the session that
+    # made it with nothing able to show it. The system menu's "Resolve
+    # conflicts (n)" is the second caller, and the reason the queue is
+    # reachable at all a session later.
     #
     # ## Why the resolver shows one conflict at a time
     #
@@ -110,9 +115,19 @@ module Burl
       end
 
       # Opens the resolver on whatever is queued. Closes straight back to
-      # the tree when nothing is — which is not dead code: the menu
-      # entry, once it exists, can reach this with an empty queue, and an
-      # empty modal is a mode with nothing in it.
+      # the tree when nothing is — which is not dead code, and is now
+      # reached rather than merely anticipated: `"resolve-conflicts"`
+      # (#230) can be dispatched by a script with an empty table, and an
+      # empty modal is a mode with nothing in it. The menu row itself is
+      # not drawn in that case, so a person clicking is never how this
+      # arm is taken.
+      #
+      # It re-reads the table every time rather than trusting
+      # `@queued_conflicts`, and the two are answering different
+      # questions: that ivar decides whether to *offer* the row, this
+      # decides what the panel is *showing*, and only the second may be a
+      # list. See the snapshot note above `@conflicts` for why the panel
+      # then holds still.
       def open_conflicts! : Nil
         @conflicts = @db.pending_conflicts
         @conflict_index = 0

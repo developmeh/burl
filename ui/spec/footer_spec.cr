@@ -25,6 +25,48 @@ describe Burl::UI::Footer do
     it "does not pluralise a single note" do
       Burl::UI::Footer.file_details("a.burl", 100_i64, 1_i64).should eq("a.burl - 100 B - 1 note")
     end
+
+    # #230. This zone is the only thing that tells a database carrying a
+    # stranded conflict queue apart from one that has never been drained
+    # into. Before this it said exactly the same words for both, which is
+    # the half of that ticket no menu entry can fix -- an entry nobody
+    # has a reason to go looking for is still unreachable in practice.
+    it "names a queued conflict count as a fourth field" do
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, 3)
+        .should eq("a.burl - 100 B - 2 notes - 3 conflicts")
+    end
+
+    it "does not pluralise a single conflict" do
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, 1)
+        .should eq("a.burl - 100 B - 2 notes - 1 conflict")
+    end
+
+    # Absent, not `0 conflicts`: almost every session has never drained
+    # anything, and a zero permanently parked in the footer is furniture
+    # rather than information.
+    it "says nothing at all when the queue is empty" do
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64, 0)
+        .should eq("a.burl - 100 B - 2 notes")
+      # ...and the default argument is that same reading, so a caller
+      # with no queue to report writes nothing.
+      Burl::UI::Footer.file_details("a.burl", 100_i64, 2_i64)
+        .should eq("a.burl - 100 B - 2 notes")
+    end
+
+    # A database with no file behind it reports no fields at all, and
+    # that stays true with a count in hand: the "no file" reading is
+    # about the whole zone, not about which fields it would have had.
+    it "still reports no file even with conflicts queued" do
+      Burl::UI::Footer.file_details(nil, nil, 0_i64, 2).should eq("no file - in-memory")
+    end
+  end
+
+  describe ".conflict_count" do
+    it "pluralises the way a note count does" do
+      Burl::UI::Footer.conflict_count(0).should eq("0 conflicts")
+      Burl::UI::Footer.conflict_count(1).should eq("1 conflict")
+      Burl::UI::Footer.conflict_count(9).should eq("9 conflicts")
+    end
   end
 
   describe ".human_size" do
