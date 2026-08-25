@@ -342,24 +342,45 @@ module Burl
           # rather than restated here, so a scripted step and a click
           # cannot disagree about when the section is live.
           #
-          # Stepping verbs beside each dropdown, zero-argument like every
+          # A stepping verb beside the dropdown, zero-argument like every
           # other entry in this table and for the identical reason
           # `wrap-at-next` gives: a `"todo-priority"` that took a value
-          # would need a second dispatch mechanism for one caller. They
-          # are also the *only* way a render scenario reaches these
-          # values at all -- `GuiDropdownBox` reads the real mouse inside
-          # the draw, and scripted steps run before the first frame.
+          # would need a second dispatch mechanism for one caller. It is
+          # also the *only* way a render scenario reaches that value at
+          # all -- `GuiDropdownBox` reads the real mouse inside the draw,
+          # and scripted steps run before the first frame.
           "todo-priority-next" => ->{ set_todo_priority_index!(todo_priority_index + 1) },
-          "todo-project-next"  => ->{ set_todo_project_index!(todo_project_index + 1) },
-          "todo-context-next"  => ->{ set_todo_context_index!(todo_context_index + 1) },
           # Not a value -- the open/closed state, which is the one thing
-          # about these three rows a click can change without changing
-          # the task. Here for exactly the reason
-          # `"wrap-dropdown-toggle"` above is: a render scenario has no
-          # other way to photograph an *open* dropdown.
+          # about that row a click can change without changing the task.
+          # Here for exactly the reason `"wrap-dropdown-toggle"` above
+          # is: a render scenario has no other way to photograph an
+          # *open* dropdown.
           "todo-priority-dropdown-toggle" => ->{ toggle_todo_priority_dropdown! },
-          "todo-project-dropdown-toggle"  => ->{ toggle_todo_project_dropdown! },
-          "todo-context-dropdown-toggle"  => ->{ toggle_todo_context_dropdown! },
+          # --- #183's tag set editor --------------------------------------
+          #
+          # PROJECT and CONTEXT lost their dropdowns, and their `-next`
+          # verbs went with them: a dropdown picks one option out of a
+          # list, a task's tags are a *set*, and stepping an index
+          # through `+family` -> `+burl` was precisely the one-of-many
+          # gesture this ticket exists to end. A panel replaces the pair,
+          # and these two open it.
+          "todo-project-tags-toggle" => ->{ toggle_todo_tag_panel!(TodoTagKind::Project) },
+          "todo-context-tags-toggle" => ->{ toggle_todo_tag_panel!(TodoTagKind::Context) },
+          # Acting on a chip *by name* rather than by pixel. The panel is
+          # burl's own hit test, so a scenario can and does reach a chip
+          # with `click:x:y` (`tasks-chip-clicked` does exactly that for
+          # #180's filter chips) -- but a click is a coordinate that
+          # moves whenever a font or a column width does, and "add the
+          # first tag this note offers" is the assertion, not "click
+          # 88,321". There is deliberately no verb *per tag*: this
+          # table's own `open-recent:n` comment says a named-index action
+          # is affordable for a set that is fixed, small and statically
+          # known, and a tag vocabulary that grows as people type is none
+          # of the three.
+          "todo-project-tag-add"    => ->{ toggle_todo_first_tag!(TodoTagKind::Project, remove: false) },
+          "todo-project-tag-remove" => ->{ toggle_todo_first_tag!(TodoTagKind::Project, remove: true) },
+          "todo-context-tag-add"    => ->{ toggle_todo_first_tag!(TodoTagKind::Context, remove: false) },
+          "todo-context-tag-remove" => ->{ toggle_todo_first_tag!(TodoTagKind::Context, remove: true) },
           # The DUE row and #177's picker. `DatePicker` binds no keys
           # itself, on purpose -- "which physical key reaches which of
           # them is the owner's table" -- and this is that table. The

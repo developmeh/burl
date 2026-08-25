@@ -1,28 +1,36 @@
-# Ticket #182: a task carrying two `+project`s and three `@context`s,
-# and a section that says so.
+# Tickets #182 and #183: a task carrying two `+project`s and three
+# `@context`s, and a section that says so.
 #
-# `PROJECT [ +family ]` reads `projects.first?` and `CONTEXT [ @phone ]`
-# reads `contexts.first?`. Both are right, and #178 argued for them:
-# `#with_project` replaces the first token in place and leaves the rest
-# alone, because the edit should be the same size as the gesture and a
-# setter that dropped a line's second project would be losing text the
-# user can see. That reasoning still holds -- nothing about the *write*
-# changes here, which `body_text` is what asserts: the line typed is the
-# line still on screen.
+# The line is deliberately wider than the column can hold, which is the
+# case the count exists for. `+family +urgent` fits; three contexts do
+# not, so the CONTEXT row drops tags from the end -- **whole tags, never
+# half of one**, because `@ph..` is a tag that does not exist and this
+# row is read against the sentence one pane to the left -- and says
+# `(3)` for what is left over.
 #
-# What changes is the label. `PROJECT 1/2` says this control names the
-# first of two, which is exactly what the control does, and it says it
-# in the label column because the other three controls are
-# `Raygui.dropdown_box` and anything added there would be added to an
-# *option* -- a tag one click then writes into the file.
+# `(3)` is the total and the parentheses are this column's own
+# convention, two sections up: `ATTACHMENTS (2)`, `LINKS OUT (1)`. A
+# `+2` meaning "two more" would read as a tag called `2` in a row whose
+# every other token starts with `+`.
 #
-# The two counts differ on purpose. A row that read the other row's list
-# would show `1/3` and `1/2` in the wrong places, and two identical
-# strings could not tell those apart.
+# **#182 asserted `todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3`
+# here**, and the count was on the *label* because the control was a
+# `Raygui.dropdown_box`: anything added inside one becomes a selectable
+# option, i.e. a tag a click then writes into the file. #183 took both
+# tag rows back from raygui, so the count moved to where the tags are
+# and the label went back to being a label. Same question either way --
+# does this section admit to the whole set?
+#
+# The two rows differ on purpose. A row reading the other row's list
+# would show the context count against the projects, and two rows that
+# fitted identically could not tell those apart.
 rows 6
 selected 5
 mode EditBody
 format todotxt
 row 5 title Second root note
-todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT
+todo_project +family +urgent
+todo_context @phone @home (3)
+todo_tag_panel
 body_text (A) Call Mom @phone @home @work +family +urgent

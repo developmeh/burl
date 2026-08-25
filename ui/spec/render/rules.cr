@@ -213,6 +213,15 @@ class Manifest
   # `EditBody` on a todo.txt note, and for any manifest that predates
   # the field.
   getter todo_labels : Array(String)
+  # Its two tag rows, as drawn (ticket #183) -- `+family +urgent`, or
+  # `+family (3)` where the column could not hold all three. Empty on
+  # every frame where the section is not drawn or the caret is not on a
+  # task, and for any manifest that predates the field.
+  getter todo_project : String
+  getter todo_context : String
+  # The open tag editor's two sections, as one line:
+  # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
+  getter todo_tag_panel : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -321,6 +330,10 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
+    todo_tags = j["todo_tags"]?
+    @todo_project = todo_tags.try(&.["project"].as_s) || ""
+    @todo_context = todo_tags.try(&.["context"].as_s) || ""
+    @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -866,7 +879,10 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
-  #   todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3
+  #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT
+  #   todo_project +family +urgent
+  #   todo_context @phone (3)
+  #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
@@ -1473,6 +1489,34 @@ class Rules
         expected_todo = want_todo.split(',').map(&.strip).reject(&.empty?)
         check "todo_labels: expected #{expected_todo.inspect}, got #{@manifest.todo_labels.inspect}" do
           @manifest.todo_labels == expected_todo
+        end
+      when "todo_project", "todo_context", "todo_tag_panel"
+        # The TODO section's two tag rows and its editor (ticket #183),
+        # each the rest of the line unquoted, like `hint` and
+        # `footer_file` -- a tag is `\S+` and may contain a comma
+        # (`@desk,` is in the demo fixture), so the comma split the
+        # sections above use would cut one in half.
+        #
+        #   todo_project +family +urgent
+        #   todo_context @phone (3)
+        #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+        #
+        # The bare keyword with nothing after it asserts the empty
+        # string, which is what the rows say when the section is not
+        # drawn and what the panel says when it is shut.
+        #
+        # These are the assertions a golden cannot make. `+family
+        # +urgent` and `+family` differ by seven grey glyphs in a 100px
+        # box; the difference between them is whether burl's one
+        # tag-editing control still edits one tag of a set.
+        want_tag = line.split(' ', 2)[1]? || ""
+        got_tag = case parts[0]
+                  when "todo_project" then @manifest.todo_project
+                  when "todo_context" then @manifest.todo_context
+                  else                     @manifest.todo_tag_panel
+                  end
+        check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do
+          got_tag == want_tag
         end
       when "attachments"
         # The CONTEXT column's ATTACHMENTS rows, as drawn,

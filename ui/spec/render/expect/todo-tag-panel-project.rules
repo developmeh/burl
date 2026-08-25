@@ -1,0 +1,24 @@
+# The same panel, one row up, serving `+project`.
+#
+# #183 asks whether `+project` and `@context` are one control or two,
+# and this frame is the answer: **two rows, one surface.** #173 decided
+# the two are different *roles* -- a project names a thing you could
+# follow, a context is a condition on doing -- and that argument reaches
+# the rows, which keep their own labels, their own sigils, their own
+# palette slots and their own verbs. It does not reach the gesture:
+# editing a set of words is the same act either way, and two copies of
+# it would be two places for a hit test to drift. `FileBrowser` serving
+# five verbs through `@browse_purpose` is the same call one mode up.
+#
+# Opened straight from the CONTEXT editor being open, so this also says
+# the panel *moves* rather than needing to be closed first -- and that
+# it moves up a row with it, which is `#todo_tag_panel_bounds` anchoring
+# on the row it is serving rather than on a constant.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_project +family +urgent
+todo_context @phone @home
+todo_tag_panel REMOVE +family +urgent | ADD +burl
+body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent

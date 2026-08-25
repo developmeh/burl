@@ -42,3 +42,5 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # caret is on, and a control naming a task the user cannot see it is
 # pointing at would be one click from rewriting that task's text.
 todo_labels none
+todo_project
+todo_context

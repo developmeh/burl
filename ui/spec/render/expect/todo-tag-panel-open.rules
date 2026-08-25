@@ -1,0 +1,30 @@
+# Ticket #183: the tag set editor, open on the CONTEXT row.
+#
+# Two sections of chips, and the headers name **what a click does**
+# rather than what the chips are -- there is no `x` glyph on a chip
+# because `Fonts.load` rasterises 95 ASCII glyphs and a real
+# multiplication sign draws as the atlas's tofu, and two rows of
+# identical-looking chips meaning opposite things would be the trap this
+# panel exists to avoid.
+#
+# `todo_context` is the assertion that matters and the one a golden
+# cannot make: the row names **every** context on the line. Before this
+# it read `@phone` and the line said `@phone @home`, which is a control
+# that edits one of two looking exactly like a control that edits both.
+#
+# `todo_tag_panel` says what is in the panel, from the same `ChipRow`
+# walk that drew it. The ADD section is the note's own vocabulary minus
+# what is already on this line, which is why `@errands` -- line 1's
+# context -- is offered here and `@phone` is not.
+#
+# Nothing is written: opening an editor is not using one.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT
+todo_project +family +urgent
+todo_context @phone @home
+todo_tag_panel REMOVE @phone @home | ADD @errands
+body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent

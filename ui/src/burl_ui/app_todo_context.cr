@@ -89,6 +89,16 @@ module Burl
     #     reading view; here a blank line is not a task and the section
     #     says so.
     class App
+      # Which of the two tag rows something is about (#183). A pair of
+      # roles rather than a boolean, because `kind.project?` reads at the
+      # call site and `if project` does not -- and because a third kind
+      # is not inconceivable (todo.txt's key/value extensions are an open
+      # set too, and `due:` is already one of them handled separately).
+      enum TodoTagKind
+        Project
+        Context
+      end
+
       # --- the surface ---------------------------------------------------
       #
       # Every control resolves a name in `App#build_actions`
@@ -113,17 +123,8 @@ module Burl
 
       # Their labels, in row order, so the label column can be *measured*
       # rather than guessed -- see `#todo_label_w`. What is actually
-      # drawn is `#todo_row_label`, which is these plus the scope
-      # qualifier #182 added.
+      # drawn is `#todo_row_label`.
       TODO_ROW_LABELS = ["", "PRIORITY", "DUE", "PROJECT", "CONTEXT"]
-
-      # What separates a label from its `1/3` (#182). A space, and the
-      # qualifier is part of the same string rather than a second
-      # `draw_text` beside it: `measure_text` rounds to whole pixels, so
-      # measuring a label in pieces and summing is not the same width as
-      # measuring it once (HANDOFF records eleven goldens disagreeing
-      # over exactly that), and the label column is *measured*.
-      TODO_LABEL_SCOPE_GAP = " "
 
       # Chrome sizes, fixed rather than `@settings.font_size`, the same
       # call the rest of this column makes (`CONTEXT_FONT_SIZE`): the
@@ -197,26 +198,79 @@ module Burl
       TODO_PRIORITY_LABELS =
         TODO_PRIORITY_OPTIONS.map { |v| v.empty? ? TODO_NONE_LABEL : v }.join(';')
 
-      # How many existing tags a `+project`/`@context` dropdown will
-      # offer, before `(none)`.
+      # --- the tag set editor (ticket #183) --------------------------------
       #
-      # **A cap, because an open dropdown has to fit above the footer**,
-      # and this is #164's constraint arriving one column over. The
-      # arithmetic, at burl's default 800x450 with the demo fixture:
-      # `CONTEXT` is the lowest row, its control sits at y=312, an open
-      # `GuiDropdownBox` is `(items + 1)` rows tall below its own top at
-      # `TODO_CONTROL_H + TODO_DROPDOWN_SPACING` = 20px each, and the
-      # content area ends at 430. So `(items + 1) * 20 <= 118`, i.e. four
-      # entries, i.e. three tags plus `(none)` -- which is what
-      # `todo-context-dropdown-open` photographs.
+      # `+project` and `@context` are **sets**. todo.txt puts no bound on
+      # either, `TodoLine` holds arrays, the body colours every token in
+      # place, #180's aggregate lists a task under every tag it carries
+      # and #181 returns both arrays whole -- and this column was the one
+      # place in burl that edited the first and only the first.
       #
-      # `#todo_tag_limit` recomputes that from the live geometry rather
-      # than trusting this number, because `#context_todo_top` moves with
-      # the lists above it -- a note with three backlinks pushes every
-      # row of this section down. This constant is the ceiling the
-      # computed limit is clamped to, so the list is never longer than a
-      # thing worth scrolling with the mouse either.
-      TODO_TAG_OPTIONS_MAX = 5
+      # ## Why the rows stopped being `Raygui.dropdown_box`
+      #
+      # A dropdown is a control that picks one value out of a list, which
+      # is the right shape for PRIORITY (a single letter, one slot on the
+      # line) and the wrong shape for a set. Keeping it *and* adding a
+      # set editor would put two controls on one row that write the same
+      # field by different rules -- one replacing the first token, one
+      # adding to the set -- which is the ambiguity #182 was filed about,
+      # reintroduced deliberately. So the PROJECT and CONTEXT rows are
+      # burl's own drawing now: a value box in `#draw_todo_due_control`'s
+      # exact shape, showing the whole set, and opening an editor when
+      # clicked. That is the same pair DUE has been since #178 -- a value
+      # you can read, and a picker over it that floats -- and it is why
+      # this ticket needed no new mode, no new manifest region and no new
+      # dismissal path.
+      #
+      # ## Where it goes, having been measured first
+      #
+      # The panel is anchored under its row and pulled up when there is
+      # not room below, exactly like `#todo_calendar_bounds`, and it is
+      # sized to stay *inside* the CONTEXT column so every pixel lands in
+      # the `context` region `app_manifest.cr` already declares. #178
+      # measured 98px of vertical spare at 800x450 and #183 asked for a
+      # measurement before committing: a two-section panel over the demo
+      # note is 74px, against a calendar that is already 146 and fits.
+      # The column is 158px of inner width, and a chip is a tag plus 8px,
+      # so two or three chips to a row -- which is what makes a *wrapping*
+      # chip row the shape here and a single row the shape in the control
+      # above it.
+      TODO_TAG_PANEL_PAD = 4
+      TODO_TAG_CHIP_H    = 16
+      TODO_TAG_CHIP_PAD  = 4
+      TODO_TAG_CHIP_GAP  = 3
+      TODO_TAG_HEADER_H  = 14
+      TODO_TAG_FONT_SIZE = TODO_CAL_FONT_SIZE
+
+      # How many rows of chips either section may take.
+      #
+      # #180's filter chips took the same cap for the same reason and
+      # spent it differently: there, a tag past the cap is reachable by
+      # Tab, so the row simply stops. Here the panel is the only place
+      # the set is visible at all, so the cap has to *say* what it cut --
+      # `ADD (2 more)` -- which is `ChipRow::Placement#dropped` being
+      # reported rather than swallowed (#184 moved the layout out on
+      # exactly that condition).
+      #
+      # Two, not three: the REMOVE section is bounded by the line the
+      # user wrote and the ADD section by the note's whole vocabulary, so
+      # the second one is the one that grows without bound, and a panel
+      # that could reach 6 chip rows would be taller than the calendar
+      # that already fits with 4px to spare on a short window.
+      TODO_TAG_MAX_ROWS = 2
+
+      # The two section headers. They name **what a click does**, which
+      # is the whole of the panel's affordance: there is no `x` glyph on
+      # a chip (`Fonts.load` rasterises 95 ASCII glyphs and nothing else,
+      # so a real multiplication sign draws as tofu), and a chip that
+      # looked identical in both sections while meaning opposite things
+      # would be the trap.
+      TODO_TAG_REMOVE_LABEL = "REMOVE"
+      TODO_TAG_ADD_LABEL    = "ADD"
+      # What either section says when it is empty. A line with no tags
+      # has nothing to remove; a note whose whole vocabulary is already
+      # on this line has nothing left to offer.
+      TODO_TAG_EMPTY_LABEL = "(none)"
 
       # --- the date picker's chrome (#177 is a model; every pixel here
       # --- is this file's)
@@ -297,8 +351,21 @@ module Burl
       # default is not that.
 
       @todo_priority_dropdown_open = false
-      @todo_project_dropdown_open = false
-      @todo_context_dropdown_open = false
+
+      # Which row's tag editor is open, or nil for closed (#183).
+      #
+      # **One panel serving two rows rather than two panels**, which is
+      # the `FileBrowser`/`@browse_purpose` answer to the same question
+      # one mode up: what is on screen is one surface, and which verb it
+      # is serving is state. #183 asks whether `+project` and `@context`
+      # are one control or two, and #173's answer -- they are different
+      # *roles*, a project names a thing you could follow and a context
+      # is a condition on doing -- is about the two **rows**, which stay
+      # separate, keep their own labels, their own sigils, their own
+      # palette slots and their own verbs. The editing *gesture* over a
+      # set of words is identical for both, and two copies of it would be
+      # two places for a hit test to drift.
+      @todo_tag_panel : TodoTagKind? = nil
 
       # The open date picker, or nil for closed. Holding the widget
       # rather than a bare "open" flag is the point of #177 being a
@@ -403,8 +470,10 @@ module Burl
       # the content area is 430px (`content_h`); the demo's todo.txt note
       # -- no backlinks, two attachments, one link out -- puts this
       # section's top at 222 and its bottom at 332, with 98px to spare.
-      # The open-dropdown budget is accounted for separately, at
-      # `TODO_TAG_OPTIONS_MAX` and `#todo_tag_limit`.
+      # What opens *past* the section is budgeted separately, by the
+      # thing that opens it: `#todo_calendar_bounds` and
+      # `#todo_tag_panel_bounds`, which are both anchored under their own
+      # row and clamped against `content_h`.
       #
       # **What gives, and it is worth stating plainly: at the 500x300
       # minimum window this section is not drawn.** 110px of section
@@ -425,73 +494,26 @@ module Burl
         ROW_HEIGHT * TODO_ROWS
       end
 
-      # A row's label as it is actually drawn: `PROJECT`, or
-      # `PROJECT 1/3` on a line carrying three of them (ticket #182).
+      # A row's label as it is drawn.
       #
-      # ## The control names one of them and used to look like it named
-      # ## all of them
+      # **This carried #182's `PROJECT 1/3` scope qualifier for exactly
+      # one commit, and #183 took it back off, which is the supersession
+      # both tickets said was coming.** The qualifier was on the *label*
+      # because the control could not hold it: `Raygui.dropdown_box`
+      # draws the option string it is handed and nothing else, so a
+      # count added there would have been added to an option -- a tag a
+      # click then writes into the file. #183 takes the PROJECT and
+      # CONTEXT controls back from raygui, and the moment the control is
+      # burl's own drawing the count belongs beside the tags it counts
+      # (`#todo_tag_control_text`) rather than on the far side of a
+      # 150px label column.
       #
-      # `PROJECT [ +family ▾ ]` reads `projects.first?`, and a task
-      # carrying `Call Mom @phone @home +family +urgent` renders all four
-      # tokens in the body, filters under all four chips in the
-      # aggregate, and comes back from `burl_task_list` with all four.
-      # The section showed two of them with nothing on screen saying so,
-      # which is a reader concluding the task has one project.
-      #
-      # **This is not a data-loss bug and the fix is not to the setter.**
-      # `#with_project` replaces the first token in place and leaves the
-      # rest alone deliberately -- #178 argued that at length and it
-      # still holds: the edit is the same size as the gesture, and a
-      # setter that dropped a line's second project would be losing text
-      # the user can see. What was wrong was the *honesty* of the
-      # control, so what changes is what the row says about its own
-      # scope.
-      #
-      # ## `1/3`, and why it is on the label rather than in the control
-      #
-      # `1/3` rather than `+2` because it says the whole fact in three
-      # characters: this control names the **first** of three, which is
-      # exactly what `#with_project` does. `+2` says how many are hidden
-      # and leaves which one is shown to be inferred, and its `+` is the
-      # project sigil, one column away from a list of `+family` entries.
-      #
-      # It goes on the label because the control column cannot carry it.
-      # The other three controls are `Raygui.dropdown_box`, which draws
-      # the option string it is handed and nothing else -- a count added
-      # there would be added to an *option*, i.e. to a tag that a click
-      # then writes into the file. The label column, by contrast, is
-      # already measured rather than declared (`#todo_label_w`), so it
-      # can grow by three characters and the control follows; and
-      # `#todo_label_w`'s clamp already refuses to shrink a control below
-      # `TODO_MIN_CONTROL_W`, so the widening cannot squeeze the control
-      # off the column. #178's 98px of spare room was vertical and this
-      # spends none of it: no new row, no taller section, and no change
-      # to what an open dropdown reaches.
-      #
-      # **Display only, and therefore no entry in `App#build_actions`.**
-      # Every control in this section resolves a name (ADR-0018) because
-      # every control here can *write*; this writes nothing and is a
-      # function of the line under the caret, so there is no verb for a
-      # scenario to call and nothing for one to call it on.
+      # It stays a method rather than reverting to `TODO_ROW_LABELS[row]`
+      # at the two call sites, because the draw and the manifest have to
+      # agree about the string and #182's `todo_labels` rule is what
+      # asserts that they do.
       def todo_row_label(row : Int32) : String
-        label = TODO_ROW_LABELS[row]? || ""
-        count = todo_row_tag_count(row)
-        return label if count < 2
-        "#{label}#{TODO_LABEL_SCOPE_GAP}1/#{count}"
-      end
-
-      # How many tags of this row's kind the caret's line carries. Zero
-      # for the rows that are not about a tag, and for a line-less
-      # section -- `#todo_line` is nil on a blank line, and a qualifier
-      # on a row reading `(none)` would be counting a task that is not
-      # there.
-      private def todo_row_tag_count(row : Int32) : Int32
-        return 0 unless todo = todo_line
-        case row
-        when TODO_ROW_PROJECT then todo.projects.size
-        when TODO_ROW_CONTEXT then todo.contexts.size
-        else                       0
-        end
+        TODO_ROW_LABELS[row]? || ""
       end
 
       # The label column's width, *measured* rather than declared.
@@ -502,14 +524,10 @@ module Burl
       # measurement is cached by `App#measure_text` and the size is fixed
       # chrome, so this is stable frame to frame.
       #
-      # Measured over `#todo_row_label` rather than over the constant
-      # since #182, because what the column has to hold is what the
-      # column draws: `PROJECT 1/3` is wider than `PRIORITY` and a
-      # measurement taken from the bare labels would have truncated the
-      # qualifier away on the very lines it exists for. It is still
-      # stable frame to frame -- the qualifier is a function of the
-      # caret's line, so it changes when the caret moves and not
-      # otherwise.
+      # Measured over `#todo_row_label` rather than over the constant,
+      # because what the column has to hold is what the column draws --
+      # the two were briefly different (#182) and the method is the seam
+      # that made that a one-line change rather than a five-site one.
       #
       # It gives way before the control does on a narrow window: a
       # dropdown too small to show `2026-09-01` is useless in a way a
@@ -569,18 +587,65 @@ module Burl
         {x, y, w, h}
       end
 
-      # How many existing tags the two tag dropdowns offer. See
-      # `TODO_TAG_OPTIONS_MAX` for the arithmetic; this is that
-      # arithmetic run against the live geometry, because
-      # `#context_todo_top` moves with the lists above this section.
+      # `{x, y, w, h}` of the open tag editor (#183), on the calendar's
+      # terms above: anchored under the row it edits, pulled up rather
+      # than clipped, and a pixel of slack at each end for the border it
+      # draws outside these bounds.
       #
-      # A list this cap truncates is not a dead end: the way to reach a
-      # tag that is not offered is the way to reach one that does not
-      # exist yet -- type it into the task. See `#todo_project_options`.
-      private def todo_tag_limit : Int32
-        room = content_h - todo_control_bounds(TODO_ROW_CONTEXT).y.to_i
-        fits = room // (TODO_CONTROL_H + TODO_DROPDOWN_SPACING) - 2
-        fits.clamp(0, TODO_TAG_OPTIONS_MAX)
+      # The width is the column's, so the panel cannot leave the
+      # `context` region. The height is *derived from the chips* rather
+      # than fixed, because a set editor with a fixed height would either
+      # waste rows on a line with one tag or clip a note with a dozen --
+      # `ChipRow::Placement#rows` is what makes that a cheap question,
+      # and asking it needs only the width, which is why this is not
+      # circular.
+      def todo_tag_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x = @context_pane_x + CONTEXT_PAD
+        w = todo_tag_panel_w
+        kind = @todo_tag_panel || TodoTagKind::Context
+        on, add = todo_tag_sections
+        h = 2 * TODO_TAG_PANEL_PAD + 2 * TODO_TAG_HEADER_H +
+            (todo_tag_rows(kind, on) + todo_tag_rows(kind, add)) *
+            (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP)
+        below = context_todo_top + (todo_tag_row(kind) + 1) * ROW_HEIGHT
+        y = {below, {content_h - h - 1, 1}.max}.min
+        {x, y, w, h}
+      end
+
+      # The panel's width, which is the column's inner width and depends
+      # on nothing else here -- see `#todo_tag_panel_bounds` for why that
+      # independence matters.
+      private def todo_tag_panel_w : Int32
+        {@window_w - CONTEXT_PAD - (@context_pane_x + CONTEXT_PAD), 1}.max
+      end
+
+      # How many chip rows a section's tags take, capped -- and at least
+      # one, which is `ChipRow::Placement`'s guarantee rather than this
+      # method's and is what leaves room for the `(none)` an empty
+      # section draws instead of chips.
+      private def todo_tag_rows(kind : TodoTagKind, tags : Array(String)) : Int32
+        todo_tag_placement(kind, tags) { }.rows
+      end
+
+      # One walk over a section's chips, in panel coordinates. The
+      # drawing and the hit test both go through it, which is the whole
+      # of why `#each_tasks_chip`'s layout was worth moving into
+      # `raylib-widgets` (#184): a chip drawn by one arithmetic and
+      # clicked by another is a control that answers somewhere other than
+      # where it looks.
+      #
+      # `top` is where the section's first chip row starts; the caller
+      # owns that y because the widget deals in rows, not pixels.
+      private def todo_tag_placement(kind : TodoTagKind, tags : Array(String),
+                                     top : Int32 = 0,
+                                     & : Int32, Int32, Int32, Int32 -> Nil) \
+                                     : RaylibWidgets::ChipRow::Placement
+        x0 = @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD
+        RaylibWidgets::ChipRow.layout(todo_tag_chip_widths(kind, tags),
+          available: todo_tag_panel_w - 2 * TODO_TAG_PANEL_PAD,
+          gap: TODO_TAG_CHIP_GAP, max_rows: TODO_TAG_MAX_ROWS) do |index, x, row, w|
+          yield index, x0 + x, top + row * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP), w
+        end
       end
 
       # The band this section's controls occupy, including whatever is
@@ -608,8 +673,31 @@ module Burl
         # the section's own bottom while a dropdown is open, which a
         # single `Rect#contains_y?` cannot express.
         return false unless @panes.context.contains_x?(px)
+        py >= todo_active_top && py < {todo_active_bottom, content_h}.min
+      end
+
+      # The section's top, or the top of a floating panel that was pulled
+      # up above it.
+      #
+      # The floating pair are anchored under their own row and clamped
+      # upward when they do not fit below (`#todo_calendar_bounds`), so
+      # on a short window either can start *above* the section's first
+      # control row -- and this band is what decides whether a real mouse
+      # press goes to this section at all. Before #183 it was the
+      # section's own top, which meant a calendar pushed up over the
+      # LINKS OUT rows had a strip along its top edge that flushed the
+      # body and left `EditBody` instead of taking the click.
+      private def todo_active_top : Int32
         top = context_todo_top + ROW_HEIGHT
-        py >= top && py < {todo_active_bottom, content_h}.min
+        if @todo_due_picker
+          _, cy, _, _ = todo_calendar_bounds
+          top = {top, cy - 1}.min
+        end
+        if @todo_tag_panel
+          _, py, _, _ = todo_tag_panel_bounds
+          top = {top, py - 1}.min
+        end
+        top
       end
 
       # The section's bottom, plus whatever is open past it.
@@ -619,33 +707,31 @@ module Burl
           bottom = {bottom, todo_dropdown_bottom(TODO_ROW_PRIORITY,
             todo_priority_options.size)}.max
         end
-        if @todo_project_dropdown_open
-          bottom = {bottom, todo_dropdown_bottom(TODO_ROW_PROJECT,
-            todo_project_options.size)}.max
-        end
-        if @todo_context_dropdown_open
-          bottom = {bottom, todo_dropdown_bottom(TODO_ROW_CONTEXT,
-            todo_context_options.size)}.max
-        end
         if @todo_due_picker
           _, cy, _, ch = todo_calendar_bounds
           bottom = {bottom, cy + ch}.max
         end
+        if @todo_tag_panel
+          _, py, _, ph = todo_tag_panel_bounds
+          bottom = {bottom, py + ph}.max
+        end
         bottom
       end
 
-      # --- the three dropdowns' options ------------------------------------
+      # --- PRIORITY's options ----------------------------------------------
       #
-      # `Settings#wrap_at`'s shape, four parts each: the value (here a
-      # token on the line rather than a property on a record, which is
-      # the whole of what makes this section per-line), an options array,
-      # a `;`-separated labels string for `Raygui.dropdown_box`, and an
+      # `Settings#wrap_at`'s shape, four parts: the value (here a token
+      # on the line rather than a property on a record, which is the
+      # whole of what makes this section per-line), an options array, a
+      # `;`-separated labels string for `Raygui.dropdown_box`, and an
       # `#..._index` into the array.
       #
-      # The one thing that could not be copied whole is that `wrap_at`'s
-      # array is a *constant*: `+project` and `@context` are open sets,
-      # so their options are read off the note. Priority keeps the
-      # constant and extends it only for a line that needs it.
+      # **The last dropdown of the three, since #183.** PROJECT and
+      # CONTEXT had this shape too and stopped: `wrap_at`'s array is a
+      # constant and theirs was read off the note, which was the point
+      # where the analogy already strained, and a set is not a thing you
+      # pick one of. Priority is -- a line has one, the format says so --
+      # so this row keeps the shape whole.
 
       # `["", "A", ...]`, plus this line's own priority if it is not one
       # burl offers. See `TODO_PRIORITY_OPTIONS`.
@@ -672,95 +758,89 @@ module Burl
         todo_priority_options.index(current) || 0
       end
 
-      # The `+project` options: `(none)`, then the projects that already
-      # exist **in this note**, capped.
+      # --- the tag set: what is on the line, and what may be added ---------
+
+      # Which row a kind is drawn on, and the inverse. Two two-line
+      # methods rather than a hash, because they are the only place the
+      # enum and the row grid have to agree and a table would be a third
+      # thing to keep in step with both.
+      def todo_tag_row(kind : TodoTagKind) : Int32
+        kind.project? ? TODO_ROW_PROJECT : TODO_ROW_CONTEXT
+      end
+
+      def todo_tag_kind_of_row(row : Int32) : TodoTagKind?
+        case row
+        when TODO_ROW_PROJECT then TodoTagKind::Project
+        when TODO_ROW_CONTEXT then TodoTagKind::Context
+        end
+      end
+
+      # The caret's line's tags of this kind, in the order the sentence
+      # has them -- which is `TodoLine`'s own order and therefore the
+      # order the body pane colours them in, one pane to the left. Empty
+      # for a blank line, where there is no task to have tags.
+      def todo_tags_on_line(kind : TodoTagKind) : Array(String)
+        return [] of String unless todo = todo_line
+        kind.project? ? todo.projects : todo.contexts
+      end
+
+      # What the ADD section offers: the tags that exist **in this note**
+      # and are not already on this line.
       #
       # ## Scope: this note, and saying so is the point
       #
-      # The ticket names two scopes and asks for the choice to be
-      # explicit. Every tag in the whole `.burl` is the more useful
-      # answer and it needs #179's cross-note task reader, which does not
-      # exist; the tags in this note is the small one and it is what this
-      # ships with. It is also not merely the affordable answer -- a
-      # todo.txt note *is* the list, and the tags a task wants are
-      # overwhelmingly the tags its neighbours already carry. When #179
-      # lands, this method is the single place the query changes.
+      # #178 named two scopes and asked for the choice to be explicit,
+      # and this is unchanged from its answer. Every tag in the whole
+      # `.burl` is the more useful one; it needs #179's cross-note
+      # reader, which exists now, and it is still not what this uses,
+      # because a todo.txt note *is* the list and the tags a task wants
+      # are overwhelmingly the tags its neighbours already carry. This
+      # method is the single place that query would change.
       #
-      # ## Adding a tag that does not exist
+      # ## Adding a tag that does not exist yet
       #
-      # There is deliberately no `+ new...` entry, and that is not a gap
-      # left for later. This section is only ever drawn over an *open
-      # editor* on a plain-text format whose tags are literally words in
-      # the sentence: the way to add `+garden` is to type ` +garden`,
-      # which is one gesture, needs no modal, and is the same gesture
-      # every other todo.txt tool in the world uses. A dropdown that
-      # sprouted a text field would be a second, worse text editor an
-      # inch from the real one. What the dropdown is *for* is applying a
-      # tag that already exists without retyping it -- and that is also
-      # why a tag past the cap is not lost: it is a word, and words can
-      # be typed.
-      def todo_project_options : Array(String)
-        todo_tag_options(todo_tag_pool[0], todo_line.try(&.projects.first?))
+      # There is deliberately no text field, and #183 anticipated this
+      # inheriting #178's escape hatch: this panel is only ever open over
+      # an *open editor* on a plain-text format whose tags are literally
+      # words in the sentence, so the way to add `+garden` is to type
+      # ` +garden` -- one gesture, no modal, and the same gesture every
+      # other todo.txt tool in the world uses. A panel that sprouted a
+      # text field would be a second, worse text editor an inch from the
+      # real one, and #166 and #178 both found that raygui's text box
+      # reads the keyboard inside its own draw call and is therefore
+      # invisible to `BURL_UI_SCRIPT`. What this panel is *for* is
+      # applying a tag that already exists without retyping it -- which
+      # is also why the row cap below is not a dead end.
+      def todo_tags_offered(kind : TodoTagKind) : Array(String)
+        on = todo_tags_on_line(kind)
+        pool = kind.project? ? todo_tag_pool[0] : todo_tag_pool[1]
+        pool.reject { |tag| on.includes?(tag) }
       end
 
-      def todo_project_labels : String
-        todo_tag_labels(todo_project_options, '+')
+      # The open panel's two sections. `{[] , []}` when nothing is open,
+      # so the geometry above can ask without a nil check on every line.
+      private def todo_tag_sections : Tuple(Array(String), Array(String))
+        kind = @todo_tag_panel
+        return {[] of String, [] of String} unless kind
+        {todo_tags_on_line(kind), todo_tags_offered(kind)}
       end
 
-      def todo_project_index : Int32
-        current = todo_line.try(&.projects.first?) || ""
-        todo_project_options.index(current) || 0
+      # A tag as it reads on the line: sigil first. The sigil is *not*
+      # stored -- `TodoLine` holds `family`, which is what the setters
+      # take -- so it goes on at the last moment, the same call
+      # `#todo_tag_labels` used to make for the dropdown, and the same
+      # reason: a `+` in the stored value would have to be stripped again
+      # at every write.
+      def todo_tag_label(kind : TodoTagKind, tag : String) : String
+        "#{kind.project? ? '+' : '@'}#{tag}"
       end
 
-      # `@context`, on exactly the terms above.
-      def todo_context_options : Array(String)
-        todo_tag_options(todo_tag_pool[1], todo_line.try(&.contexts.first?))
-      end
-
-      def todo_context_labels : String
-        todo_tag_labels(todo_context_options, '@')
-      end
-
-      def todo_context_index : Int32
-        current = todo_line.try(&.contexts.first?) || ""
-        todo_context_options.index(current) || 0
-      end
-
-      # `(none)`, the pool truncated to what fits, and -- always -- the
-      # tag this line actually carries.
-      #
-      # **That last clause is the fix for a bug the cap introduced, found
-      # by resizing the real window rather than by reading this
-      # method.** At 800x360 `#todo_tag_limit` computes to zero, and
-      # without this the `PROJECT` row read `(none)` on a line that
-      # visibly said `+family` one pane to the left -- a control lying
-      # about the text beside it, and one click from overwriting it. It
-      # is the same allowance `#todo_priority_options` makes for an
-      # off-list priority, for the same reason, and it can exceed the cap
-      # by exactly one entry.
-      #
-      # Which means a very short window can produce a list that overhangs
-      # the footer, and that is the trade taken deliberately: an
-      # overhanging popup is a cosmetic fault in something transient,
-      # while a wrong readout is a data hazard that persists in the file.
-      # #164's budget wins where the two do not conflict and loses where
-      # they do.
-      private def todo_tag_options(pool : Array(String),
-                                   current : String?) : Array(String)
-        offered = pool.first(todo_tag_limit)
-        if current && !offered.includes?(current)
-          offered = offered.dup
-          offered << current
+      private def todo_tag_chip_widths(kind : TodoTagKind,
+                                       tags : Array(String)) : Array(Int32)
+        tags.map do |tag|
+          measure_text(todo_tag_label(kind, tag), TODO_TAG_FONT_SIZE) +
+            2 * TODO_TAG_CHIP_PAD
         end
-        [""] + offered
-      end
-
-      # The sigil goes on the *label*, not on the option: the option is
-      # the tag as `TodoLine` stores it (`family`, not `+family`), which
-      # is what the setters take, and putting a `+` in the stored value
-      # would mean stripping it again at every write.
-      private def todo_tag_labels(options : Array(String), sigil : Char) : String
-        options.map { |tag| tag.empty? ? TODO_NONE_LABEL : "#{sigil}#{tag}" }.join(';')
       end
 
       # Every project and every context in the note being edited, each in
@@ -822,14 +902,13 @@ module Burl
         # `GuiLock` while anything is open, which is raygui's own answer
         # to an immediate-mode control hit-testing itself against the
         # very press that is picking an item out of the list overhanging
-        # it -- one click choosing a `@context` *and* opening the
-        # `PROJECT` box under it. `GuiDropdownBox` alone reads
-        # `(editMode || !guiLocked)` (raygui.h:2340), so the list that is
-        # already open still responds, which is what makes this work
-        # rather than freeze. `#draw_settings_panel` states the same rule
-        # at length; the calendar joins the condition here because it is
-        # burl's own drawing sitting on top of two raygui boxes that
-        # would otherwise still be listening.
+        # it. `GuiDropdownBox` alone reads `(editMode || !guiLocked)`
+        # (raygui.h:2340), so the list that is already open still
+        # responds, which is what makes this work rather than freeze.
+        # `#draw_settings_panel` states the same rule at length; the
+        # calendar and the tag panel join the condition because they are
+        # burl's own drawing sitting on top of a raygui box that would
+        # otherwise still be listening.
         #
         # Held in a local rather than re-read at the unlock, for the bug
         # that comment records: the read-back below flips the flag on the
@@ -838,25 +917,30 @@ module Burl
         # the rest of the session.
         locked = todo_popup_open?
         Raygui.lock if locked
-        # DUE first, then the three dropdowns in **reverse row order**,
-        # and that reversal is the whole of the z-order: raygui draws in
-        # call order, an open list overhangs every row below its own, so
-        # a list must be drawn after everything it can cover. PRIORITY
-        # (row 1) overhangs all three rows under it, PROJECT (row 3)
-        # overhangs CONTEXT (row 4), and CONTEXT overhangs nothing.
+        # In **reverse row order**, which is the whole of the z-order:
+        # everything that floats overhangs the rows below its own, so a
+        # control must be drawn after everything it can cover. There is
+        # one raygui box left of the three (#183 took the two tag rows
+        # back), and it is PRIORITY, the topmost -- so it overhangs all
+        # three rows under it and is drawn last of the four.
         #
-        # Found by driving the real binary with xdotool rather than by
-        # reading this method: the scripted scenarios photograph the
-        # CONTEXT list, which is the one row order happened to get right,
-        # and an open PRIORITY list came out with `+family` and `@phone`
-        # painted across its middle two entries.
+        # The order was found by driving the real binary with xdotool
+        # rather than by reading this method: before it, an open PRIORITY
+        # list came out with `+family` and `@phone` painted across its
+        # middle two entries, and the scripted scenarios could not see it
+        # because they photographed the *bottom* row's list, which
+        # overhangs nothing.
+        draw_todo_tag_control(TodoTagKind::Context, live)
+        draw_todo_tag_control(TodoTagKind::Project, live)
         draw_todo_due_control(live)
-        draw_todo_context_dropdown(live)
-        draw_todo_project_dropdown(live)
         draw_todo_priority_dropdown(live)
-        # Last of all: it overhangs everything above, and it is not a
-        # raygui control, so nothing after it could cover it anyway.
+        # Last of all: the two floating panels overhang everything above,
+        # and neither is a raygui control, so nothing after them could
+        # cover them anyway. They are mutually exclusive by construction
+        # (opening either closes the other), so the order between these
+        # two is arbitrary rather than load-bearing.
         draw_todo_calendar
+        draw_todo_tag_panel
         Raygui.unlock if locked
       end
 
@@ -912,36 +996,64 @@ module Burl
         end
       end
 
-      private def draw_todo_project_dropdown(live : Bool) : Nil
-        labels = todo_project_labels
-        active = todo_project_index
-        Raygui.disable unless live
-        clicked = Raygui.dropdown_box(todo_control_bounds(TODO_ROW_PROJECT),
-          labels.to_unsafe.as(Pointer(LibC::Char)),
-          pointerof(active), @todo_project_dropdown_open)
-        Raygui.enable unless live
-        return unless live
-        set_todo_project_index!(active)
-        unless clicked.zero?
-          @todo_project_dropdown_open = !@todo_project_dropdown_open
-          note_todo_popup_row!
-        end
+      # PROJECT and CONTEXT: the whole set, in the DUE row's shape
+      # (ticket #183).
+      #
+      # A filled box with text in it, drawn by this file, because what
+      # the row has to show is a *set* and `Raygui.dropdown_box` shows
+      # one option out of a list. Clicking it opens the editor, which is
+      # exactly the pair DUE has had since #178 -- a value you can read,
+      # and a picker over it that floats.
+      private def draw_todo_tag_control(kind : TodoTagKind, live : Bool) : Nil
+        row = todo_tag_row(kind)
+        bounds = todo_control_bounds(row)
+        Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
+          bounds.width.to_i, bounds.height.to_i, TODO_CONTROL_BG)
+        text = live ? todo_tag_control_text(kind, bounds.width.to_i - TODO_LABEL_GAP)
+                    : TODO_NONE_LABEL
+        draw_text(text, bounds.x.to_i + 4,
+          bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
+          TODO_FONT_SIZE, live ? TODO_CONTROL_TEXT : TODO_DISABLED)
       end
 
-      private def draw_todo_context_dropdown(live : Bool) : Nil
-        labels = todo_context_labels
-        active = todo_context_index
-        Raygui.disable unless live
-        clicked = Raygui.dropdown_box(todo_control_bounds(TODO_ROW_CONTEXT),
-          labels.to_unsafe.as(Pointer(LibC::Char)),
-          pointerof(active), @todo_context_dropdown_open)
-        Raygui.enable unless live
-        return unless live
-        set_todo_context_index!(active)
-        unless clicked.zero?
-          @todo_context_dropdown_open = !@todo_context_dropdown_open
-          note_todo_popup_row!
+      # What that box says: every tag on the line that fits, and a count
+      # in parentheses when they do not all fit.
+      #
+      # **The count is `(3)` and it is the total**, which is the
+      # convention this column already keeps two sections up --
+      # `ATTACHMENTS (2)`, `LINKS OUT (1)`. A `+2` meaning "two more"
+      # would read as a tag called `2` in a row whose every other token
+      # starts with `+`, which is the collision that kept #182's own
+      # count off this control and on the label. Now that the control is
+      # burl's drawing rather than raygui's, the count can sit beside the
+      # tags it counts, and #182's label qualifier came off in the same
+      # commit that put it here.
+      #
+      # Dropping whole tags from the end rather than letting
+      # `Footer.truncate` cut one in half: `+fam..` is a tag that does
+      # not exist, and this row is read against the sentence one pane to
+      # the left. The count is what covers what was dropped, so it is
+      # never the thing that goes.
+      def todo_tag_control_text(kind : TodoTagKind, width : Int32) : String
+        tags = todo_tags_on_line(kind)
+        return TODO_NONE_LABEL if tags.empty?
+        tags.size.downto(1) do |shown|
+          text = todo_tag_summary(kind, tags, shown)
+          return text if measure_text(text, TODO_FONT_SIZE) <= width
         end
+        # Not even one tag and its count fit. What is left to say is the
+        # count -- or, on a line with a single very long tag, that tag
+        # cut by the same `Footer.truncate` every other string in this
+        # column falls back to.
+        Footer.truncate(todo_tag_summary(kind, tags, tags.size > 1 ? 0 : 1),
+          width) { |s| measure_text(s, TODO_FONT_SIZE) }
+      end
+
+      private def todo_tag_summary(kind : TodoTagKind, tags : Array(String),
+                                   shown : Int32) : String
+        parts = tags.first(shown).map { |tag| todo_tag_label(kind, tag) }
+        parts << "(#{tags.size})" if tags.size > shown
+        parts.join(' ')
       end
 
       # DUE is drawn by this file rather than handed to raygui, and it is
@@ -1079,6 +1191,93 @@ module Burl
           button.enabled? ? TODO_CONTROL_TEXT : TODO_DISABLED)
       end
 
+      # --- drawing: the tag editor (#183) ----------------------------------
+
+      # Two sections of chips over the row that opened it: the tags this
+      # line carries, and the tags the note has that it does not.
+      #
+      # The headers say **what a click does** rather than what the chips
+      # are, and that is the panel's whole affordance. There is no `x`
+      # glyph on a chip because `Fonts.load` rasterises 95 ASCII glyphs
+      # and a real multiplication sign would draw as the atlas's tofu
+      # (HANDOFF records that, and it is why this app's checkboxes are
+      # `[x]`); and two rows of identical-looking chips that meant
+      # opposite things would be the trap that replaces.
+      private def draw_todo_tag_panel : Nil
+        return unless kind = @todo_tag_panel
+        x, y, w, h = todo_tag_panel_bounds
+        # A border of two filled rectangles rather than
+        # `draw_rectangle_lines` -- see `TODO_CONTROL_BG`.
+        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, TODO_CAL_BORDER)
+        Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
+        on, add = todo_tag_sections
+        top = y + TODO_TAG_PANEL_PAD
+        top = draw_todo_tag_section(kind, on, TODO_TAG_REMOVE_LABEL, top)
+        draw_todo_tag_section(kind, add, TODO_TAG_ADD_LABEL, top)
+      end
+
+      # One section, returning where the next one starts.
+      private def draw_todo_tag_section(kind : TodoTagKind, tags : Array(String),
+                                        label : String, top : Int32) : Int32
+        chips_top = top + TODO_TAG_HEADER_H
+        placement = todo_tag_placement(kind, tags, chips_top) do |index, cx, cy, cw|
+          Raylib.draw_rectangle(cx, cy, cw, TODO_TAG_CHIP_H, TODO_CONTROL_BG)
+          draw_text(todo_tag_label(kind, tags[index]), cx + TODO_TAG_CHIP_PAD,
+            cy + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
+            TODO_TAG_FONT_SIZE, TODO_CONTROL_TEXT)
+        end
+        # What the cap cut, said out loud in the header -- the caller's
+        # half of the bargain `ChipRow::Placement#dropped` exists for.
+        # It is not a dead end and the panel does not pretend otherwise:
+        # the way to reach a tag past the cap is the way to reach one
+        # that does not exist yet, which is to type it into the task
+        # (see `#todo_tags_offered`).
+        header = placement.dropped? ? "#{label} (#{placement.dropped} more)" : label
+        draw_text(header, @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD,
+          top + (TODO_TAG_HEADER_H - TODO_TAG_FONT_SIZE) // 2,
+          TODO_TAG_FONT_SIZE, TODO_CAL_SPILL)
+        # An empty section keeps its one row and says so, rather than
+        # collapsing: a REMOVE header with nothing under it reads as a
+        # panel that failed to draw, and the row is `ChipRow`'s
+        # at-least-one anyway.
+        if tags.empty?
+          draw_text(TODO_TAG_EMPTY_LABEL,
+            @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD,
+            chips_top + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
+            TODO_TAG_FONT_SIZE, TODO_DISABLED)
+        end
+        chips_top + placement.rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP)
+      end
+
+      # The open editor as one line of ground truth for the render
+      # harness: `REMOVE +family +urgent | ADD +burl (2 more)`, or the
+      # empty string when it is shut.
+      #
+      # Built from the same sections and the same `ChipRow` walk the draw
+      # uses, so a manifest that claimed a chip the panel did not place
+      # would be a manifest disagreeing with its own pixels -- which is
+      # the failure `app_manifest.cr` exists to make impossible rather
+      # than unlikely.
+      def todo_tag_panel_summary : String
+        return "" unless kind = @todo_tag_panel
+        on, add = todo_tag_sections
+        String.build do |io|
+          io << TODO_TAG_REMOVE_LABEL
+          todo_tag_summary_section(io, kind, on)
+          io << " | " << TODO_TAG_ADD_LABEL
+          todo_tag_summary_section(io, kind, add)
+        end
+      end
+
+      private def todo_tag_summary_section(io : IO, kind : TodoTagKind,
+                                           tags : Array(String)) : Nil
+        placement = todo_tag_placement(kind, tags) do |index, _x, _y, _w|
+          io << ' ' << todo_tag_label(kind, tags[index])
+        end
+        io << ' ' << TODO_TAG_EMPTY_LABEL if tags.empty?
+        io << " (#{placement.dropped} more)" if placement.dropped?
+      end
+
       # --- placement, and the one piece of per-frame housekeeping ----------
 
       # Lays the calendar's four buttons out and drops any open control
@@ -1108,11 +1307,13 @@ module Burl
       # -- has a first-frame hole that a scripted scenario walks straight
       # into and an interactive user never does: `#run_script` replays
       # its steps *before the first frame*, so a
-      # `todo-context-dropdown-toggle` step opens the list against a
-      # "last row seen" that no frame has ever set, and the first draw
-      # closes it again. The symptom is a golden of a dropdown that is
-      # not open, which is a scenario quietly asserting nothing. Found by
-      # rendering it, not by reading it.
+      # `todo-context-tags-toggle` step opens the panel against a "last
+      # row seen" that no frame has ever set, and the first draw closes
+      # it again. The symptom is a golden of a control that is not open,
+      # which is a scenario quietly asserting nothing. Found by
+      # rendering it, not by reading it -- with the CONTEXT dropdown that
+      # used to be the example here, and the hole is the same one for
+      # everything this method can close.
       private def sync_todo_row! : Nil
         return unless todo_popup_open?
         # The line stopped being a task without the caret moving off it
@@ -1127,18 +1328,18 @@ module Burl
 
       private def todo_popup_open? : Bool
         !@todo_due_picker.nil? || @todo_priority_dropdown_open ||
-          @todo_project_dropdown_open || @todo_context_dropdown_open
+          !@todo_tag_panel.nil?
       end
 
       # Whose task the thing that just opened is about. Called from every
-      # site that can open one -- the three named toggles, the raygui
+      # site that can open one -- the named toggles, the raygui
       # read-back's own flip, and the date picker -- because "the row it
       # was opened over" is not derivable after the fact.
       private def note_todo_popup_row! : Nil
         @todo_picker_row = todo_selected_row
       end
 
-      # The named half of each dropdown's open/closed state (ADR-0018).
+      # The named half of the dropdown's open/closed state (ADR-0018).
       # A render scenario has no other way to photograph an open list:
       # `GuiDropdownBox` reads the real mouse inside the draw, and
       # scripted steps run before the first frame exists.
@@ -1148,23 +1349,29 @@ module Burl
         note_todo_popup_row!
       end
 
-      def toggle_todo_project_dropdown! : Nil
+      # The tag editor's open/closed state, one verb per row (#183).
+      #
+      # Two verbs rather than one taking a kind, because every entry in
+      # `App#build_actions` is zero-argument -- the same reason
+      # `font-increase`/`font-decrease` are two names for one method with
+      # a sign underneath.
+      #
+      # Toggling *off* on the same row and *over* from the other one, so
+      # a click on the PROJECT row while the CONTEXT editor is open moves
+      # the panel rather than closing it and requiring a second click.
+      # The calendar closes with it: both float over the same few inches
+      # of a 170px column and neither is legible under the other.
+      def toggle_todo_tag_panel!(kind : TodoTagKind) : Nil
         return unless todo_section_visible?
-        @todo_project_dropdown_open = !@todo_project_dropdown_open
-        note_todo_popup_row!
-      end
-
-      def toggle_todo_context_dropdown! : Nil
-        return unless todo_section_visible?
-        @todo_context_dropdown_open = !@todo_context_dropdown_open
+        @todo_due_picker = nil
+        @todo_tag_panel = @todo_tag_panel == kind ? nil : kind
         note_todo_popup_row!
       end
 
       private def close_todo_popups! : Nil
         @todo_due_picker = nil
         @todo_priority_dropdown_open = false
-        @todo_project_dropdown_open = false
-        @todo_context_dropdown_open = false
+        @todo_tag_panel = nil
       end
 
       # --- clicks --------------------------------------------------------
@@ -1175,43 +1382,144 @@ module Burl
       # Dispatched through `@actions` by name wherever a *button* is
       # involved, the same way the rich-text toolbar, the REFLOW row, the
       # EXTENSION grid, the settings panel and the File menu route
-      # theirs. The three raygui dropdowns are the exception and cannot
-      # be otherwise: `GuiDropdownBox` reads the mouse itself, inside the
-      # draw, so a click on one is consumed here only to keep it from
-      # falling through to the tree -- which is why every one of them
-      # also has a `*-next` verb in the table, and why that verb is how a
-      # render scenario reaches the value at all.
+      # theirs. The PRIORITY dropdown is the exception and cannot be
+      # otherwise: `GuiDropdownBox` reads the mouse itself, inside the
+      # draw, so a click on it is consumed here only to keep it from
+      # falling through to the tree -- which is why it also has a `-next`
+      # verb in the table, and why that verb is how a render scenario
+      # reaches the value at all.
       def handle_todo_click(px : Int32, py : Int32) : Bool
         return false unless todo_section_visible?
         place_todo_controls!
+        # The two floating panels first, and before the row grid rather
+        # than after it: both are anchored under their own row and pulled
+        # *up* when they do not fit below, so on a short window either can
+        # be over a row that is nominally at these coordinates.
         if @todo_due_picker
           return true if handle_todo_calendar_click(px, py)
+        end
+        if @todo_tag_panel
+          return true if handle_todo_tag_panel_click(px, py)
         end
         # An open dropdown swallows the frame's press wherever it landed,
         # exactly as `#update_settings` says of its own: the list is
         # over the rows below it, so routing the click to whatever is
         # nominally at those coordinates would act on a control the user
         # cannot even see.
-        if @todo_priority_dropdown_open || @todo_project_dropdown_open ||
-           @todo_context_dropdown_open
-          return true
-        end
+        return true if @todo_priority_dropdown_open
         if in_todo_due_control?(px, py)
           @actions["todo-due-toggle"].call
           return true
         end
-        # The three dropdown rows. Consumed without dispatching: raygui
-        # has already had this press (or will, on the draw that follows),
-        # and a second dispatch here would be the parallel input path the
-        # action table exists to prevent.
-        [TODO_ROW_PRIORITY, TODO_ROW_PROJECT, TODO_ROW_CONTEXT].each do |row|
-          return true if todo_row_contains?(row, px, py)
+        # The two tag rows, dispatched by name like every other button in
+        # this app -- they are burl's own drawing since #183, so there is
+        # no raygui read-back racing this press and nothing to consume it
+        # silently for.
+        if todo_row_contains?(TODO_ROW_PROJECT, px, py)
+          @actions["todo-project-tags-toggle"].call
+          return true
         end
-        false
+        if todo_row_contains?(TODO_ROW_CONTEXT, px, py)
+          @actions["todo-context-tags-toggle"].call
+          return true
+        end
+        # PRIORITY. Consumed without dispatching: raygui has already had
+        # this press (or will, on the draw that follows), and a second
+        # dispatch here would be the parallel input path the action table
+        # exists to prevent.
+        todo_row_contains?(TODO_ROW_PRIORITY, px, py)
+      end
+
+      # A click while the tag editor is open: a chip, or anywhere else --
+      # which closes it, the way an open dropdown spends a stray press on
+      # closing.
+      #
+      # **The chips are hit-tested by the same walk that drew them**
+      # (`#todo_tag_placement`), which is `ChipRow`'s whole reason for
+      # being a shared layout rather than two arithmetics. A click inside
+      # the panel but on no chip is *consumed* rather than passed on: the
+      # panel is over the rows below it, and there is nothing at those
+      # coordinates the user can see.
+      #
+      # The panel stays open after a chip, deliberately. Editing a set is
+      # rarely one edit -- taking two tags off is the ordinary case -- and
+      # a panel that closed on each would make the second one a
+      # three-click gesture. It is the same call `#draw_settings_panel`
+      # makes about its own rows.
+      #
+      # No named verb per chip, on the exemption the calendar's day cells
+      # already have (ADR-0018): `build_actions` is zero-argument and its
+      # own comment says when a named-index action is affordable -- for a
+      # set that is "fixed, small, statically known", which a tag
+      # vocabulary that grows as people type is not.
+      private def handle_todo_tag_panel_click(px : Int32, py : Int32) : Bool
+        return false unless kind = @todo_tag_panel
+        x, y, w, h = todo_tag_panel_bounds
+        unless px >= x && px < x + w && py >= y && py < y + h
+          return false if on_todo_opening_row?(px, py)
+          @todo_tag_panel = nil
+          return true
+        end
+        on, add = todo_tag_sections
+        top = y + TODO_TAG_PANEL_PAD + TODO_TAG_HEADER_H
+        hit_on = todo_tag_chip_at(kind, on, top, px, py)
+        if tag = hit_on
+          set_todo_tag!(kind, tag, remove: true)
+          return true
+        end
+        top += todo_tag_rows(kind, on) * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP) +
+               TODO_TAG_HEADER_H
+        if tag = todo_tag_chip_at(kind, add, top, px, py)
+          set_todo_tag!(kind, tag, remove: false)
+        end
+        true
+      end
+
+      private def todo_tag_chip_at(kind : TodoTagKind, tags : Array(String),
+                                   top : Int32, px : Int32, py : Int32) : String?
+        found = nil
+        todo_tag_placement(kind, tags, top) do |index, cx, cy, cw|
+          next unless px >= cx && px < cx + cw &&
+                      py >= cy && py < cy + TODO_TAG_CHIP_H
+          found = tags[index]
+        end
+        found
       end
 
       def in_todo_due_control?(px : Int32, py : Int32) : Bool
         todo_row_contains?(TODO_ROW_DUE, px, py)
+      end
+
+      # A press on one of the three rows that open something that floats,
+      # and which the open tag editor therefore lets through instead of
+      # spending on closing.
+      #
+      # An open control spends a stray press on closing, which is the
+      # rule every popup in this app keeps: the open thing is over the
+      # rows below it, so routing the click to whatever is nominally at
+      # those coordinates would act on a control the user cannot see.
+      # These rows are the exception and they are **one** exception
+      # rather than three -- the press is not stray, it is aimed at the
+      # section's other control, and all three are above the panel
+      # rather than under it. Without it the section behaves one way from
+      # a script and another from a mouse: `todo-due-toggle` closes the
+      # tag editor and opens the calendar in one verb, while clicking DUE
+      # took two clicks, the first of which looks exactly like the second
+      # and does something else.
+      #
+      # Found by driving the built binary with xdotool, twice: the tag
+      # rows on the first pass and DUE on the second. A scripted step
+      # cannot see either, because it never reaches this method at all.
+      #
+      # PRIORITY is deliberately not here. It is `Raygui.dropdown_box`,
+      # and `#draw_todo_section` holds `Raygui.lock` for as long as
+      # anything of ours is open, so a press let through to it would be
+      # ignored by raygui and consumed by nothing -- a click that looks
+      # handled and is not.
+      private def on_todo_opening_row?(px : Int32, py : Int32) : Bool
+        todo_row_contains?(TODO_ROW_DUE, px, py) ||
+          todo_row_contains?(TODO_ROW_PROJECT, px, py) ||
+          todo_row_contains?(TODO_ROW_CONTEXT, px, py)
       end
 
       private def todo_row_contains?(row : Int32, px : Int32, py : Int32) : Bool
@@ -1229,6 +1537,13 @@ module Burl
         return false unless picker
         x, y, w, h = todo_calendar_bounds
         unless px >= x && px < x + w && py >= y && py < y + h
+          # No exemption for the rows below, unlike the tag panel's
+          # matching branch: this calendar is 146px tall and anchored
+          # under DUE, so it *covers* the PROJECT and CONTEXT rows
+          # outright. A press at their coordinates is a press on the
+          # grid, and letting it through would be routing a click to a
+          # control the user cannot see -- which is the rule, not the
+          # exception to it.
           @todo_due_picker = nil
           return true
         end
@@ -1269,22 +1584,47 @@ module Burl
         rewrite_todo_line! { |todo| todo.with_priority(value.empty? ? nil : value[0]) }
       end
 
-      private def set_todo_project_index!(index : Int32) : Nil
-        options = todo_project_options
-        return if options.empty?
-        wrapped = index % options.size
-        return if wrapped == todo_project_index
-        value = options[wrapped]
-        rewrite_todo_line! { |todo| todo.with_project(value.presence) }
+      # Put a tag on the line, or take it off (#183).
+      #
+      # **`#with_project_added`/`#with_project_removed`, never
+      # `#with_project`.** The positional setters rewrite whichever token
+      # of a kind comes first, which is right behind a control that names
+      # one and wrong behind a chip the user pointed at: clicking
+      # `+urgent` in a panel would have taken `+family` off the line
+      # because it happened to be written first. #178's setters are
+      # untouched and still correct for what they are; these are a
+      # different question with different verbs, and the naming keeps
+      # them apart (`todotxt.cr` argues that at the definitions).
+      #
+      # Both directions are idempotent at the `TodoLine` layer, so the
+      # `#rewrite_todo_line!` underneath sees an unchanged string and
+      # writes nothing -- which matters because a chip can be clicked
+      # twice as fast as a frame.
+      private def set_todo_tag!(kind : TodoTagKind, tag : String,
+                                remove : Bool) : Nil
+        rewrite_todo_line! do |todo|
+          if remove
+            kind.project? ? todo.with_project_removed(tag) : todo.with_context_removed(tag)
+          else
+            kind.project? ? todo.with_project_added(tag) : todo.with_context_added(tag)
+          end
+        end
       end
 
-      private def set_todo_context_index!(index : Int32) : Nil
-        options = todo_context_options
-        return if options.empty?
-        wrapped = index % options.size
-        return if wrapped == todo_context_index
-        value = options[wrapped]
-        rewrite_todo_line! { |todo| todo.with_context(value.presence) }
+      # The scripted half of the two chip sections (ADR-0018).
+      #
+      # A render scenario reaches a chip by clicking it -- the panel is
+      # burl's own hit test, so `click:x:y` goes through exactly the code
+      # a mouse does, which is what `tasks-chip-clicked` already does for
+      # #180's filter chips. These two exist for the other half: the
+      # *first* tag of each section, by name, so a scenario can assert an
+      # add and a removal without hardcoding a pixel that moves whenever
+      # a font or a column width does.
+      private def toggle_todo_first_tag!(kind : TodoTagKind, remove : Bool) : Nil
+        return unless @todo_tag_panel == kind
+        tags = remove ? todo_tags_on_line(kind) : todo_tags_offered(kind)
+        return unless tag = tags.first?
+        set_todo_tag!(kind, tag, remove: remove)
       end
 
       # Write a due date, or clear it with nil.
@@ -1318,6 +1658,9 @@ module Burl
           return
         end
         return unless todo_line
+        # The tag editor closes with it -- see `#toggle_todo_tag_panel!`
+        # for why the two floating panels are mutually exclusive.
+        @todo_tag_panel = nil
         @todo_due_picker = RaylibWidgets::DatePicker.new(
           App.today,
           selected: todo_line.try(&.due).try { |v| RaylibWidgets::CalendarDate.parse?(v) })

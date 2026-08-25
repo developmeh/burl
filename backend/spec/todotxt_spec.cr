@@ -459,6 +459,136 @@ describe Burl::Todotxt do
       end
     end
 
+    # Ticket #183: the set edits, which act on a *named* tag wherever it
+    # sits rather than on whichever token of a kind comes first.
+    describe "#with_project_added / #with_project_removed" do
+      it "adds at the end of the sentence, leaving every existing tag put" do
+        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+          .with_project_added("urgent").to_line
+          .should eq("(A) Call Mom @phone +family +urgent")
+        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+          .with_context_added("home").to_line
+          .should eq("(A) Call Mom @phone +family @home")
+      end
+
+      it "adds to a line that has no tags at all, and to one with no text" do
+        Burl::Todotxt.parse_line("Call Mom").with_project_added("family")
+          .to_line.should eq("Call Mom +family")
+        Burl::Todotxt.parse_line("").with_project_added("family")
+          .to_line.should eq("+family")
+      end
+
+      it "is a no-op for a tag the line already carries" do
+        # Load-bearing rather than tidy: the control reads its own state
+        # back every frame, and an add that rewrote the line
+        # unconditionally would retype the user's task at frame rate.
+        line = Burl::Todotxt.parse_line("Ship it +burl +docs")
+        line.with_project_added("burl").should eq(line)
+        line.with_project_added("burl").to_line.should eq("Ship it +burl +docs")
+      end
+
+      it "is a no-op for a blank name" do
+        line = Burl::Todotxt.parse_line("Ship it +burl")
+        line.with_project_added("").should eq(line)
+        line.with_context_added("  ").should eq(line)
+      end
+
+      it "removes the tag it was pointed at, not the first one" do
+        # The whole difference from `#with_project(nil)`, which takes
+        # whichever project comes first regardless of which chip the user
+        # clicked.
+        line = Burl::Todotxt.parse_line("Ship it +burl +docs")
+        line.with_project_removed("docs").to_line.should eq("Ship it +burl")
+        line.with_project(nil).to_line.should eq("Ship it +docs")
+      end
+
+      it "takes the separator with the token, from either end" do
+        # `.rewrite_token`'s rule, which is why this does not go through
+        # `#with_text` at the call site: a line left with a double space
+        # is burl reformatting somebody's file.
+        Burl::Todotxt.parse_line("Call +family Mom").with_project_removed("family")
+          .to_line.should eq("Call Mom")
+        Burl::Todotxt.parse_line("+family Call Mom").with_project_removed("family")
+          .to_line.should eq("Call Mom")
+        Burl::Todotxt.parse_line("Call Mom +family").with_project_removed("family")
+          .to_line.should eq("Call Mom")
+      end
+
+      it "removes every occurrence, because the readers deduplicate" do
+        # `Todotxt.tags` returns one `burl` for this line, so every reader
+        # in burl believes it carries two projects. A removal that took
+        # one token out would redraw the chip the user just clicked and
+        # would have silently eaten a word of the sentence.
+        line = Burl::Todotxt.parse_line("Ship it +burl +docs +burl")
+        line.projects.should eq(["burl", "docs"])
+        line.with_project_removed("burl").to_line.should eq("Ship it +docs")
+      end
+
+      it "is a no-op for a tag the line does not carry" do
+        line = Burl::Todotxt.parse_line("Ship it +burl")
+        line.with_project_removed("docs").should eq(line)
+        line.with_context_removed("burl").should eq(line)
+      end
+
+      it "keeps text and its indices in step across a set edit" do
+        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+          .with_project_added("urgent").with_context_added("home")
+          .with_project_removed("family")
+        reparsed = Burl::Todotxt.parse_line(line.to_line)
+        line.projects.should eq(reparsed.projects)
+        line.contexts.should eq(reparsed.contexts)
+        line.projects.should eq(["urgent"])
+        line.contexts.should eq(["phone", "home"])
+      end
+
+      it "leaves the rest of the line alone -- prefix, dates and due:" do
+        # The tags are indices into the sentence, so the risk is the
+        # sentence, not the record. A completed, dated, prioritised line
+        # with a `due:` in the middle of it is where a set edit could do
+        # the most damage and must do none.
+        source = "x 2026-08-10 2026-08-01 (A) Ship it due:2026-09-01 +burl"
+        line = Burl::Todotxt.parse_line(source)
+        added = line.with_project_added("docs")
+        added.to_line.should eq(
+          "x 2026-08-10 2026-08-01 (A) Ship it due:2026-09-01 +burl +docs")
+        added.due.should eq("2026-09-01")
+        added.completion_date.should eq("2026-08-10")
+        added.creation_date.should eq("2026-08-01")
+        added.priority.should eq('A')
+        added.with_project_removed("docs").to_line.should eq(source)
+      end
+
+      it "leaves every line of the corpus round-tripping after a no-op set edit" do
+        # The same contract `#with_priority` and the rest are held to one
+        # example up, extended to the pair that can touch any token on the
+        # line rather than only the first.
+        TODOTXT_CORPUS.each do |source|
+          line = Burl::Todotxt.parse_line(source)
+          line.projects.each do |tag|
+            line.with_project_added(tag).to_line.should eq(source)
+          end
+          line.contexts.each do |tag|
+            line.with_context_added(tag).to_line.should eq(source)
+          end
+          line.with_project_removed("no-such-project").to_line.should eq(source)
+          line.with_context_removed("no-such-context").to_line.should eq(source)
+        end
+      end
+
+      it "leaves every corpus line unchanged by an add and its own removal" do
+        # Add a tag nothing in the corpus carries, then take it off again:
+        # the line has to come back byte-identical, which is the property
+        # a chip that can be clicked twice depends on.
+        TODOTXT_CORPUS.each do |source|
+          line = Burl::Todotxt.parse_line(source)
+          line.with_project_added("scratch").with_project_removed("scratch")
+            .to_line.should eq(source)
+          line.with_context_added("scratch").with_context_removed("scratch")
+            .to_line.should eq(source)
+        end
+      end
+    end
+
     it "keeps text and its three indices in step" do
       # The property the whole edit path rests on: a record whose `text`
       # said one thing and whose `projects` said another would make every
