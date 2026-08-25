@@ -403,8 +403,10 @@ module Burl
       # dropdown) need no occlusion handling the way the file browser
       # does.
       # The in-place rename editor over the selected row: a border, the
-      # title, a selection block behind it while the whole thing is still
-      # selected, and a caret.
+      # title, a selection block behind whatever part of it is selected,
+      # and a caret. Since #188 that is a real range rather than
+      # all-or-nothing, and the drawing of all three is
+      # `#draw_line_edit` below.
       #
       # **No longer a `Raygui.text_box`.** It was one until double-click
       # rename needed the title to arrive selected, and raygui's box has
@@ -429,21 +431,81 @@ module Burl
         w = @tree_pane_width - TEXT_X - 10
         Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
         Raylib.draw_rectangle_lines(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+        # The band is taller than the glyphs and starts a pixel above
+        # them, which is this row's own geometry rather than the default
+        # `#draw_line_edit` uses -- the field is a whole tree row here,
+        # not a box drawn around one line of text.
+        draw_line_edit(@rename_field, TEXT_X + 4, y, @settings.font_size,
+          band_y: y - 1, band_h: ROW_HEIGHT - 2)
+      end
 
-        text_x = TEXT_X + 4
-        text_w = measure_text(@rename_text, @settings.font_size)
-        # The selection is drawn *behind* the text and only as wide as
-        # the text: a full-width band would read as "this row is
-        # highlighted" (which every selected row already is) rather than
-        # "these characters are selected", and the difference between
-        # those two is the entire message this field has to get across
-        # before the user's next keystroke throws the title away.
-        if @rename_select_all && !@rename_text.empty?
-          Raylib.draw_rectangle(text_x, y - 1, text_w, ROW_HEIGHT - 2, HIGHLIGHT)
+      # A `RaylibWidgets::LineEdit` on screen: the selection behind the
+      # text, the text, and the caret over it (#188). The one place all
+      # three hand-built fields are drawn, which is what stops them
+      # looking like three different controls now that all three have
+      # something to say about a caret and a selection.
+      #
+      # The selection is drawn *behind* the text and only as wide as the
+      # characters it covers. A full-width band would read as "this row
+      # is highlighted" -- which, in the rename row, every selected row
+      # already is -- rather than "these characters are selected", and
+      # the difference between those two is the entire message the field
+      # has to get across before the next keystroke replaces them.
+      #
+      # Both ends of the band are measured as *prefixes of the whole
+      # string*, never as the width of the selected slice. Raylib rounds
+      # every measurement to whole pixels, so a string's width is not
+      # the sum of its pieces' widths (HANDOFF has the eleven goldens
+      # that proved it), and a band measured from the slice would drift
+      # away from the glyphs it is meant to sit under by a pixel per
+      # rounding. Two prefix measurements subtract exactly.
+      private def draw_line_edit(field : RaylibWidgets::LineEdit, x : Int32, y : Int32,
+                                 font_size : Int32,
+                                 band_y : Int32? = nil, band_h : Int32? = nil) : Nil
+        if r = field.selection_range
+          x0 = x + measure_prefix(field, r[0], font_size)
+          x1 = x + measure_prefix(field, r[1], font_size)
+          Raylib.draw_rectangle(x0, band_y || y, x1 - x0, band_h || font_size, HIGHLIGHT)
         end
-        draw_text(@rename_text, text_x, y, @settings.font_size, Raylib::BLACK)
-        Raylib.draw_rectangle(text_x + text_w + 2, y,
-          FIND_CARET_W, @settings.font_size, FIND_CARET)
+        draw_text(field.text, x, y, font_size, Raylib::BLACK)
+        Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
+          FIND_CARET_W, font_size, FIND_CARET)
+      end
+
+      # Where the caret sits, for a caller that needs it for something
+      # other than drawing the caret -- the find field pushes its
+      # placeholder past it (`#draw_find_field`).
+      #
+      # The caret sits in the two-pixel gap beside the boundary it marks:
+      # *after* the preceding glyph when there is one, and *before* the
+      # following glyph when there is not. The second half is why index
+      # 0 is its own branch -- `prefix + 2` there is two pixels into the
+      # first character rather than in front of it, and the caret draws
+      # a black bar down the middle of it. That is precisely the failure
+      # `#draw_find_field`'s placeholder comment records ("a placeholder
+      # starting there put a black bar through its first letter"),
+      # reached from the only direction that field could reach it before
+      # #188 gave it a Home key.
+      #
+      # Two pixels left of the text inset is still inside every one of
+      # the three boxes: find's border is at `PANEL_X` (4) with text at
+      # 10, the rename row's at `TEXT_X` (10) with text at 14, and the
+      # hex field's at its panel inset with text four past it.
+      private def line_edit_caret_x(field : RaylibWidgets::LineEdit, x : Int32,
+                                    font_size : Int32) : Int32
+        return x - FIND_CARET_W if field.caret <= 0
+        x + measure_prefix(field, field.caret, font_size) + 2
+      end
+
+      # `measure_text` of a prefix, short-circuited at zero characters.
+      # Not defensiveness: `MeasureTextEx` on an empty string is one
+      # more thing that would have to be true for the caret to stay put
+      # at the left inset of an empty field, and it costs one comparison
+      # to not depend on it.
+      private def measure_prefix(field : RaylibWidgets::LineEdit, n : Int32,
+                                 font_size : Int32) : Int32
+        return 0 if n <= 0
+        measure_text(field.prefix(n), font_size)
       end
 
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
