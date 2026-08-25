@@ -23,17 +23,24 @@ code.
 
 # Handoff — 2026-08-24 (a cleanup session, and three checks that refuse)
 
-`master` is `20b066b` plus four merges and this entry. **1883 examples,
+`master` is `20b066b` plus seven merges and this entry. **1883 examples,
 0 failures; 182 render scenarios** — read out of each check's own `nix
 log` on the merged tree, not from any branch. Version unchanged at
 1.18.0: only #230 is a feature, and a small one.
 
-Four tickets in two batches, one worktree each, merged one at a time and
-checked together. Three of the four were filed as tidiness, and two of
-those turned into a refusal that did not exist before. Six more tickets
-were filed from what the work found on the way — #236 through #241 all
-came out of implementing #205, #236 and #230, which is the ratio worth
-noticing about this session rather than the four that closed.
+Seven tickets in three batches, one worktree each, merged one at a time
+and checked together. Most were filed as tidiness, and three of them
+turned into a refusal that did not exist before — `burl-adr-status`,
+`burl-render-census`, `burl-help-keys`, which is what the title counts.
+
+**Eight more tickets were filed from what the work found on the way.**
+#236 through #243 all came out of implementing #205, #236, #230 and
+#240 — none out of planning. That ratio is the thing worth noticing
+about this session rather than the seven that closed: every ticket
+closed here was a ticket somebody had to open first, and the work opened
+more than it shut. Two of the eight are real bugs (#240, since fixed,
+and #243's misleading comment); one is a surface that does not exist
+(#241, burl's merge resolver has no golden at all).
 
 ## What landed
 
@@ -174,40 +181,77 @@ in `file_menu_entries` on the way in, which is not belt-and-braces:
 `#update`, so a menu built from the per-frame value alone would read a
 stale zero and `just goldens` would have baked that in.
 
+## A third batch: #239, #242, #240
+
+- **#239** the rest of #236. Every file in `spec/render/` turned out to
+  be unread by `crystal spec`, so #236's three exclusion predicates
+  collapse into one difference against the directory rather than growing
+  a fourth name. It found one the ticket did not name:
+  `packages.burl-render-rules` took `src = ./spec/render`, the whole
+  directory, to compile a single file that requires nothing local.
+  **The premise was verified before the fix**: nothing under
+  `ui/spec/*_spec.cr` reads any of the three, so #205's
+  registry-enumeration worry — a spec that derives its coverage from a
+  file, which excluding would leave compiling, passing and covering
+  nothing — did not apply. Had it applied, two of three was the answer.
+- **#242** `--help` stops naming a chord the app never answered, and
+  `checks.burl-help-keys` fails when the two disagree.
+- **#240** a resolution reloads what it changed.
+
+## #240 turned out to be three bugs, and the fix was a method that existed
+
+The brief leaned toward adding `#reload_body_from_tree!` to the
+resolution path. The right answer was the other direction: **the early
+return is not the bug** — it is what stops a per-frame sync rebuilding
+the editor under a typing caret — and the two callers that needed past
+it are *the same event wearing two names*, the database changing under a
+selection that did not move. `#reload_from_disk!` already existed for
+exactly that (ADR-0015 calls it "the third thing: same file, same place,
+new contents"), so `#refresh_tree_after_resolution!` is **gone** rather
+than extended.
+
+That reuse repaired four things the two-line version would not have: the
+outline keeps its expanded rows (the old fresh `TreeView` collapsed the
+whole thing on every answer), the selection is restored through
+`#reveal` rather than silently declined inside a collapsed parent, an
+editor the caret is in is not clobbered, and an open find or task panel
+refreshes.
+
+Two more that no ticket named:
+
+- **The refresh sat below the queue-empty check.** So the *last* answer
+  of a queue — which is every answer of the overwhelmingly common queue
+  of one — returned above it and refreshed nothing at all, not even the
+  tree.
+- **`flush_body!` had to move ahead of the write.** `#reload_from_disk!`
+  flushes before re-reading, which is right for its own caller, but a
+  dirty buffer reaching that flush would have written the editor's copy
+  of *mine* straight back over the *theirs* just resolved to. That is a
+  data-loss path closed by ordering, not by politeness.
+
+The CONTEXT column was stale by the same route and falls out of the same
+reload — BACKLINKS and LINKS OUT were memoised on `@tree.visible_rows`
+*by identity*, so the old rebuild invalidated them by accident, except
+on the last resolution where nothing was rebuilt at all.
+
 ## Still open
 
 - **#206** the Clay epic — not yet under the settings panel, the CONTEXT
   column or the body blocks.
 - **#214** the table source formatter, deferred by design.
 - **#233** `burl-ui-render` failed a clean tree once and passed the
-  identical derivation next run. Deliberately not started here: its
-  first step is a reproduction *rate*, and three agents were already
-  contending for this machine.
+  identical derivation next run. Deliberately not started across all
+  three batches: its first step is a reproduction *rate*, and up to four
+  worktrees were contending for this machine. It is the obvious next one
+  on a quiet box.
 - **#235** there are no App-level specs.
-- Filed by this session's two batches: **#237** nothing checks the
-  counts written in prose, **#238** `Settings#fill_columns` has no
-  scenario, **#239** `rules.cr` and `scenarios.tsv` are the rest of
-  #236, **#240** a resolution leaves the body pane stale, **#241** no
-  render scenario can photograph `Mode::Conflicts`.
+- **#237** nothing checks the counts written in prose. **#238**
+  `Settings#fill_columns` has no scenario. **#241** no render scenario
+  can photograph `Mode::Conflicts`. **#243** two comments that stopped
+  being true, one claiming a scenario is never run beside a scenario
+  that runs every `just render`.
 - The **file browser** is still the one of Paul's three asks that is
   entirely ahead. Unchanged by this session; see the entry below.
-
-## #240 is asserted wrong on purpose
-
-`conflict-resolved-from-menu.rules` asserts `body_text MINE at the
-desk`, which is **the wrong text**, with a comment saying so and naming
-the chain: `#refresh_tree_after_resolution!` rebuilds `@tree` and `@ctl`
-only, `#sync_body_to_selection!` returns early on an unchanged id, and
-the body ivars are loaded only by `#reload_body_from_tree!`, which
-nothing on the resolution path calls. The database is right — theirs'
-text is in `blocks`, verified on a real file.
-
-It is #149's bug, not #230's: `#import_copy!` goes through `#reset_to!`
-and reloads everything, so a **drain** is fine and only a **resolution**
-is stale. Every test of the merge engine did both in one session, and
-the drain's reload covered for the resolution's missing one. Fixing
-#240 makes that scenario fail, which is the point — the line to change
-is handed over instead of a pixel diff to interpret.
 
 ## Two branches left for a human
 
