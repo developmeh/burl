@@ -836,15 +836,31 @@ module Burl
         # yet -- the table is built once in `#initialize` and the list
         # grows while the app runs.
         #
-        # ## Why these are named actions and `open-attachment:n` is not
+        # ## Why these are named actions, and why `open-attachment:n`
+        # ## became one too (#87)
         #
         # Both are "do the thing at index n" and the table holds only
         # zero-argument entries, so both faced the same choice.
-        # `open-attachment:n` answered it by staying *out* of `@actions`
-        # and living in `#run_script`, and it was right to: the CONTEXT
-        # column's rows are hit-tested by pixel, so nothing but a script
-        # ever names one, and n is bounded by however many files a note
-        # happens to have.
+        # `open-attachment:n` used to answer it by staying *out* of
+        # `@actions` and living in `#run_script`, on the grounds that the
+        # CONTEXT column's rows are hit-tested by pixel, so nothing but a
+        # script ever named one.
+        #
+        # That premise expired the day an inline image had to be
+        # clickable. A thumbnail is drawn from a note body, and a span
+        # says what it does when clicked by carrying an action *name*
+        # (`StyledSpan#action`) -- so something in the UI now names this,
+        # and the argument above stops applying. It is registered below
+        # like every other indexed family, and the special case in
+        # `app_script.cr` is gone: an index-taking step and an indexed
+        # family of names are the same thing written twice, and the
+        # second copy was the one nothing but a script could reach.
+        #
+        # The bound moved with it. `MAX_ATTACHMENT_OPENS` (app_images.cr)
+        # is a number somebody chose, exactly as `MAX_TODO_TOGGLES` is,
+        # which is the cost of taking this route rather than the other
+        # one -- and it is the cost the paragraph below was already
+        # weighing for the recent list.
         #
         # A menu entry cannot take that route. `PopupMenu::Entry` carries
         # an action *string* and `#update_file_menu` raises if `@actions`
@@ -906,6 +922,23 @@ module Burl
         # what lets a golden photograph a caret in a table at all.
         MAX_TABLE_CELLS.times do |i|
           actions[App.table_cell_action(i)] = ->{ focus_table_cell!(i); nil }
+        end
+
+        # #87's inline images, on the same pattern a third time -- see
+        # `App::MAX_ATTACHMENT_OPENS` (app_images.cr) for the bound and
+        # why it is smaller than the two above. A thumbnail carries this
+        # name, so a click on a picture in a note body and the
+        # `open-attachment:0` a render scenario has scripted since D5
+        # are one code path resolving one string in this table.
+        #
+        # That step used to be a special case in `app_script.cr`
+        # alongside `remove-attachment:n`, for the honest reason that it
+        # takes an index. It stopped needing to be one the moment
+        # something in the UI had to *name* it: an index-taking step and
+        # an indexed family of names are the same thing written twice,
+        # and #176 and #213 had already chosen the family.
+        MAX_ATTACHMENT_OPENS.times do |i|
+          actions[App.attachment_open_action(i)] = ->{ open_attachment(i); nil }
         end
 
         # The four verbs a focused cell answers, as names and not only

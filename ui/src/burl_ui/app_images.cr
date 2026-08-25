@@ -1,0 +1,346 @@
+require "./app"
+require "./inline_images"
+require "./texture_cache"
+
+module Burl
+  module UI
+    # `![alt](outline.png)` in a markdown note, drawn (ticket #87).
+    #
+    # The half of that ticket that knows what a pane is wide and where an
+    # attachment's bytes come from. The two halves either side of it are
+    # deliberately elsewhere: `inline_images.cr` is the string and integer
+    # arithmetic (which attachment a destination names, how big a
+    # thumbnail is allowed to be), and `texture_cache.cr` is the GPU
+    # resource with a lifetime. ADR-0029 argues the split; the short
+    # version is that only the middle one of the three needs an `App`.
+    #
+    # ## What this adds to the layout model, which is nothing
+    #
+    # #84 landed `SpanBox`: a span that pins its own origin and paints a
+    # rectangle where its glyphs would have gone, advancing the pen by
+    # its own declared width. `StyledSpan`'s own header predicted this
+    # ticket as "that block plus a texture", and that is exactly what it
+    # is -- `SpanImage` rides alongside the box and decides what gets
+    # painted inside it. There is no second line kind, no variable row
+    # height, and no second placement pass. `#place_structured` is still
+    # the one loop both the drawing and the hit test read.
+    #
+    # The one thing an image needs that a table rule did not is *height*:
+    # a rule fits inside its row band and a thumbnail does not. It takes
+    # the rows under it, reserved as empty `StyledLine`s by
+    # `#reserve_image_rows` after the wrap has decided which row the
+    # image landed on. That keeps virtualisation a row count rather than
+    # a running sum of heights, which is the property `#place_structured`
+    # is written to protect.
+    #
+    # ## What a click on one does
+    #
+    # `App#open_attachment`, through the ordinary named-action path --
+    # the span carries `"open-attachment:<i>"` and `#build_actions`
+    # resolves it, exactly as #176's checkbox carries `"todo-toggle:<i>"`.
+    # So a click on a thumbnail and the scripted step a render scenario
+    # uses are one code path, and the thing the click reaches is the
+    # `xdg-open` handoff burl has had since attachments landed rather
+    # than a viewer this project would have had to write (ADR-0019,
+    # rejected).
+    class App
+      # A texture to paint inside a span's `SpanBox`, and enough to say
+      # what happened when there isn't one.
+      #
+      # `texture` is nil for every failure mode, and a nil texture is not
+      # an error state this record is holding open for later: it is the
+      # *ordinary* case of a body that names a file which is not
+      # attached, and the span it rides on is a plain text run saying so.
+      # Carrying the failure here rather than dropping it is what lets
+      # `app_manifest.cr` report an unavailable image at the rectangle
+      # the apology was drawn in -- so a render scenario can assert that
+      # a broken image said something, which is the difference between
+      # degrading and being silent.
+      #
+      # `name` is the attachment's filename, or the destination as
+      # written when nothing resolved. It is what the manifest names the
+      # image by and what #244/#245 would name a player by.
+      record SpanImage, name : String, state : String, texture : Raylib::Texture2D? = nil
+
+      # One inline image the body pane drew this frame, at the rectangle
+      # it drew it in -- `DrawnLink`'s contract (app_structured_view.cr)
+      # for the same reason: the manifest is render-harness ground truth,
+      # and an image burl claims to have drawn somewhere it did not is
+      # the one thing a golden cannot say out loud.
+      record DrawnImage, name : String, state : String,
+        x : Int32, y : Int32, w : Int32, h : Int32
+
+      # Every inline image the body pane drew this frame, in draw order.
+      # Declared here with a default rather than in `app.cr`'s
+      # `initialize`, on the standing precedent `@drawn_body_links` sets.
+      @drawn_body_images = [] of DrawnImage
+
+      getter drawn_body_images : Array(DrawnImage)
+
+      # The one texture cache, owned by `App` (ADR-0029).
+      #
+      # Owned here and not by the markdown view, which is the file that
+      # asks it for things, because its lifetime is the *app's*: it has
+      # to be emptied when File > Open replaces the database (a
+      # `note_id` means a row in one file, and after a handover the same
+      # id is a different note) and it has to be emptied before
+      # `Raylib.close_window`. Neither of those is a fact the body pane
+      # knows. #93's chips and #244's players would take from the same
+      # instance for the same reason.
+      @textures = TextureCache.new
+
+      getter textures : TextureCache
+
+      # The states `SpanImage#state` can hold, as the manifest spells
+      # them. `"drawn"` and the three `ImageFailure` labels;
+      # named here rather than written out at each call site so that
+      # `expect/*.rules` and this file cannot drift.
+      IMAGE_STATE_DRAWN = "drawn"
+
+      # `#build_actions` registers this many `open-attachment:<i>`
+      # entries, on `MAX_TODO_TOGGLES`' pattern and for its reason: an
+      # action is a *name*, so the table has to hold every name a body
+      # could produce before that body is parsed.
+      #
+      # 128 rather than the 512 todo toggles get, because the axis is
+      # different: a todo.txt note is a list and 512 tasks is a plausible
+      # one, while this counts *attachments on a single note*, and the
+      # CONTEXT column lists them one row each in a column 420 pixels
+      # tall. A note past this has stopped being a note.
+      MAX_ATTACHMENT_OPENS = 128
+
+      # The action name a thumbnail carries, and the name a scripted
+      # `open-attachment:0` resolves. A helper rather than the string
+      # spelled at both call sites, on `App.todo_toggle_action`'s pattern
+      # and for its reason: the producer that writes the name onto a span
+      # and the table that registers it must not be able to disagree.
+      def self.attachment_open_action(index : Int32) : String
+        "open-attachment:#{index}"
+      end
+
+      # How wide a thumbnail may be drawn.
+      #
+      # The pane, less a small inset. The inset is not decoration: a
+      # `StyledLine` carries an `indent` and `#wrapped_spans` wraps
+      # against `@body_pane_width - indent`, while this method is called
+      # from `#append_inline`, which is several frames of recursion below
+      # the block that knows the indent. Sixteen pixels covers one list
+      # level, which is where an image in a note actually turns up; a
+      # deeper one is drawn slightly into the right margin and clipped by
+      # the body pane's scissor (`app_draw.cr`), which is the same
+      # latitude an over-wide word already has.
+      private def image_max_width : Int32
+        {@body_pane_width - 16, 1}.max
+      end
+
+      # And how tall. The bound the ticket calls non-negotiable: a single
+      # photo may not push the rest of a note off screen, whatever its
+      # aspect ratio.
+      private def image_max_height : Int32
+        ROW_HEIGHT * InlineImages::MAX_ROWS
+      end
+
+      # An `image` node from cmark, as spans.
+      #
+      # Split out of `#append_inline`'s arm (app_markdown.cr), which
+      # until this ticket coloured an image as if it were a link. Two
+      # shapes come out of here and only two: a `SpanBox` carrying a
+      # texture, or a run of text saying why there isn't one. Nothing
+      # raises -- attachment bytes are arbitrary user input and every way
+      # they can disappoint is an ordinary state, enumerated in
+      # `ImageFailure`.
+      private def append_image(spans : Array(StyledSpan), node : Markdown::Node,
+                               size : Int32, bold : Bool, strike : Bool) : Nil
+        url = node.url
+        alt = image_alt(node, size)
+        attachment = InlineImages.resolve(@attachments, url)
+        unless attachment
+          spans << unavailable_image_span(alt, url.presence || "(no source)",
+            ImageFailure::Missing, size, bold, strike)
+          return
+        end
+        entry = @textures.get(attachment) { attachment_image_bytes(attachment) }
+        case entry
+        in ImageFailure
+          spans << unavailable_image_span(alt, attachment.filename, entry, size, bold, strike)
+        in ImageTexture
+          w, h = InlineImages.fit(entry.natural_w, entry.natural_h,
+            image_max_width, image_max_height)
+          if w <= 0 || h <= 0
+            spans << unavailable_image_span(alt, attachment.filename,
+              ImageFailure::Undecodable, size, bold, strike)
+            return
+          end
+          # `Raylib::WHITE` is the *tint* `#draw_structured` passes to
+          # `DrawTexturePro`, not a fill: a box carrying a texture never
+          # reaches the `draw_rectangle` branch. It is white rather than
+          # anything else because tinting a photograph is not a thing
+          # this feature does.
+          spans << StyledSpan.new("", Raylib::WHITE, size,
+            box: SpanBox.new(dy: 0, w: w, h: h),
+            image: SpanImage.new(name: attachment.filename, state: IMAGE_STATE_DRAWN,
+              texture: entry.texture),
+            action: attachment_action_for(attachment))
+        end
+      end
+
+      # The named action for a thumbnail, or nil past the table's bound.
+      #
+      # An index into `@attachments`, which is the same list
+      # `#open_attachment` indexes and the same list the CONTEXT column
+      # draws -- so the thumbnail and the ATTACHMENTS row open the same
+      # file by construction rather than by two lookups agreeing.
+      private def attachment_action_for(attachment : Burl::Attachment) : String?
+        index = @attachments.index { |a| a.filename == attachment.filename && a.kind == attachment.kind }
+        return nil unless index && index < MAX_ATTACHMENT_OPENS
+        App.attachment_open_action(index)
+      end
+
+      # The run drawn where a thumbnail could not be.
+      #
+      # **Alt text, and then what went wrong, in one span.** The ticket
+      # asks for two things that pull in opposite directions -- degrade
+      # to the alt text, and do not be silent -- and a run reading
+      # `Diagram [image not attached: outline.png]` is the only shape
+      # that does both. Alt text alone is silent: a reader who wrote
+      # `![Diagram](outline.png)` and sees the word "Diagram" has no way
+      # to tell a picture that failed from a caption they typed. The
+      # reason alone throws away the sentence the author wrote for
+      # exactly this case.
+      #
+      # `Palette.muted`, and deliberately **not** `Palette.link`, which
+      # is what this arm painted before this ticket. Blue says "this
+      # goes somewhere" and a broken image goes nowhere; a reader
+      # clicking it and getting nothing is a second small lie on top of
+      # the first.
+      #
+      # ASCII square brackets rather than any nicer glyph: `Fonts.load`
+      # rasterises raylib's default 95-glyph set and anything outside it
+      # draws as tofu (HANDOFF), which is the same constraint
+      # `#append_list`'s marker and #84's table rules work under.
+      private def unavailable_image_span(alt : String, name : String,
+                                         failure : ImageFailure,
+                                         size : Int32, bold : Bool, strike : Bool) : StyledSpan
+        marker = "[image #{failure.label}: #{name}]"
+        text = alt.empty? ? marker : "#{alt} #{marker}"
+        StyledSpan.new(text, Palette.muted, size,
+          image: SpanImage.new(name: name, state: failure.label),
+          bold: bold, strike: strike)
+      end
+
+      # An image node's alt text: its inline children, flattened.
+      #
+      # Through `#inline_spans` rather than a bespoke walk, so that
+      # `![a **bold** caption](x.png)` degrades to the words somebody
+      # typed rather than to a subset of them. The colour handed in is
+      # discarded -- only `#text` is read -- but it has to be *a* colour,
+      # and `Palette.muted` is the one the run this ends up in is drawn
+      # in anyway.
+      private def image_alt(node : Markdown::Node, size : Int32) : String
+        inline_spans(node, Palette.muted, size).map(&.text).join.strip
+      end
+
+      # The bytes behind an attachment, or nil.
+      #
+      # Both embedded tiers go through `Attachments#open_bytes`, which
+      # already knows the difference between a `sqlar` blob and a chunked
+      # one. A `shortcut` is the case that has no bytes in the database
+      # at all: it names a file on the user's filesystem, which is the
+      # tier's whole point and also the reason it can dangle. Read
+      # binary-safe (`#getb_to_end`, not `File.read`, which would decode
+      # a PNG as UTF-8 and mangle it).
+      #
+      # The size ceiling is the one guard against a decode bomb this
+      # process can actually make: raylib decodes into memory before
+      # anything here can look at the result, so a header claiming
+      # 60000x60000 is already a 14 GB allocation by the time
+      # `LoadImageFromMemory` returns. Refusing implausibly large
+      # *sources* does not close that hole and is not pretending to --
+      # it closes the ordinary version of it, which is somebody writing
+      # `![](video.mov)` and burl trying to decode 900 MB.
+      private def attachment_image_bytes(attachment : Burl::Attachment) : Bytes?
+        if attachment.embedded?
+          size = attachment.size
+          return nil if size && size > TextureCache::MAX_SOURCE_BYTES
+          @attachment_store.open_bytes(attachment)
+        else
+          path = attachment.external_path
+          return nil unless path && File.exists?(path)
+          return nil if File.size(path) > TextureCache::MAX_SOURCE_BYTES
+          File.open(path) { |f| f.getb_to_end }
+        end
+      end
+
+      # The empty rows an image reserves under itself.
+      #
+      # Run after the wrap rather than before it, because the wrap is
+      # what decides which row an image lands on: `text ![a](x.png)`
+      # puts the thumbnail at the end of a line of prose, and a
+      # reservation computed before that would have guessed. A line with
+      # two images on it reserves for the taller of the two, which is
+      # what "the row grid does not learn variable heights" means in
+      # practice.
+      #
+      # Whole `ROW_HEIGHT` rows, and always at least the one the image
+      # is on: `#place_structured` puts row *i* at `i * ROW_HEIGHT` and
+      # #84 decided that stays true. The cost is that a thumbnail can
+      # leave up to 21 pixels of air under it, which is the same
+      # rounding a heading's larger glyphs already live with.
+      private def reserve_image_rows(lines : Array(StyledLine)) : Array(StyledLine)
+        return lines unless lines.any? { |line| line.spans.any? { |s| s.image && s.box } }
+        out = [] of StyledLine
+        lines.each do |line|
+          out << line
+          tallest = 0
+          line.spans.each do |span|
+            next unless span.image
+            next unless box = span.box
+            tallest = box.dy + box.h if box.dy + box.h > tallest
+          end
+          next if tallest.zero?
+          (InlineImages.rows(tallest, ROW_HEIGHT) - 1).times do
+            out << StyledLine.new([] of StyledSpan, line.indent)
+          end
+        end
+        out
+      end
+
+      # One thumbnail, painted into the rectangle `#place_structured`
+      # put its span in.
+      #
+      # `DrawTexturePro`'s *source* rectangle is what keeps a
+      # part-scrolled image honest. An image eight rows tall whose first
+      # row has scrolled above the pane is still mostly on screen, and
+      # the alternatives were both wrong: drawing it whole would put ink
+      # above `body_text_top`, into the pixels the tab strip owns and
+      # outside what the render rules would accept, and refusing to draw
+      # it at all would make a picture vanish the instant one wheel notch
+      # moved its top row past the edge. Sampling only the part of the
+      # texture that is still inside the pane costs one subtraction and
+      # is what the primitive is for.
+      #
+      # Nothing is clipped at the *bottom*: the body pane's scissor
+      # (`app_draw.cr`) is the pane's own edge and an image running past
+      # it meets it there, exactly as an over-wide table does.
+      private def draw_span_texture(texture : Raylib::Texture2D, placed : PlacedSpan,
+                                    box : SpanBox) : Nil
+        top = placed.y + box.dy
+        hidden = body_text_top - top
+        hidden = 0 if hidden < 0
+        return if hidden >= box.h
+        visible = box.h - hidden
+        # In texture space, not pane space: the texture was uploaded at
+        # whatever `InlineImages::TEXTURE_MAX_DIM` allowed, and `box.h`
+        # is what it is being drawn at, so the hidden fraction has to be
+        # scaled between the two.
+        src_hidden = (texture.height * hidden / box.h).to_f32
+        Raylib.draw_texture_pro(texture,
+          Raylib::Rectangle.new(x: 0f32, y: src_hidden,
+            width: texture.width.to_f32, height: texture.height.to_f32 - src_hidden),
+          Raylib::Rectangle.new(x: placed.x.to_f32, y: (top + hidden).to_f32,
+            width: box.w.to_f32, height: visible.to_f32),
+          Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+      end
+    end
+  end
+end

@@ -17,7 +17,7 @@ module Burl
     # cannot be zero-argument table entries -- `click:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
     # `drag-hover:`, `split-drag:`, `type:`, `clipboard:`, `wait:`,
-    # `attach:`, `open-attachment:`, `remove-attachment:` -- each of
+    # `attach:`, `remove-attachment:` -- each of
     # which calls the same handler a real mouse or keyboard would
     # reach.
     #
@@ -217,29 +217,32 @@ module Burl
           handle_right_click(x_s.to_i, y_s.to_i)
           return
         end
-        # "open-attachment:n" / "remove-attachment:n" -- the CONTEXT
+        # "remove-attachment:n" -- the CONTEXT
         # column's ATTACHMENTS rows by index into `@attachments` (the
         # order `Attachments#list` returns, which is `ORDER BY
         # filename` across all three storage shapes, so `n` means the
         # same row on every run).
         #
-        # Index-taking rather than zero-argument, which is what keeps
-        # them out of `@actions` -- the same fact `"click:x:y"` and
-        # `"add-cursor:x:y"` live with. They call the very methods a
-        # mouse press calls (`app_attachments.cr`'s `#open_attachment`/
-        # `#remove_attachment`), one layer below the hit test rather
-        # than around it: `"click:x:y"` already exercises the hit test
-        # itself through `#handle_click`, so between the two nothing on
-        # the real path goes unscripted and nothing is reimplemented
-        # for the harness. Adding the *bytes* half is the point of
-        # having them at all -- `remove-attachment:0` is a mutation a
-        # golden can photograph the result of, and `open-attachment:0`
-        # is how the extract-and-launch path gets exercised at all
-        # outside a live pass.
-        if step.starts_with?("open-attachment:")
-          open_attachment(step[16..].to_i)
-          return
-        end
+        # `remove-attachment:n` is index-taking rather than
+        # zero-argument, which is what keeps it out of `@actions` -- the
+        # same fact `"click:x:y"` and `"add-cursor:x:y"` live with. It
+        # calls the very method a mouse press calls
+        # (`app_attachments.cr`'s `#remove_attachment`), one layer below
+        # the hit test rather than around it: `"click:x:y"` already
+        # exercises the hit test itself through `#handle_click`, so
+        # between the two nothing on the real path goes unscripted and
+        # nothing is reimplemented for the harness. Adding the *bytes*
+        # half is the point of having it at all -- it is a mutation a
+        # golden can photograph the result of.
+        #
+        # **`open-attachment:n` is no longer one of these** (#87). It
+        # became a registered `@actions` family the moment an inline
+        # image had to carry it as a *name* -- a thumbnail's click and a
+        # scripted step now resolve the same string in the same table,
+        # which is the property this file's own header is written
+        # around, and which the special case here quietly did not have.
+        # `MAX_ATTACHMENT_OPENS` (app_images.cr) is the bound, on
+        # `todo-toggle:`'s pattern.
         if step.starts_with?("remove-attachment:")
           remove_attachment(step[18..].to_i)
           return
@@ -350,7 +353,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / open-attachment:n / remove-attachment:n"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n"
           Raylib.close_window
           @db.close
           exit 2

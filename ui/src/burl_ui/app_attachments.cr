@@ -511,16 +511,22 @@ module Burl
 
       # --- the three verbs ----------------------------------------------
       #
-      # Private, and reached from three places each: the click handlers
-      # above, and -- for open and remove -- `App#run_script`'s
-      # `open-attachment:n` / `remove-attachment:n` steps, which are in
-      # the same (reopened) class and so can call a private method with
-      # an implicit receiver. They take an argument, so they cannot be
-      # entries in the zero-argument `@actions` table, the same
-      # constraint `click:x:y` and `type:text` already work under. What
+      # Private, and reached from the click handlers above; `#remove` is
+      # also reached from `App#run_script`'s `remove-attachment:n` step,
+      # which is in the same (reopened) class and so can call a private
+      # method with an implicit receiver. That step takes an argument, so
+      # it cannot be an entry in the zero-argument `@actions` table --
+      # the same constraint `click:x:y` and `type:text` work under. What
       # a script skips is the hit test, not the verb; `click:x:y` covers
       # the hit test itself, so between the two every step of the real
       # path is scripted and none of it is reimplemented.
+      #
+      # **`#open_attachment` is now reached a third way** (#87): through
+      # `@actions["open-attachment:<i>"]`, which is what an inline
+      # image's span carries and what the scripted step resolves since it
+      # stopped being a special case. Its bound is
+      # `App::MAX_ATTACHMENT_OPENS`, and `app_actions.cr` records why the
+      # argument that kept it out of the table stopped applying.
 
       private def arm_attachment!(index : Int32) : Nil
         @armed_attachment = index

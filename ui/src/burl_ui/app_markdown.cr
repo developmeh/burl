@@ -876,16 +876,21 @@ module Burl
             # text, and for what happens to a `javascript:` destination.
             append_link(spans, child, size, bold, strike)
           when child.type.image?
-            # An image is alt text in link blue until #87 gives it a
-            # texture; that ticket is where the decision about drawing
-            # one lives. Split out of the arm above by #156 rather than
-            # made followable with it, deliberately: an image's `url` is
-            # a *source*, not a destination -- clicking one in a browser
-            # does nothing, and burl inventing a gesture that opens the
-            # asset a paragraph is displaying would be answering a
-            # question nobody asked. When #87 draws them, that ticket
-            # decides what a click on one means.
-            append_inline(spans, child, Palette.link, size, bold, strike)
+            # A thumbnail now (#87), resolved against this note's own
+            # attachments -- `#append_image` (app_images.cr) is the whole
+            # of it, and every way it can fail to find one degrades to a
+            # run of text naming the file and the reason.
+            #
+            # This arm was split out of the link arm above by #156, on
+            # the grounds that an image's `url` is a *source* and not a
+            # destination: clicking one in a browser does nothing, and
+            # burl was not going to invent a gesture nobody had asked
+            # for. #87 answered that open question, and the answer was
+            # the gesture burl already had -- a click hands the
+            # attachment to the OS's default handler, exactly as the
+            # CONTEXT column's ATTACHMENTS row does. See ADR-0019, which
+            # was rejected in favour of precisely that.
+            append_image(spans, child, size, bold, strike)
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
             # now ends the line for real (ticket #86). It was a space
