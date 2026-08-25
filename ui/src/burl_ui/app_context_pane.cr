@@ -101,9 +101,10 @@ module Burl
       # different notes, and two that read differently (a stale text
       # half beside a fresh one) can point at the same. Position would
       # have been the other candidate key and is the wrong one: this
-      # list is refreshed on selection change and body flush, so an
-      # offset in it is stale for as long as the user is typing, while a
-      # pair keeps naming the same link no matter what moves around it.
+      # list is refreshed on the three events `#refresh_dangling_links!`
+      # names, so an offset in it is stale for as long as the user is
+      # typing, while a pair keeps naming the same link no matter what
+      # moves around it.
       alias DanglingLink = {String?, String}
 
       # --- ticket #56: what the two link queries were computed from -----
