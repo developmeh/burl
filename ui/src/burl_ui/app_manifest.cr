@@ -200,6 +200,42 @@ module Burl
               end
             end
             j.field "mode", @mode.to_s
+            # The floating panel this frame has up, if any, and the
+            # rectangle it claims (#191, #256).
+            #
+            # The `regions` array above already carries most of these,
+            # and this is not a duplicate of it. A region is a *licence
+            # to draw* -- the "no ink outside" rule reads their union,
+            # so a box that is too tall passes as long as some other
+            # region covers where it spilled to, which is exactly what
+            # let two panels overhang the footer for months without a
+            # single scenario going red. This field is the panel's own
+            # claim, on its own, with no slack added to it (the regions
+            # get a pixel each side for their borders; an assertion
+            # about whether something *fits* cannot afford that), so
+            # `rules.cr` can measure it against the content area and
+            # fail the frame.
+            #
+            # It also covers the three popup menus, which declare no
+            # region at all: the File menu draws inside `tree` and is
+            # therefore invisible to every rule in the suite. That is
+            # the one #191 is about.
+            #
+            # Emitted as `null` rather than omitted when no panel is up,
+            # so a rules file can tell "this frame has no overlay" from
+            # "this manifest predates the field".
+            j.field "overlay" do
+              if overlay = modal_overlay
+                name, bbox = overlay
+                x, y, w, h = bbox
+                j.object do
+                  j.field "name", name
+                  j.field "bbox" { j.array { [x, y, w, h].each { |v| j.number v } } }
+                end
+              else
+                j.null
+              end
+            end
             # The resolver's model-side ground truth (#149). A golden
             # proves the panel's pixels; only these can say the scenario
             # is looking at the *second* of two conflicts, on the block

@@ -335,34 +335,51 @@ module Burl
       # row, being the only one whose position the user chooses -- it
       # opens under the pointer, and the pointer was on a row.
       private def modal_overlay_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        modal_overlay.try &.last
+      end
+
+      # The same answer with the panel's name on it, for
+      # `#write_manifest` (#191, #256).
+      #
+      # One `case` producing both rather than a second one producing the
+      # name: the render suite now fails a frame whose overlay does not
+      # fit above the footer, and an overlay the manifest forgot to name
+      # is an overlay that rule cannot see. Two case statements is one
+      # arm short of exactly that, which is the shape `ContextMenu`'s
+      # missing arm above already took once.
+      #
+      # The names are the ones `#write_manifest` already declares its
+      # regions under, so a `.rules` file naming `settings_panel` and a
+      # failure naming `settings_panel` are talking about the same box.
+      private def modal_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
         case @mode
         when Mode::FileBrowser
-          file_browser_bounds
+          {"file_browser", file_browser_bounds}
         when Mode::FileMenu
-          popup_bounds(@file_menu)
+          {"file_menu", popup_bounds(@file_menu)}
         when Mode::ContextMenu
-          popup_bounds(@context_menu)
+          {"context_menu", popup_bounds(@context_menu)}
         when Mode::SpellMenu
-          popup_bounds(@spell_menu)
+          {"spell_menu", popup_bounds(@spell_menu)}
         when Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
-          settings_panel_bounds
+          {"settings_panel", settings_panel_bounds}
         when Mode::Conflicts
           # A fixed box with nothing overhanging it, so like the theme
           # editor and unlike the settings panel it needs no open-list
           # arithmetic.
-          conflict_panel_bounds
+          {"conflict_panel", conflict_panel_bounds}
         when Mode::MergeEditor
           # :ditto: -- ADR-0027 (#215).
-          merge_editor_panel_bounds
+          {"merge_editor_panel", merge_editor_panel_bounds}
         when Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above
           # it needs no open-list arithmetic.
-          theme_panel_bounds
+          {"theme_editor", theme_panel_bounds}
         end
       end
 

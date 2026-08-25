@@ -86,6 +86,19 @@ module Burl
         content_h
       end
 
+      # The same number, handed to the thing that knows what a floating
+      # panel is allowed to do with it (#191, #256).
+      #
+      # Here rather than in `app_settings.cr` or `app_file_menu.cr`
+      # because it is the third pure function of `@window_h` this file
+      # already owns, and because the whole point of `Overlay::Budget` is
+      # that there is one of it -- a second panel constructing its own
+      # from `@window_h` instead of `#content_h` is exactly the drift the
+      # paragraph above is about.
+      def overlay_budget : Overlay::Budget
+        Overlay::Budget.new(content_h)
+      end
+
       # The `☰ menu` trigger's rectangle. One definition, read by
       # `#draw_footer` (which draws the real `Raygui.button` there) and
       # by `#update_file_menu` (which has to know not to treat a press on

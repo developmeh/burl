@@ -1,6 +1,7 @@
 # Render scenarios for the headless UI harness (ADR-0013).
 #
-# Format: <name><TAB><script>[<TAB><frames>], where <script> is the
+# Format: <name><TAB><script>[<TAB><frames>[<TAB><window>]], where
+# <script> is the
 # comma-separated action list handed to BURL_UI_SCRIPT. Action names come
 # from Burl::UI::App#build_actions (ui/src/burl_ui/app.cr) — the same
 # table the keyboard bindings dispatch through, so a scenario exercises
@@ -11,6 +12,15 @@
 # unless the scenario is about a state the app passes *through*: almost
 # every view here is static once the script has run, and the default (4)
 # exists to get past the first buffer swap.
+#
+# The optional fourth column is BURL_UI_WINDOW, WIDTHxHEIGHT (#191,
+# #256). Leave it off for burl's own 800x450, which is every scenario
+# here but three. It exists because 800x450 is a window with room to
+# spare in it: two floating panels grew past the 280px a **500x300**
+# window — `ui.cr`'s stated minimum — leaves above the footer, months
+# apart, and this suite reported `ok` throughout both. Reaching this
+# column means writing `4` in the frames column, since they are
+# positional.
 #
 # Each scenario renders one PNG and compares it against
 # ui/spec/render/golden/<name>.png. To add one: add a line here, then run
@@ -2586,3 +2596,40 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # and so will every `.svg` until the rasteriser question is answered
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
+
+# --- the smallest window burl can be (#191, #256) ---------------------
+#
+# Three frames at 500x300, which is `ui.cr`'s `set_window_min_size` and
+# therefore the smallest window a person can drag burl down to. Every
+# other scenario in this file renders at 800x450, and that is the whole
+# reason two panels outgrew their height budget without anything going
+# red: at 800x450 there are 430px above the footer and nothing in burl
+# comes close, so the suite was reporting `ok` about a question it was
+# never in a position to ask.
+#
+# What asserts the budget is not any one of these goldens. It is the
+# "fits above the footer" invariant in rules.cr, which reads the
+# manifest's `overlay` field on *every* frame — these three are what put
+# a panel in front of it at a size where the answer can be no. Before
+# the fix, `settings-small-window` failed it at 312px into 280 and
+# `file-menu-small-window` at 286 into 280.
+#
+# The File menu is thirteen rows here — twelve fixed plus "Open recent
+# >", which is present because the harness's own launch recorded this
+# `.burl` as a recent (see file-menu-open.rules) — against the twelve
+# that fit. So it pages: eleven rows and `More >`.
+file-menu-small-window	file-menu	4	500x300
+
+# ...and what `More >` leads to, which is the two rows the first page
+# could not show. `Quit` is one of them, and that is the ticket: with
+# #149's clamp those last rows were drawn *under the footer*, so the
+# thing a person could not reach at a 300px window was the way out.
+file-menu-small-window-more	file-menu,file-menu-more	4	500x300
+
+# The settings panel at the same size (#256). Eight form rows and the
+# two-row popup under them are 252px, which fits in 280 — but only once
+# the panel stops insisting on starting 60px down, which is what
+# `#settings_panel_y` now decides rather than `SETTINGS_PANEL_Y`
+# asserting. It sits at y=28 here and at y=60 in every other settings
+# scenario in this file, which is why none of their goldens moved.
+settings-small-window	settings	4	500x300

@@ -616,6 +616,16 @@ module Burl
           # (`app_file_menu.cr`) for why that is the same panel rather
           # than a second one.
           "open-recent" => ->{ open_recent_menu! },
+          # "More >" -- the rows that did not fit above the footer
+          # (#191), on exactly the row above's terms: the same panel with
+          # other rows in it, dispatched by name like every other entry.
+          # Registered unconditionally even though the row that reaches
+          # it is only drawn when a window is too short to hold the whole
+          # menu, because `#update_file_menu` *raises* on an entry naming
+          # an action this table does not have -- an entry whose action
+          # exists only at some window sizes would be a crash at the
+          # others.
+          "file-menu-more" => ->{ open_menu_overflow! },
           # The five entries that lead to the file browser. Each closes
           # the dropdown and opens the one panel with a different purpose
           # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about

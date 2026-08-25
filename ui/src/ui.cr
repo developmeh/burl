@@ -204,7 +204,36 @@ end
 # reading. VSyncHint stays: still correct to request for tearing, does
 # no harm.
 Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFlags::VSyncHint).value)
-Raylib.init_window(800, 450, "burl")
+
+# BURL_UI_WINDOW=WIDTHxHEIGHT -- the render harness's fourth column
+# (#191, #256), and a test hook exactly like `BURL_UI_SCREENSHOT` and
+# `BURL_UI_CLOCK` above rather than a preference.
+#
+# Every scenario in `ui/spec/render/scenarios.tsv` renders at 800x450,
+# where every floating panel in burl fits with room to spare. Two of them
+# had outgrown the 280px a **500x300** window leaves above the footer and
+# no scenario could say so, because the harness had no way to ask for a
+# window that size. This is that way.
+#
+# Set at `InitWindow` rather than resized afterwards on purpose: a
+# `SetWindowSize` is a request to X that comes back as a ConfigureNotify
+# whenever the server feels like it, so a frame captured four frames
+# later may or may not be at the size the scenario asked for. The
+# initial size is a fact before the first frame exists.
+#
+# A malformed value warns and is ignored rather than raising: this is
+# read on the path a person's real burl also takes, and refusing to open
+# their notes over a typo in an environment variable they did not know
+# they had set is not a trade this hook is worth.
+window_w, window_h = 800, 450
+if (spec = ENV["BURL_UI_WINDOW"]?) && !spec.empty?
+  if m = spec.match(/\A(\d+)x(\d+)\z/)
+    window_w, window_h = m[1].to_i, m[2].to_i
+  else
+    STDERR.puts "burl: BURL_UI_WINDOW=#{spec.inspect} is not WIDTHxHEIGHT; using #{window_w}x#{window_h}"
+  end
+end
+Raylib.init_window(window_w, window_h, "burl")
 
 # GLFW/GLX init failure leaves raylib's window handle unset; every raylib
 # call after that dereferences it and segfaults rather than raising a

@@ -67,7 +67,16 @@ flush_rules() {
 # static, so the default is fine and the column is omitted -- it exists
 # for the handful whose whole point is a state the app passes *through*,
 # where "four frames later" is already past it.
-while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
+#
+# Fourth column, optional: the window size, WIDTHxHEIGHT (#191, #256).
+# Empty means burl's own 800x450, which is what every scenario but the
+# 500x300 ones wants -- and 500x300 is `ui.cr`'s stated minimum, i.e. the
+# smallest window a person can actually put burl in and the one every
+# floating panel's height budget is written against. Reaching this column
+# means writing the frames column explicitly (`4`, its default), because
+# these are positional; that is ugly, and it is still better than a
+# second file to look a scenario's options up in.
+while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # Skip comments and blanks. Guard against a scenarios file edited to
   # use spaces instead of a tab, which would otherwise silently produce a
   # scenario named "foo bar" with an empty script and a confusing failure.
@@ -177,6 +186,7 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_UI_NO_LAUNCH=1 \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
+       BURL_UI_WINDOW="${window:-}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20

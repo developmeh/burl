@@ -275,14 +275,22 @@ module Burl
       # dispatch *raises* on an entry naming an unknown action, and a
       # preferences file must never be able to reach that.
       #
-      # 8 rather than a rounder 10 or 20: the menu it feeds opens
-      # *upward* from the footer (`FILE_MENU_ROW_H` = 22px per row) and
-      # the window's minimum height is 300px, of which 280 is content --
-      # so twelve rows is the hard ceiling and eight leaves the panel
-      # comfortably inside it at the smallest size burl can be. It is
-      # also about as many databases as anyone actually cycles between;
-      # past that the list stops being "recent" and starts being a
-      # filesystem the file browser already does better.
+      # 8 rather than a rounder 10 or 20, and **the reason it is 8 has
+      # changed underneath it** (#191). It used to be arithmetic: the
+      # menu it feeds opens *upward* from the footer at
+      # `FILE_MENU_ROW_H` (22px) a row, a 300px window leaves 280px of
+      # content, so twelve rows is the hard ceiling and eight left the
+      # panel comfortably inside it at the smallest size burl can be.
+      # That ceiling is gone -- `App#open_menu_with` measures the menu
+      # against the window now and pages what will not fit -- so this
+      # number has stopped being a size and gone back to being a policy.
+      #
+      # Left at 8 as that policy, on the half of the original reasoning
+      # that never depended on a window: it is about as many databases as
+      # anyone actually cycles between, and past that the list stops
+      # being "recent" and starts being a filesystem the file browser
+      # already does better. Raising it is a question about what
+      # "recent" means, not about pixels.
       MAX_RECENT_PATHS = 8
 
       # Longest recent-database label a `FILE_MENU_WIDTH` (160px) row
