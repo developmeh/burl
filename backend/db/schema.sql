@@ -842,15 +842,27 @@ CREATE TABLE merge_conflicts (
 -- which one they were added under -- and not before, since a column
 -- with one possible value records nothing.
 --
--- **Outside the Merkle tree, deliberately, and therefore outside sync.**
--- `Merkle.serialize_note` hashes notes; these words belong to the
--- database rather than to any note, so there is nowhere in
--- `burl-note-v3` for them to go and adding a word moves no hash. A
+-- **Outside the Merkle tree, deliberately and settled, and therefore
+-- outside sync.** `Merkle.serialize_note` hashes notes; these words
+-- belong to the database rather than to any note, so there is nowhere
+-- in `burl-note-v3` for them to go and adding a word moves no hash. A
 -- published copy carries the words it forked with (it is a copy of the
--- whole file), and words added on either side afterwards do not travel
--- through a drain. That is the same shape as `icon` before ADR-0016's
--- v2 folded it in and as attachments still (#60), and it is written
--- down here rather than left to be discovered.
+-- whole file); words added on either side afterwards do not travel
+-- through a drain.
+--
+-- That was filed as #253 and **closed won't-fix** rather than deferred.
+-- ADR-0016's 2026-08-25 addendum is the decision;
+-- `backend/src/burl/merkle.cr` carries the short version beside the
+-- format tags, which is where somebody asking "why does my table move
+-- no hash" will actually be standing.
+--
+-- It is *not* the same shape as `icon` before ADR-0016's v2, nor as
+-- attachments still (#60): both of those are a note's field or are
+-- keyed on a note, so they join by being named and bumping the tag.
+-- This is the only database-level authored table in the schema, so it
+-- would need a second child kind under the forest root -- a new object
+-- kind for a population of one -- in exchange for a gap whose whole
+-- cost is a red squiggle under a correctly-spelled word.
 CREATE TABLE dictionary (
     word       TEXT PRIMARY KEY COLLATE NOCASE,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))

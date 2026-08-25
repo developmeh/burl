@@ -50,7 +50,7 @@ module Burl
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
       def draw : Nil
-        # The outline column has exactly three possible contents, and
+        # The outline column has exactly four possible contents, and
         # this is where that is decided: the tree; while `Mode::Find` is
         # up, the query field, the scope chips and the results
         # (`app_find.cr`, mockup rev 2 frame 4); and while `Mode::Tasks`
@@ -79,6 +79,13 @@ module Burl
           # reason the branch is here and not an early return with a copy
           # of the tail after it.
           draw_tasks_panel
+        elsif @mode == Mode::Dictionary
+          # #252's word list, the column's fourth possible occupant and
+          # a third arm of this one branch on exactly the terms above.
+          # The comment two blocks up said the column has "exactly three
+          # possible contents"; it has four, and the count is the only
+          # part of that paragraph this changes.
+          draw_dictionary_panel
         else
           # Clipped to the outline column, for the same reason the body
           # pane below is clipped to its own -- and it is the same bug,

@@ -1,0 +1,27 @@
+# One press of Delete, which asks rather than removes (#252).
+#
+# The gesture is the CONTEXT column's, borrowed rather than invented:
+# one key, pressed twice, with a visible and differently-coloured
+# question in between. It is worth having here for the reason it is
+# worth having there -- there is no undo, and the recovery is not
+# symmetrical with the act. Adding a word takes one right-click *on an
+# occurrence of it*, and a word removed by accident may have no
+# occurrence left anywhere in the file.
+mode Dictionary
+footer_chip dict
+
+# **Nothing has gone.** This is the whole assertion: the question is up
+# and the table is untouched, so a first press that removed a row would
+# fail here rather than in a golden nobody looked at closely.
+dictionary_words adn, teh
+dictionary_armed adn
+
+# The armed row draws the question in place of the word, which is why
+# `row 0 title` is not `adn` -- the manifest reports what was drawn, and
+# what was drawn is `forget adn?` in red. The verb comes first so that a
+# truncation eats the word rather than the question (`WordList`).
+rows 2
+row 0 title forget adn?
+row 1 title teh
+selected 0
+body_text adn.

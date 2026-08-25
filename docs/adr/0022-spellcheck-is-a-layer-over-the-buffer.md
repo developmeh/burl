@@ -12,6 +12,13 @@ What the built part changed in this document is recorded inline where it
 happened, rather than rewritten around it — see §1 on affixes being per
 entry, which is the one place the argument as first written was wrong.
 
+#116 left two questions open behind it and both are now answered, in §3:
+**#252** built the screen that takes a word back out, and **#253** — the
+words being outside the Merkle hash — is closed won't-fix, with the
+reasoning in [0016](0016-sync-stable-ids-and-content-blocks.md)'s
+2026-08-25 addendum. #251 (whether a learned word should take affixes)
+is still open and is still "not yet".
+
 ## Context
 
 burl is a place people write prose. It has had no spellcheck, and the
@@ -116,13 +123,29 @@ made, so "which words does this checker know" has one answer.
 - **Adding.** The menu entry #115 already built. It now writes the row as
   well as telling the open handle, and marks the file dirty only when a
   row actually appeared.
-- **Removing.** Not built, and not an omission that a follow-up commit
-  can close: the menu opens on a *misspelled* word, and a word in the
-  dictionary is by construction never misspelled again, so the opposite
-  verb has nowhere in the editor to live. It needs a screen that lists
-  the words, which is [#252](https://todo.sr.ht/~ninjapanzer/burl/252).
-  `Dictionary#forget` exists and is specced for whoever builds one, and
-  `DELETE FROM dictionary` in stock `sqlite3` works today.
+- **Removing.** Not built by #116, and not an omission a follow-up
+  commit could close: the menu opens on a *misspelled* word, and a word
+  in the dictionary is by construction never misspelled again, so the
+  opposite verb has nowhere in the editor to live. It needed a screen
+  that lists the words, and
+  [#252](https://todo.sr.ht/~ninjapanzer/burl/252) built one —
+  `Mode::Dictionary` (`ui/src/burl_ui/app_dictionary.cr`), the outline
+  column's fourth occupant beside Find and the task list, reached from a
+  File-menu row that is present only when the file has words in it.
+  Delete asks, Delete again removes, and the CONTEXT column's
+  arm-then-confirm gesture is borrowed whole rather than reinvented.
+
+  Two smaller shapes were weighed and rejected there, both worth naming
+  because both look cheaper. Opening the *body's* menu on a known word
+  and offering "Remove" would have cost three lines and `#knows?`, and
+  can only reach a word that still occurs in a note — fix the sentence
+  and the word is unreachable, which is this bullet's own gap moved one
+  step along. A `burl-backend dictionary forget` verb fits ADR-0012's
+  CLI and asks somebody to leave the app to undo something the app did,
+  with no frame a render scenario could look at.
+
+  `DELETE FROM dictionary` in stock `sqlite3` still works, and ADR-0011's
+  recovery ladder does not stop applying because an affordance arrived.
 - **Case.** One row per word, and `Checker#learn` adds the word *and* its
   lowercasing. hunspell's capitalisation rule runs one way only —
   measured: `zzzqqq` learned admits `Zzzqqq` and `ZZZQQQ`, while `Zzzqqq`
@@ -135,11 +158,20 @@ made, so "which words does this checker know" has one answer.
   travel. They belong to the database rather than to any note, so there
   is no field of `burl-note-v3` for them; a published copy forks with
   whatever words it was copied with, and additions on either side do not
-  survive a drain. That is the third such gap after `icon` (closed by
-  [0016](0016-sync-stable-ids-and-content-blocks.md)'s v2) and
-  attachments (#60), so it is filed as
-  [#253](https://todo.sr.ht/~ninjapanzer/burl/253) rather than left in a
-  schema comment.
+  survive a drain.
+
+  #116 filed that as [#253](https://todo.sr.ht/~ninjapanzer/burl/253),
+  reading it as the third such gap after `icon` and attachments (#60).
+  **It is not the same gap, and #253 is closed won't-fix** —
+  [0016](0016-sync-stable-ids-and-content-blocks.md)'s 2026-08-25
+  addendum is the decision. The short version: those two are a note's
+  field or are keyed on a note, so they join the tree by being named and
+  bumping a tag, while this is the only database-level authored table in
+  the schema and would need a new object kind under the forest root. A
+  hash is also only half the mechanism — `Import.apply!` is note-shaped
+  end to end — and of the two open gaps this is the one that costs a
+  squiggle where #60's costs a file. The addendum also corrects #253's
+  stated blocker, which was tombstones and is not one.
 
 The affix question §1 left to this ticket is answered "not yet":
 `Hunspell_add` copies no flags, so a learned word takes no plural and no

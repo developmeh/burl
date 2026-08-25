@@ -272,6 +272,12 @@ class Manifest
   getter tasks_filter : String
   getter tasks_count : Int32
   getter tasks_tags : Array(String)
+  # The personal dictionary panel's model side (#252): the words the
+  # panel is holding, and the one it has asked about but not yet
+  # removed. A manifest that predates it reads as "no words, nothing
+  # armed", which is what those frames meant -- nothing had opened it.
+  getter dictionary_words : Array(String)
+  getter dictionary_armed : String
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -381,6 +387,9 @@ class Manifest
     @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
     @tasks_count = tasks.try(&.["count"].as_i) || 0
     @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
+    dictionary = j["dictionary"]?
+    @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
+    @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -485,19 +494,21 @@ class Rules
     # below rather than as an `if`/`elsif` pair, which is what that
     # independence actually looks like in code.
     empty_state = m.regions.find { |r| r.name == "empty_state" }
-    # The two modes that *replace* the outline column's contents rather
-    # than floating over them: find-as-you-type and, since #180, the
-    # top-level task list. Both legitimately have nothing to list -- an
-    # unasked query, a file with no todo.txt notes in it, a filter that
-    # matches nothing -- and both are the same fact as far as the row
-    # rules below are concerned. `App#draw`'s own `if/elsif/else` and
-    # `#write_manifest`'s `empty_state` guard are the other two places
-    # this one decision is written; all three have to agree or a frame
-    # can be asked to be both an empty database screen and an open
-    # panel at once.
+    # The modes that *replace* the outline column's contents rather than
+    # floating over them: find-as-you-type, the top-level task list
+    # (#180) and, since #252, the personal dictionary's word list. All
+    # three legitimately have nothing to list -- an unasked query, a file
+    # with no todo.txt notes in it, a filter that matches nothing, a
+    # dictionary nobody has taught anything -- and all three are the same
+    # fact as far as the row rules below are concerned. `App#draw`'s own
+    # `if/elsif/else` and `#write_manifest`'s `empty_state` guard are the
+    # other two places this one decision is written; all three have to
+    # agree or a frame can be asked to be both an empty database screen
+    # and an open panel at once.
     find_mode = m.mode == "Find"
     tasks_mode = m.mode == "Tasks"
-    empty_results = (find_mode || tasks_mode) && m.rows.empty?
+    dictionary_mode = m.mode == "Dictionary"
+    empty_results = (find_mode || tasks_mode || dictionary_mode) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -572,6 +583,25 @@ class Rules
       tasks_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
       check "task list has visible content (ink ratio #{tasks_ratio.round(4)})" do
         tasks_ratio > 0.001
+      end
+    end
+
+    # And the same replacement again for #252's word list, on the task
+    # list's threshold rather than find's for the task list's reason:
+    # there is no bordered box here either. The worst case is a
+    # dictionary nobody has taught anything -- one header, one hint, one
+    # line of placeholder -- which is still real text over a 372x420
+    # column, and a frame that drew nothing still scores 0.
+    #
+    # Worth having even though this panel's empty case is rare: it is
+    # the *only* thing standing between "the words were removed" and
+    # "the column stopped drawing", which are the same picture and
+    # opposite bugs.
+    if dictionary_mode && (tree = m.regions.find { |r| r.name == "tree" })
+      tx, ty, tw, th = tree.bbox
+      dictionary_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
+      check "dictionary panel has visible content (ink ratio #{dictionary_ratio.round(4)})" do
+        dictionary_ratio > 0.001
       end
     end
 
@@ -966,6 +996,8 @@ class Rules
   #   tasks_filter +burl
   #   tasks_count 2
   #   tasks_tags +burl, +family, @errands
+  #   dictionary_words burl, teh
+  #   dictionary_armed teh
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
@@ -1499,6 +1531,36 @@ class Rules
         tags_want = tags_raw.split(", ").map(&.strip).reject(&.empty?)
         check "expected tags #{tags_want.inspect}, got #{@manifest.tasks_tags.inspect}" do
           @manifest.tasks_tags == tags_want
+        end
+      when "dictionary_words"
+        # The words #252's panel is holding, comma-separated and in
+        # drawing order (`Dictionary#words` sorts `COLLATE NOCASE`).
+        # `dictionary_words none` for an empty list, the spelling
+        # `tasks_tags` and `menu` already use.
+        #
+        # Overlapping `rows`/`row n title` on purpose rather than by
+        # accident: those see only what is on *screen*, so a scrolled
+        # list or an empty one cannot be asserted by them at all, and an
+        # armed row's title is the question rather than the word. This
+        # is the list itself.
+        words_raw = line.split(' ', 2)[1]? || ""
+        words_raw = "" if words_raw == "none"
+        words_want = words_raw.split(", ").map(&.strip).reject(&.empty?)
+        check "expected words #{words_want.inspect}, got #{@manifest.dictionary_words.inspect}" do
+          @manifest.dictionary_words == words_want
+        end
+      when "dictionary_armed"
+        # Which word the panel has asked about and not yet removed, or
+        # `none`. The assertion no golden can make: armed and unarmed
+        # differ in a colour and a question mark, and the *state* is the
+        # whole safety of the gesture -- a frame drawing `forget teh?`
+        # over a model that thinks nothing is armed means the next
+        # Delete removes a word nobody was asked about.
+        armed_raw = line.split(' ', 2)[1]? || ""
+        armed_want = armed_raw == "none" ? "" : armed_raw
+        check "dictionary_armed: expected #{armed_want.inspect}, " \
+              "got #{@manifest.dictionary_armed.inspect}" do
+          @manifest.dictionary_armed == armed_want
         end
       when "link_picker_open"
         # The wikilink dropdown (ticket #41). Worth its own rule because

@@ -427,6 +427,55 @@ module Burl
           # 264px, still inside the 280 a 500x300 window leaves above the
           # footer, and the `file-menu-open` golden is the record of it.
           RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
+        ])
+        # "Dictionary (7)" (#252) -- the personal dictionary's word list,
+        # and the only place a word can be taken back out of it.
+        #
+        # Beside "Find" and "Tasks" because it is the third row of that
+        # kind: it leaves this menu for a mode that takes over the
+        # outline column and that Escape comes back from. Bare, with
+        # neither `...` nor `>`, on "Find"'s own argument.
+        #
+        # **Present only when the file has words in it**, which is this
+        # menu's own standing policy applied rather than a fresh
+        # judgement -- the header argues absent-when-empty over
+        # permanently-greyed at length, and the argument it makes lands
+        # harder here than it did for "Resolve conflicts". That row is
+        # inert on most days; this one is inert in most *files*, because
+        # a `.burl` learns its first word the day somebody right-clicks a
+        # misspelling and never before. A permanent fourteenth row
+        # advertising a panel that would open empty is exactly the "a row
+        # that leads nowhere is a claim this build cannot keep" case.
+        #
+        # What that would ordinarily cost is discoverability, and here it
+        # costs none: the only way to have a word to remove is to have
+        # added one, and the menu entry that adds it (#115's "Add to
+        # dictionary") is where anybody learns the dictionary exists at
+        # all. The row cannot be wanted before it appears.
+        #
+        # **The count is in the label**, on "Resolve conflicts (3)"'s
+        # reason: a row saying only "Dictionary" makes somebody open a
+        # panel to find out whether there is anything in it. It is read
+        # here rather than kept in an ivar refreshed per frame -- unlike
+        # `@queued_conflicts`, which the footer also draws -- because
+        # nothing else in the app wants this number, and one `COUNT(*)`
+        # over a table of tens of short rows at menu-open time is not a
+        # thing to cache.
+        #
+        # The height budget `#open_menu_with` does the arithmetic for:
+        # twelve fixed rows is 264px against the 280 a 500x300 window
+        # leaves above the footer, and this is the *third* conditional
+        # row, so a file that is diverged, remembered and word-learning
+        # at once reaches fifteen and 330. The clamp there turns that
+        # into the bottom rows tucking under the footer rather than the
+        # top ones being drawn off-screen; it is still #191's complaint
+        # and this row does not fix it, but it does not pay it in the
+        # sessions that have nothing to pay it for.
+        if (learned = @dictionary.size) > 0
+          entries << RaylibWidgets::PopupMenu::Entry.new(
+            "Dictionary (#{learned})", "dictionary")
+        end
+        entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),

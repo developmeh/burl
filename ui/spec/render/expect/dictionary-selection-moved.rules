@@ -1,0 +1,21 @@
+# Down, once. The same two words and the same list as
+# `dictionary-panel`; the highlight is on the second one.
+#
+# Worth a scenario of its own because this is the only frame that says
+# the arrows reach this panel at all -- `#update_dictionary` routes them
+# through `"dictionary-up"`/`"dictionary-down"` like every other verb
+# here, and a panel that owned the keyboard without moving anything
+# would be indistinguishable from `dictionary-panel` in every rule but
+# the row flags.
+mode Dictionary
+footer_chip dict
+dictionary_words adn, teh
+# Moving the selection disarms, and there was nothing armed to begin
+# with -- this is the "still nothing" half of that, so that
+# `dictionary-armed`'s own `none` is not the only frame asserting it.
+dictionary_armed none
+rows 2
+row 0 title adn
+row 1 title teh
+selected 0
+body_text adn.

@@ -119,6 +119,43 @@ module Burl
     # tree instead of trusting a number, which is the guard shape ticket
     # #160 argued for; here it costs nothing to have, because the answer
     # is already written down in the place that cannot drift from it.
+    # ## What is *not* in here, and the rule (#253, ADR-0016's
+    # 2026-08-25 addendum)
+    #
+    # Somebody will eventually arrive here asking why some table of
+    # theirs moves no hash, so the answer lives beside the tags rather
+    # than only in an ADR: **the tree is over notes, and everything in
+    # it hangs off one.** `ROOT_TAG` is a forest root over child
+    # *notes*; `NOTE_TAG` is a note's fields plus its blocks and its
+    # children. A thing that is a field of a note joins by being named
+    # in `#serialize_note` and bumping `NOTE_TAG` -- which is what
+    # `icon` did in v2 and `extension` in v3, and what attachments
+    # (#60) will do, since every attachment table is keyed on a
+    # `note_id`.
+    #
+    # A thing that belongs to the *database* has no note to hang off,
+    # and would need a second child kind under `ROOT_TAG` -- a new
+    # object kind, the first this tree would have. `dictionary`
+    # (ADR-0022 §3) is the only such table in the schema; every other
+    # one is a note's field, an index derived from notes, this store
+    # itself, or the sync bookkeeping in `published_copies`/`imports`/
+    # `merge_conflicts`, which describes the relationship *between*
+    # files and is deliberately local to each.
+    #
+    # #253 asked for the dictionary to join, and was closed won't-fix
+    # rather than deferred: the reasoning is in the ADR and the short
+    # version is that a hash is half the mechanism and a drain is the
+    # other half, `Import.apply!` is note-shaped end to end, and the
+    # gap costs squiggles where #60's costs files.
+    #
+    # One correction worth carrying, because the ticket has it backwards
+    # and it would put the next person off: joining a *set* to this tree
+    # needs no tombstone table and produces no conflicts. This class's
+    # header already says why -- with a common ancestor, "present in
+    # base, absent in mine" is a delete -- and a word is a boolean per
+    # side, so if both sides moved it from the same base they moved it
+    # to the same value. It is easier than it looks; it is still not
+    # first in the queue.
     NOTE_TAG  = "burl-note-v3"
     ROOT_TAG  = "burl-tree-v1"
     BLOCK_TAG = "burl-block-v1"

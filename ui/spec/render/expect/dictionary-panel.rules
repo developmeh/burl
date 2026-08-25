@@ -1,0 +1,40 @@
+# The personal dictionary's word list (#252), open on a file that has
+# been taught two words -- and the surface #116 could not provide,
+# because the menu that adds a word only opens on a *misspelled* one and
+# a word in the dictionary is never misspelled again.
+#
+# The panel replaces the outline column's *contents*, exactly as Find
+# and the task list do, so this is a `Dictionary` frame with the
+# divider, the body pane, the CONTEXT column and the footer all
+# untouched beside it.
+mode Dictionary
+footer_chip dict
+
+# The list itself, out of the `dictionary` table, in `Dictionary#words`'
+# `COLLATE NOCASE` order -- so alphabetical rather than in the order the
+# script added them, which is what makes this line an assertion about
+# the *query* and not merely about two strings being present.
+dictionary_words adn, teh
+# Nothing has been asked about. This is the falsifiable half of
+# `dictionary-armed` next door: the two frames differ in one colour and
+# one question mark, and this is what says which of the two this is.
+dictionary_armed none
+
+# Two words, two rows, and they are the same two -- `rows` counts what
+# reached the framebuffer and `dictionary_words` is what the model
+# holds, so the pair disagreeing would be a scrolled or a clipped list.
+rows 2
+row 0 title adn
+row 1 title teh
+
+# `selected` is the *tree's* row index, as it is in every frame, and the
+# tree has not moved: this panel takes the column's contents and does
+# not touch what is selected behind it. The highlighted *word* is row 0,
+# which the row rules assert on their own.
+selected 0
+
+# The buffer the two learns were performed against. `select-all` before
+# the second `type:` is why it reads `adn.` and not both words -- see
+# the scenario's own note for why the second misspelling has to be back
+# at column 0.
+body_text adn.

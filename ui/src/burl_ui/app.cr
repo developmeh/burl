@@ -28,6 +28,7 @@ require "./platform"
 require "./external_links"
 require "./palette"
 require "./task_list"
+require "./word_list"
 
 module Burl
   module UI
@@ -170,6 +171,22 @@ module Burl
         # edit is answering *one row* of a queue that is still open, not
         # leaving the resolver. See `app_merge_editor.cr`.
         MergeEditor
+        # The personal dictionary's word list (#252): what this `.burl`
+        # has learned, and the only place a word can be taken back out.
+        # The **third** mode that is not an overlay -- it replaces the
+        # outline column's contents exactly as `Find` and `Tasks` do,
+        # and for the same reason it is a mode at all rather than a row
+        # in the tree: the tree is notes, a table of words is not a
+        # note, and it must never become one.
+        #
+        # Its own footer chip, like those two and for their reason: this
+        # is a place the keyboard genuinely is. `#editing_body?` gets no
+        # arm -- the keyboard was never in the body -- and `"escape"`
+        # gets one line, `#disarm_dictionary!`, which is the only thing
+        # the panel holds that is not rebuilt on the way *in*.
+        # `app_dictionary.cr` argues the shape out against the three
+        # smaller surfaces #252 names.
+        Dictionary
       end
 
       ROW_HEIGHT = 22
@@ -670,6 +687,27 @@ module Burl
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
 
+        # The personal dictionary's panel (`app_dictionary.cr`, #252):
+        # the words the file has learned, which one is highlighted, the
+        # virtualised view over them, and which one has been asked about
+        # but not yet removed.
+        #
+        # Empty here rather than read, on `@tasks_tags`' argument one
+        # panel over: `App.new` has no window yet, and the `SELECT` is
+        # what *opening the panel* costs. A frame that never opened it
+        # reports no words in the manifest, which is a true statement
+        # about a table nothing has asked about.
+        #
+        # `@dictionary_armed` is an index into `@dictionary_words`, not a
+        # word: the question on screen is about the row the highlight is
+        # on, and the two must move together or a confirmed removal takes
+        # a word the question never named. Everything that can move the
+        # list clears it -- see `#refresh_dictionary!`.
+        @dictionary_words = [] of String
+        @dictionary_selected = 0
+        @dictionary_scroll = RaylibWidgets::Scrollbar.new
+        @dictionary_armed = nil.as(Int32?)
+
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
         # becomes non-nil once the pointer has actually moved past
@@ -985,6 +1023,16 @@ module Burl
         @tasks_rows = [] of TaskList::Row
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
+        # The words belong to the file that was just closed -- the same
+        # rule `@dictionary` itself follows two dozen lines up, where it
+        # is rebuilt rather than reused. Leaving the list would show the
+        # previous notebook's vocabulary over the new one's notes, and
+        # `#forget_dictionary_word!` would then delete out of the file
+        # now open a word it never held.
+        @dictionary_words = [] of String
+        @dictionary_selected = 0
+        @dictionary_scroll = RaylibWidgets::Scrollbar.new
+        @dictionary_armed = nil
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -1699,6 +1747,12 @@ module Burl
         # showing a task as open that the assistant beside it has just
         # ticked off.
         refresh_tasks! if @mode == Mode::Tasks
+        # ...and the word list (#252). The narrowest of the three and
+        # still the same fact: a second burl on this file, or a person
+        # at `sqlite3`, can add or remove a row while this panel is up,
+        # and an open list offering to forget a word that has already
+        # gone is the panel disagreeing with the file it is a view of.
+        refresh_dictionary! if @mode == Mode::Dictionary
         true
       end
 
@@ -2059,6 +2113,12 @@ module Burl
           # `visible_rows` would select a note that is not on screen.
         elsif @mode == Mode::Tasks && @panes.tree.contains?(px, py)
           handle_tasks_click(px, py)
+          # ...and #252's word list, the third occupant of that column,
+          # on identical terms: a press in it is a word or it is the
+          # blank space that disarms, and resolving it against
+          # `visible_rows` would select a note that is not on screen.
+        elsif @mode == Mode::Dictionary && @panes.tree.contains?(px, py)
+          handle_dictionary_click(px, py)
         elsif in_body_pane?(px, py)
           # Ticket #17's gesture rule, and the one place it is decided:
           # while the body pane is read-only, a click that lands on a
@@ -2660,6 +2720,8 @@ module Burl
           update_merge_editor
         when Mode::Tasks
           update_tasks
+        when Mode::Dictionary
+          update_dictionary
         else
           update_tree
         end

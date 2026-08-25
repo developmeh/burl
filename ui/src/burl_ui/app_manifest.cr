@@ -128,7 +128,14 @@ module Burl
                 # have Find open. `#draw`'s own `if/elsif/else` already
                 # makes this true on the pixel side; this is the same one
                 # decision written on the manifest side.
-                if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks
+                #
+                # `Mode::Dictionary` (#252) joins it on the same terms
+                # again, and its version of "can happen" is the least
+                # contrived of the three: nothing ties `notes` to
+                # `dictionary`, `Notes#delete` does not touch a word, so
+                # a file emptied of notes keeps every word it learned.
+                if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks &&
+                   @mode != Mode::Dictionary
                   ex, ey, ew, eh = empty_state_bounds
                   emit_region.call("empty_state", ex, ey, ew, eh)
                 end
@@ -453,6 +460,40 @@ module Burl
                 j.field "filter", TaskList.chip_label(@tasks_filter)
                 j.field "count", @tasks.size
                 j.field "tags" { j.array { @tasks_tags.each { |t| j.string t.label } } }
+              end
+            end
+            # The personal dictionary panel's model-side ground truth
+            # (#252), on the contract the two objects above keep and
+            # emitted in every mode for their reason: a field that only
+            # exists on some frames is one nobody can rely on.
+            #
+            # It carries the one thing no golden can, and it is not the
+            # word list -- the words are drawn rows, so `rows` and
+            # `row n title` already see them. It is **`armed`**: an
+            # armed row and an ordinary one differ in a colour and a
+            # question mark, which is exactly the kind of difference a
+            # pixel comparison notices and cannot name, and the state is
+            # the whole safety of the gesture. A frame that photographed
+            # `forget teh?` while the model thought nothing was armed
+            # would mean the next Delete removes a word with no question
+            # having been asked.
+            #
+            # `words` is here anyway, and it earns its place on the two
+            # frames where the rows cannot speak: an empty dictionary
+            # draws a sentence and no rows at all, and a scrolled list
+            # draws only the window. It is what the *panel* holds, not
+            # what the table holds -- a frame that never opened the panel
+            # reports none, which is honest in `tasks`' sense rather than
+            # a placeholder: the `SELECT` is what opening costs, and
+            # nothing has selected.
+            j.field "dictionary" do
+              j.object do
+                j.field "words" { j.array { @dictionary_words.each { |w| j.string w } } }
+                # The word the question is about, or the empty string.
+                # A word rather than the index it is stored as, because
+                # an expectations file asserting `dictionary_armed 2`
+                # would be asserting the alphabet as much as the arm.
+                j.field "armed", (@dictionary_armed.try { |i| @dictionary_words[i]? }) || ""
               end
             end
             # The wikilink dropdown's model-side ground truth (ticket
