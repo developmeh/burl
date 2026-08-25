@@ -308,6 +308,81 @@ describe Burl::UI::Settings do
       .should be >= Burl::UI::Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB
   end
 
+  # --- the tab width (#187) -------------------------------------------
+
+  it "defaults the tab size to four spaces" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.load(path)
+      settings.tab_size.should eq(Burl::UI::Settings::DEFAULT_TAB_SIZE)
+      settings.tab_size.should eq(4)
+      settings.indent_string.should eq("    ")
+    end
+  end
+
+  it "round-trips the tab size through the JSON file" do
+    with_temp_path do |path|
+      Burl::UI::Settings.new(tab_size: 2).save(path)
+      Burl::UI::Settings.load(path).tab_size.should eq(2)
+    end
+  end
+
+  # The same upgrade path every field added since `font_size` has
+  # needed: no `settings.json` on disk today holds this key, and
+  # `JSON::Serializable` raises on a missing key unless the instance
+  # variable carries a default.
+  it "loads a settings file written before the tab size existed" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14,"autosave_interval_seconds":45,) +
+                       %("save_on_close":false,"wrap_at":"80"}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.tab_size.should eq(4)
+    end
+  end
+
+  it "clamps the tab size at both ends" do
+    settings = Burl::UI::Settings.new
+    settings.set_tab_size!(0)
+    settings.tab_size.should eq(Burl::UI::Settings::MIN_TAB_SIZE)
+    settings.set_tab_size!(-3)
+    settings.tab_size.should eq(Burl::UI::Settings::MIN_TAB_SIZE)
+    settings.set_tab_size!(99)
+    settings.tab_size.should eq(Burl::UI::Settings::MAX_TAB_SIZE)
+    settings.set_tab_size!(2)
+    settings.tab_size.should eq(2)
+  end
+
+  # Clamped on *read* as well, because `.load` writes JSON straight onto
+  # the property: a hand-edited `"tab_size": 0` would otherwise reach the
+  # editor as an empty indent string and make Tab silently dead.
+  it "clamps a hand-edited tab size on the way out of the file" do
+    with_temp_path do |path|
+      File.write(path, %({"font_size":18,"tab_size":0}))
+      settings = Burl::UI::Settings.load(path)
+      settings.tab_size.should eq(0)
+      settings.tab_size_clamped.should eq(Burl::UI::Settings::MIN_TAB_SIZE)
+      settings.indent_string.should eq(" ")
+    end
+  end
+
+  # The indent is spaces, and that is the soft-tab decision rather than
+  # an implementation detail: `Fonts.load` bakes 95 glyphs from codepoint
+  # 32, so a tab (codepoint 9) has no glyph, no measured width and no tab
+  # stop anywhere in this app. See `App#indent_body_lines!`.
+  it "builds the indent out of spaces and nothing else" do
+    Burl::UI::Settings.new(tab_size: 3).indent_string.should eq("   ")
+    Burl::UI::Settings.new(tab_size: 8).indent_string.should_not contain('\t')
+  end
+
+  it "does not move when the fill column or the wrap setting does" do
+    # Three numbers in one panel, and the two above it are both about
+    # *columns of a line*. This one is about a keypress.
+    settings = Burl::UI::Settings.new
+    settings.set_wrap_at_index!(2)
+    settings.set_fill_columns!(64)
+    settings.tab_size.should eq(Burl::UI::Settings::DEFAULT_TAB_SIZE)
+  end
+
   # --- the recent-databases list (ticket #11) -------------------------
 
   it "records recent databases most-recent-first, absolute" do

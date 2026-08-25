@@ -342,6 +342,12 @@ module Burl
                 j.field "save_on_close", @settings.save_on_close
                 j.field "wrap_at", @settings.wrap_at
                 j.field "attachment_link_threshold_mb", @settings.attachment_link_threshold_mb
+                # #187's tab width. The stored value rather than
+                # `#tab_size_clamped`, exactly as every other row here
+                # is the stored value: this object is what the file
+                # holds, and a rule about the clamp would be asserting
+                # `Settings`' arithmetic rather than the panel's row.
+                j.field "tab_size", @settings.tab_size
                 j.field "spellcheck", @settings.spellcheck
               end
             end

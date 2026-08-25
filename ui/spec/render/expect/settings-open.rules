@@ -26,11 +26,18 @@ setting save_on_close true
 setting wrap_at window
 setting attachment_link_threshold_mb 50
 setting spellcheck true
+setting tab_size 4
 # The panel's own rectangle, on `settings-narrow-tree`'s reasoning
 # (#174): the "nothing outside the declared regions" invariant reads
 # only the union, so a panel that grew would satisfy it just as well by
 # widening its declaration. Here that number is the *closed* panel's
-# seven rows plus the popup menu, which is what makes
+# eight rows plus the popup menu, which is what makes
 # `settings-wrap-dropdown-open` beside it able to claim the open list
 # needs no extra room.
-region settings_panel 39 59 302 228
+#
+# 26px taller than it was before #187 appended the "Tab size" row. At
+# the 500x300 minimum window that puts the panel's bottom 32px past the
+# 280px of content above the footer -- see `App::SETTINGS_ROW_TAB_SIZE`
+# for that arithmetic, and for why the overhang is cosmetic rather than
+# a row that stops answering.
+region settings_panel 39 59 302 254

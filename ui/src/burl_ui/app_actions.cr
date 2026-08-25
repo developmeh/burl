@@ -318,6 +318,12 @@ module Burl
           "attachment-threshold-decrease" => ->{
             set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
           },
+          # #187's tab width, in the same stepping-verb shape and here
+          # for the same reason: a render scenario cannot manufacture
+          # the click that drives the spinner, so this is how the value
+          # path gets photographed at all.
+          "tab-size-increase" => ->{ set_tab_size!(@settings.tab_size_clamped + 1) },
+          "tab-size-decrease" => ->{ set_tab_size!(@settings.tab_size_clamped - 1) },
           # Not a preference -- the dropdown's open/closed state, which
           # is the one thing about these three rows a click can change
           # without changing a value. In the table because a render

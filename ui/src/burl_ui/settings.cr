@@ -195,6 +195,51 @@ module Burl
       MIN_ATTACHMENT_LINK_THRESHOLD_MB     =  1
       MAX_ATTACHMENT_LINK_THRESHOLD_MB     = 64
 
+      # How many spaces one press of Tab puts in the body (#187).
+      #
+      # **A count of spaces, not a tab stop and not a `\t`.** burl's Tab
+      # is a soft tab: the buffer, and therefore the `.burl` file, only
+      # ever holds spaces. `Fonts.load` bakes 95 glyphs from codepoint
+      # 32 up, so codepoint 9 is below the atlas entirely -- a literal
+      # tab has no glyph, no width anything here computes, and no tab
+      # stop anything here expands it to. See `App#indent_body_lines!`
+      # for the whole of that argument.
+      #
+      # **A spinner, not the four-part dropdown shape `wrap_at` has**,
+      # and that is a deliberate departure rather than an oversight.
+      # `wrap_at`'s `OPTIONS`/`LABELS`/`#..._index` exist because one of
+      # its values is the word `"window"`: the list is not a range, so
+      # it has to be an enumeration, and `#wrap_columns` exists to turn
+      # the string back into the number the pane wants. A tab size has
+      # no such member. Every value is a number, the range is small and
+      # contiguous, and this panel already has three numbers in it
+      # (`font_size`, `autosave_interval_seconds`,
+      # `attachment_link_threshold_mb`) that are each a `MIN_`/`MAX_`
+      # pair and a clamping setter behind a `Raygui.spinner`. Copying
+      # *that* shape whole is what "do not invent a second shape" means
+      # here; copying the dropdown would mean an array of numerals, a
+      # label string, an index round trip and a parser back to `Int32`
+      # -- a second representation for a value that has one.
+      #
+      # 4 because it is what every editor a person is arriving from
+      # defaults to. It has one consequence worth stating rather than
+      # discovering: four leading spaces is markdown's own indented-code
+      # -block marker (#161's lexer reads it, and so does cmark), so Tab
+      # at the start of a paragraph in a markdown note makes that
+      # paragraph code. That is the format's rule being honoured, not
+      # burl doing something surprising, and it is visible immediately
+      # in the structural view -- but it is the reason somebody who
+      # writes nested markdown lists all day will want 2 here.
+      #
+      # The floor is 1 rather than 0: a 0 would be "Tab does nothing",
+      # which is a real preference and not one this row should be the
+      # back door to -- the same standard `MIN_ATTACHMENT_LINK_THRESHOLD_MB`
+      # is set by above. The ceiling is 8, past which an indent is wider
+      # than the narrowest body pane burl can be asked to draw.
+      DEFAULT_TAB_SIZE = 4
+      MIN_TAB_SIZE     = 1
+      MAX_TAB_SIZE     = 8
+
       # Whether the body editor checks spelling (ADR-0022, ticket #117).
       #
       # On by default: a spellchecker nobody switches on is a dependency
@@ -285,6 +330,7 @@ module Burl
       property theme : String = DEFAULT_THEME
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      property tab_size : Int32 = DEFAULT_TAB_SIZE
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       # The `#rrggbb` values the `"custom"` scheme draws (seventeen
       # since #173, sixteen in a file written before it), and
@@ -339,6 +385,7 @@ module Burl
                      @theme : String = DEFAULT_THEME,
                      @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
+                     @tab_size : Int32 = DEFAULT_TAB_SIZE,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
 
@@ -675,6 +722,31 @@ module Burl
       # otherwise reach `Reflow.fill` as a zero-width budget.
       def fill_columns_clamped : Int32
         @fill_columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
+      end
+
+      # Clamped in the setter for the reason `#set_font_size!` and
+      # `#set_attachment_link_threshold_mb!` are: the panel's row is a
+      # `Raygui.spinner` and a spinner hands back whatever was typed
+      # into it.
+      def set_tab_size!(size : Int32) : Nil
+        @tab_size = size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+      end
+
+      # The width one Tab actually inserts, clamped on read as well as
+      # on write -- both, for `#fill_columns_clamped`'s reason: `.load`
+      # reads JSON straight onto the property, and a `"tab_size": 0` in
+      # a hand-edited file would otherwise reach the editor as an empty
+      # indent string and make Tab silently dead.
+      def tab_size_clamped : Int32
+        @tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+      end
+
+      # That width as the string the editor inserts. One place, because
+      # "the indent is spaces" is the soft-tab decision itself and a
+      # second `" " * n` somewhere else is where a `\t` would eventually
+      # get written by mistake.
+      def indent_string : String
+        " " * tab_size_clamped
       end
     end
   end

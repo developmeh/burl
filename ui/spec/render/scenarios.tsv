@@ -316,6 +316,20 @@ settings-wrap-at-60	settings,wrap-at-next
 # for why shipping a dropdown with one honest option was the wrong call.
 settings-attachment-threshold	settings,attachment-threshold-increase
 
+# #187's tab width: an eighth form row, a spinner for how many spaces
+# one press of Tab puts in the body. The panel grew a row, so every
+# settings golden above was re-recorded with this one -- that is the
+# change, not a rendering drift, and it is the same sentence D5's
+# attachment row wrote one item earlier.
+#
+# It is also the row that takes the panel past the content area of a
+# 500x300 window: closed, the panel now ends at y=312 against 280px of
+# content above the footer. At 800x450 -- the size every scenario here
+# renders at -- nothing overhangs, so no frame in this file can show it.
+# `App::SETTINGS_ROW_TAB_SIZE` carries the arithmetic and the reason it
+# ships anyway.
+settings-tab-size	settings,tab-size-increase
+
 # The open dropdown, which is the one piece of per-row state raygui
 # expects the caller to keep between frames (`App#wrap_dropdown_open` --
 # `GuiDropdownBox` takes `editMode` as an argument and returns "flip

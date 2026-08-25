@@ -19,3 +19,4 @@ setting autosave_interval_seconds 30
 setting save_on_close true
 setting wrap_at window
 setting spellcheck true
+setting tab_size 4
