@@ -1,0 +1,23 @@
+# The wrap dropdown stepped one place: "window" -> "60" (ticket #205).
+#
+# `wrap_at` is a `String` and `"60"` is the string, not the number --
+# `settings.cr` argues for that shape (a `null` cannot say "window" the
+# way a word can) and the value rides the JSON file exactly as written
+# here. A rule that expected `60` as an integer and passed would be
+# asserting a different type than the one the file holds.
+#
+# Stepping is what this scenario does, so the *place* is the claim:
+# `WRAP_AT_OPTIONS` is `window, 60, 80, 100`, and one step landing on
+# `80` -- or on `window` again, having wrapped the wrong way -- is a
+# frame nothing else here would fail on.
+#
+# `body-wrapped-at-fixed-columns` is the other half of this setting and
+# lives in the body pane rather than in the panel: this says the value
+# was stored, that says the text broke where it says.
+mode Settings
+setting wrap_at 60
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting attachment_link_threshold_mb 50
+setting spellcheck true

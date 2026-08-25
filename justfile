@@ -498,60 +498,34 @@ goldens:
     exit "$status"
 
 # The one gap in the render suite that no run of the render suite can
-# surface.
+# surface -- and, since #205, one of three places that asks about it.
 #
 # The harness is loud about a scenario with no golden and about rules
 # that fail. It is completely silent about the third case: `render-rules`
 # only reads an expectations file `if File.exists?`, so a scenario with
 # no `.rules` at all is checked against the built-in invariants and
-# nothing else, forever, and reports `ok` the entire time. That is the
-# one gap in the render suite that no run of it can surface, so it gets
+# nothing else, forever, and reports `ok` the entire time. That gets
 # surfaced here, before either entry point spends three minutes.
 #
-# It is a warning and not a refusal, because 17 of the current 170 are in
-# exactly that state and were put there deliberately (the theme and
-# settings scenarios, whose whole assertion is the golden). A count that
-# grows is the signal; the list is printed so you can see whether the new
-# one is yours.
+# The rules themselves -- and why every one of them is now a refusal
+# rather than the warning the no-`.rules` list used to be -- live in
+# `ui/spec/render/census.sh`. One script, so this recipe and
+# `checks.burl-render-census` inside `just check` cannot drift into two
+# ideas of the same rule; that is `nix/diagrams/flake-module.nix`'s
+# argument for sharing `manifest.sh` and it applies here unchanged. A
+# check that can disagree with the local loop that told you it was safe
+# to commit is worse than not having the local loop.
 #
-# Orphans in the other direction *are* a refusal: a `.rules` or a golden
-# with no scenario line is dead weight that nothing will ever read again,
-# and unlike the above it is never intentional.
+# The short version of what changed: #205 walked the seventeen scenarios
+# that had no expectations and none of them turned out to be the
+# deliberate omissions the warning assumed. Every scenario has rules
+# now, and there is deliberately no marker for one that wants none -- an
+# escape hatch is a thing the next scenario inherits by copying its
+# neighbour.
 
 # Cross-check scenarios.tsv against expect/ and golden/, in milliseconds.
 _scenario-census:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    cd "{{ justfile_directory() }}/ui/spec/render"
-
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    awk -F'\t' '!/^#/ && $1 != "" { print $1 }' scenarios.tsv | sort > "$tmp/scenarios"
-    ls expect | sed 's/\.rules$//' | sort > "$tmp/rules"
-    ls golden | sed 's/\.png$//'   | sort > "$tmp/goldens"
-
-    echo "$(wc -l < "$tmp/scenarios") scenarios, $(wc -l < "$tmp/rules") .rules, $(wc -l < "$tmp/goldens") goldens"
-
-    norules="$(comm -23 "$tmp/scenarios" "$tmp/rules")"
-    if [ -n "$norules" ]; then
-      echo "  $(printf '%s\n' "$norules" | wc -l) scenario(s) have no expect/*.rules and are checked by invariants alone:"
-      printf '    %s\n' $norules
-    fi
-
-    rc=0
-    orphan_rules="$(comm -13 "$tmp/scenarios" "$tmp/rules")"
-    if [ -n "$orphan_rules" ]; then
-      echo "  expect/*.rules with no scenario -- nothing will ever read these:" >&2
-      printf '    %s\n' $orphan_rules >&2
-      rc=1
-    fi
-    orphan_goldens="$(comm -13 "$tmp/scenarios" "$tmp/goldens")"
-    if [ -n "$orphan_goldens" ]; then
-      echo "  golden/*.png with no scenario -- nothing will ever compare these:" >&2
-      printf '    %s\n' $orphan_goldens >&2
-      rc=1
-    fi
-    exit "$rc"
+    @bash "{{ justfile_directory() }}/ui/spec/render/census.sh"
 
 # ---------------------------------------------------------------------
 

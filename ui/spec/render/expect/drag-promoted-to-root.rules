@@ -1,0 +1,43 @@
+# The committing drag: "Getting started" pulled from under "Welcome",
+# past the whole of "Examples"'s subtree, to depth 0 (ticket #205).
+#
+# `drag-hover-reparent` and `drag-cancelled` have asserted their halves
+# of this gesture since they were written; this one -- the only one of
+# the three that actually *moves a note* -- had a photograph.
+#
+# Every row is named because a reparent is a claim about the whole
+# projection, not about the row that moved. Depth is what a promotion
+# means and index is where it landed, and the two fail independently: a
+# drop that reparented correctly but inserted at the wrong sibling
+# position, or that moved the row and left its depth alone, are both
+# frames where "Getting started" is visibly somewhere else and the
+# indentation is close enough to read past.
+#
+# The rows that did *not* move are the more interesting half. "Examples"
+# and its two children slid up one place each without changing depth,
+# which is what says the subtree came with its parent rather than being
+# re-rooted alongside it -- a mistake that draws an outline of exactly
+# the right height with the wrong tree in it.
+rows 6
+selected 4
+row 0 title Welcome
+row 0 depth 0
+row 0 marker v
+row 1 title Examples
+row 1 depth 1
+row 1 marker v
+row 2 title A nested note
+row 2 depth 2
+row 3 title Another one
+row 3 depth 2
+row 4 title Getting started
+row 4 depth 0
+row 4 marker none
+row 5 title Second root note
+row 5 depth 0
+# The move is a mutation, so the save side has to have noticed. A drag
+# that redrew the tree without marking the database dirty would leave
+# this zone reading `saved 14:32`, and the note would be back where it
+# started next time the file was opened.
+footer_save unsaved - autosave in 5s
+footer_chip nav

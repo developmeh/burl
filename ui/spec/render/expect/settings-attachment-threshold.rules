@@ -1,0 +1,21 @@
+# One press of the "Link above (MB)" spinner: 50 -> 51 (ticket #205).
+#
+# The second of the two eighty-seven-pixel frames, in the same 8x12 box
+# one row lower than `settings-autosave-interval`'s -- which is the
+# sharpest reason both of them needed a rule rather than a photograph.
+# Those two goldens differ from `settings-open` by the same count in
+# the same shape at two different y offsets, so a spinner wired to the
+# wrong row produces a frame that is wrong in a way only a *count of
+# pixels* distinguishes from the right one, and nothing counts pixels
+# per row.
+#
+# The value decides whether an attached file is copied into the `.burl`
+# or kept as a path (D5), so it is policy about somebody's data rather
+# than a display preference, and the number is worth naming.
+mode Settings
+setting attachment_link_threshold_mb 51
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting spellcheck true

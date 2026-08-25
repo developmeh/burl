@@ -1,0 +1,28 @@
+# The #164 body fixture under burl's own colours -- the control frame
+# the two themed ones beside it are read against (ticket #205).
+#
+# `theme burl` is the entire point of the file and the rule exists for
+# exactly this shape of frame: `rules.cr`'s own note beside `theme_slot`
+# says a scheme is *all* colour, so this frame and `theme-one-light`
+# are the same glyphs in the same places and a golden can only report
+# that the pixels moved. Which scheme moved them is a fact only the
+# manifest holds.
+#
+# The theme editor's six scenarios have asserted this since #166. These
+# three -- the frames whose *whole subject* is which scheme is live --
+# did not, which is the gap #205 was filed to walk.
+#
+# The body is asserted alongside it because this scenario's job is to be
+# a control: `theme-solarized-light` and `theme-one-light` run a
+# byte-identical script with `theme-next` appended, so "these colours
+# differ" is only meaningful while all three are demonstrably drawing
+# the *same note*. Twelve wrapped lines and two recorded link runs (the
+# `[[Getting started]]` crossing a soft wrap) are that sameness written
+# down.
+mode Tree
+theme burl
+rows 6
+selected 2
+format markdown
+body_lines 12
+body_links Getting started, Getting started

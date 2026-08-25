@@ -10,6 +10,7 @@ expect/*.rules    per-scenario expectations — what should be on screen
 golden/*.png      committed reference frames — what it looked like
 harness.sh        renders, checks rules, compares goldens
 rules.cr          the rule checker (no raylib, no GPU, no display)
+census.sh         the three files above agree, before anything renders
 ```
 
 ```
@@ -94,7 +95,16 @@ both fail, the rules are what you read.
    `ui/src/ui.cr` — **the same table the keyboard bindings dispatch
    through**, so a scenario exercises the real path. Adding a binding
    there is what makes it scriptable.
-2. Write `expect/<name>.rules` (see the DSL below).
+2. Write `expect/<name>.rules` (see the DSL below). **Not optional**, and
+   not a style rule: `rules.cr` reads an expectations file only
+   `if File.exists?`, so a scenario without one is checked against the
+   invariants and nothing else and reports `ok` forever. `census.sh`
+   refuses that — from `just render`, `just goldens` and
+   `checks.burl-render-census` — and it refuses a file with nothing but
+   comments in it too, which is the same gap one file later. There is
+   deliberately no way to mark a scenario as needing none; ticket #205
+   walked the seventeen that had none, expecting to find some, and found
+   that every single one of them was simply unfinished.
 3. `nix run .#update-render-golden`, then **look at the image** before
    committing it. A golden nobody reviewed asserts only that the renderer
    agrees with itself.
@@ -114,7 +124,28 @@ row 2 marker v              # "v" expanded, ">" collapsed, "none" for a leaf
 row 2 rendered_as occluded  # how the row was drawn (see below)
 region tree 0 0 200 430     # one declared region, by name and rectangle
 hint Double-click, Enter or Open to choose, Esc to cancel
+setting font_size 20        # one row of the settings panel, as a value
+body_lines 2                # how many wrapped lines the body pane drew
 ```
+
+`setting` names any row of the settings panel — `font_size`,
+`autosave_interval_seconds`, `save_on_close`, `wrap_at`,
+`attachment_link_threshold_mb`, `spellcheck` — compared as text, so
+`setting save_on_close false` and `setting wrap_at 60` are one rule.
+It exists because a changed preference moves exactly one control:
+`settings-autosave-interval` and `settings-attachment-threshold` each
+differ from `settings-open` by **87 pixels in an 8x12 box**, one digit
+in a spinner, which is a difference a font or raygui bump re-records
+without anybody reading the number. The theme is deliberately not one
+of these — `theme` above reports the *live* palette, which is the
+stronger claim.
+
+`body_lines` is the *where did it wrap* question, where the invariant
+below only asks whether the pane drew anything at all. It is the only
+assertion available for a wrap setting doing its job away from the
+panel, and for a display projection that shortens text: hiding a bound
+link's 34-character id takes `bound-link-id-hidden`'s body from three
+laid-out lines to two.
 
 `hint` is the file browser's hint line as the panel holds it, *before*
 wrapping — which message is up, not whether it fits. Whether it fits is

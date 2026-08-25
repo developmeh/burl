@@ -1,0 +1,27 @@
+# The same body after `escape` flushes it: the read-only structural
+# view (ticket #205).
+#
+# `links_out Getting started (new)` is the sharpest line in this file
+# and the second half of the ticket the scenario was written for. A note
+# titled "Getting started" exists two rows up in the tree, and this link
+# is still dangling -- because a bound link resolves by `stable_id` and
+# deliberately has no title fall-back, and no note in this database
+# carries `0123456789abcdef0123456789abcdef`. The `(new)` suffix is
+# therefore *right*, and it is a distinction the golden renders as one
+# word in grey beside a title that would look equally at home without
+# it.
+#
+# The rest is the round trip. `body_text` still holds the id after the
+# flush -- the same claim the editing frame makes, one write later,
+# which is where an implementation that re-based the stored text instead
+# of a projection would finally lose it -- and `body_lines 2` says the
+# structural view hides the id exactly as the source view did rather
+# than only the one this ticket happened to be tested in.
+mode Tree
+body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Start here.
+body_lines 2
+body_links Getting started
+links_out Getting started (new)
+format markdown
+footer_save unsaved - autosave in 5s
+footer_chip nav

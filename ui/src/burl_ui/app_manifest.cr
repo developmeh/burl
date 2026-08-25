@@ -312,6 +312,39 @@ module Burl
                 j.field "hex", @mode == Mode::ThemeEditor ? @theme_hex : ""
               end
             end
+            # The settings panel's own rows, as values rather than as
+            # pixels (ticket #205). Emitted in every mode, on exactly
+            # the contract `theme` above keeps: "the font is 18 and
+            # autosave is 30s" is a true statement about a frame whose
+            # panel is shut, and a field that only exists on some frames
+            # is one nobody can rely on.
+            #
+            # This is the field #205 was actually about. Six scenarios
+            # exist to photograph a *changed preference*, and until this
+            # there was nothing in the manifest for them to assert --
+            # `settings-autosave-interval` and
+            # `settings-attachment-threshold` differ from
+            # `settings-open` by **87 pixels in an 8x12 box**, one digit
+            # in a spinner, with the golden as the only thing standing
+            # behind either of them. A golden proves a digit changed and
+            # cannot say to what, and 87 pixels is exactly the size of
+            # difference a font or raygui bump re-records without
+            # anybody reading it.
+            #
+            # `theme` is deliberately not repeated here: `Palette.current.id`
+            # above is the *live* palette, which is the stronger claim
+            # (a scheme selected but not applied would satisfy this
+            # object and not that one), and one fact wants one field.
+            j.field "settings" do
+              j.object do
+                j.field "font_size", @settings.font_size
+                j.field "autosave_interval_seconds", @settings.autosave_interval_seconds
+                j.field "save_on_close", @settings.save_on_close
+                j.field "wrap_at", @settings.wrap_at
+                j.field "attachment_link_threshold_mb", @settings.attachment_link_threshold_mb
+                j.field "spellcheck", @settings.spellcheck
+              end
+            end
             # Find-as-you-type's model-side ground truth. Emitted in
             # every mode, like the footer's zones and for the same
             # reason: a rule that only exists on some frames is a rule

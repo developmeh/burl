@@ -1,0 +1,27 @@
+# A click at (100, 35) -- on row 1's *text*, well clear of the marker
+# column (ticket #205).
+#
+# Two things happened and the golden only shows one of them. The
+# selection moved to row 1, which is a blue band anybody can see; and
+# row 0's marker is still `>`, which is the claim that a click on a row
+# body selects without expanding. That pair is the whole of what
+# `handle_tree_click` decides, and `click-toggles-expand` beside it is
+# the same decision going the other way at x=8.
+#
+# `rows 2` is what makes the second half assertable at all: an expand
+# would have produced four rows, so the count is the toggle not having
+# happened.
+#
+# The body pane is the third consequence and the least visible from the
+# tree: selecting a note loads it, and this note is the todo.txt fixture
+# rather than markdown. A frame where the click moved the highlight but
+# left the previous note's body on screen is one nothing here would
+# otherwise fail.
+rows 2
+selected 1
+row 0 title Welcome
+row 0 marker >
+row 1 title Second root note
+row 1 marker none
+format todotxt
+footer_chip nav

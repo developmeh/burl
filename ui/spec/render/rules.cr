@@ -282,6 +282,13 @@ class Manifest
   getter theme_slots : Array(String)
   getter theme_slot : Int32
   getter theme_hex : String
+  # The settings panel's rows as values (ticket #205), name => value,
+  # stringified so one rule can name any of them and a future row costs
+  # a line in `app_manifest.cr` rather than a branch here. Empty for a
+  # manifest that predates the field -- which is what those frames
+  # meant, and which a rule naming a setting then fails on rather than
+  # passing vacuously.
+  getter settings : Hash(String, String)
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -343,6 +350,8 @@ class Manifest
     @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
     @theme_slot = theme.try(&.["slot"].as_i) || -1
     @theme_hex = theme.try(&.["hex"].as_s) || ""
+    @settings = {} of String => String
+    j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     @regions = j["regions"].as_a.map do |r|
@@ -839,6 +848,8 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   body_lines 2
+  #   setting font_size 20
   #   format todotxt
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
@@ -1133,6 +1144,49 @@ class Rules
         want_hex_field = parts[1]? == "none" ? "" : (parts[1]? || "")
         check "expected hex field #{want_hex_field.inspect}, got #{@manifest.theme_hex.inspect}" do
           @manifest.theme_hex == want_hex_field
+        end
+      when "setting"
+        # `setting <name> <value>` -- one row of the settings panel, as
+        # the frame's own preferences record holds it (ticket #205).
+        # Values are compared as text, so `setting save_on_close false`
+        # and `setting wrap_at 60` are the same rule.
+        #
+        # **This is the whole of what a settings golden cannot say**,
+        # and it is a sharper case than `theme`'s. A changed preference
+        # moves one control: `settings-autosave-interval` and
+        # `settings-attachment-threshold` each differ from
+        # `settings-open` by 87 pixels in an 8x12 box -- a single digit
+        # in a spinner -- so the photograph proves a digit moved and has
+        # no way to say what it moved to, and a raygui or font bump
+        # re-records it without anybody reading the number.
+        #
+        # Worth stating on any frame whose subject is the value, and on
+        # `settings-open` itself, which is the baseline the other six
+        # are read as deltas from: every row at its default is what
+        # makes "this one moved" legible at all.
+        setting_key = parts[1]
+        setting_want = parts[2..].join(' ')
+        setting_got = @manifest.settings[setting_key]?
+        setting_desc = setting_got ||
+                       "no such setting (have: #{@manifest.settings.keys.join(", ")})"
+        check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
+          setting_got == setting_want
+        end
+      when "body_lines"
+        # How many wrapped lines the body pane laid the note out as.
+        #
+        # The invariant above only asks that there is at least one, which
+        # is the "did it draw anything" question. This is the *where did
+        # it break* question, and it is the only assertion available for
+        # a wrap setting doing its job away from the panel: at this
+        # window and font the pane measures ~40 columns, so
+        # `body-wrapped-at-fixed-columns` wrapping at 60 is visible in
+        # the frame as one fewer line and a first row that runs off the
+        # pane's right edge and is clipped. Same text either way -- the
+        # line count is the difference, which makes it the claim.
+        body_lines_want = parts[1].to_i
+        check "expected #{body_lines_want} wrapped body line(s), got #{@manifest.body_lines}" do
+          @manifest.body_lines == body_lines_want
         end
       when "rich_spans"
         # The rich-text spans the app is holding, as JSON, exactly as
