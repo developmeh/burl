@@ -317,8 +317,14 @@ module RaylibWidgets
       # The whole line, markers included -- a heading is a block, and
       # colouring only the `##` while its text stays prose-coloured
       # reads as a stray artefact rather than as a heading.
+      #
+      # From the indent rather than from column zero, which is
+      # `#list_marker`'s reason repeated: a space has no ink, so a token
+      # covering one only makes the run boundaries harder to reason
+      # about. An unindented heading is `{0, line.size}` exactly as it
+      # always was.
       if heading_level(line)
-        tokens << Token.new(0, line.size, :heading)
+        tokens << Token.new(indent_of(line), line.size, :heading)
         return Result.new(tokens, false, container: container)
       end
 
@@ -1307,13 +1313,40 @@ module RaylibWidgets
     # required, so `#hashtag` stays prose -- CommonMark says the same,
     # and it is the difference between colouring a heading and
     # colouring every tag someone writes mid-sentence.
+    #
+    # **The scan starts at `#indent_of`, not at column zero** (ticket
+    # #257). Up to `MAX_BLOCK_INDENT` spaces before a block marker is
+    # CommonMark's rule for the whole family, and every other member of
+    # it here already honoured that -- `#thematic_break`,
+    # `#setext_underline?`, `#paragraph?`, `#block_quote?`. Headings
+    # were the one the rule was never applied to, which nobody could
+    # see until #187 put a Tab key in the body and made an indented
+    # line something a person produces on purpose. The cost of missing
+    # it is the specific failure this module exists to prevent: cmark
+    # drew `   # Foo` as a heading, the editing pane drew it as prose,
+    # and the two views of one note disagreed about what the line *is*.
+    #
+    # Four spaces is not this branch's to reject politely -- it is an
+    # indented code block, `#indented_code?` has already claimed it
+    # above, and the guard here is what keeps that true on the paths
+    # where it hasn't (inside a container, or interrupting a paragraph,
+    # where four spaces is a continuation and still not a heading).
+    #
+    # A leading *tab* counts as one column here rather than four,
+    # `#indent_of`'s measure and therefore the whole module's. See
+    # `#indented_code?` for why that under-approximation is deliberate:
+    # it catches a leading tab on its own line before this is reached,
+    # and expanding stops properly would put this rule at odds with
+    # every other one.
     private def self.heading_level(line : String) : Int32?
+      start = indent_of(line)
+      return nil if start > MAX_BLOCK_INDENT
       hashes = 0
-      while hashes < line.size && line[hashes] == '#'
+      while start + hashes < line.size && line[start + hashes] == '#'
         hashes += 1
       end
       return nil if hashes == 0 || hashes > MAX_HEADING_LEVEL
-      return nil unless hashes < line.size && line[hashes] == ' '
+      return nil unless start + hashes < line.size && line[start + hashes] == ' '
       hashes
     end
 

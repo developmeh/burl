@@ -509,6 +509,25 @@ body-tab-outdents-ragged	expand-all,edit-body,select-all,clipboard:        alpha
 # is a few characters into the first wrapped row.
 body-tab-at-caret	expand-all,edit-body,select-all,type:alpha beta,select:430:12:430:12,indent-lines
 
+# What #187's Tab does to a heading (ticket #257). Three lines, one
+# frame, and the three of them are the whole rule: no indent and three
+# spaces are both headings, four spaces is an indented code block, and
+# CommonMark says so in every one of the three cases.
+#
+# The middle line is the bug. `SyntaxHighlighter.heading_level` scanned
+# from column zero, so it drew as prose here while cmark rendered it as
+# a heading one Escape away -- two views of one note disagreeing about
+# what the line is, which is the failure the shared lexer exists to
+# prevent. Reachable with any `tab_size` of three or less; at the
+# default of four the same press produces the third line instead, and
+# that one is correct and always was.
+#
+# It has to be this pane rather than the reading one: the reading view
+# has always drawn all three correctly, so a Tree-mode frame of the
+# same body would have been green before the fix and asserts nothing
+# about it.
+body-heading-indented	expand-all,edit-body,select-all,clipboard:# Flush left\n   # Three spaces in\n    # Four spaces in,paste
+
 # The half of #187 that is not about text at all: `rich_spans` are
 # character offsets into the body, so indenting three lines has to move
 # every one of them or the colours come off the words they were on.
