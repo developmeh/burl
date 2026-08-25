@@ -19,6 +19,7 @@ require "./settings"
 require "./spell"
 require "./footer"
 require "./tree_hit"
+require "./press_route"
 require "./find"
 require "./link_picker"
 require "./fonts"
@@ -2986,8 +2987,16 @@ module Burl
         # @body_pane_x` this used to ask (#211): that reached everything
         # to the right of the divider, so a wheel over the CONTEXT
         # column's backlink list scrolled the note underneath it.
+        #
+        # Through `PressRoute` since #235, which is the same predicate
+        # `#update_edit_body` now asks. These were two lines in two
+        # files, and that is precisely why #211 fixed this one and left
+        # the editor's copy reading an unbounded x-band until #217 found
+        # it again.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && @panes.body.contains?(mx, my)
+        if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+          @body_scroll.scroll(-(wheel * 3).to_i)
+        end
 
         # #213: the focused cell already answered this frame's keys, and
         # this is the chain that holds `Tab` -> indent. Returning rather
