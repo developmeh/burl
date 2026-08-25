@@ -2261,18 +2261,20 @@ import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-
 # compose (two unrelated whole-line rewrites, not a disjoint-region
 # edit), through real UI verbs rather than a forged row.
 #
-# **Never run.** This branch cannot compile standalone --
-# `Burl::Diff3.compose_partial` and `Burl::Conflicts::Resolution::Edited`
-# are the other half of #215, landing on a parallel branch (see
-# `app_merge_editor.cr`'s header comment) -- so nothing below has been
-# through the harness even once. The two `browse-down` counts are the
-# likeliest thing to be wrong: they assume the file browser always lists
+# #215's backend half (`Burl::Diff3.compose_partial` and
+# `Burl::Conflicts::Resolution::Edited`) landed on a parallel branch that
+# merged into this one before it reached master (see
+# `app_merge_editor.cr`'s header comment); this scenario runs in every
+# `just render` like any other and has had a golden since #215's own
+# branch recorded it. #230 moved it once, by 63px, when the footer
+# gained the queued-conflict count this frame is sitting on top of.
+#
+# The two `browse-down` counts assume the file browser always lists
 # `scenario-2.burl` before `scenario.burl` regardless of which is
 # currently open (alphabetical, `-` sorting before `.`) -- true for one
 # direction because `import-nothing-to-drain`'s own comment confirms it,
-# assumed rather than confirmed for the other. Once the backend branch
-# merges: `just render` this by name, fix whatever step is wrong, then
-# `just goldens` -- there is no golden for this scenario yet.
+# and confirmed for the other by this scenario itself, which has run
+# clean since #215 landed.
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,conflict-edit
 
 # #230: the queue is reachable from the menu, and the footer says it is

@@ -430,12 +430,15 @@ module Burl
         end
       end
 
-      # The links whose text names no note. Recomputed on the two events
-      # that can change it -- the selection moving, and a body flush --
-      # rather than per frame, because unlike the query above this one
-      # has to *scan the body text*, and doing that sixty times a second
-      # would allocate a character array per line per frame for an
-      # answer that changes when the user pauses typing.
+      # The links whose text names no note. Recomputed on the events
+      # that can change it -- the selection moving, a body flush, and
+      # the ADR-0015/#240 reload path (`#reload_from_disk!`, which calls
+      # `#reload_body_from_tree!` directly rather than through a
+      # selection change) -- rather than per frame, because unlike the
+      # query above this one has to *scan the body text*, and doing that
+      # sixty times a second would allocate a character array per line
+      # per frame for an answer that changes when the user pauses
+      # typing.
       #
       # That gives a dangling link the same latency the resolved kind
       # already has: `[[Nope]]` shows up in the column when the 1.5s
