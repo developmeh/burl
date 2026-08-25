@@ -1178,6 +1178,165 @@ module RaylibWidgets
       @last_action = nil
     end
 
+    # ------------------------------------------------ line indentation
+    #
+    # Tab and Shift+Tab over a selection (burl #187). These are the one
+    # family of edits in this class that is **per line rather than per
+    # cursor**, which is why they are written out here instead of going
+    # through `#edit_all`.
+    #
+    # `#edit_all`'s whole model is "one edit at each cursor, bottom-up,
+    # with `EditSpan` moving the cursors already placed". An indent has
+    # no such correspondence: two cursors on the same line produce *one*
+    # insertion, a cursor's edit happens at column 0 rather than where
+    # it is standing, and neither cursor is supposed to end up at the
+    # edit point -- both are supposed to stay on the text they were on.
+    # Reusing that machinery would mean describing a line edit as a
+    # cursor edit and then undoing its cursor arithmetic afterwards.
+    #
+    # Both push **one** undo snapshot for the whole sweep, which is the
+    # property the ticket names first: indenting forty lines and pressing
+    # Ctrl+Z forty times is the failure everyone ships once. Both return
+    # the rows they changed and by how many characters, ascending -- an
+    # owner holding character-offset metadata over this text (burl's
+    # `rich_spans` are exactly that) cannot recover the per-line shape
+    # from a before/after string compare, because a multi-line indent
+    # reads to a single-region diff as one enormous replacement that
+    # swallows every span inside it.
+
+    # Inserts `indent` at the start of every line any cursor touches.
+    #
+    # "Touches" is the selection's row span, with the convention
+    # `App#reflow_body!` already uses for the same question: a selection
+    # ending at column 0 does not include that last row, because the
+    # user dragged *up to* the line and not *into* it. A cursor with no
+    # selection contributes its own row -- so this is also a
+    # well-defined answer for a bare caret, and the caller decides
+    # whether a bare caret means this or means `#insert_text`.
+    #
+    # **An empty line is skipped**, which is the one line this does not
+    # simply prepend to. Indenting it would write trailing whitespace
+    # onto a line nobody typed on -- a selection over three paragraphs
+    # would come back with a run of spaces on every blank line between
+    # them, invisible on screen and permanent in the file. It costs the
+    # round trip nothing, because an empty line has only column 0 and
+    # nothing to take back. A *bare caret* on an empty line is a
+    # different gesture and does not come through here at all: that is
+    # "start this line indented", and burl answers it with an ordinary
+    # `#insert_text`.
+    #
+    # A whitespace-only line is **not** empty and is indented like any
+    # other -- there is something on it, even if it does not show.
+    #
+    # So the result can be empty (a selection of nothing but blank
+    # lines), and when it is, nothing happens at all: no undo entry, and
+    # the caller can tell.
+    def indent_lines(indent : String) : Array({Int32, Int32})
+      changed = [] of {Int32, Int32}
+      return changed if indent.empty?
+      before = current_snapshot
+      touched_rows.each do |row|
+        next if @lines[row].empty?
+        write_line(row, indent + @lines[row])
+        changed << {row, indent.size}
+      end
+      return changed if changed.empty?
+      @undo << before
+      @redo.clear
+      apply_row_shifts(changed)
+      @last_action = nil
+      changed
+    end
+
+    # Removes up to `width` characters of leading whitespace from every
+    # line any cursor touches, and reports what it took, negative.
+    #
+    # Three decisions, all of them cases the ticket asks about by name:
+    #
+    #   * **A line with less than a full indent loses what it has.**
+    #     Refusing would make Shift+Tab depend on arithmetic the user
+    #     cannot see, and would leave a selection that Tab had indented
+    #     unable to get back if any line in it started ragged.
+    #   * **A line with no leading whitespace is a no-op**, not an
+    #     error and not a reason to abandon the other lines. If *no*
+    #     line changes, nothing at all happens: no undo entry, no cursor
+    #     movement, and the caller can tell from the empty result.
+    #   * **A leading tab character counts as one whole indent.** This
+    #     class does not put tabs in a buffer -- burl's Tab key inserts
+    #     spaces -- but a paste or an imported file can, and a Shift+Tab
+    #     that visibly did nothing to a `\t`-indented line would be the
+    #     worse answer. It is taken alone rather than counted toward
+    #     `width` alongside spaces, because a tab's width is exactly the
+    #     thing this class has no opinion about.
+    def outdent_lines(width : Int32) : Array({Int32, Int32})
+      changed = [] of {Int32, Int32}
+      return changed if width <= 0
+      before = current_snapshot
+      touched_rows.each do |row|
+        line = @lines[row]
+        n = 0
+        while n < width && n < line.size && line[n] == ' '
+          n += 1
+        end
+        n = 1 if n.zero? && line.starts_with?('\t')
+        next if n.zero?
+        write_line(row, line[n..])
+        changed << {row, -n}
+      end
+      return changed if changed.empty?
+      @undo << before
+      @redo.clear
+      apply_row_shifts(changed)
+      @last_action = nil
+      changed
+    end
+
+    # Every row at least one cursor is standing on or has selected,
+    # ascending and without repeats -- two cursors on one line indent it
+    # once, which is the difference between this and `#edit_all`.
+    private def touched_rows : Array(Int32)
+      rows = Set(Int32).new
+      @cursors.each do |c|
+        if range = range_of(c)
+          from, to = range
+          last = to.row
+          last -= 1 if to.col.zero? && last > from.row
+          (from.row..last).each { |r| rows << r }
+        else
+          rows << c.cursor.row
+        end
+      end
+      rows.to_a.sort!
+    end
+
+    # Moves every cursor and anchor sideways by what its own line
+    # gained or lost, so the selection comes out over the same text it
+    # went in over.
+    #
+    # **Column 0 stays column 0**, and that is the one special case.
+    # Dragging from the start of a line is how a person selects whole
+    # lines, and shifting that end along with the text would leave the
+    # fresh indent sitting outside the highlight -- so the second Tab
+    # would indent a selection that visibly no longer covers the first
+    # Tab's work. It costs nothing in reversibility: an end at column 0
+    # is at column 0 again after the matching outdent either way.
+    private def apply_row_shifts(changed : Array({Int32, Int32})) : Nil
+      deltas = changed.to_h
+      @cursors = @cursors.map do |c|
+        CursorState.new(
+          shift_col(c.cursor, deltas),
+          c.anchor.try { |a| shift_col(a, deltas) },
+          c.desired_col)
+      end
+      dedupe_cursors
+    end
+
+    private def shift_col(pos : Pos, deltas : Hash(Int32, Int32)) : Pos
+      delta = deltas[pos.row]?
+      return pos if delta.nil? || pos.col.zero?
+      Pos.new(pos.row, (pos.col + delta).clamp(0, @lines[pos.row].size))
+    end
+
     # Removes the active cursor's selected text, if it has any, and
     # reports the region it removed. The shared first step of every
     # insert as well as of the deletes: typing over a selection is a

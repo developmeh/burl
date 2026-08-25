@@ -1900,5 +1900,159 @@ describe RaylibWidgets::TextEditor do
         ed.selection_range.should be_nil
       end
     end
+
+    # Tab and Shift+Tab over a selection (burl #187). The key that
+    # reaches these is `App#update_edit_body`'s and is unreachable from
+    # any harness, so what is asserted here is everything except the
+    # chord: which lines move, by how much, where the selection lands,
+    # and that the whole sweep is one undo step.
+    describe "#indent_lines / #outdent_lines" do
+      it "indents every line a selection touches, once each" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
+        ed.move_to(Pos.new(0, 1))
+        ed.move_to(Pos.new(2, 2), extending: true)
+        ed.indent_lines("  ").should eq([{0, 2}, {1, 2}, {2, 2}])
+        ed.text.should eq("  one\n  two\n  three")
+      end
+
+      it "leaves out a last row the selection only reaches the start of" do
+        # `App#reflow_body!`'s convention: a selection ending at column
+        # 0 stopped short of that line rather than entering it.
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.indent_lines("    ")
+        ed.text.should eq("    one\n    two\nthree")
+      end
+
+      it "indents the caret's own line when nothing is selected" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo")
+        ed.move_to(Pos.new(1, 3))
+        ed.indent_lines("  ").should eq([{1, 2}])
+        ed.text.should eq("one\n  two")
+      end
+
+      it "indents a line two cursors share exactly once" do
+        # The difference from `#edit_all`, which applies its edit at
+        # every cursor: this one is per *line*.
+        ed = RaylibWidgets::TextEditor.new("alpha beta")
+        ed.move_to(Pos.new(0, 2))
+        ed.add_cursor_at(Pos.new(0, 8))
+        ed.indent_lines("  ").should eq([{0, 2}])
+        ed.text.should eq("  alpha beta")
+      end
+
+      it "keeps the selection over the same text" do
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
+        ed.move_to(Pos.new(0, 1))
+        ed.move_to(Pos.new(2, 3), extending: true)
+        ed.indent_lines("    ")
+        ed.selection_range.should eq({Pos.new(0, 5), Pos.new(2, 7)})
+        ed.selected_text.should eq("ne\n    two\n    thr")
+      end
+
+      it "keeps a whole-line selection whole" do
+        # Column 0 stays at column 0, so the indent it just added is
+        # inside the highlight and a second Tab acts on the same lines.
+        ed = RaylibWidgets::TextEditor.new("one\ntwo")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(1, 3), extending: true)
+        ed.indent_lines("  ")
+        ed.selection_range.should eq({Pos.new(0, 0), Pos.new(1, 5)})
+      end
+
+      it "is one undo step for the whole selection" do
+        # The ticket's first named failure: forty lines indented,
+        # Ctrl+Z pressed forty times.
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree\nfour")
+        ed.select_all
+        ed.indent_lines("    ")
+        ed.undo
+        ed.text.should eq("one\ntwo\nthree\nfour")
+        ed.can_undo?.should be_false
+      end
+
+      it "returns the buffer and the selection to where they were" do
+        # The round trip, which is the property worth a spec rather
+        # than a screenshot.
+        ed = RaylibWidgets::TextEditor.new("one\ntwo\nthree")
+        ed.move_to(Pos.new(0, 1))
+        ed.move_to(Pos.new(2, 3), extending: true)
+        was = ed.selection_range
+        ed.indent_lines("    ")
+        ed.outdent_lines(4)
+        ed.text.should eq("one\ntwo\nthree")
+        ed.selection_range.should eq(was)
+      end
+
+      it "takes what leading whitespace there is when it is less than a full indent" do
+        ed = RaylibWidgets::TextEditor.new("  one\n      two")
+        ed.select_all
+        ed.outdent_lines(4).should eq([{0, -2}, {1, -4}])
+        ed.text.should eq("one\n  two")
+      end
+
+      it "leaves a line with no leading whitespace alone" do
+        ed = RaylibWidgets::TextEditor.new("one\n    two")
+        ed.select_all
+        ed.outdent_lines(4).should eq([{1, -4}])
+        ed.text.should eq("one\ntwo")
+      end
+
+      it "does nothing at all when no line has any indent to lose" do
+        # No undo entry either: a Shift+Tab that changed nothing must
+        # not cost the previous edit its place in the history.
+        ed = RaylibWidgets::TextEditor.new("one\ntwo")
+        ed.insert_char('!')
+        ed.select_all
+        ed.outdent_lines(4).should eq([] of {Int32, Int32})
+        ed.text.should eq("!one\ntwo")
+        ed.undo
+        ed.text.should eq("one\ntwo")
+      end
+
+      it "takes a leading tab as one whole indent" do
+        # Nothing here writes a tab into a buffer; a paste or an import
+        # can, and Shift+Tab has to be able to get it back out.
+        ed = RaylibWidgets::TextEditor.new("\tone")
+        ed.outdent_lines(4).should eq([{0, -1}])
+        ed.text.should eq("one")
+      end
+
+      it "clamps a caret standing inside the whitespace it removed" do
+        ed = RaylibWidgets::TextEditor.new("    one")
+        ed.move_to(Pos.new(0, 2))
+        ed.outdent_lines(4)
+        ed.cursor.should eq(Pos.new(0, 0))
+      end
+
+      it "skips an empty line rather than filling it with spaces" do
+        # A run of trailing spaces on a blank line is invisible on
+        # screen and permanent in the file.
+        ed = RaylibWidgets::TextEditor.new("one\n\ntwo")
+        ed.select_all
+        ed.indent_lines("  ").should eq([{0, 2}, {2, 2}])
+        ed.text.should eq("  one\n\n  two")
+      end
+
+      it "indents a whitespace-only line, which is not an empty one" do
+        ed = RaylibWidgets::TextEditor.new("one\n \ntwo")
+        ed.select_all
+        ed.indent_lines("  ").map(&.[0]).should eq([0, 1, 2])
+      end
+
+      it "does nothing for a selection of nothing but blank lines" do
+        ed = RaylibWidgets::TextEditor.new("\n\n")
+        ed.select_all
+        ed.indent_lines("    ").should eq([] of {Int32, Int32})
+        ed.can_undo?.should be_false
+      end
+
+      it "indents nothing for an empty indent string" do
+        ed = RaylibWidgets::TextEditor.new("one")
+        ed.indent_lines("").should eq([] of {Int32, Int32})
+        ed.text.should eq("one")
+      end
+    end
   end
 end
