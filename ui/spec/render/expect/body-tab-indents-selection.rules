@@ -1,0 +1,24 @@
+# Tab over a three-line selection (#187): every line the selection
+# touches gains one indent, and the selection still covers them.
+#
+# `body_text` is the assertion. `tab_size` is 4 by default, so each line
+# gains exactly four spaces -- an implementation that aligned to the next
+# tab stop, or that indented only the caret's line, or that replaced the
+# selection with an indent, produces a different string here and an
+# almost identical picture.
+mode EditBody
+body_text     alpha\n    beta\n    gamma
+body_lines 3
+# The selection survived, one band per line -- which is the half the
+# ticket says is worth a spec rather than a screenshot, stated here in
+# the only terms a frame has for it.
+body_selection 3
+# ...and it still starts at column 0 rather than after the indent it
+# just added. `TextEditor#apply_row_shifts` keeps a position at column 0
+# at column 0 for exactly this: otherwise the fresh indent would sit
+# outside the highlight and a second Tab would act on a selection that
+# visibly no longer covered the first one's work. x=401 is one pixel
+# into the body pane, which is inside the indent's own whitespace.
+body_selection_covers 401 14
+body_selection_covers 401 36
+body_selection_covers 401 58

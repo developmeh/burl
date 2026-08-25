@@ -316,6 +316,20 @@ settings-wrap-at-60	settings,wrap-at-next
 # for why shipping a dropdown with one honest option was the wrong call.
 settings-attachment-threshold	settings,attachment-threshold-increase
 
+# #187's tab width: an eighth form row, a spinner for how many spaces
+# one press of Tab puts in the body. The panel grew a row, so every
+# settings golden above was re-recorded with this one -- that is the
+# change, not a rendering drift, and it is the same sentence D5's
+# attachment row wrote one item earlier.
+#
+# It is also the row that takes the panel past the content area of a
+# 500x300 window: closed, the panel now ends at y=312 against 280px of
+# content above the footer. At 800x450 -- the size every scenario here
+# renders at -- nothing overhangs, so no frame in this file can show it.
+# `App::SETTINGS_ROW_TAB_SIZE` carries the arithmetic and the reason it
+# ships anyway.
+settings-tab-size	settings,tab-size-increase
+
 # The open dropdown, which is the one piece of per-row state raygui
 # expects the caller to keep between frames (`App#wrap_dropdown_open` --
 # `GuiDropdownBox` takes `editMode` as an argument and returns "flip
@@ -466,6 +480,47 @@ body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps o
 # to the third, so the middle row's band is the whole of what this
 # adds -- three bands, and the middle one is the newline.
 body-selection-over-blank-line	expand-all,edit-body,clipboard:alpha\n\nbeta,paste,select:400:12:440:56
+
+# Tab and Shift+Tab in the body (#187). Three frames, one per branch of
+# the decision, and every one of them reaches the operation through the
+# named verb rather than through the key -- `BURL_UI_SCRIPT` never
+# touches raylib's keyboard pipeline, so the *chord* is unreachable from
+# here by construction and was proved by hand with xdotool instead
+# (HANDOFF.md's standing warning, and #150's ticket says the same).
+#
+# Pasted rather than typed, for `body-selection-over-blank-line`'s
+# reason: `"type:"` has no way to enter a newline, and a one-line body
+# cannot show what indenting *lines* means.
+body-tab-indents-selection	expand-all,edit-body,select-all,clipboard:alpha\nbeta\ngamma,paste,select-all,indent-lines
+
+# The three outdent cases in one frame, which is why the pasted body is
+# ragged: eight leading spaces (more than one indent, loses four), two
+# (less than one indent, loses what it has), and none at all (a no-op
+# rather than an error). A frame where every line started with exactly
+# four would be satisfied by an implementation that refused every ragged
+# line, which is the case the ticket names.
+body-tab-outdents-ragged	expand-all,edit-body,select-all,clipboard:        alpha\n  beta\ngamma,paste,select-all,outdent-lines
+
+# Tab with no selection and a caret mid-line: one indent goes in at the
+# caret, and the line is not indented. `select:x:y:x:y` with both ends
+# on the same pixel is how a script produces a bare caret -- the anchor
+# lands on the cursor, so `TextEditor#selection_range` is nil and this
+# takes the insert branch. Same x=430 the two-caret scenarios use, which
+# is a few characters into the first wrapped row.
+body-tab-at-caret	expand-all,edit-body,select-all,type:alpha beta,select:430:12:430:12,indent-lines
+
+# The half of #187 that is not about text at all: `rich_spans` are
+# character offsets into the body, so indenting three lines has to move
+# every one of them or the colours come off the words they were on.
+#
+# This is the frame that would fail against the obvious implementation.
+# `App#sync_rich_spans!`'s before/after compare describes a multi-line
+# indent as one enormous replacement spanning the whole selection, and
+# `RichText.shift` collapses every span *inside* a replaced region onto
+# its edges -- so all four seeded runs would arrive as zero-width and
+# vanish. `rich_spans` below is the assertion; the golden only shows
+# that something is still coloured.
+richtext-indent-keeps-spans	expand-all,down,down,down,down,edit-body,select-all,indent-lines
 
 # Markdown source highlighting: the whole heading line in the heading
 # colour. Deliberately the *raw source* being edited, markers and all,

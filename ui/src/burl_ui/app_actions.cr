@@ -323,6 +323,20 @@ module Burl
           # second entry per field would be a second place that has to
           # remember what mode it is in.
           "select-all"           => ->{ select_all_in_focus! },
+          # #187's Tab and Shift+Tab in the body, named for what they do
+          # to *text*. The ticket is explicit about why they are not
+          # `"indent"`/`"outdent"`: those two are already in this table,
+          # bound to the very same keys in `Mode::Tree`, and they
+          # reparent a *note* in the outline. Mode-scoping means there
+          # is no runtime conflict and never was -- but two different
+          # things called "indent" one table apart is how a later reader
+          # picks the wrong one, and a scenario naming `indent` would
+          # look like it was about text.
+          #
+          # Registered unconditionally like every other entry; it is the
+          # *binding* that is mode-gated, in `#update_edit_body`.
+          "indent-lines"         => ->{ indent_body_lines! },
+          "outdent-lines"        => ->{ outdent_body_lines! },
           "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a
@@ -367,6 +381,12 @@ module Burl
           "attachment-threshold-decrease" => ->{
             set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
           },
+          # #187's tab width, in the same stepping-verb shape and here
+          # for the same reason: a render scenario cannot manufacture
+          # the click that drives the spinner, so this is how the value
+          # path gets photographed at all.
+          "tab-size-increase" => ->{ set_tab_size!(@settings.tab_size_clamped + 1) },
+          "tab-size-decrease" => ->{ set_tab_size!(@settings.tab_size_clamped - 1) },
           # Not a preference -- the dropdown's open/closed state, which
           # is the one thing about these three rows a click can change
           # without changing a value. In the table because a render

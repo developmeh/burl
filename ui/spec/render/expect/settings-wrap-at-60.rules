@@ -21,3 +21,4 @@ setting autosave_interval_seconds 30
 setting save_on_close true
 setting attachment_link_threshold_mb 50
 setting spellcheck true
+setting tab_size 4

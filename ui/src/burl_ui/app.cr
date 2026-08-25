@@ -599,6 +599,14 @@ module Burl
         # neither can be looking at a different note than the pane is.
         @body_extension = nil.as(String?)
         @rich_spans = [] of RichText::Span
+        # An edit `RichText.diff` cannot describe, waiting for the next
+        # `#sync_rich_spans!` to apply *instead* of the before/after
+        # compare (#187): `{rows and their deltas, the body text they
+        # were measured against}`, and `nil` the rest of the time.
+        # `#shift_rich_spans_by_row!` says why a multi-line indent is
+        # that edit, and why the description travels to the one place
+        # that maps spans rather than the remap being done on the spot.
+        @rich_row_shifts = nil.as(Tuple(Array({Int32, Int32}), String)?)
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
         @drawn_rows = [] of DrawnRow

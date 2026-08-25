@@ -177,7 +177,32 @@ module Burl
       # *open* wrap dropdown reaches y=260 and would paint over anything
       # sharing its columns.
       SETTINGS_ROW_SPELLCHECK       = 6
-      SETTINGS_FORM_ROWS            = 7
+      # #187's tab width, appended for the reason the two rows above it
+      # were: every row before it already has committed goldens, and
+      # slotting a number next to the other numbers would move four rows
+      # and re-record ten frames to say nothing about tabs.
+      #
+      # **It is the row that takes this panel past the window it has to
+      # fit in, and that was measured rather than assumed.** `ui.cr`
+      # sets a 500x300 minimum and `FOOTER_H` is 20, so there are 280px
+      # of content; the panel starts at `SETTINGS_PANEL_Y` (60), the
+      # form is `SETTINGS_FORM_ROWS * SETTINGS_ROW_H` and the popup
+      # under it is two 22px rows. At seven rows that is 60 + 182 + 44 =
+      # **286** -- already six pixels over, since #166 put "Edit
+      # theme..." in the popup. At eight it is 312.
+      #
+      # Shipped anyway, and the reason is that the overhang is cosmetic
+      # rather than functional: `Mode::Settings` routes every press
+      # through `#update_settings`, which asks `@settings_menu` and
+      # never the footer, so the "Close" row goes on working where it is
+      # drawn. What it looks like at 500x300 is the panel's last rows
+      # painted over the footer, which is #191's complaint about the
+      # File menu one panel across. Filed rather than fixed here: the
+      # fix is a scrolling or a shorter panel, which is a design
+      # decision about the whole surface and not something a tab-width
+      # row gets to make on the way past.
+      SETTINGS_ROW_TAB_SIZE = 7
+      SETTINGS_FORM_ROWS    = 8
 
       # --- settings: one committing path per value ---------------------
       #
@@ -285,6 +310,16 @@ module Burl
       private def set_attachment_link_threshold_mb!(mb : Int32) : Nil
         return if mb == @settings.attachment_link_threshold_mb
         @settings.set_attachment_link_threshold_mb!(mb)
+        @settings.save
+      end
+
+      # #187's tab width. Nothing to push anywhere and nothing running
+      # to inform, unlike the autosave interval: the value is read fresh
+      # by `App#indent_body_lines!` on the keypress that uses it, so the
+      # next Tab is already the new width.
+      private def set_tab_size!(size : Int32) : Nil
+        return if size == @settings.tab_size
+        @settings.set_tab_size!(size)
         @settings.save
       end
 
@@ -555,6 +590,19 @@ module Burl
           Pointer(LibC::Char).null, pointerof(threshold),
           Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
         set_attachment_link_threshold_mb!(threshold)
+
+        # #187's tab width, the fourth spinner in this panel and
+        # deliberately the same five lines as the three above it. "Tab
+        # size" rather than "Indent" because the key is what the user is
+        # looking for, and the unit rides in nothing: it is spaces, which
+        # is the soft-tab decision and is written down in
+        # `Settings::DEFAULT_TAB_SIZE`.
+        draw_settings_label("Tab size", SETTINGS_ROW_TAB_SIZE)
+        tab_size = @settings.tab_size
+        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_TAB_SIZE),
+          Pointer(LibC::Char).null, pointerof(tab_size),
+          Settings::MIN_TAB_SIZE, Settings::MAX_TAB_SIZE, false)
+        set_tab_size!(tab_size)
 
         # Same read-back-and-compare as "Save on close" above, and for
         # the same raygui reason: `GuiCheckBox` returns 0 unconditionally

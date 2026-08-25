@@ -1,0 +1,27 @@
+# Shift+Tab over a selection whose three lines are indented three
+# different amounts (#187), which is the whole reason this frame exists
+# rather than a tidy one.
+#
+# The pasted body is `        alpha` (eight spaces), `  beta` (two) and
+# `gamma` (none). One press with `tab_size` 4 leaves:
+#
+#   * four spaces on the first  -- a full indent taken from a line that
+#     had more than one;
+#   * none on the second        -- less than a full indent, so what was
+#     there is taken rather than the line being refused;
+#   * `gamma` untouched         -- a no-op, not an error, and not a
+#     reason to abandon the other two.
+#
+# All three are cases the ticket names by name, and a frame whose lines
+# all started with exactly four spaces would be satisfied by an
+# implementation that refused every ragged one.
+mode EditBody
+body_text     alpha\nbeta\ngamma
+body_lines 3
+# The selection is kept here too, and the two ends that were at column 0
+# are still at column 0 -- so the line that lost nothing is still
+# selected along with the two that did.
+body_selection 3
+body_selection_covers 401 14
+body_selection_covers 401 36
+body_selection_covers 401 58

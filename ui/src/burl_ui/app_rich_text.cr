@@ -255,10 +255,75 @@ module Burl
       # It means a plain, markdown or todo.txt note -- every note that
       # has never been styled -- pays nothing at all for this feature
       # beyond one `Array#empty?` per keystroke.
+      # **`@rich_row_shifts` wins when it is set** (#187). It is the one
+      # edit this before/after compare cannot describe, and it is left
+      # here rather than applied at the edit for a reason worth stating:
+      # this method is called from *two* places — the end of
+      # `#update_edit_body`, and `#run_script` after every scripted step
+      # — and neither of them knows what the edit was. An indent that
+      # re-mapped the spans itself would then have them re-mapped a
+      # second time, by whichever of those two ran next, against a diff
+      # that describes the very edit already accounted for. So the
+      # *description* travels and the mapping stays in one place.
+      #
+      # Consumed rather than merely read: the description belongs to one
+      # edit, and a leftover would be applied to the next one. Cleared
+      # before the empty-span early return for exactly that reason.
       def sync_rich_spans!(before : String, after : String) : Nil
+        pending = @rich_row_shifts
+        @rich_row_shifts = nil
         return if @rich_spans.empty?
+        if pending
+          shift_rich_spans_by_row!(pending[0], pending[1])
+          return
+        end
         edit_start, removed, inserted = RichText.diff(before, after)
         @rich_spans = RichText.shift(@rich_spans, edit_start, removed, inserted)
+      end
+
+      # The remap for an edit that changed several lines at once, each
+      # at its own start (#187's Tab and Shift+Tab over a selection).
+      #
+      # `RichText.diff` trims a common prefix and a common suffix and
+      # reports the single region between them. That is exact for one
+      # insertion point and wrong for many: indenting three lines leaves
+      # the first indent as the earliest difference and the last line's
+      # tail as the latest, so the "region" is the whole selection --
+      # and `RichText.shift` collapses every span *inside* a replaced
+      # region onto its edges. The decoration would come off the words
+      # it was on, which is precisely what #187 predicted and the reason
+      # `TextEditor#indent_lines` reports `{row, delta}` per line rather
+      # than trusting a before/after compare to recover it.
+      #
+      # `changed` is what those two methods return: ascending rows, each
+      # with the characters its line gained (positive) or lost
+      # (negative). `before` is the body text as it stood *before* the
+      # edit, and it is what the row offsets are computed from -- every
+      # cut is stated in the original coordinates, and the rows are
+      # applied **descending** so that no not-yet-applied offset is
+      # invalidated by an earlier one. That is `#rich_display_spans`'
+      # rule for its own list of cuts, for the identical reason.
+      private def shift_rich_spans_by_row!(changed : Array({Int32, Int32}), before : String) : Nil
+        return if @rich_spans.empty? || changed.empty?
+        # Line starts as character offsets, counted the way
+        # `#body_offset_of` counts: every preceding line's length plus
+        # one for the newline that joins them. `split('\n')` rather than
+        # `each_line` because that is exactly how `TextEditor` splits a
+        # buffer, newline-terminated or not.
+        starts = [] of Int32
+        offset = 0
+        before.split('\n').each do |line|
+          starts << offset
+          offset += line.size + 1
+        end
+        changed.reverse_each do |(row, delta)|
+          next unless at = starts[row]?
+          if delta > 0
+            @rich_spans = RichText.shift(@rich_spans, at, 0, delta)
+          else
+            @rich_spans = RichText.shift(@rich_spans, at, -delta, 0)
+          end
+        end
       end
 
       # A `TextEditor::Pos` as the character offset `RichText` counts
