@@ -517,36 +517,107 @@ module Burl
       # same "exactly one way back from every state"
       # (docs/design/0003-ui-patterns.md) every other overlay here
       # offers, and F10 is one keystroke.
+      # ## The height budget, and the `More >` row (#191)
+      #
+      # Opening upward means the menu's *bottom* edge is the footer's top
+      # edge, so the y it opens at is that minus its own height. Both
+      # pages of the menu land here, so there is still exactly one place
+      # that decides where this menu appears -- and now exactly one place
+      # that decides how many rows there is room for.
+      #
+      # What used to be here was `{footer_y - entries.size * 22, 0}.max`
+      # and a long comment saying that the clamp was not a fix. It was
+      # not: the window's minimum is 500x300, of which 280px is content,
+      # so twelve rows (264px) is the ceiling; the fixed menu is twelve
+      # rows on its own, thirteen with "Open recent >" -- which is
+      # *always*, because opening a database records it as a recent --
+      # and fourteen with #149's "Import from a copy...". The subtraction
+      # went negative, the clamp turned "invisible rows at the top" into
+      # "the bottom rows tuck under the footer", and either way some row
+      # was unreachable at the smallest size burl can be. The row it hid
+      # was `Quit`.
+      #
+      # So the menu pages instead. `Overlay::Budget#rows` says how many
+      # fit, and if the entries do not, the last visible row becomes
+      # `More >` and the rest go behind it. **That is the same
+      # drill-down `Open recent >` already is** -- the same
+      # `@file_menu`, the same `Mode::FileMenu`, the same
+      # `#draw_file_menu`, the same click-away and the same Escape --
+      # which is the whole reason it is the shape chosen over a scrolling
+      # `PopupMenu`. A scroll offset would be a change to a widget with
+      # two consumers *and* a new input path (a wheel, and keys the menu
+      # does not currently have at all), and `BURL_UI_SCRIPT` is
+      # structurally blind to both. An entry is an entry.
+      #
+      # `>` and not `...` is this menu's own convention, stated by two
+      # rows above: every `...` here opens the file browser, and `>`
+      # means "this menu, with other rows in it". This is the second one.
+      #
+      # The recursion is deliberate and is what makes the ceiling go
+      # away rather than move: the overflow is opened through this same
+      # method, so a menu three pages long pages three times. Nothing in
+      # burl is close to that -- at 500x300 a thirteen-row menu is eleven
+      # rows and `More >`, and every window anybody actually uses fits
+      # the lot -- but "the next feature hits the ceiling again" was the
+      # objection to grouping the export rows, and this is what answers
+      # it.
+      #
+      # `#file_menu_page` is where the arithmetic lives; this method
+      # keeps its one job, which is where the panel goes.
       private def open_menu_with(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Nil
         @mode = Mode::FileMenu
-        # Opening upward: the menu's *bottom* edge is the footer's top
-        # edge, so the y it opens at is that minus its own height. Both
-        # pages of the menu land here, so there is still exactly one
-        # place that decides where this menu appears.
-        # Clamped at 0 (#149). The arithmetic above is a subtraction, so
-        # a menu taller than the space above the footer opens at a
-        # *negative* y and its first rows are drawn off the top of the
-        # window -- silently, because nothing measures a popup against
-        # the window it is in.
-        #
-        # That was already reachable before this row existed and is
-        # worth being exact about rather than quietly fixing: the
-        # window's minimum is 500x300, of which 280px is content, so
-        # twelve rows (264px) is the ceiling `Settings::MAX_RECENT_PATHS`
-        # was sized against. The fixed menu is now twelve rows on its
-        # own and thirteen with "Open recent >" present, so at the
-        # smallest window size the top row or two are already off-screen
-        # and this row makes it one worse.
-        #
-        # The clamp turns "invisible rows at the top" into "the bottom
-        # rows tuck under the footer", which is the better failure of the
-        # two -- the menu still opens where the eye expects, and the rows
-        # it hides are the ones a user is not reaching for at a 300px
-        # window. It is *not* the fix. The fix is a menu that scrolls or
-        # a real menu bar, and that is its own ticket; what this stops is
-        # a row silently not existing.
-        top = {footer_y - entries.size * FILE_MENU_ROW_H, 0}.max
-        @file_menu.open_at(FILE_MENU_X, top, entries)
+        shown = file_menu_page(entries)
+        height = shown.size * FILE_MENU_ROW_H
+        top = overlay_budget.top_for(footer_y - height, height)
+        @file_menu.open_at(FILE_MENU_X, top, shown)
+      end
+
+      # The rows of `entries` there is room for, with `More >` in the
+      # last slot when there are more, and `@file_menu_overflow` left
+      # holding whatever did not make it.
+      #
+      # The aliasing is worth stating rather than leaving the next reader
+      # to check, because it is not obvious that there is any: `More >`
+      # hands `@file_menu_overflow` straight back in, so on page two the
+      # argument and the field are the *same array*. It is safe because
+      # `#first` and `#[]` each build a new array before the field is
+      # rebound, and rebinding is the only write to that field anywhere
+      # -- nothing here mutates a list the caller is still holding.
+      #
+      # `capacity < 2` leaves the entries alone: paging needs a slot for
+      # the `More >` row *and* a slot for something to be more than, and
+      # a window that short cannot be reached (`ui.cr` sets a 300px
+      # minimum, which is twelve rows). Clamping rather than looping is
+      # the honest answer to a state nothing can produce.
+      private def file_menu_page(entries : Array(RaylibWidgets::PopupMenu::Entry)) : Array(RaylibWidgets::PopupMenu::Entry)
+        capacity = overlay_budget.rows(FILE_MENU_ROW_H)
+        if capacity < 2 || entries.size <= capacity
+          @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
+          return entries
+        end
+        shown = entries.first(capacity - 1)
+        @file_menu_overflow = entries[(capacity - 1)..]
+        shown << RaylibWidgets::PopupMenu::Entry.new("More >", "file-menu-more")
+        shown
+      end
+
+      # What `More >` dispatches: the rows the last page could not show,
+      # through the one method that decides where this menu opens -- so
+      # page two is paged by the same rule page one was.
+      private def open_menu_overflow! : Nil
+        entries = @file_menu_overflow
+        # Nothing to show is not reachable from the row (it is only
+        # drawn when the overflow is non-empty) but is reachable from a
+        # script, and `#open_recent_menu!` already decided what that
+        # means: an empty list is no list. Dismissed by hand for the
+        # same reason that method gives -- `@actions` is still being
+        # assigned when the proc reaching here is type-checked.
+        if entries.empty?
+          @file_menu.close
+          @mode = Mode::Tree
+          return
+        end
+        open_menu_with(entries)
       end
 
       # The recent list as menu rows. Row *n* is `open-recent:n`, with

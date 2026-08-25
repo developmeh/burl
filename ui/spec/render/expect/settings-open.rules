@@ -35,9 +35,11 @@ setting tab_size 4
 # `settings-wrap-dropdown-open` beside it able to claim the open list
 # needs no extra room.
 #
-# 26px taller than it was before #187 appended the "Tab size" row. At
-# the 500x300 minimum window that puts the panel's bottom 32px past the
-# 280px of content above the footer -- see `App::SETTINGS_ROW_TAB_SIZE`
-# for that arithmetic, and for why the overhang is cosmetic rather than
-# a row that stops answering.
+# 26px taller than it was before #187 appended the "Tab size" row. That
+# used to put the panel's bottom 32px past the 280px of content a
+# 500x300 window has (#256); the panel slides up to fit now rather than
+# starting 60px down come what may, and `settings-small-window` is this
+# same panel at that size, sitting at y=28. The 59 here is unchanged,
+# because `Overlay::Budget#top_for` only ever slides *up* and 800x450
+# has 430px of room -- which is why no settings golden moved.
 region settings_panel 39 59 302 254

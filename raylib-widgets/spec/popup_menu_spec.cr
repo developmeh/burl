@@ -99,4 +99,17 @@ describe RaylibWidgets::PopupMenu do
     m.entries.should be_empty
     m.index_at(55, 65).should be_nil
   end
+
+  it "reports its row height, so a consumer can size the menu before opening it" do
+    # burl's settings panel slides itself up to fit the window and has to
+    # count this menu in the height it slides by -- which it cannot ask
+    # `menu_bounds` for, because the menu is not open yet at the position
+    # it is trying to compute. Multiplying its own entry count by this is
+    # what keeps "a row is 22px" from being written down on both sides.
+    RaylibWidgets::PopupMenu.new.row_height.should eq(22)
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.row_height.should eq(20)
+    m.open_at(50, 60, [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")])
+    m.menu_bounds.h.should eq(2 * m.row_height)
+  end
 end

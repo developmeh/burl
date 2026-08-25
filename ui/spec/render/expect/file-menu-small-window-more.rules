@@ -1,0 +1,28 @@
+# Page two: what `More >` leads to (#191).
+#
+# Two rows, because thirteen entries into eleven visible slots leaves
+# two. They are the two the first page could not show, in the order they
+# were in -- the paging keeps the menu's order rather than reflowing it,
+# so a person who knows "Quit is at the bottom" is still right.
+#
+# **`Quit` being here is the ticket.** #149's `{..., 0}.max` clamp turned
+# "rows drawn off the top of the window" into "rows tucked under the
+# footer", which is the better failure and is not a fix: at a 300px
+# window some row was unreachable either way, and after the clamp the
+# unreachable one was the way out of the application. Two clicks now,
+# rather than none.
+#
+# Still `Mode::FileMenu`, still `@file_menu`, still dismissed by Escape
+# and by a click-away -- the same drill-down "Open recent >" already was
+# (`file-menu-recent.rules` makes the identical claim). That is the whole
+# reason paging was chosen over teaching `PopupMenu` to scroll: a
+# scrolling menu is a new input path, and `BURL_UI_SCRIPT` is
+# structurally blind to input paths.
+mode FileMenu
+menu Export HTML..., Quit
+
+# Unchanged underneath, as on page one.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note

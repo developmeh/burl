@@ -29,6 +29,7 @@ require "./external_links"
 require "./palette"
 require "./task_list"
 require "./word_list"
+require "./overlay"
 
 module Burl
   module UI
@@ -807,6 +808,11 @@ module Burl
         # how tall it will be before it can say where its top edge goes
         # (see `FILE_MENU_X`).
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
+        # The rows `#open_menu_with` could not fit above the footer, and
+        # that `More >` is holding for the next page (#191). Empty
+        # whenever the menu fit, which at every window size anybody
+        # actually uses is always -- see that method.
+        @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
         @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
 

@@ -176,6 +176,25 @@ record Region, name : String, bbox : Array(Int32) do
   end
 end
 
+# The floating panel a frame has up, exactly as it claims to be (#191,
+# #256) -- and with none of the border slack the `Region` of the same
+# name carries.
+#
+# A region is a *licence to draw* and the "no ink outside" invariant
+# reads their union, which is why a panel hanging past the footer has
+# never failed anything: the footer is a region too, so the spill lands
+# somewhere legal. This is the panel on its own, so the invariant below
+# can ask whether it *fits* rather than whether it landed on paper.
+record Overlay, name : String, bbox : Array(Int32) do
+  def y : Int32
+    bbox[1]
+  end
+
+  def h : Int32
+    bbox[3]
+  end
+end
+
 class Manifest
   getter window_w : Int32, window_h : Int32
   getter panel : Array(Int32)
@@ -183,6 +202,11 @@ class Manifest
   getter selected : Int32
   getter rows : Array(Row)
   getter regions : Array(Region)
+  # The one floating panel this frame has up, or nil -- for no panel,
+  # and for a manifest that predates the field. Both read as "nothing to
+  # measure", which for the older ones is the honest answer: they were
+  # recorded before anything measured a popup against its window.
+  getter overlay : Overlay?
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
@@ -418,6 +442,12 @@ class Manifest
     @field_anchor = text_field.try(&.["anchor"].as_i) || -1
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
+    end
+    # `.as_h?` rather than a nil check on the field: it is emitted as
+    # JSON `null` on every frame with no panel up, which is most of
+    # them, so "present and null" is the common case and not an error.
+    @overlay = j["overlay"]?.try(&.as_h?).try do |o|
+      Overlay.new(name: o["name"].as_s, bbox: o["bbox"].as_a.map(&.as_i))
     end
     @rows = j["rows"].as_a.map do |r|
       Row.new(
@@ -958,6 +988,45 @@ class Rules
       # missing divider scores, which is 0.
       check "pane divider is actually drawn (ink ratio #{divider_ratio.round(3)})" do
         divider_ratio > 0.25
+      end
+    end
+
+    # A floating panel has to fit in the window it floats in (#191,
+    # #256).
+    #
+    # This is the invariant two panels needed and neither had. The File
+    # menu opens upward from the footer at 22px a row: thirteen rows is
+    # 286 against 280px of content, and fourteen with a conflict queued
+    # is 308. The settings panel was anchored 60px down and ended at
+    # 312 against the same 280. Both were found by a person with a
+    # calculator, months apart -- and in between, every scenario in this
+    # suite went on reporting `ok`, because they all render at 800x450
+    # where nothing overhangs, and because a panel that *does* overhang
+    # lands on the footer's own region, which is a perfectly legal place
+    # to draw.
+    #
+    # So it is checked here rather than by the ink rule, from the
+    # manifest's `overlay` field rather than from the region of the same
+    # name (see `Overlay`), and the three 500x300 scenarios in
+    # `scenarios.tsv` are what make it a live assertion rather than a
+    # true statement about frames that could never fail it.
+    #
+    # An unconditional invariant and not an opt-in rule, on #205's
+    # argument exactly: a scenario that has to remember to ask is a
+    # scenario the next one inherits not asking from.
+    if overlay = m.overlay
+      # The footer's own region is where the content area ends -- it is
+      # declared on every frame in every mode, and it is `App#footer_y`
+      # by construction. Asking it beats restating `FOOTER_H` here,
+      # which would be this file's copy of a number `app_footer.cr`
+      # owns.
+      if footer = m.regions.find { |r| r.name == "footer" }
+        content_h = footer.bbox[1]
+        bottom = overlay.y + overlay.h
+        check "the #{overlay.name} overlay fits above the footer " \
+              "(y #{overlay.y}, #{overlay.h}px tall, ends at #{bottom}, content is #{content_h}px)" do
+          overlay.y >= 0 && bottom <= content_h
+        end
       end
     end
   end

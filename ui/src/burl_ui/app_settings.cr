@@ -82,6 +82,11 @@ module Burl
       # it, and at the default divider it is exactly where every
       # committed golden already has it.
       SETTINGS_PANEL_X = 40
+      # Where the panel would *like* to start, which since #256 is not
+      # necessarily where it does: `#settings_panel_y` slides it up until
+      # it fits above the footer, and 60 is what that returns at every
+      # window size with room for it (so every committed golden is
+      # unmoved). See that method for the whole of it.
       SETTINGS_PANEL_Y = 60
       SETTINGS_PANEL_W = 300
       # One form row's slot, and the control's own box inside it -- the
@@ -182,25 +187,31 @@ module Burl
       # slotting a number next to the other numbers would move four rows
       # and re-record ten frames to say nothing about tabs.
       #
-      # **It is the row that takes this panel past the window it has to
-      # fit in, and that was measured rather than assumed.** `ui.cr`
-      # sets a 500x300 minimum and `FOOTER_H` is 20, so there are 280px
-      # of content; the panel starts at `SETTINGS_PANEL_Y` (60), the
-      # form is `SETTINGS_FORM_ROWS * SETTINGS_ROW_H` and the popup
-      # under it is two 22px rows. At seven rows that is 60 + 182 + 44 =
-      # **286** -- already six pixels over, since #166 put "Edit
-      # theme..." in the popup. At eight it is 312.
+      # **It was the row that took this panel past the window it has to
+      # fit in** -- 60 + 208 + 44 = 312 against 280px of content, where
+      # seven rows was already 286 and six over, since #166 put "Edit
+      # theme..." in the popup. It shipped anyway because the overhang
+      # was cosmetic, and #256 was filed rather than fixed on the way
+      # past.
       #
-      # Shipped anyway, and the reason is that the overhang is cosmetic
-      # rather than functional: `Mode::Settings` routes every press
-      # through `#update_settings`, which asks `@settings_menu` and
-      # never the footer, so the "Close" row goes on working where it is
-      # drawn. What it looks like at 500x300 is the panel's last rows
-      # painted over the footer, which is #191's complaint about the
-      # File menu one panel across. Filed rather than fixed here: the
-      # fix is a scrolling or a shorter panel, which is a design
-      # decision about the whole surface and not something a tab-width
-      # row gets to make on the way past.
+      # #256 is fixed now and the arithmetic above no longer decides
+      # anything: `#settings_panel_y` slides the whole panel up until it
+      # fits rather than starting it 60px down come what may, so eight
+      # rows sit at y=28 at the minimum window and at y=60 everywhere
+      # else. What the row count still decides is **how much slack is
+      # left**, because sliding buys headroom rather than an unbounded
+      # supply of it: 280 - 252 is 28px, i.e. one more `SETTINGS_ROW_H`.
+      #
+      # The row after that will not fit however it is placed, and the
+      # thing that changed is who finds out. Two 500x300 render
+      # scenarios (`settings-small-window`, `file-menu-small-window`)
+      # and one invariant in `ui/spec/render/rules.cr` fail the frame
+      # whose overlay leaves the content area, so the ninth row fails
+      # `just check` on the commit that adds it instead of being
+      # measured by hand two releases later. Which is what happened
+      # twice: #166 measured six pixels and shipped, #187 measured
+      # twenty-six more and shipped, and both were right that it was
+      # only cosmetic.
       SETTINGS_ROW_TAB_SIZE = 7
       SETTINGS_FORM_ROWS    = 8
 
@@ -356,9 +367,19 @@ module Burl
         width = checkbox ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
         Raylib::Rectangle.new(
           x: (SETTINGS_PANEL_X + SETTINGS_LABEL_W).to_f32,
-          y: (SETTINGS_PANEL_Y + row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2).to_f32,
+          y: (settings_panel_y + row_offset(row)).to_f32,
           width: width.to_f32,
           height: SETTINGS_CONTROL_H.to_f32)
+      end
+
+      # A control's own box measured from the panel's top edge rather
+      # than from the window's. Everything below is stated this way so
+      # that where the panel *is* can be decided once, in
+      # `#settings_panel_y`, from a height these offsets are what
+      # produce -- an absolute `y` in here would need the answer before
+      # it could help compute the question.
+      private def row_offset(row : Int32) : Int32
+        row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2
       end
 
       # The form block as a whole -- everything above the popup menu.
@@ -367,8 +388,38 @@ module Burl
       end
 
       private def in_settings_form?(px : Int32, py : Int32) : Bool
+        top = settings_panel_y
         px >= SETTINGS_PANEL_X && px < SETTINGS_PANEL_X + SETTINGS_PANEL_W &&
-          py >= SETTINGS_PANEL_Y && py < SETTINGS_PANEL_Y + settings_form_h
+          py >= top && py < top + settings_form_h
+      end
+
+      # Where the panel actually starts (#256).
+      #
+      # `SETTINGS_PANEL_Y` is where it would rather start, and for most
+      # of this panel's life that was the same thing said once. It stopped
+      # being: the form is `SETTINGS_FORM_ROWS` rows of 26 with two 22px
+      # popup rows under it, which is 252px, and 60 + 252 is 312 against
+      # the 280px of content a 500x300 window has. The last rows painted
+      # over the footer, and nothing said so because **nothing measured
+      # this panel against the window it is in** -- the same defect one
+      # panel across from #191's File menu, which is why both go through
+      # `Overlay::Budget` now rather than getting a fix each.
+      #
+      # Sliding rather than scrolling or paging, and the reason is the
+      # shape of the thing: these rows are *values* at coordinates four
+      # separate sites agree about (the drawing, the hit test, the
+      # dropdown arithmetic, the panel bounds), and a form that hides one
+      # of its rows is a settings panel with a setting missing. A list
+      # can page because a row it does not show is still a row somebody
+      # can ask for; a value that is not on screen is a value that cannot
+      # be changed. #256 names all three answers and this is the one that
+      # suits a fixed grid.
+      #
+      # It returns 60 whenever there is room for 60 -- which is every
+      # window size with more than 312px of content, i.e. everything but
+      # the bottom of the resize range -- so no committed golden moves.
+      def settings_panel_y : Int32
+        overlay_budget.top_for(SETTINGS_PANEL_Y, settings_panel_h)
       end
 
       # Every pixel the panel can be responsible for this frame, form
@@ -382,11 +433,31 @@ module Burl
       # is see-through. The *drawn* panel box stays at its closed height
       # (see `#draw_settings_panel`) -- an open list overhanging its
       # panel is what a dropdown looks like.
+      # `#settings_menu_h`, not `@settings_menu.menu_bounds.h`, and the
+      # difference is an ordering trap rather than a preference:
+      # `#refresh_settings_menu` has to *open* the menu somewhere, the
+      # somewhere is `#settings_panel_y`, and that is computed from this
+      # height -- so reading the live widget would ask the menu how tall
+      # it is before it has been given its rows, get 0, and place the
+      # panel 44px lower than it drew. Asking `#settings_entries` instead
+      # answers the same question from the same source `#refresh_settings_menu`
+      # opens with, at any point in the frame, open or shut.
+      private def settings_panel_h : Int32
+        h = settings_form_h + settings_menu_h
+        h = {h, dropdown_extent(SETTINGS_ROW_WRAP_AT, Settings::WRAP_AT_OPTIONS.size)}.max if @wrap_dropdown_open
+        h = {h, dropdown_extent(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size)}.max if @theme_dropdown_open
+        h
+      end
+
+      # The popup strip under the form, as tall as `PopupMenu` will draw
+      # it -- the widget's own `row_height`, so the two cannot disagree
+      # about what a row is.
+      private def settings_menu_h : Int32
+        settings_entries.size * @settings_menu.row_height
+      end
+
       def settings_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
-        h = settings_form_h + @settings_menu.menu_bounds.h
-        h = {h, dropdown_bottom(SETTINGS_ROW_WRAP_AT, Settings::WRAP_AT_OPTIONS.size) - SETTINGS_PANEL_Y}.max if @wrap_dropdown_open
-        h = {h, dropdown_bottom(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size) - SETTINGS_PANEL_Y}.max if @theme_dropdown_open
-        {SETTINGS_PANEL_X, SETTINGS_PANEL_Y, SETTINGS_PANEL_W, h}
+        {SETTINGS_PANEL_X, settings_panel_y, SETTINGS_PANEL_W, settings_panel_h}
       end
 
       # raygui's own arithmetic, from `GuiDropdownBox`: the open box is
@@ -396,8 +467,13 @@ module Burl
       # they produce feeds the manifest's occlusion bookkeeping, where
       # two copies that drift is a rule quietly asserting a dropdown is
       # see-through.
-      private def dropdown_bottom(row : Int32, items : Int32) : Int32
-        settings_control_bounds(row).y.to_i +
+      #
+      # Measured from the panel's top edge, like `#row_offset` above and
+      # for the same reason: `#settings_panel_h` is one of the two things
+      # `#settings_panel_y` is computed from, so anything it reads has to
+      # be answerable without knowing where the panel ended up.
+      private def dropdown_extent(row : Int32, items : Int32) : Int32
+        row_offset(row) +
           (items + 1) * (SETTINGS_CONTROL_H + SETTINGS_DROPDOWN_SPACING)
       end
 
@@ -428,7 +504,7 @@ module Burl
       end
 
       private def refresh_settings_menu : Nil
-        @settings_menu.open_at(SETTINGS_PANEL_X, SETTINGS_PANEL_Y + settings_form_h, settings_entries)
+        @settings_menu.open_at(SETTINGS_PANEL_X, settings_panel_y + settings_form_h, settings_entries)
       end
 
       # Keyboard and mouse both dispatch through `@actions` here too, same
@@ -445,6 +521,16 @@ module Burl
       # one level down instead, at the `set_*!` committing methods that
       # every one of these actions also calls.
       private def update_settings : Nil
+        # Every frame, not only on the way in (#256). The panel's origin
+        # is a function of the window now -- `#settings_panel_y` slides
+        # it up to fit -- and `PopupMenu` remembers the origin it was
+        # opened at, so a window resized while the panel is up would
+        # leave this strip where the form used to be: drawn detached
+        # from it, hit-tested there too. `#update` has just run
+        # `#recompute_layout!`, so this is the first moment in the frame
+        # that the answer is current, and `#draw_settings_panel` reads
+        # it afterwards.
+        refresh_settings_menu
         if Raylib::KeyboardKey::Escape.pressed?
           # Unwinds one layer at a time, the same rule `#update_edit_body`
           # follows for multiple carets: an open dropdown is a thing you
@@ -511,7 +597,7 @@ module Burl
         # belongs to, and those bounds exist for the manifest's occlusion
         # bookkeeping, which has to account for the overhang even though
         # nothing paints a box around it.
-        box_h = settings_form_h + @settings_menu.menu_bounds.h
+        box_h = settings_form_h + settings_menu_h
         Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
         Raylib.draw_rectangle_lines(px, py, pw, box_h, Raylib::DARKGRAY)
 

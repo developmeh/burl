@@ -5,7 +5,7 @@ its history are [ADR-0013](../../../docs/adr/0013-gl-vendor-path-and-headless-re
 this is the working reference.
 
 ```
-scenarios.tsv     name <TAB> action script — what to render
+scenarios.tsv     name <TAB> script [<TAB> frames [<TAB> WxH]] — what to render
 expect/*.rules    per-scenario expectations — what should be on screen
 golden/*.png      committed reference frames — what it looked like
 harness.sh        renders, checks rules, compares goldens
@@ -94,7 +94,11 @@ both fail, the rules are what you read.
    action script (`-` for none). Actions come from the `actions` table in
    `ui/src/ui.cr` — **the same table the keyboard bindings dispatch
    through**, so a scenario exercises the real path. Adding a binding
-   there is what makes it scriptable.
+   there is what makes it scriptable. Two optional columns follow: the
+   frame count, and the window size as `WIDTHxHEIGHT` (#191, #256 — three
+   scenarios use `500x300`, `ui.cr`'s minimum, because 800x450 is a
+   window with room to spare in it and two floating panels grew past
+   their height budget with this suite reporting `ok` throughout).
 2. Write `expect/<name>.rules` (see the DSL below). **Not optional**, and
    not a style rule: `rules.cr` reads an expectations file only
    `if File.exists?`, so a scenario without one is checked against the
@@ -205,6 +209,16 @@ Never restate these in an expectations file:
   a narrow list, which is *meant* to clip, a hint that does not fit lies
 - **nothing is drawn outside the declared regions**, reported with
   coordinates
+- **the frame's floating panel fits above the footer** (#191, #256).
+  Read from the manifest's `overlay` field — the one panel a frame has
+  up, at the rectangle it claims, with none of the border slack the
+  region of the same name carries. Its own invariant rather than a case
+  of the rule above, because that one reads the regions' *union*: a
+  panel hanging past the footer lands on the footer's own region, which
+  is legal every time, and that is exactly how the File menu (286px into
+  280) and the settings panel (312 into 280) both stayed invisible here
+  for months. `file-menu-small-window` and `settings-small-window` are
+  what put a panel in front of it at a size where the answer can be no
 
 ## Regions
 
