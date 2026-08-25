@@ -269,6 +269,16 @@ module Burl
             # -- this is a two-field reset with no side effects, and
             # `Mode::Tree`'s Escape is already gated on the drag anyway.
             disarm_attachment!
+            # ...and an armed word removal (#252), which is the same
+            # state one panel over and gets the same one line here for
+            # the same reason: `forget teh?` is a question the app can
+            # sit in, and Escape is what every other such state leaves
+            # by. Unconditional like `#disarm_attachment!` above -- it is
+            # a one-field reset with no side effects -- and it is the
+            # *only* thing `Mode::Dictionary` needs on the way out, since
+            # the word list and the selection are both rebuilt on the way
+            # in (`#open_dictionary!`).
+            disarm_dictionary!
             @mode = Mode::Tree
             nil
           },
@@ -577,6 +587,27 @@ module Burl
           # owns the text. This is the way *to* that place, which is what
           # a read-only aggregate is for.
           "tasks-open" => ->{ open_selected_task! },
+
+          # --- #252's personal dictionary panel --------------------------
+          #
+          # The door (the File menu's `Dictionary (n)` row), the two
+          # arrows, and the one verb that removes a word -- which is what
+          # makes every state of this panel reachable by a render
+          # scenario with no interactive user, the same reason every
+          # other surface's verbs are here.
+          "dictionary"      => ->{ open_dictionary! },
+          "dictionary-up"   => ->{ move_dictionary_selection(-1) },
+          "dictionary-down" => ->{ move_dictionary_selection(1) },
+          # **One entry for both halves of the gesture**, not an
+          # `arm`/`confirm` pair. Delete on an unarmed row asks the
+          # question and Delete on the armed one answers it, so the two
+          # presses a person makes are the two dispatches a script makes
+          # -- `dictionary,dictionary-forget` is the frame with the
+          # question up and one more step is the frame after it. A
+          # separate `"dictionary-arm"` would be a second way to reach
+          # the removal without ever having drawn the question, which is
+          # the state this gesture exists to make impossible.
+          "dictionary-forget" => ->{ forget_dictionary_word! },
 
           # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
           # for the surface itself, and for why it is a sub-state of

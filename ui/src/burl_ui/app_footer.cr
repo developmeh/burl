@@ -257,6 +257,12 @@ module Burl
         # A chip saying `nav` would be describing the tree, which is not
         # on screen.
         when Mode::Tasks                     then Footer::TASKS
+        # `Mode::Dictionary` (#252) gets an arm for the reason those two
+        # do: it is not an overlay over the tree, it *is* what the
+        # outline column currently is, and the keyboard is in it --
+        # Up/Down move a selection there and Delete answers a question
+        # only that panel is asking.
+        when Mode::Dictionary                then Footer::DICT
         else                                      Footer::NAV
         end
       end

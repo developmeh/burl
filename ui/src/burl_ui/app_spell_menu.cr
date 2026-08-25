@@ -241,11 +241,22 @@ module Burl
       # key, so the next frame recomputes because the key moved. That is
       # the whole reason the counter exists.
       #
-      # There is no "remove from dictionary" beside this, and it is not
-      # an oversight: this menu opens on a *misspelled* word, and a word
-      # in the dictionary is by construction never misspelled again, so
-      # there is nowhere in the editor for the opposite verb to live. It
-      # needs a screen that lists the words, which is #252.
+      # There is still no "remove from dictionary" beside this, and the
+      # reason has not changed: this menu opens on a *misspelled* word,
+      # and a word in the dictionary is by construction never misspelled
+      # again, so there is nowhere in the editor for the opposite verb to
+      # live. #252 built the screen that lists the words instead --
+      # `Mode::Dictionary` (`app_dictionary.cr`), reached from the File
+      # menu's `Dictionary (n)` row.
+      #
+      # Worth being exact about what that rejected, because "open this
+      # menu on a *known* word too, and offer Remove" is the obvious
+      # cheap answer and `Dictionary#knows?` would have made it three
+      # lines. It can only ever reach a word that is still in a note
+      # somewhere: add `teh` by accident, then fix the sentence, and the
+      # word is in the file with no occurrence left to right-click. A
+      # verb reachable only from an instance of the thing it removes is
+      # the gap in the paragraph above, moved one step along.
       def learn_spell_word! : Nil
         target = @spell_target
         close_spell_menu if @mode == Mode::SpellMenu

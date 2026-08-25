@@ -30,13 +30,24 @@ module Burl
   # method and one example, and the affordance that would use it is a
   # screen nobody has designed.
   #
-  # **The words are not hashed and therefore do not sync.**
-  # `Merkle.serialize_note` hashes notes, and these words belong to the
-  # database rather than to any note, so adding one moves no hash and a
-  # drain carries none across (`schema.sql` says the same thing beside
-  # the table). A published copy is a copy of the whole file, so it forks
-  # with whatever words were there; what does not travel is a word added
-  # on either side afterwards.
+  # **The words are not hashed and therefore do not sync, and that is
+  # decided rather than pending** (#253, closed won't-fix; ADR-0016's
+  # 2026-08-25 addendum has the argument and `merkle.cr` the short
+  # version beside the format tags). `Merkle.serialize_note` hashes
+  # notes, and these words belong to the database rather than to any
+  # note, so adding one moves no hash and a drain carries none across
+  # (`schema.sql` says the same thing beside the table). A published
+  # copy is a copy of the whole file, so it forks with whatever words
+  # were there; what does not travel is a word added on either side
+  # afterwards.
+  #
+  # The consequence this class is allowed to keep because of that
+  # decision is the one visible in every method below: **no write path
+  # here touches `Merkle`.** `Burl::Notes` ends every mutation in a
+  # `#touch!` and says that is the whole write-path invariant; this
+  # class has no such obligation, deliberately, and a `#learn` that
+  # quietly grew one would be the first half of a sync feature nobody
+  # decided to build.
   class Dictionary
     def initialize(@db : DB::Database)
     end
@@ -89,28 +100,50 @@ module Burl
 
     # Removes `word`, in any case, and says whether a row went.
     #
-    # No UI reaches this yet, and that is stated where somebody will look
-    # for it rather than left implicit: the right-click menu only opens
-    # on a *misspelled* word, and a word in this table is by construction
-    # never misspelled, so there is nowhere in the body pane to hang
-    # "remove" off. Undoing a mistaken add needs a list of the words,
-    # which is a screen, which is a ticket. Until then this is what that
-    # screen will call, what `dictionary_spec.cr` exercises, and what
-    # `DELETE FROM dictionary WHERE word = '...'` in stock `sqlite3` does
-    # -- ADR-0011's recovery ladder applying to a feature the day it
-    # ships rather than later.
+    # The screen that calls it is `Mode::Dictionary` (#252,
+    # `ui/src/burl_ui/app_dictionary.cr`), and *why* it took a screen is
+    # worth keeping here rather than only there: the right-click menu
+    # only opens on a *misspelled* word, and a word in this table is by
+    # construction never misspelled, so there is nowhere in the body
+    # pane to hang "remove" off. Undoing a mistaken add needs a list of
+    # the words.
+    #
+    # `DELETE FROM dictionary WHERE word = '...'` in stock `sqlite3`
+    # still works and is still the honest fallback -- ADR-0011's recovery
+    # ladder does not stop applying because an affordance arrived.
     def forget(word : String) : Bool
       @db.exec("DELETE FROM dictionary WHERE word = :word", word.strip)
         .rows_affected > 0
     end
 
-    # Is this word already known, in any case? For a caller deciding
-    # whether to offer "add to dictionary" at all.
+    # Is this word already known, in any case?
+    #
+    # **Nothing in burl calls this, and the caller it was written for
+    # cannot exist** -- which is worth stating plainly rather than
+    # leaving as an unused method somebody assumes is wired up. #116
+    # wrote it "for a caller deciding whether to offer *add to
+    # dictionary* at all", and that decision is never made: the menu
+    # holding that entry opens only on a *misspelled* word, and a word
+    # in this table is by construction not one. #252 checked the other
+    # obvious caller too -- open the same menu on a known word and offer
+    # *remove* -- and rejected it there, because such a verb can only
+    # reach a word that still occurs in a note.
+    #
+    # It is kept because it is one line, it is specced
+    # (`dictionary_spec.cr`), and it is the question `burl-mcp` would
+    # ask first if a dictionary tool ever lands. It is **not** kept as a
+    # claim that something is pending; there is no ticket, per the
+    # convention that an open ticket means work is owed.
     def knows?(word : String) : Bool
       !!@db.query_one?("SELECT 1 FROM dictionary WHERE word = :word", word.strip, as: Int32)
     end
 
     # How many words are in it.
+    #
+    # Read by the File menu, which shows `Dictionary (7)` and hides the
+    # row entirely at zero (#252) -- so this is on the path of every
+    # menu open, and is a `COUNT(*)` over a table of tens of short rows
+    # rather than anything worth caching.
     def size : Int32
       @db.scalar("SELECT COUNT(*) FROM dictionary").as(Int64).to_i32
     end

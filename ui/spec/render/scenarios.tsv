@@ -2586,3 +2586,74 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # and so will every `.svg` until the rasteriser question is answered
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
+
+# The personal dictionary's word list (#252), and the whole loop that
+# #116 shipped only half of: teach the file a word, then take it back
+# out without going to `sqlite3`.
+#
+# ## Why every one of these scripts starts by learning two words
+#
+# Each scenario gets a freshly seeded database, so the `dictionary`
+# table starts empty and there is no fixture to point at -- the only way
+# a word gets in is the way a person puts one in, which is #115's menu.
+# So the prefix below is `spell-word-learned`'s script twice, and the
+# `select-all` in the middle is what makes the second one possible: the
+# body's right-click hit test resolves a *pixel*, x=405 is five pixels
+# into a pane that starts at 400 and therefore lands on column 0, and
+# the app's font is DejaVuSans rather than a monospace -- so "right-click
+# the second word" is arithmetic nobody should be doing in a TSV.
+# Replacing the whole buffer puts the next misspelling back at column 0.
+#
+# The trailing full stops are load-bearing for the reason the spell
+# block above gives at length: `#run_script` strips every step, so a
+# `type:` step cannot end in a space, and `type:teh` against the seeded
+# body would read `tehStart` -- camel case, which `Spell.words` skips as
+# an identifier, so there would be no misspelling under the pointer and
+# `spell-learn` would silently learn nothing.
+#
+# The list comes out `adn, teh`: `Dictionary#words` orders `COLLATE
+# NOCASE`, so it is alphabetical rather than in the order they were
+# added, which is what `dictionary_words` in each `.rules` asserts.
+dictionary-panel	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary
+# The arrows. The only frame that says Up/Down reach this panel at all,
+# and it is worth one golden rather than only a rule because the
+# highlight *moving* is the entire observable difference -- a
+# `dictionary-down` that updated the model and not the band would look
+# exactly like this scenario's model and exactly like the previous
+# scenario's pixels.
+dictionary-selection-moved	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-down
+# One press of Delete: the question, not the removal.
+#
+# `dictionary-forget` is one action for both halves of the gesture (see
+# `app_actions.cr`), so this is genuinely the first press rather than a
+# separate "arm" verb a person never uses -- the frame a user is in
+# after pressing Delete once, with the row red and reading `forget adn?`
+# and the word still in the file.
+dictionary-armed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget
+# ...and the second press, which is #252 closed in one frame: the row is
+# gone from the list, the header counts one, and `teh` is the control --
+# still there, four pixels from the word that is not.
+dictionary-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget
+# Removing the last word, which is the only way a person reaches the
+# empty panel -- the File menu's row is absent while the dictionary is
+# empty, so this state cannot be *opened* into, only arrived at.
+#
+# Four presses: two per word, and the selection lands back on row 0
+# between them because `#refresh_dictionary!` clamps it rather than
+# zeroing it and there is only one row left to clamp to. What this
+# pins beyond the placeholder text is that a list emptied under the
+# highlight leaves a panel rather than a blank column -- the two are the
+# same picture and opposite bugs, which is why `rules.cr` measures the
+# ink as well.
+dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget,dictionary-forget,dictionary-forget
+# The door. `Dictionary (1)` appears in the File menu only once the file
+# has words in it (`app_file_menu.cr` argues absent-when-empty), so this
+# is the *only* golden in the suite that shows the row -- and
+# `file-menu-open` asserting the full menu without it is the other half
+# of the same claim, which is why neither scenario is redundant.
+#
+# The count is in the label for `Resolve conflicts (3)`'s reason, and
+# one word is what makes it worth photographing: a row reading
+# `Dictionary (1)` proves the number came out of the table rather than
+# out of the drawn panel, which has never been opened here.
+file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu

@@ -79,6 +79,17 @@ module Burl
       # needed nothing for `FIND`: that method has always taken whichever
       # name is active and only ever special-cases `SRC`.
       TASKS = "tasks"
+      # #252's word list, the outline column's fourth possible occupant
+      # and so the fourth thing the tree-side chip can say. `.chips`
+      # needed nothing for it either.
+      #
+      # Abbreviated where the panel and its menu row are not, and that is
+      # this zone's own convention rather than a shortage of room: the
+      # chips are the one place in the app that already speaks in three
+      # and four letters (`nav`, `src`, `move`), and `dictionary` would
+      # be twice the width of the widest of them in a strip that shares a
+      # 500px minimum window with the file details.
+      DICT = "dict"
 
       KB = 1024_i64
       MB = 1024_i64 * 1024

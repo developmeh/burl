@@ -1,0 +1,27 @@
+# The door (#252): `Dictionary (1)` in the File menu, after one word has
+# been learned and before the panel has ever been opened.
+#
+# This is the only golden in the suite that shows the row, and
+# `file-menu-open` -- which asserts the same menu in full, without it,
+# on a file that has learned nothing -- is the other half of the same
+# claim. Neither is redundant: absent-when-empty is a decision
+# (`app_file_menu.cr` argues it), and a decision needs a frame on each
+# side.
+mode FileMenu
+
+# The count comes out of `Dictionary#size` at menu-build time, not out
+# of the panel -- nothing here has opened one, and `dictionary_words`
+# below says so. That is the assertion worth having: a label reading
+# `Dictionary (1)` on a frame whose panel state is empty can only have
+# read the table.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Dictionary (1), Settings, Export SQL..., Export Markdown..., Export HTML..., Quit
+dictionary_words none
+dictionary_armed none
+
+# The tree is still underneath, two rows with the first selected --
+# which is what makes this a dropdown rather than a screen of its own,
+# the same thing `file-menu-open` asserts.
+rows 2
+selected 0
+row 0 title Welcome
+body_text teh.Start here.
