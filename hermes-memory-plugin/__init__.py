@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -53,6 +54,13 @@ _QUEUE_DRAIN_DELAY_S = 0.5
 _MAX_ARCHIVE_CHARS = 200_000
 _PREFETCH_MAX_HITS = 3
 _PREFETCH_MAX_CHARS = 4_000
+
+# One-hop [[wiki link]] expansion in prefetch. Hub notes (per-project,
+# per-topic) point at the notes that matter; expanding them means a
+# prefetch that lands on a hub carries its neighbourhood with it.
+_LINK_EXPANSION_MAX_LINKS = 6
+_LINK_SUMMARY_MAX_CHARS = 240
+_LINK_EXPANSION_MAX_CHARS = 1_200
 
 _TOOLS_PROMPT = (
     "## burl memory\n"
@@ -369,10 +377,65 @@ class BurlMemoryProvider(MemoryProvider):
             if len(body) > _PREFETCH_MAX_CHARS // _PREFETCH_MAX_HITS:
                 body = body[: _PREFETCH_MAX_CHARS // _PREFETCH_MAX_HITS] + "…"
             blocks.append(f"### {title}\n{body}")
+
+            # One hop of [[wiki link]] expansion. Hub notes link out to
+            # everything relevant for a project/topic; without this the
+            # model only sees the link text and must re-search each
+            # target by hand. Budget is shared with the hit bodies, so a
+            # hub with many links cannot blow up the prompt block.
+            blocks.extend(self._expand_links(body))
         if not blocks:
             return ""
-        self._last_recall_count = len(blocks)
+        self._last_recall_count = len([b for b in blocks if b.startswith("###")])
         return "## Recalled from burl memory\n" + "\n\n".join(blocks) + "\n"
+
+    @staticmethod
+    def _link_targets(body: str) -> List[str]:
+        """Titles of [[wiki links]] in a note body, deduped, order kept."""
+        seen: List[str] = []
+        for match in re.findall(r"\[\[([^\[\]|]+?)\]\]", body):
+            target = match.strip()
+            if target and target not in seen:
+                seen.append(target)
+        return seen
+
+    def _expand_links(self, body: str) -> List[str]:
+        """One-line summaries of notes linked from `body`, within budget.
+
+        Resolution is by exact title match via burl_search(mode=titles) —
+        the same convention burl_memory_store uses for parent lookup —
+        so a link to a note that does not exist yet is skipped silently
+        rather than guessed at.
+        """
+        out: List[str] = []
+        budget = _LINK_EXPANSION_MAX_CHARS
+        for target in self._link_targets(body)[:_LINK_EXPANSION_MAX_LINKS]:
+            if budget <= 0:
+                break
+            try:
+                found = self._call("burl_search", {"query": target, "mode": "titles"})
+            except Exception:
+                continue
+            exact = next(
+                (h for h in found.get("results", [])
+                 if (h.get("title") or "").strip().lower() == target.lower()),
+                None,
+            )
+            if exact is None:
+                continue
+            try:
+                note = self._call("burl_note_read", {"id": exact.get("id")})
+            except Exception:
+                continue
+            linked_body = (note.get("body") or "").strip()
+            if not linked_body:
+                continue
+            summary = " ".join(linked_body.split())[:_LINK_SUMMARY_MAX_CHARS]
+            if len(summary) > budget:
+                summary = summary[:budget] + "…"
+            budget -= len(summary)
+            out.append(f"- **[{target}]** {summary}")
+        return out
 
     def recall_status(self) -> Optional[RecallStatus]:
         if self._last_recall_count <= 0:
