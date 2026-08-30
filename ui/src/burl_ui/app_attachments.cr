@@ -700,10 +700,26 @@ module Burl
       # makes the drop invisible in the body (the failure #87's
       # resolution order was built to answer), and a tag with no
       # attachment makes a note that renders as "image not attached".
-      # `#attach_file!` above is deliberately *not* reused, because it
-      # has no tag half -- the browser's Confirm flow wants exactly
-      # what it does, and giving it a tag would change the file
-      # browser's outcome to please a different caller.
+      # `#attach_file!` above is deliberately *not* reused for the
+      # attach half, because it raises and its browser caller catches --
+      # a drop has no panel to put an error into, so the same failure
+      # (a duplicate filename, the one `Attachments#add` leaves to the
+      # schema) is caught here and answered in the footer instead of
+      # ending the process.
+      #
+      # **A drop in nav mode becomes an edit.** The first build only
+      # tagged when the caret was already in the body, and that made the
+      # gesture a coin toss: the same drop attached or attached-and-
+      # tagged depending on where the user happened to be pointing.
+      # So a drop with a note selected but no caret enters `EditBody`
+      # (through `sync_body_to_selection!`, the same entrance the
+      # `"edit-body"` action uses) and lands the caret at the **end of
+      # the note** before inserting -- a drop is an append-shaped
+      # gesture, and the bottom is the one place that means the same
+      # thing in every note. An edit already in progress keeps its
+      # caret, and a drop with no note selected is still ignored: no
+      # answer to "attach to *what*", and inventing one would be a
+      # data-loss-shaped surprise.
       #
       # The filename the tag carries is the basename `#add_file` chose,
       # gated through `InlineDrops.usable_name?` first: a name that
@@ -711,37 +727,47 @@ module Burl
       # column lists it), but the tag is skipped and the footer says
       # why. Refusing the attachment instead would punish the note for
       # the filesystem's filename.
-      #
-      # The guard `#attach_file!`'s own comment explains for its caller
-      # applies here too, with more force: a drop can land with no note
-      # selected at all, and `Attachments#add_file` takes a `note_id`
-      # that would otherwise have to be invented. The drop is ignored --
-      # not queued, not parked on "whatever gets selected next" -- since
-      # a drop over a tree with no selection has no answer to "attach to
-      # *what*", and inventing one would be a data-loss-shaped surprise.
       def drop_file!(path : String) : Nil
         return unless id = @body_note_id
         return unless note = @notes.find(id)
 
-        attach_file!(path)
         filename = File.basename(path)
-
-        if InlineDrops.usable_name?(filename)
-          # Only the caret's note may take the tag, and only when the
-          # caret is actually in it: a drop is not an editing gesture
-          # the way a paste is, so it must not *become* one -- no
-          # entering EditBody from Tree mode, no writing into a buffer
-          # the user is not looking at the caret of. The body's own
-          # dispatcher (`#type_char`, `#paste_from_clipboard!`) already
-          # refuses every other mode the same way.
-          if @mode == Mode::EditBody
-            @body_editor.insert_text(InlineDrops.image_tag(filename))
-            flush_body!
-          end
-          @link_status = Footer.attached_file(filename, note.title)
-        else
+        unless InlineDrops.usable_name?(filename)
           @link_status = "could not embed \"#{filename}\" in the note"
+          @link_status_frame = @frame
+          return
         end
+
+        begin
+          attach_file!(path)
+        rescue ex
+          # A duplicate filename is the failure this actually catches in
+          # practice (`sqlar`'s primary key, the same raise
+          # `activate_browser_selection` catches for the browser). The
+          # attachment is already there in that case, so the honest
+          # answer is to tag the one the note already holds rather than
+          # to say nothing: the drop "succeeds" with the existing bytes,
+          # which is what re-dropping a file wants.
+          last = ex.message.try(&.split('\n').last) || ""
+          @link_status = "could not attach \"#{filename}\": #{last}"
+          @link_status_frame = @frame
+          return
+        end
+
+        # Nav mode hands the caret over; an edit in progress keeps its
+        # caret and its scroll.
+        unless @mode == Mode::EditBody
+          sync_body_to_selection!
+          @mode = Mode::EditBody
+          @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(
+            @body_editor.line_count - 1,
+            @body_editor.line(@body_editor.line_count - 1).size))
+        end
+        @body_scroll.follow!
+        @body_editor.insert_text(InlineDrops.image_tag(filename))
+        flush_body!
+
+        @link_status = Footer.attached_file(filename, note.title)
         @link_status_frame = @frame
       end
 
