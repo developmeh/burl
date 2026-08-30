@@ -1,0 +1,8 @@
+name: burl-memory
+version: 0.1.0
+description: "burl as Hermes' cross-session context memory: prefetch recall, session archives, pre-compression checkpoints, and memory-write mirroring into a .burl tree."
+hooks:
+  - on_session_end
+  - on_pre_compress
+  - on_memory_write
+  - on_session_switch
