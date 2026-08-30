@@ -193,6 +193,30 @@ module Burl
         %(copied reference to "#{title}"#{SEPARATOR}note #{id})
       end
 
+      # `attached "shot.png" to "Getting started"` (ticket #269).
+      #
+      # The acknowledgement for a file dropped onto the window, which like
+      # a clipboard write is invisible: the drop happened over wherever
+      # the pointer was, the tag landed at the caret, and the CONTEXT
+      # column's ATTACHMENTS list -- the other place the file's name now
+      # appears -- may be scrolled or off the user's attention. The file
+      # zone is already this app's transient status line for things that
+      # just happened *to* the database, so it rides the same
+      # `@link_status` ivar and expiry the link acknowledgement uses
+      # rather than minting a second one -- a drop and a link edit are
+      # both "a gesture the user just made", and two ivars with one
+      # expiry would be the second copy this file's comments exist to
+      # delete.
+      #
+      # No storage-tier claim on purpose: whether the bytes went into the
+      # database or a shortcut stayed behind depends on the threshold
+      # setting (`Attachments#add_file`), and a message that has to
+      # explain three tiers is a worse acknowledgement than one that
+      # names the file. The CONTEXT column is where the tier is visible.
+      def self.attached_file(filename : String, title : String) : String
+        %(attached "#{filename}" to "#{title}")
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

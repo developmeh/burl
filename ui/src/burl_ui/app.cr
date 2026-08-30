@@ -2416,6 +2416,15 @@ module Burl
         # Before any dispatch, so every `#key_repeated?` in this frame
         # gets the same answer regardless of which mode reads it first.
         tick_key_repeat!
+        # A drop is the year's quietest input: GLFW hands the window a
+        # list of paths between frames and nothing else in this app ever
+        # asks. Polled here, ahead of everything mode-specific, so a
+        # drop is answered in the frame it arrived in -- and ahead of the
+        # mouse handling so the frame that releases a drag cannot also
+        # swallow the files that drag released. See
+        # `#handle_dropped_files!` for what it does and what it
+        # deliberately does not (#269: one file, no queue).
+        handle_dropped_files!
         @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         # Recomputed every frame, first, so both this frame's input
         # handling and `#draw` use the same numbers -- see

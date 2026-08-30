@@ -1,5 +1,6 @@
 require "./app"
 require "./inline_images"
+require "./inline_drops"
 require "./texture_cache"
 
 module Burl

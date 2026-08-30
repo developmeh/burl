@@ -2757,6 +2757,24 @@ conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,sa
 # on top of them.
 body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape
 
+# ...and the drop that attaches *and* tags in one gesture (#269), which
+# is the whole of that ticket: the file arrives through `drop:` -- the
+# step that reaches what a real OS drop reaches, `#drop_file!`, rather
+# than the browser's `attach:` -- and the body pane shows the thumbnail
+# the tag resolves to, read back out of the database's bytes. One step,
+# no `type:`: the tag in this body was written by the app, not typed,
+# which is the property under test. The scenario runs *inside* the edit
+# (`edit-body` first, no `escape`) so the frame shows the exact state a
+# drop leaves: caret after the tag, tag rendered, CONTEXT column listing
+# the attachment, and the footer's `attached "test-card.png" to ...`
+# acknowledgement still standing.
+#
+# `%IMAGE%` is the same committed 200x400 PNG `body-image-inline` uses,
+# deliberately: two scenarios showing the same picture by different
+# routes is what makes "the drop's tag renders like a typed one" an
+# assertion rather than a hope.
+drop-image-inline	expand-all,down,down,edit-body,drop:%IMAGE%
+
 # The failure that has nothing behind it: a body naming a file that was
 # never attached, which is the state every note is in for the seconds
 # between typing the reference and adding the file. It must not crash

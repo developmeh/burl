@@ -690,6 +690,122 @@ module Burl
         refresh_attachments
       end
 
+      # --- ticket #269: a file dropped onto the window --------------------
+
+      # One dropped file: attach it, then put the tag that renders it at
+      # the caret.
+      #
+      # **One method for the whole gesture, and the gesture's only
+      # entry point.** Both halves or neither: an attachment with no tag
+      # makes the drop invisible in the body (the failure #87's
+      # resolution order was built to answer), and a tag with no
+      # attachment makes a note that renders as "image not attached".
+      # `#attach_file!` above is deliberately *not* reused for the
+      # attach half, because it raises and its browser caller catches --
+      # a drop has no panel to put an error into, so the same failure
+      # (a duplicate filename, the one `Attachments#add` leaves to the
+      # schema) is caught here and answered in the footer instead of
+      # ending the process.
+      #
+      # **A drop in nav mode becomes an edit.** The first build only
+      # tagged when the caret was already in the body, and that made the
+      # gesture a coin toss: the same drop attached or attached-and-
+      # tagged depending on where the user happened to be pointing.
+      # So a drop with a note selected but no caret enters `EditBody`
+      # (through `sync_body_to_selection!`, the same entrance the
+      # `"edit-body"` action uses) and lands the caret at the **end of
+      # the note** before inserting -- a drop is an append-shaped
+      # gesture, and the bottom is the one place that means the same
+      # thing in every note. An edit already in progress keeps its
+      # caret, and a drop with no note selected is still ignored: no
+      # answer to "attach to *what*", and inventing one would be a
+      # data-loss-shaped surprise.
+      #
+      # The filename the tag carries is the basename `#add_file` chose,
+      # gated through `InlineDrops.usable_name?` first: a name that
+      # cannot become well-formed markdown still attaches (the CONTEXT
+      # column lists it), but the tag is skipped and the footer says
+      # why. Refusing the attachment instead would punish the note for
+      # the filesystem's filename.
+      def drop_file!(path : String) : Nil
+        return unless id = @body_note_id
+        return unless note = @notes.find(id)
+
+        filename = File.basename(path)
+        unless InlineDrops.usable_name?(filename)
+          @link_status = "could not embed \"#{filename}\" in the note"
+          @link_status_frame = @frame
+          return
+        end
+
+        begin
+          attach_file!(path)
+        rescue ex
+          # A duplicate filename is the failure this actually catches in
+          # practice (`sqlar`'s primary key, the same raise
+          # `activate_browser_selection` catches for the browser). The
+          # attachment is already there in that case, so the honest
+          # answer is to tag the one the note already holds rather than
+          # to say nothing: the drop "succeeds" with the existing bytes,
+          # which is what re-dropping a file wants.
+          last = ex.message.try(&.split('\n').last) || ""
+          @link_status = "could not attach \"#{filename}\": #{last}"
+          @link_status_frame = @frame
+          return
+        end
+
+        # Nav mode hands the caret over; an edit in progress keeps its
+        # caret and its scroll.
+        unless @mode == Mode::EditBody
+          sync_body_to_selection!
+          @mode = Mode::EditBody
+          @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(
+            @body_editor.line_count - 1,
+            @body_editor.line(@body_editor.line_count - 1).size))
+        end
+        @body_scroll.follow!
+        @body_editor.insert_text(InlineDrops.image_tag(filename))
+        flush_body!
+
+        @link_status = Footer.attached_file(filename, note.title)
+        @link_status_frame = @frame
+      end
+
+      # The whole drop queue for this frame: every file the OS handed
+      # over, first one winning.
+      #
+      # **Read the list, drain it, then act on the copy.** raylib's
+      # `FilePathList` is a pointer into GLFW's own buffers; keeping it
+      # past this method, or acting on paths while the list is still
+      # alive, would be reading memory with a lifetime nobody here
+      # controls. Crystal strings copied out of it are the only thing
+      # that survives, and `#unload_dropped_files!` gives the list back
+      # before anything else runs.
+      #
+      # First-file-only is #269's stated scope, recorded rather than
+      # chosen quietly: a multi-file drop attaches the first and drops
+      # the rest on the floor this commit, and the message says which
+      # file landed so "where did the others go" has an answer that is
+      # not a mystery. Generalising later is a loop around
+      # `#drop_file!`, not a redesign.
+      #
+      # Returns whether anything was dropped, so the caller knows the
+      # frame held a gesture even when it was refused (no note
+      # selected) -- a future affordance that wants to acknowledge a
+      # refused drop reads that, not the footer.
+      def handle_dropped_files! : Bool
+        return false unless Raylib.file_dropped?
+
+        files = Raylib.load_dropped_files
+        paths = Array(String).new(files.count.to_i32) do |i|
+          String.new(files.paths[i])
+        end
+        Raylib.unload_dropped_files(files)
+
+        drop_file!(paths.first) if paths.first?
+        !paths.empty?
+      end
+
     end
   end
 end

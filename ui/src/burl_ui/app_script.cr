@@ -259,6 +259,20 @@ module Burl
           attach_file!(step[7..])
           return
         end
+        # "drop:/path/to/file" (ticket #269) -- the whole remainder is the
+        # path, unsplit, on "attach:"'s precedent exactly. Goes through
+        # `#drop_file!`, which is what a real OS drop lands in via
+        # `#handle_dropped_files!`, so a scenario reaches the real
+        # attach-plus-tag gesture with the real settings threshold rather
+        # than a harness-only insert. The two are deliberately separate
+        # steps and not one: `attach:` is the file browser's outcome (no
+        # tag), `drop:` is the window's (tag at the caret), and a scenario
+        # that can name only the one it means is the property this file's
+        # dispatch table exists to keep.
+        if step.starts_with?("drop:")
+          drop_file!(step[5..])
+          return
+        end
         # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
         # body pane, which is two calls to the very same
         # `#position_body_cursor` a real press and the frames of hold
