@@ -68,7 +68,15 @@ _TOOLS_PROMPT = (
     "Use burl_memory_search(query) to recall, and "
     "burl_memory_store(title, body, parent) to deliberately save durable "
     "facts, decisions, or procedures. Session logs and pre-compression "
-    "archives are written automatically under the Sessions branch."
+    "archives are written automatically under the Sessions branch.\n\n"
+    "Link your memories: when a note you store relates to a note that "
+    "already exists (a project hub, a topic, a prior decision), mention "
+    "it as a [[Wiki Link]] in the body — [[beamlet]], not 'beamlet'. "
+    "Linked notes are pulled into context automatically when a future "
+    "session's search lands on the note you wrote, so a link is what "
+    "makes two memories findable together. Before filing a fact under "
+    "Inbox, check the tree above for a matching hub and file or link "
+    "there instead."
 )
 
 
@@ -338,6 +346,17 @@ class BurlMemoryProvider(MemoryProvider):
                 if child_titles:
                     line += f": {child_titles}"
                 lines.append(line)
+            # Hubs worth linking to are only useful to the agent if it can
+            # name them exactly -- wiki links resolve by exact title match,
+            # so '[[<paraphrase>]]' silently dangles. Known note titles are
+            # listed so the agent can copy them verbatim into [[links]].
+            known = sorted({(n.get("title") or "").strip() for n in notes
+                            if (n.get("title") or "").strip()
+                            and not (n.get("title") or "").startswith("Session ")})
+            if known:
+                lines.append(
+                    "Linkable note titles (use verbatim in [[wiki links]]): "
+                    + ", ".join(known))
             return (
                 f"\n## Memory (burl)\n"
                 f"{count} notes in your persistent burl memory tree:\n"
