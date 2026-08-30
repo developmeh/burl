@@ -690,6 +690,96 @@ module Burl
         refresh_attachments
       end
 
+      # --- ticket #269: a file dropped onto the window --------------------
+
+      # One dropped file: attach it, then put the tag that renders it at
+      # the caret.
+      #
+      # **One method for the whole gesture, and the gesture's only
+      # entry point.** Both halves or neither: an attachment with no tag
+      # makes the drop invisible in the body (the failure #87's
+      # resolution order was built to answer), and a tag with no
+      # attachment makes a note that renders as "image not attached".
+      # `#attach_file!` above is deliberately *not* reused, because it
+      # has no tag half -- the browser's Confirm flow wants exactly
+      # what it does, and giving it a tag would change the file
+      # browser's outcome to please a different caller.
+      #
+      # The filename the tag carries is the basename `#add_file` chose,
+      # gated through `InlineDrops.usable_name?` first: a name that
+      # cannot become well-formed markdown still attaches (the CONTEXT
+      # column lists it), but the tag is skipped and the footer says
+      # why. Refusing the attachment instead would punish the note for
+      # the filesystem's filename.
+      #
+      # The guard `#attach_file!`'s own comment explains for its caller
+      # applies here too, with more force: a drop can land with no note
+      # selected at all, and `Attachments#add_file` takes a `note_id`
+      # that would otherwise have to be invented. The drop is ignored --
+      # not queued, not parked on "whatever gets selected next" -- since
+      # a drop over a tree with no selection has no answer to "attach to
+      # *what*", and inventing one would be a data-loss-shaped surprise.
+      def drop_file!(path : String) : Nil
+        return unless id = @body_note_id
+        return unless note = @notes.find(id)
+
+        attach_file!(path)
+        filename = File.basename(path)
+
+        if InlineDrops.usable_name?(filename)
+          # Only the caret's note may take the tag, and only when the
+          # caret is actually in it: a drop is not an editing gesture
+          # the way a paste is, so it must not *become* one -- no
+          # entering EditBody from Tree mode, no writing into a buffer
+          # the user is not looking at the caret of. The body's own
+          # dispatcher (`#type_char`, `#paste_from_clipboard!`) already
+          # refuses every other mode the same way.
+          if @mode == Mode::EditBody
+            @body_editor.insert_text(InlineDrops.image_tag(filename))
+            flush_body!
+          end
+          @link_status = Footer.attached_file(filename, note.title)
+        else
+          @link_status = "could not embed \"#{filename}\" in the note"
+        end
+        @link_status_frame = @frame
+      end
+
+      # The whole drop queue for this frame: every file the OS handed
+      # over, first one winning.
+      #
+      # **Read the list, drain it, then act on the copy.** raylib's
+      # `FilePathList` is a pointer into GLFW's own buffers; keeping it
+      # past this method, or acting on paths while the list is still
+      # alive, would be reading memory with a lifetime nobody here
+      # controls. Crystal strings copied out of it are the only thing
+      # that survives, and `#unload_dropped_files!` gives the list back
+      # before anything else runs.
+      #
+      # First-file-only is #269's stated scope, recorded rather than
+      # chosen quietly: a multi-file drop attaches the first and drops
+      # the rest on the floor this commit, and the message says which
+      # file landed so "where did the others go" has an answer that is
+      # not a mystery. Generalising later is a loop around
+      # `#drop_file!`, not a redesign.
+      #
+      # Returns whether anything was dropped, so the caller knows the
+      # frame held a gesture even when it was refused (no note
+      # selected) -- a future affordance that wants to acknowledge a
+      # refused drop reads that, not the footer.
+      def handle_dropped_files! : Bool
+        return false unless Raylib.file_dropped?
+
+        files = Raylib.load_dropped_files
+        paths = Array(String).new(files.count.to_i32) do |i|
+          String.new(files.paths[i])
+        end
+        Raylib.unload_dropped_files(files)
+
+        drop_file!(paths.first) if paths.first?
+        !paths.empty?
+      end
+
     end
   end
 end
