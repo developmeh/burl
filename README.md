@@ -18,7 +18,9 @@ Monorepo, one nix flake:
 `backend/` and `ui/` are working software, not stubs — a tree pane, a
 multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
 wikilinks and export, covered by golden render tests. See
-[`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
+[`HANDOFF.md`](HANDOFF.md) for the standing facts that keep biting, and
+[`docs/handoff/`](docs/handoff/) for the archived session log of how
+things got here.
 Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
 SQLite database with a derived ZIP "lean tail" appended
@@ -48,10 +50,12 @@ The split between the three docs, so nothing gets recorded twice:
 | Where | What belongs there |
 |-------|--------------------|
 | the tracker | what is *left to do*, one ticket per landable unit |
-| [`HANDOFF.md`](HANDOFF.md) | what *happened* and why — the state of the build, verified facts, gotchas |
+| [`HANDOFF.md`](HANDOFF.md) | standing facts — what was measured once, verified facts, gotchas that keep biting |
+| [`docs/handoff/`](docs/handoff/) | the archived session log — what *happened* and why, entry by entry |
 | [`docs/adr/`](docs/adr/) | decisions with consequences future work has to live with |
 
-Work that is deliberately out of scope stays in `HANDOFF.md` rather than
+Work that is deliberately out of scope stays in `HANDOFF.md`'s archived
+log (`docs/handoff/`) rather than
 becoming a ticket — an open ticket claims something is pending. Close
 tickets as part of the commit that lands them, and reference the ticket
 number in the commit message.
@@ -246,7 +250,7 @@ type would open burl on an empty in-memory database while the clicked file
 sat untouched, which looks like data loss. The bundle declares the `.burl`
 type without claiming to handle it; use `☰ > Open database`, or
 `burl file.burl`. What still doesn't work on macOS is listed in
-`HANDOFF.md` (attachments shell out to `xdg-open`, and the config dir is
+`HANDOFF.md`'s Platform-reach section (attachments shell out to `xdg-open`, and the config dir is
 XDG rather than `~/Library`).
 
 ## Quick start
