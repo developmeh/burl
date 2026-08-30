@@ -201,8 +201,10 @@ module Burl
         # Completing a task is a body write and nothing else — it goes
         # through `Notes#set_body`, the same call `burl_note_set_body`
         # makes — so it owes the file the same save every other body
-        # write does.
-        "burl_task_complete",
+        # write does. Creating a task and editing one are body writes the
+        # same way: a task is a line of a note, and both tools end in the
+        # same `#set_body` call.
+        "burl_task_complete", "burl_task_create", "burl_task_edit",
       }
 
       def call(name : String, arguments : JSON::Any) : String
@@ -230,6 +232,8 @@ module Burl
           when "burl_attachment_delete" then attachment_delete(arguments)
           when "burl_task_list"         then task_list(arguments)
           when "burl_task_complete"     then task_complete(arguments)
+          when "burl_task_create"       then task_create(arguments)
+          when "burl_task_edit"         then task_edit(arguments)
           when "burl_merge_report"      then merge_report(arguments)
           when "burl_conflict_list"     then conflict_list(arguments)
           when "burl_database_create"   then database_create(arguments)
@@ -518,13 +522,19 @@ module Burl
         JSON.build { |json| write_note(json, fetch(id), body: false) }
       end
 
-      # Was `extension` written in the arguments at all, whatever its
-      # value? See `#note_set_format` for why that is a different
-      # question from the one `#arg_s?` answers.
+      # Was `key` written in the arguments at all, whatever its value?
+      # See `#note_set_format` for why that is a different question from
+      # the one `#arg_s?` answers — and one `#task_edit` asks of
+      # `priority` and `due` too, where absent must leave the field
+      # alone while an explicit `null` clears it.
       private def extension_given?(args : JSON::Any) : Bool
+        arg_given?(args, "extension")
+      end
+
+      private def arg_given?(args : JSON::Any, key : String) : Bool
         hash = args.as_h?
         return false unless hash
-        hash.has_key?("extension")
+        hash.has_key?(key)
       end
 
       private def note_delete(args : JSON::Any) : String
@@ -808,7 +818,7 @@ module Burl
 
       # --- tasks ---
       #
-      # Two tools over one idea (ticket #181): an assistant holding this
+      # Four tools over one idea (ticket #181): an assistant holding this
       # database can be *asked* what it is meant to be doing, instead of
       # fetching todotxt notes and parsing them itself, badly, every
       # time. `Burl::Tasks` (#179) is the reader and `Todotxt` (#175) is
@@ -822,9 +832,9 @@ module Burl
       # ## A task is `{note_id, line}`, and `line` is a line of the body
       #
       # Every listed task carries that pair because a task nothing can
-      # address is a task nothing can act on — `burl_task_complete` takes
-      # exactly what `burl_task_list` reports, and that is the entire
-      # contract between them.
+      # address is a task nothing can act on — `burl_task_complete` and
+      # `burl_task_edit` take exactly what `burl_task_list` reports, and
+      # that is the entire contract.
       #
       # `line` is an index into `Blocks.split(body)`: every line of the
       # note, blank ones counted. It is emphatically *not* a position in
@@ -842,6 +852,28 @@ module Burl
       # wrong in anything synced: a task address is only meaningful
       # against the database it was read from, and it is never written
       # into a note, an object or a payload that leaves this process.
+      #
+      # ## The `kv` argument, and why complete and edit disagree
+      #
+      # Every writing tool here takes an optional `kv` — a string of
+      # whitespace-delimited todo.txt `key:value` pairs like
+      # `"estimate:3h"`, checked by `#parse_kv` against the todotxt
+      # shard's own lexer before anything is touched. Each pair is then
+      # written with `TodoLine#with_pair`, the shard's one setter for a
+      # pair: in place where the line carries the key, appended where it
+      # does not, and the key single on the line afterwards. What a tool
+      # does *before* that call, about a key the line already carries,
+      # differs by tool, deliberately: **`burl_task_complete` refuses** —
+      # completing is an event, and a completion that silently overwrote
+      # a value the file already held would be a loss dressed as an
+      # update, so the caller is told and can choose; **`burl_task_create`
+      # refuses too**, because the only way its new line can already
+      # carry the key is the caller's own `text` in the same call, and
+      # one call naming a key twice is `#parse_kv`'s `id:1 id:2` split
+      # across two arguments; **`burl_task_edit` sets it** — setting a
+      # value is the whole point of an edit, and refusing it would make
+      # every correction a two-call dance through `burl_note_set_body`.
+      # Each method's comment carries its half of the argument.
 
       # Tasks, addressed, filtered.
       #
@@ -942,6 +974,30 @@ module Burl
       # date to stamp or clear because GFM has nowhere to put one, which
       # is also why both directions are just the cell: `[ ]` to `[x]`
       # completing, back again reopening.
+      #
+      # ## `kv` appends, and refuses a key the line already carries
+      #
+      # The pairs go on the end of the sentence — where
+      # `TodoLine#with_pair` puts a pair the line does not carry —
+      # *after* the completion rewrite, so they ride on the finished
+      # line. A key the line already carries is refused rather than
+      # replaced: this tool records an event, and the line's existing
+      # `due:` or `estimate:` is somebody's data, not a default to be
+      # overwritten as a side effect of ticking a box. The refusal names
+      # the pair and the tool that *can* replace it. A retried completion
+      # therefore cannot double-append: the second call sees the key the
+      # first call left and refuses.
+      #
+      # The pairs are appended whichever way `done` moves, and they count
+      # as the change `changed` reports — `changed` means "the line was
+      # rewritten" (state moved, pairs appended, or both), which is what
+      # a caller comparing `before` with `task` is asking. Completing an
+      # already-complete task *without* kv still changes nothing.
+      #
+      # A markdown task refuses `kv` outright: `key:value` is todo.txt
+      # vocabulary, and #273 keeps it off markdown on purpose — `due:` in
+      # a checkbox item is prose, so a pair appended there would be words
+      # the listing could never read back as a pair.
       private def task_complete(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         line = arg_i32?(args, "line")
@@ -952,22 +1008,31 @@ module Burl
         # optional argument in this table.
         done = arg_b?(args, "done")
         done = true if done.nil?
+        # Parsed before the database is touched, so a malformed string
+        # fails without so much as a read — there is nothing a valid
+        # note could do to make this call succeed.
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
 
         note = task_note(note_id)
         lines = Blocks.split(note.body)
-        task = Tasks.of_body(note.id, note.title, note.body, note.format)
-          .find { |found| found.line == line }
-        unless task
-          raise ToolFailure.new(
-            "No task on line #{line} of note #{note_id}. Lines are numbered from 0 and blank " \
-            "ones are counted, so a blank line has no task on it; the note has #{lines.size} " \
-            "lines. burl_task_list reports the line of every task it finds.")
-        end
+        task = task_at(note, line)
 
         before = lines[line]
-        changed = task.done != done
-        if changed
-          if todo = task.todo
+        state_changed = task.done != done
+        appended = !pairs.nil? && !pairs.empty?
+        if todo = task.todo
+          if pairs && appended
+            existing = todo.pairs
+            clash = pairs.find { |key, _| existing.has_key?(key) }
+            if clash
+              key, _ = clash
+              raise ToolFailure.new(
+                "The line already carries #{key}:#{existing[key]} — burl_task_complete appends " \
+                "key:value pairs and never replaces one. burl_task_edit sets an existing " \
+                "pair's value; burl_note_set_body rewrites the line outright.")
+            end
+          end
+          if state_changed
             todo =
               if done
                 # Today, in the local calendar day. todo.txt dates are days
@@ -978,10 +1043,28 @@ module Burl
               else
                 todo.reopened
               end
+          end
+          if pairs && appended
+            # One `#with_pair` per key, after the completion rewrite so
+            # the pairs ride on the finished line. Every key was just
+            # shown absent from it, so each call appends rather than
+            # rewrites — which is what makes a loop of setters an append.
+            pairs.each { |key, value| todo = todo.with_pair(key, value) }
+          end
+          if state_changed || appended
             lines[line] = todo.to_line
             task = Tasks::Task.new(note_id: task.note_id, note_title: task.note_title,
               line: task.line, todo: todo)
-          else
+          end
+        else
+          if appended
+            raise ToolFailure.new(
+              "kv is todo.txt vocabulary, and note #{note_id} has format " \
+              "#{note.format.inspect}: a #{Tasks::MARKDOWN_FORMAT} task carries no key:value " \
+              "pairs, so there is nothing to append them to. Pass kv on a #{Tasks::FORMAT} " \
+              "task, or rewrite the item's text with burl_note_set_body.")
+          end
+          if state_changed
             # The scan just called this line a tasklist item, so its
             # checkbox cell is findable; a line the locator cannot match
             # is refused rather than approximated, because the wrong
@@ -998,8 +1081,9 @@ module Burl
               markdown: MarkdownTasks::Item.new(
                 line: task.line, checked: done, text: task.text, raw: rewritten))
           end
-          @notes.set_body(note_id, Blocks.join(lines))
         end
+        changed = state_changed || appended
+        @notes.set_body(note_id, Blocks.join(lines)) if changed
 
         JSON.build do |json|
           json.object do
@@ -1010,6 +1094,323 @@ module Burl
             json.field("task") { write_task(json, task) }
           end
         end
+      end
+
+      # A new task, appended as the last line of a todotxt note.
+      #
+      # ## Why creation is a task tool at all
+      #
+      # A task is a line of a note, and `burl_note_append` can already put
+      # a line on a note — so a creation tool has to justify itself. It
+      # does, and for the reason #181 exists: an assistant left to format
+      # todo.txt by hand will get it wrong in ways that parse silently.
+      # `(A) Call Mom` with a lowercase priority, a `due:` pair jammed
+      # before the text, a line that begins `x ` by accident — each one is
+      # a valid todo.txt line, and each one means something the caller did
+      # not say. Going through `Todotxt.parse_line` here means the line
+      # written is the line the parser reads back, and `#to_line`'s
+      # byte-identical round trip guarantees the note gains exactly the
+      # line that was asked for and nothing else. That is also why there
+      # is no `body`-style insertion position and no creation date added:
+      # the tool appends one line, verbatim, and invents nothing.
+      #
+      # ## Where the line goes
+      #
+      # Last, without reflowing anything. A note ending in a newline has
+      # a final empty element in `Blocks.split`'s result — the phantom
+      # after the terminator — and the new task takes that slot, which
+      # adds a line while moving or deleting no byte already there. A
+      # note that does not end in a newline gets one, and every blank
+      # line in between is left exactly where it was: `Task#line`
+      # addresses stay valid across the insert, which is the property any
+      # other choice (a sort_key, a position argument) would have to
+      # re-establish by hand.
+      #
+      # `text` is the line's sentence, written as given — a leading
+      # `(A)` is a priority and a leading `x ` is the completion marker,
+      # both by the format's own rule and not by this tool's decision.
+      # The one thing it refuses is text a line cannot hold: nothing
+      # (an empty task is indistinguishable from the blank lines this
+      # whole address scheme counts, so it reads as noise however you
+      # look at it) or two lines (a task is one line, and a newline in
+      # `text` would create two of them — or one task and one blank —
+      # without the caller choosing either).
+      #
+      # `kv` pairs go on the end of the sentence, one `TodoLine#with_pair`
+      # each. A key `text` already carries is refused rather than set:
+      # both arguments arrived in one call, so the caller said two things
+      # about one key, and neither "text wins" nor "kv wins" is something
+      # it asked for — the rule `#parse_kv` applies to `id:1 id:2` inside
+      # `kv` itself. Refusing is also what keeps "verbatim" true: `text`
+      # is written as given, and `kv` only ever adds to it.
+      private def task_create(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        text = arg_s(args, "text")
+        if text.blank?
+          raise ToolFailure.new(
+            "text is empty — a task needs at least its words. todo.txt allows an empty line, " \
+            "but an empty task is indistinguishable from the blank lines burl_task_list " \
+            "counts, so burl_task_create refuses to make one")
+        end
+        if text.includes?('\n')
+          raise ToolFailure.new(
+            "text must be one line — a task is one line of the note, and a newline in it " \
+            "would create two lines without the caller choosing what either says")
+        end
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
+
+        note = todotxt_note(note_id)
+
+        todo = Todotxt.parse_line(text)
+        if pairs
+          clash = pairs.find { |key, _| todo.pairs.has_key?(key) }
+          if clash
+            key, value = clash
+            raise ToolFailure.new(
+              "text already carries #{key}:#{todo.pairs[key]} and kv sets #{key}:#{value} — " \
+              "one call carries one value per key; put the pair in text or in kv, not both")
+          end
+          pairs.each { |key, value| todo = todo.with_pair(key, value) }
+        end
+        line = todo.to_line
+
+        lines = Blocks.split(note.body)
+        if lines.size == 1 && lines[0].empty?
+          lines = [line]
+        elsif lines.last.empty?
+          lines[lines.size - 1] = line
+        else
+          lines << line
+        end
+        index = lines.size - 1
+        @notes.set_body(note_id, Blocks.join(lines))
+
+        JSON.build { |json| write_task(json, Tasks::Task.new(
+          note_id: note.id, note_title: note.title, line: index, todo: todo)) }
+      end
+
+      # One task, edited field by field, without the caller having to
+      # hold the whole body the way `burl_note_set_body` demands.
+      #
+      # ## Every argument is a replacement, not a patch of the sentence
+      #
+      # Absent means untouched; present means replaced — including
+      # `text`, which is the line's *whole sentence* and not just its
+      # words. That is the representation's own honesty: in todo.txt the
+      # tags and pairs are tokens inside the sentence (`Todotxt::TodoLine`
+      # keeps them there rather than lifting them out), so "the text
+      # without the tags" is not a thing the line has. A caller renaming a
+      # task restates the tokens it wants to keep — `burl_task_list`'s
+      # `raw` shows the sentence as it is — or passes `due`/`kv` in the
+      # same call, which land after the text swap and so survive it.
+      #
+      # `priority` and `due` draw the one distinction `#arg_s?` folds
+      # away, and for the same reason `burl_note_set_format` does
+      # (`#arg_given?` below): absent leaves the field alone, while an
+      # explicit `null` clears it — a priority of `"B"` versus `null` are
+      # different requests, and without the distinction there would be no
+      # way to clear either. `due` is written verbatim, `due:tomorrow`
+      # included, because `Todotxt`'s reader already accepts what this
+      # setter would refuse.
+      #
+      # ## `kv` sets
+      #
+      # Unlike `burl_task_complete`'s append-and-refuse (the argument
+      # lives on the section header), an edit that names a key the line
+      # carries is a *request to set it* — refusing would make every
+      # correction a rewrite of the whole note. One `TodoLine#with_pair`
+      # per named key: rewritten in place where the line carries it, and
+      # single on the line afterwards even if the file had it twice;
+      # appended where it does not; pairs the call does not name are
+      # untouched. Naming `due` as a kv pair while the `due` argument is
+      # also present is refused — one edit, one value for the key,
+      # however it arrives. `due` itself is a pair value and is held to
+      # the same shape (`#check_due`): `#with_due` would refuse
+      # `"next week"` anyway, but with the shard's message rather than
+      # one naming the argument, and after the note had been read.
+      #
+      # ## `done` and `reopen` are affirmative-only
+      #
+      # `done: true` completes exactly as `burl_task_complete` does
+      # (today's date, the marker, the priority moved behind it);
+      # `reopen: true` clears both, as `#reopened` does. Only the `true`
+      # forms mean anything: `done: false` would be a second spelling of
+      # `reopen` a sentence away from it, and two spellings of one thing
+      # that can also appear *together* is exactly the ambiguity this
+      # tool refuses. Both true at once is refused outright — one edit
+      # cannot complete and reopen the same task, and silently picking
+      # one would make the call's meaning depend on argument order.
+      #
+      # A state flag that changes nothing (reopening an open task,
+      # completing a completed one) is a no-op on the state; the other
+      # fields still land. `changed` reports whether the line was
+      # rewritten at all, and a call whose every field reproduces the
+      # line byte-identically writes nothing — there is no reason to
+      # re-mint block identities for a line that did not change.
+      private def task_edit(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+
+        done = arg_b?(args, "done")
+        reopen = arg_b?(args, "reopen")
+        if done == false
+          raise ToolFailure.new(
+            "done:false is ambiguous here — pass done:true to complete the task, " \
+            "reopen:true to reopen it, or omit done to leave its state alone")
+        end
+        if reopen == false
+          raise ToolFailure.new(
+            "reopen:false says nothing — omit it, or pass reopen:true to reopen the task")
+        end
+        if done && reopen
+          raise ToolFailure.new(
+            "done and reopen are both true: one edit cannot complete and reopen the " \
+            "same task — call burl_task_edit twice, once for each")
+        end
+
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
+        if pairs && pairs.has_key?("due") && arg_given?(args, "due")
+          raise ToolFailure.new(
+            "due is given twice — as the due argument and as the kv pair " \
+            "due:#{pairs["due"]}; one edit carries one value for the key")
+        end
+
+        if arg_given?(args, "text")
+          text = arg_s(args, "text")
+          if text.blank?
+            raise ToolFailure.new(
+              "text is empty — a task needs at least its words; to clear a line's " \
+              "sentence, reopen it or delete the task instead")
+          end
+          if text.includes?('\n')
+            raise ToolFailure.new(
+              "text must be one line — a task is one line of the note, and a newline " \
+              "in it would create two lines without the caller choosing what either says")
+          end
+        end
+        if arg_given?(args, "priority") && (priority = arg_s?(args, "priority"))
+          unless priority.size == 1 && priority[0].ascii_letter?
+            raise ToolFailure.new(
+              "priority must be a single letter A-Z, or null to clear, got #{priority.inspect}")
+          end
+        end
+        if arg_given?(args, "due") && (due = arg_s?(args, "due"))
+          check_due(due)
+        end
+
+        note = todotxt_note(note_id)
+        lines = Blocks.split(note.body)
+        task = task_at(note, line)
+        before = lines[line]
+
+        todo = task.todo!
+        todo = todo.with_text(arg_s(args, "text")) if arg_given?(args, "text")
+        if arg_given?(args, "priority")
+          todo = todo.with_priority(arg_s?(args, "priority").try(&.[0]))
+        end
+        pairs.each { |key, value| todo = todo.with_pair(key, value) } if pairs
+        todo = todo.with_due(arg_s?(args, "due")) if arg_given?(args, "due")
+        if done
+          # Today, in the local calendar day — the same stamp
+          # `#task_complete` writes, for the same reason.
+          todo = todo.completed(Time.local.to_s("%Y-%m-%d"))
+        elsif reopen
+          todo = todo.reopened
+        end
+
+        changed = todo.to_line != before
+        if changed
+          lines[line] = todo.to_line
+          @notes.set_body(note_id, Blocks.join(lines))
+        end
+
+        JSON.build do |json|
+          json.object do
+            json.field "changed", changed
+            json.field "before", before
+            json.field("task") do
+              write_task(json, Tasks::Task.new(
+                note_id: task.note_id, note_title: task.note_title,
+                line: task.line, todo: todo))
+            end
+          end
+        end
+      end
+
+      # The task on `line` of `note`, or a refusal that says what the
+      # line actually is. Shared by every tool that addresses a task by
+      # the pair `burl_task_list` reports — the blank-line trap the
+      # message describes is one a second, drifted copy of this lookup
+      # would walk straight back into.
+      private def task_at(note : Note, line : Int32) : Tasks::Task
+        task = Tasks.of_body(note.id, note.title, note.body, note.format)
+          .find { |found| found.line == line }
+        return task if task
+        raise ToolFailure.new(
+          "No task on line #{line} of note #{note.id}. Lines are numbered from 0 and blank " \
+          "ones are counted, so a blank line has no task on it; the note has " \
+          "#{Blocks.split(note.body).size} lines. burl_task_list reports the line of " \
+          "every task it finds.")
+      end
+
+      # The `kv` argument, parsed and refused before anything is read or
+      # written.
+      #
+      # The todotxt shard's lexer is the only definition of a pair here.
+      # Each whitespace-delimited token goes to `Todotxt.pairs` on its
+      # own, and one that does not come back as exactly one pair is
+      # refused: a bare word (`estimate`), a colon with nothing on one
+      # side (`due:`, `:3h`), or a second colon (`due:a:b`, which
+      # `Todotxt::KEY_VALUE` reads as no pair at all rather than as a
+      # value with a colon in it). Restating that grammar as a regex in
+      # this file would be a second definition, and the two would drift
+      # — the shard has already tightened it once (#282). Because a
+      # token carries no whitespace, the lexer's word-start anchor and
+      # end lookahead can only land on the token's own ends, so "one
+      # pair" means "the whole token is the pair" and nothing in it is
+      # left over.
+      #
+      # A key named twice (`id:1 id:2`) is refused as well: a line
+      # carrying both is a contradiction every reader resolves by taking
+      # the first and ignoring what this tool wrote. The message names
+      # the offending token, since the fix is re-spelling one token and
+      # not rethinking the call. Whitespace separates tokens, so a
+      # newline in the string is only another separator — a `kv` can
+      # never smuggle a second line onto the note. An empty or blank
+      # string is an empty hash, which every caller treats as "no kv".
+      private def parse_kv(string : String) : Hash(String, String)
+        pairs = {} of String => String
+        string.split.each do |token|
+          lexed = Todotxt.pairs(token)
+          unless lexed.size == 1
+            raise ToolFailure.new(
+              "kv must be whitespace-delimited key:value pairs, like \"estimate:3h " \
+              "due:2026-09-01\" — each one a key, exactly one colon, and a value, with " \
+              "nothing empty on either side. #{token.inspect} is not one")
+          end
+          key, value = lexed.first_key, lexed.first_value
+          if pairs.has_key?(key)
+            raise ToolFailure.new(
+              "kv sets #{key.inspect} twice (#{pairs[key].inspect}, then #{value.inspect}) — " \
+              "one call carries one value per key")
+          end
+          pairs[key] = value
+        end
+        pairs
+      end
+
+      # `Todotxt.check_pair_token` as a refusal, for the `due` argument.
+      # `#with_due` would raise the shard's `ArgumentError` for a value
+      # the format cannot spell, and the protocol layer would still hand
+      # that to the client as a tool error — but one naming a "value"
+      # rather than the argument, and only after the note had been read.
+      private def check_due(value : String) : Nil
+        Todotxt.check_pair_token(value, "due")
+      rescue ArgumentError
+        raise ToolFailure.new(
+          "due #{value.inspect} cannot be written as a due: pair — a value is one token, " \
+          "with no whitespace and no colon; pass null to remove the pair")
       end
 
       # --- reintegration, read-only ---
@@ -1490,6 +1891,22 @@ module Burl
           "burl_note_set_format can change it.")
       end
 
+      # `#task_note`'s narrower sibling, for the two writers that speak
+      # only todo.txt. `burl_task_create` and `burl_task_edit` deal in a
+      # priority slot, `due:` and `key:value` pairs, none of which a
+      # markdown checkbox item has a place for (#273 keeps it that way),
+      # so a markdown note is refused by name rather than half-served —
+      # and the message points at the one task tool that does take it.
+      private def todotxt_note(id : Int64) : Note
+        note = fetch(id)
+        return note if note.format == Tasks::FORMAT
+        raise ToolFailure.new(
+          "Note #{id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so " \
+          "burl_task_create and burl_task_edit cannot address it: both write todo.txt fields " \
+          "a #{Tasks::MARKDOWN_FORMAT} item has no slot for. burl_note_set_format can change " \
+          "the format; burl_task_complete ticks a markdown checkbox as it is.")
+      end
+
       # One task, address first.
       #
       # The fields of the task itself are flattened rather than nested
@@ -1508,7 +1925,16 @@ module Burl
       # for todotxt `TodoLine#to_line` round-trips byte-identically, and
       # for markdown it *is* the checkbox line — so a caller can confirm
       # it is looking at the line it thinks it is before writing over
-      # it, and can see the `key:value` tokens burl does not model.
+      # it.
+      #
+      # `pairs` is every `key:value` pair the line carries, `due`
+      # included — the pair burl models keeps its own field beside it,
+      # but the object is the answer to "what does this line carry", and
+      # an object that silently dropped `due` would send a caller
+      # restating the sentence without it. One value per key, the first
+      # when a line carries a key twice: `TodoLine#pairs`' rule, and
+      # every todo.txt reader's. A markdown task reports an empty object,
+      # on the same terms as its other todotxt-only fields.
       private def write_task(json : JSON::Builder, task : Tasks::Task) : Nil
         json.object do
           json.field "note_id", task.note_id
@@ -1523,6 +1949,7 @@ module Burl
             json.field "completion_date", todo.completion_date
             json.field "creation_date", todo.creation_date
             json.field "due", todo.due
+            json.field "pairs", todo.pairs
             # Without their sigils, which is how `Tasks`' filters take
             # them back: a value read out of here round-trips through
             # `burl_task_list`'s `project`/`context` unchanged.
@@ -1533,6 +1960,7 @@ module Burl
             json.field "completion_date", nil
             json.field "creation_date", nil
             json.field "due", nil
+            json.field "pairs", {} of String => String
             json.field "projects", [] of String
             json.field "contexts", [] of String
           end
@@ -1982,33 +2410,40 @@ module Burl
              "required":["note_id","filename"]}
             JSON
         ),
-        # The task pair. Neither schema has a `format` property and
-        # neither should grow one: which formats hold tasks is not a
-        # choice, it is the pair of values `Tasks::FORMAT` and
+        # The task tools. No schema has a `format` property and none
+        # should grow one: which formats hold tasks is not a choice, it
+        # is the pair of values `Tasks::FORMAT` and
         # `Tasks::MARKDOWN_FORMAT` name, and they are interpolated into
         # the prose below rather than typed out so that a format renamed
         # under this file cannot leave a description lying about which
         # notes hold tasks.
+        #
+        # These four descriptions and schemas are plain ASCII (`--`, not
+        # an em dash): they are what a client shows its model, and the
+        # server's own instructions ask the model for ASCII back.
+        # `mcp_spec.cr` holds them to it.
         Definition.new(
           name: "burl_task_list",
           title: "List tasks",
-          description: "List tasks, each with the note id and line index that address it — " \
-                       "burl_task_complete takes exactly that pair — and a source saying " \
-                       "which grammar it was read with. Tasks live in two note formats: " \
-                       "every non-blank line of a #{Tasks::FORMAT} note, and every GFM " \
+          description: "List tasks, each with the note id and line index that address it -- " \
+                       "burl_task_complete and burl_task_edit take exactly that pair -- and a " \
+                       "source saying which grammar it was read with. Tasks live in two note " \
+                       "formats: every non-blank line of a #{Tasks::FORMAT} note, and every GFM " \
                        "checkbox item (- [ ] / - [x], nested ones included) of a " \
-                       "#{Tasks::MARKDOWN_FORMAT} note — a checkbox inside a code block is " \
-                       "text, not a task. Filters combine, and matching is exact including " \
-                       "case: project and context name the tag without its + or @ sigil, and " \
-                       "done true keeps completed tasks while done false keeps open ones. " \
-                       "The project, context and due_before filters deliberately never match " \
-                       "a #{Tasks::MARKDOWN_FORMAT} task — +project, @context and due: are " \
+                       "#{Tasks::MARKDOWN_FORMAT} note -- a checkbox inside a code block is " \
+                       "text, not a task. A #{Tasks::FORMAT} task reports every key:value pair " \
+                       "its line carries in pairs, one value per key (due included; it keeps " \
+                       "its own field too); a #{Tasks::MARKDOWN_FORMAT} task's pairs is empty. " \
+                       "Filters combine, and matching is exact including case: project and " \
+                       "context name the tag without its + or @ sigil, and done true keeps " \
+                       "completed tasks while done false keeps open ones. The project, context " \
+                       "and due_before filters deliberately never match a " \
+                       "#{Tasks::MARKDOWN_FORMAT} task -- +project, @context and due: are " \
                        "#{Tasks::FORMAT} vocabulary, and in markdown prose they are ordinary " \
-                       "words — so those filters return #{Tasks::FORMAT} tasks only; done " \
-                       "filters both. line counts every line of the note, blank ones " \
-                       "included, so it is not a position in this list; a markdown item that " \
-                       "wraps over several lines is addressed at the line carrying its " \
-                       "checkbox.",
+                       "words -- so those filters return #{Tasks::FORMAT} tasks only; done " \
+                       "filters both. line counts every line of the note, blank ones included, " \
+                       "so it is not a position in this list; a markdown item that wraps over " \
+                       "several lines is addressed at the line carrying its checkbox.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -2026,22 +2461,85 @@ module Burl
           description: "Mark one task done, and nothing else in the note changes. On a " \
                        "#{Tasks::FORMAT} note the line gains a leading \"x \" and today's " \
                        "completion date; on a #{Tasks::MARKDOWN_FORMAT} note the item's " \
-                       "checkbox cell becomes [x] — one character of one line, the rest of " \
+                       "checkbox cell becomes [x] -- one character of one line, the rest of " \
                        "the line untouched. This is the same edit as ticking the task in " \
                        "burl, so the result is indistinguishable from one. Address the task " \
                        "with the note_id and line burl_task_list reports; line is an index " \
                        "into the note's own lines, counting blank ones, not a position in " \
                        "that list. Pass done false to reopen a completed task: todotxt " \
                        "clears the completion date with the marker, markdown writes [ ] " \
-                       "back. Calling this twice is harmless: a task already in the state " \
-                       "asked for is left alone, keeping the date (or the [X] capital) it " \
-                       "already had, and comes back with changed false.",
+                       "back. On a #{Tasks::FORMAT} task, pass kv to append key:value pairs " \
+                       "(e.g. \"estimate:3h\") to the line as part of the same edit -- " \
+                       "appended, never replaced: a pair whose key the line already carries " \
+                       "is refused, and burl_task_edit is the tool that sets one. A " \
+                       "#{Tasks::MARKDOWN_FORMAT} task refuses kv, having no key:value " \
+                       "vocabulary. Calling this twice is harmless: a task already in the " \
+                       "state asked for is left alone, keeping the date (or the [X] capital) " \
+                       "it already had, and comes back with changed false.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"}},
+               "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the line, e.g. estimate:3h; #{Tasks::FORMAT} tasks only, and a key the line already carries is refused rather than replaced"}},
+             "required":["note_id","line"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_create",
+          title: "Create a task",
+          description: "Append one todo.txt task as the last line of a note whose format is " \
+                       "#{Tasks::FORMAT} -- the note grows by exactly one line and nothing else " \
+                       "moves, so every line index burl_task_list has already reported stays " \
+                       "valid. text is the task's sentence, written to the line verbatim: a " \
+                       "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
+                       "task, both by the format's own rule. Pass kv to append key:value pairs " \
+                       "(e.g. \"estimate:3h\") to the new line's end; a key text already " \
+                       "carries is refused, since one call carries one value per key. No " \
+                       "creation date is added; write one into text if the file's convention " \
+                       "wants it. #{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
+                       "notes are refused -- a checkbox item has no slot for these fields, and " \
+                       "a task appended to prose is just prose.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"The #{Tasks::FORMAT} note to append the task to, as burl_task_list reports it"},
+               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags and key:value pairs are part of it"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and none may already be in text"}},
+             "required":["note_id","text"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_edit",
+          title: "Edit a task",
+          description: "Change parts of one todo.txt task in place, addressed by the note_id and " \
+                       "line burl_task_list reports; #{Tasks::FORMAT} notes only. Every field " \
+                       "is optional and absent means untouched: text replaces the task's whole " \
+                       "sentence (todo.txt keeps +tags and key:value tokens inside it, so " \
+                       "restate the ones you want to keep, or pass due/kv in the same call -- " \
+                       "they land after the text swap); priority is a single letter A-Z, or " \
+                       "null to clear it; due replaces the line's due: token in place " \
+                       "(appending one if there is none) and null removes it; kv sets each " \
+                       "named key:value pair -- rewritten in place where the line already " \
+                       "carries the key, appended where it does not, and pairs the call does " \
+                       "not name are untouched; the due argument refuses a kv pair that also " \
+                       "names due. done true completes the task exactly as burl_task_complete " \
+                       "does, stamping today's date; reopen true clears the completion marker " \
+                       "and date. done and reopen are affirmative-only and refused together. " \
+                       "changed false means the line came back byte-identical and nothing was " \
+                       "written.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
+               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included"},
+               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it"},
+               "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
+               "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
+               "reopen":{"type":"boolean","description":"true reopens a completed task, clearing the x marker and its completion date"}},
              "required":["note_id","line"]}
             JSON
         ),
