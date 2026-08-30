@@ -51,11 +51,12 @@ describe Burl::UI::WordList do
 
   describe "the ASCII rule" do
     it "keeps every drawn string inside the font atlas" do
-      # `Fonts.load` rasterises raylib's default ~95 glyphs, so anything
-      # outside them draws as a tofu box (HANDOFF.md, measured). Every
-      # other label module here says so in a comment; this asserts it,
-      # because it costs one example and a comment has never stopped
-      # anybody pasting in a nicer arrow.
+      # `Fonts.load` bakes the ASCII block plus `Fonts::CODEPOINTS`'
+      # punctuation, so anything outside that list draws as a tofu box
+      # (fonts_spec.cr asserts the list itself). Every other label
+      # module here says so in a comment; this asserts it, because it
+      # costs one example and a comment has never stopped anybody
+      # pasting in a nicer arrow.
       strings = [
         Burl::UI::WordList::HINT,
         Burl::UI::WordList.header(3),

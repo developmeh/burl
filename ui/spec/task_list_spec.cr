@@ -158,9 +158,11 @@ describe Burl::UI::TaskList do
 
   describe "ASCII only" do
     it "spells the separator without a middle dot" do
-      # `Fonts.load` rasterises raylib's default 95-glyph ASCII set, so
-      # a `·` would draw as a tofu box -- the constraint `footer.cr` and
-      # `find.cr` both document at length.
+      # Still ASCII as a matter of style: `Fonts::CODEPOINTS` now bakes
+      # a real `·`, so the constraint is narrower than the atlas --
+      # structural-view separators stay ASCII even though the face
+      # could draw the character (see the comment `footer.cr` and
+      # `find.cr` both carry).
       Burl::UI::TaskList::SEPARATOR.each_char { |c| c.ascii?.should be_true }
       Burl::UI::TaskList::HINT.each_char { |c| c.ascii?.should be_true }
     end

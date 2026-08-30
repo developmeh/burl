@@ -223,8 +223,9 @@ this case.
 Muted grey and **not** `Palette.link`, which is what this arm painted
 before. Blue says "this goes somewhere"; a broken image goes nowhere,
 and a reader clicking it and getting nothing is a second small lie on
-top of the first. ASCII brackets, because `Fonts.load` rasterises
-raylib's default 95 glyphs and anything else draws as tofu.
+top of the first. ASCII brackets, a style choice rather than a font
+constraint now that `Fonts::CODEPOINTS` bakes the punctuation ranges
+into the atlas.
 
 The failure run keeps the image payload even though it paints no
 texture, which is what lets the manifest report *that* a reference was

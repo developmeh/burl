@@ -210,6 +210,13 @@ module Burl
         them. `burl_attachment_delete` has no undo at all — it returns no
         bytes, and nothing here can read an attachment's bytes back out,
         so a file removed from the database is gone.
+
+        Write note text in plain ASCII: no emoji, and use `-`, `--` or
+        the word "to" rather than em/en dashes. The owner's display
+        covers only a small punctuation set beyond ASCII, and an emoji
+        has no glyph there at all — either way the character draws as a
+        missing-glyph box on their screen even though the file stores it
+        correctly.
         TEXT
 
       private def tools_list_response(id : JSON::Any) : String

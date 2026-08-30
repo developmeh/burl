@@ -3296,12 +3296,15 @@ written in.
   `windowactivate`, which needs a WM to honour it. This is strictly
   better than driving `:0` for anything clipboard-related: it neither
   fights the user's desktop nor overwrites their real clipboard.
-- **`Fonts.load` rasterises only ~95 glyphs (raylib's default ASCII set)**
-  — `LoadFontEx` is called with a null codepoint list. Any UI text using a
-  Unicode symbol (a real bullet •, a real checkbox ☐/☑, etc.) falls back to
-  the atlas's tofu glyph. Confirmed by actually rendering one and looking,
-  not assumed — checkboxes/bullets in the markdown/todo.txt structural
-  view use plain ASCII (`"[x] "`, `"- "`) for exactly this reason.
+- **`Fonts.load` bakes `Fonts::CODEPOINTS`** — ASCII printable plus the
+  punctuation ranges (dashes, curly quotes, bullets, arrows) — passed to
+  `LoadFontEx` explicitly. Before 2026-08-30 it was a null codepoint list,
+  i.e. raylib's default 95 ASCII glyphs, and any Unicode symbol (a real
+  bullet •, a real checkbox ☐/☑) drew the atlas's tofu glyph. Emoji is
+  still absent from the list on purpose: DejaVu covers almost none of it,
+  and the MCP server's instructions ask assistants for plain ASCII
+  instead. Labels drawn by burl itself remain ASCII by style, not by
+  necessity.
 
 ## Gotchas that survive
 
