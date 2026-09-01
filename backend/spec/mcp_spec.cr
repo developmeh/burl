@@ -1389,6 +1389,7 @@ describe Burl::MCP::Tools do
           # one row shape for both grammars.
           task["priority"].raw.should be_nil
           task["due"].raw.should be_nil
+          task["pairs"].as_h.should be_empty
           task["projects"].as_a.should be_empty
           task["contexts"].as_a.should be_empty
         end
@@ -1473,19 +1474,25 @@ describe Burl::MCP::Tools do
       # In `MUTATING` for the reason every body write is: with WAL
       # auto-checkpointing off, a write that only reached SQLite leaves
       # committed rows in the `-wal` sidecar rather than in the one
-      # portable file, and leaves ADR-0011's derived tail stale.
+      # portable file, and leaves ADR-0011's derived tail stale. Creating
+      # and editing a task are body writes the same way — a task is a
+      # line of a note, and both end in the same `#set_body` call.
       Burl::MCP::Tools::MUTATING.includes?("burl_task_complete").should be_true
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_create").should be_true
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_edit").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
     end
 
     it "reaches no database but the one the client's config chose" do
-      # ADR-0015's boundary is reach, not authorship, and these two are
+      # ADR-0015's boundary is reach, not authorship, and these four are
       # the newest chance to have broken it. The shape that would take is
       # an argument naming a file, so this looks at the published schemas
       # rather than trusting the implementation -- a property added later
       # has to answer for itself here.
       definitions = Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_"))
-      definitions.map(&.name).sort.should eq(["burl_task_complete", "burl_task_list"])
+      definitions.map(&.name).sort.should eq([
+        "burl_task_complete", "burl_task_create", "burl_task_edit", "burl_task_list",
+      ])
       definitions.each do |definition|
         JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
           # Every argument either addresses a note *in this database* by
@@ -1510,6 +1517,345 @@ describe Burl::MCP::Tools do
       complete = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_complete" }.not_nil!
       complete.description.should contain(Burl::Tasks::MARKDOWN_FORMAT)
       complete.description.should contain("[x]")
+    end
+
+    it "describes the task tools in plain ASCII" do
+      # A description is what a client shows its model, and the server's
+      # own instructions ask the model for ASCII back -- the owner's
+      # display draws anything else as a missing glyph. The four task
+      # tools are held to that here, schema text included; a `--` does
+      # the em dash's job.
+      Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_")).each do |definition|
+        definition.description.should match(/\A[ -~]*\z/)
+        definition.input_schema.should match(/\A[ -~\n]*\z/)
+      end
+    end
+
+    it "surfaces every key:value pair a line carries, and keeps due beside them" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Errands",
+          body: "Drop off dry cleaning estimate:3h id:42 due:2026-09-05 http://example.com ref:a:b",
+          format: Burl::Tasks::FORMAT)
+        task = listed(tools, %({"note_id":#{note.id}})).first
+
+        # The generic pairs and the modelled one, side by side: `due`
+        # keeps its own field and is also in `pairs`, because the object
+        # is the answer to "what does this line carry" and dropping the
+        # one key burl models would send a caller restating the sentence
+        # without it.
+        task["due"].as_s.should eq("2026-09-05")
+        pairs = task["pairs"].as_h
+        pairs["estimate"].as_s.should eq("3h")
+        pairs["id"].as_s.should eq("42")
+        pairs["due"].as_s.should eq("2026-09-05")
+        # The shard's rule, reported rather than smoothed over:
+        # `http://example.com` is the pair http -> //example.com (one
+        # colon, both sides non-empty) and `ref:a:b` is no pair at all
+        # (#282 -- a second colon makes a word). Both are the file's own
+        # answer, and this tool is not the place for a second opinion.
+        pairs["http"].as_s.should eq("//example.com")
+        pairs.has_key?("ref").should be_false
+        pairs.size.should eq(4)
+      end
+    end
+
+    it "appends kv pairs to the line it completes" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":3,"kv":"estimate:3h id:42"}))))
+        result["changed"].as_bool.should be_true
+
+        # After the completion rewrite, at the end of the sentence --
+        # where `#with_pair` puts a pair the line does not carry.
+        today = Time.local.to_s("%Y-%m-%d")
+        lines = Burl::Blocks.split(notes.find(id).not_nil!.body)
+        lines[3].should eq("x #{today} (A) Pay rent +Home due:2026-09-01 estimate:3h id:42")
+        # And the completed task reports the pairs it now carries.
+        result["task"]["pairs"]["estimate"].as_s.should eq("3h")
+        result["task"]["pairs"]["due"].as_s.should eq("2026-09-01")
+      end
+    end
+
+    it "refuses a kv pair whose key the line already carries" do
+      with_tasks do |tools, notes, id|
+        # Line 3 carries due:2026-09-01. Completing is an event, and
+        # rewriting somebody's due date as a side effect of ticking the
+        # box is a loss dressed as an update -- so the refusal names the
+        # pair and the tool that *can* set it.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /already carries due:2026-09-01/) do
+          tools.call("burl_task_complete",
+            args(%({"note_id":#{id},"line":3,"kv":"due:2026-10-01"})))
+        end
+        # A retried completion cannot double-append either: the second
+        # call sees the key the first left and refuses.
+        tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0,"kv":"estimate:3h"})))
+        expect_raises(Burl::MCP::Tools::ToolFailure, /already carries estimate:3h/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0,"kv":"estimate:3h"})))
+        end
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY.sub("Call Mom @Phone +Family",
+          "x #{Time.local.to_s("%Y-%m-%d")} Call Mom @Phone +Family estimate:3h"))
+      end
+    end
+
+    it "refuses kv on a markdown task, which has no pair vocabulary" do
+      with_markdown_tasks do |tools, notes, id|
+        # `estimate:3h` on a checkbox item would be prose the listing
+        # could never read back as a pair -- #273 keeps the todotxt
+        # vocabulary off markdown, and this is the writing half of that.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /carries no key:value pairs/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":2,"kv":"estimate:3h"})))
+        end
+        notes.find(id).not_nil!.body.should eq(MD_TASKS_BODY)
+        # Without kv the same address still ticks the box.
+        JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":2}))))["changed"].as_bool.should be_true
+      end
+    end
+
+    it "refuses kv it could not read back, before touching anything" do
+      with_tasks do |tools, notes, id|
+        # `estimate` is a word, `due:` and `:3h` pairs with a side
+        # missing, `due:a:b` a token the shard's lexer reads as no pair
+        # at all (#282), and `id:1 id:2` a contradiction every reader
+        # resolves by ignoring the second -- which is why the refusal
+        # names the offending token. The grammar is the shard's, not a
+        # regex of this tool's: each token has to lex as one pair.
+        {"estimate", "due:", ":3h", "due:a:b"}.each do |bad|
+          expect_raises(Burl::MCP::Tools::ToolFailure,
+            /kv must be whitespace-delimited key:value pairs.*#{Regex.escape(bad.inspect)} is not one/) do
+            tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0,"kv":"#{bad}"})))
+          end
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /sets "id" twice/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0,"kv":"id:1 id:2"})))
+        end
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "creates a task with kv pairs as the note's last line" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"Book flights +Travel","kv":"estimate:2h"}))))
+        created = result["line"].as_i
+        created.should eq(6)
+
+        # One line added, byte for byte, and nothing else moved -- so
+        # every line address the listing has already published survives.
+        body = notes.find(id).not_nil!.body
+        body.should eq(TASKS_BODY + "\nBook flights +Travel estimate:2h")
+        Burl::Blocks.split(body).size.should eq(7)
+
+        # The pair round-trips: the listing reports the new task at the
+        # address creation answered, pairs included, and that address
+        # completes it.
+        travel = listed(tools, %({"note_id":#{id},"project":"Travel"}))
+        travel.size.should eq(1)
+        travel.first["line"].as_i.should eq(created)
+        travel.first["pairs"]["estimate"].as_s.should eq("2h")
+        tools.call("burl_task_complete", args(%({"note_id":#{id},"line":#{created}})))
+        listed(tools, %({"done":true})).map(&.["line"].as_i).should contain(created)
+      end
+    end
+
+    it "refuses to create a task in a note that is not a task list, or text a line cannot hold" do
+      with_tools do |tools, notes|
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
+        # A markdown note holds tasks (#273), but not ones with a
+        # priority slot or a due: -- the format is named so the caller
+        # can see what it actually addressed.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_create", args(%({"note_id":#{prose.id},"text":"Call Mom"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
+          tools.call("burl_task_create", args(%({"note_id":404,"text":"Call Mom"})))
+        end
+
+        with_tasks do |tools, notes, id|
+          # An empty task is indistinguishable from the blank lines the
+          # whole address scheme counts; a newline in text would create
+          # two lines without the caller choosing what either says.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /text is empty/) do
+            tools.call("burl_task_create", args(%({"note_id":#{id},"text":""})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /text must be one line/) do
+            tools.call("burl_task_create", args(%({"note_id":#{id},"text":"one\\ntwo"})))
+          end
+          # A key in both text and kv is one call saying two things about
+          # one key: refused, so text stays verbatim and kv only adds.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /text already carries due:2026-09-01 and kv sets due:2026-10-01/) do
+            tools.call("burl_task_create",
+              args(%({"note_id":#{id},"text":"Fly due:2026-09-01","kv":"due:2026-10-01"})))
+          end
+          notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+        end
+      end
+    end
+
+    it "edits each field of a line in place" do
+      with_tasks do |tools, notes, id|
+        line = -> { Burl::Blocks.split(notes.find(id).not_nil!.body)[0] }
+
+        # Priority: set, and upcased -- a lowercase letter is upcased by
+        # the same setter the UI's own priority row uses.
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":0,"priority":"b"}))))
+        result["task"]["priority"].as_s.should eq("B")
+        line.call.should eq("(B) Call Mom @Phone +Family")
+
+        # Text replaces the whole sentence. The tags are tokens inside
+        # it, so the caller restates the ones it wants to keep -- which
+        # is the representation's own honesty, not a missing feature.
+        tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":0,"text":"Call Mom @Phone +Family tomorrow"})))
+        line.call.should eq("(B) Call Mom @Phone +Family tomorrow")
+
+        # due lands at the end of a sentence that had none...
+        tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"due":"2026-09-15"})))
+        line.call.should eq("(B) Call Mom @Phone +Family tomorrow due:2026-09-15")
+        # ...and an explicit null takes it off again -- absent is the
+        # value that leaves the field alone, null is the request to
+        # clear it.
+        tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"due":null})))
+        line.call.should eq("(B) Call Mom @Phone +Family tomorrow")
+
+        # priority null clears the same way.
+        tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"priority":null})))
+        line.call.should eq("Call Mom @Phone +Family tomorrow")
+      end
+    end
+
+    it "sets kv pairs in place and leaves the rest alone" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":3,"kv":"due:2026-10-01 estimate:3h"}))))
+        # Named keys are set: due is rewritten where the file put it,
+        # not moved to the end; estimate is appended.
+        result["task"]["pairs"]["due"].as_s.should eq("2026-10-01")
+        result["task"]["pairs"]["estimate"].as_s.should eq("3h")
+        Burl::Blocks.split(notes.find(id).not_nil!.body)[3]
+          .should eq("(A) Pay rent +Home due:2026-10-01 estimate:3h")
+        # Pairs the call does not name are untouched -- setting the
+        # estimate must not lose the +Home the caller never mentioned.
+        result["task"]["projects"].as_a.size.should eq(1)
+
+        # And setting a pair to the value it already has is
+        # byte-identical, so a retried edit writes nothing.
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":3,"kv":"estimate:3h"}))))
+        result["changed"].as_bool.should be_false
+        notes.find(id).not_nil!.body.should eq(
+          TASKS_BODY.sub("due:2026-09-01", "due:2026-10-01 estimate:3h"))
+      end
+    end
+
+    it "leaves a written key single on a line the file had it twice on" do
+      with_tools do |tools, notes|
+        # `#with_pair`'s rule (#282), reached through the tool: the first
+        # `id:` is rewritten and the later duplicate taken out, because a
+        # line that still said `id:3 ... id:2` would have every reader
+        # answering 3 while the file kept a 2 nobody asked for.
+        note = notes.create(nil, "Sync", body: "Sync id:1 and id:2 now", format: Burl::Tasks::FORMAT)
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{note.id},"line":0,"kv":"id:3"}))))
+        result["task"]["raw"].as_s.should eq("Sync id:3 and now")
+        result["task"]["pairs"]["id"].as_s.should eq("3")
+      end
+    end
+
+    it "refuses an edit that names due twice" do
+      with_tasks do |tools, notes, id|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /due is given twice/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{id},"line":3,"due":"2026-10-01","kv":"due:2026-11-01"})))
+        end
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "completes and reopens through the edit, and refuses the ambiguity" do
+      with_tasks do |tools, notes, id|
+        today = Time.local.to_s("%Y-%m-%d")
+        line = -> { Burl::Blocks.split(notes.find(id).not_nil!.body)[0] }
+
+        # done true is the same completion burl_task_complete performs:
+        # marker, today's date, priority moved behind the dates.
+        tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"done":true})))
+        line.call.should eq("x #{today} Call Mom @Phone +Family")
+        # reopen true takes both back together.
+        tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"reopen":true})))
+        line.call.should eq("Call Mom @Phone +Family")
+
+        # Reopening an open task is a state no-op -- and an edit whose
+        # every field reproduces the line writes nothing at all.
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":3,"reopen":true}))))
+        result["changed"].as_bool.should be_false
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+
+        # The affirmative-only flags refuse everything else, loudly.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /done:false is ambiguous/) do
+          tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"done":false})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /reopen:false says nothing/) do
+          tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"reopen":false})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /done and reopen are both true/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{id},"line":0,"done":true,"reopen":true})))
+        end
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "edits a completed line without disturbing its completion" do
+      with_tasks do |tools, notes, id|
+        # Line 5 is done, completed on the 20th. An edit is not an
+        # un-complete: the text and a new pair land on the finished
+        # line, and the date it was completed on stays.
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":5,"text":"Old thing +Home","kv":"estimate:1h"}))))
+        result["changed"].as_bool.should be_true
+        result["task"]["done"].as_bool.should be_true
+        result["task"]["completion_date"].as_s.should eq("2026-08-20")
+        Burl::Blocks.split(notes.find(id).not_nil!.body)[5]
+          .should eq("x 2026-08-20 Old thing +Home estimate:1h")
+
+        # And completing it again stamps nothing new.
+        result = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":5,"done":true}))))
+        result["changed"].as_bool.should be_false
+        result["task"]["completion_date"].as_s.should eq("2026-08-20")
+      end
+    end
+
+    it "refuses to edit a task in a note that is not a task list, and an address that is not one" do
+      with_tools do |tools, notes|
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
+          tools.call("burl_task_edit", args(%({"note_id":#{prose.id},"line":0,"priority":"A"})))
+        end
+
+        with_tasks do |tools, notes, id|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 4 of note #{id}/) do
+            tools.call("burl_task_edit", args(%({"note_id":#{id},"line":4,"priority":"A"})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: line/) do
+            tools.call("burl_task_edit", args(%({"note_id":#{id},"priority":"A"})))
+          end
+          # A malformed kv is refused before the address is even looked
+          # at, and so is a due the format cannot spell as one token --
+          # the shard's rule, named for the argument at fault.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /kv must be whitespace-delimited/) do
+            tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"kv":"estimate"})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /due "next week" cannot be written/) do
+            tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"due":"next week"})))
+          end
+          # None of the five wrote anything.
+          notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+        end
+      end
     end
   end
 
