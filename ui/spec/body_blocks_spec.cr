@@ -298,4 +298,98 @@ describe Burl::UI::BodyBlocks do
       end
     end
   end
+
+  # Ticket #270: the flush `App` actually calls now carries the base
+  # snapshot `#load` was captured with, and merges instead of clobbering.
+  # The set-level matrix lives in backend/spec/buffer_merge_spec.cr;
+  # what is asserted here is the half only this module owns -- the id
+  # write-back discipline around `diverged`, and the base moving forward
+  # across the editor's own saves.
+  describe ".flush! against a base" do
+    it "keeps an MCP append through a flush, and reports the buffer stale" do
+      with_test_db do |db|
+        notes, id = note_with(db, "alpha\nbeta")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 5))
+        editor.insert_char('!')
+
+        notes.set_body(id, "alpha\nbeta\n\nappended by mcp")
+
+        merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
+        merged.diverged.should be_true
+        notes.find(id).not_nil!.body.should eq("alpha!\nbeta\n\nappended by mcp")
+        # Diverged means the ids are not parallel to this buffer, so
+        # none were written back -- the owner's job is a reload, and a
+        # partial assignment here would be exactly the misalignment the
+        # module header warns about.
+        editor.line_count.should eq(2)
+        editor.line_ids.should eq(base.map(&.stable_id))
+      end
+    end
+
+    it "adopts an external edit under an idle buffer instead of flushing stale text over it" do
+      # The DB-side half of "an idle-open note adopts the change": the
+      # flush must not undo what the other writer wrote, and must say
+      # the buffer no longer spells the note so `App` reloads it.
+      with_test_db do |db|
+        notes, id = note_with(db, "alpha\nbeta")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+
+        notes.set_body(id, "alpha\nbeta rewritten outside")
+
+        merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
+        merged.diverged.should be_true
+        notes.find(id).not_nil!.body.should eq("alpha\nbeta rewritten outside")
+      end
+    end
+
+    it "does not conflict with its own previous save once the base moves forward" do
+      # `App#flush_body!` re-reads the blocks into `@body_base` after
+      # every undiverged save. Skip that and the user's last edit reads
+      # as "both sides moved" on their next one -- the buffer would
+      # fight itself, one save later.
+      with_test_db do |db|
+        notes, id = note_with(db, "line one\ntail")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 8))
+        editor.insert_text(" first")
+        Burl::UI::BodyBlocks.flush!(notes, id, editor, base).diverged.should be_false
+        base = notes.blocks.of(id)
+
+        editor.insert_text(" second")
+        merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
+        merged.diverged.should be_false
+        merged.conflicts.should eq(0)
+        notes.find(id).not_nil!.body.should eq("line one first second\ntail")
+        editor.line_ids.should eq(block_ids(notes, id))
+      end
+    end
+
+    it "keeps both texts, user's line first, when the edits overlap" do
+      with_test_db do |db|
+        notes, id = note_with(db, "contested")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 9))
+        editor.insert_text(" by me")
+
+        notes.blocks.set_text(base[0].stable_id, "contested by them")
+
+        merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
+        merged.diverged.should be_true
+        merged.conflicts.should eq(1)
+        notes.find(id).not_nil!.body.should eq("contested by me\ncontested by them")
+        notes.blocks.consistent?.should be_true
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "hands `load`'s two halves over from the same read" do
+      with_test_db do |db|
+        notes, id = note_with(db, "alpha\nbeta")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.line_ids.should eq(base.map(&.stable_id))
+        base.map(&.text).should eq(["alpha", "beta"])
+      end
+    end
+  end
 end

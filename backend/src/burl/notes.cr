@@ -379,6 +379,27 @@ module Burl
       ids
     end
 
+    # `#set_body_lines` for a buffer that also carries the blocks it was
+    # loaded from -- ticket #270. `Blocks#merge_buffer` is the whole
+    # difference and carries the argument; this wrapper exists for the
+    # reason `#set_body_lines` gives: every body-writing path discharges
+    # all three obligations (rows, links, hash) itself, so no caller can
+    # remember two of the three.
+    #
+    # `sync_links!` reads the *merged* body off the result rather than
+    # joining the caller's lines, because when the merge diverged the
+    # caller's lines are precisely what the note no longer spells.
+    def merge_body_lines(id : Int64, lines : Array({String?, String}),
+                         base : Array(Blocks::Block)) : Blocks::BufferMerge
+      merged = @blocks.deferring_hash(id) do
+        result = @blocks.merge_buffer(id, lines, base)
+        sync_links!(id, result.body)
+        result
+      end
+      @merkle.touch!(id)
+      merged
+    end
+
     # Switches how `body` is interpreted. No Crystal-side validation of
     # `format`: schema.sql's CHECK constraint is the single authority on
     # the allowed set, and duplicating it here would be a second place to
