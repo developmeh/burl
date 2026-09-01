@@ -1,5 +1,6 @@
 require "json"
 require "../notes"
+require "../links_graph"
 require "../attachments"
 require "../tasks"
 require "../blocks"
@@ -215,6 +216,7 @@ module Burl
           when "burl_backlinks"         then backlinks(arguments)
           when "burl_links_out"         then links_out(arguments)
           when "burl_ancestors"         then ancestors(arguments)
+          when "burl_links_graph"       then links_graph(arguments)
           when "burl_note_create"       then note_create(arguments)
           when "burl_note_set_body"     then note_set_body(arguments)
           when "burl_note_append"       then note_append(arguments)
@@ -331,6 +333,80 @@ module Burl
         id = arg_i64(args, "id")
         fetch(id)
         note_list(@notes.ancestors(id))
+      end
+
+      # One traversal instead of four (ADR-0030, ticket #274): before
+      # this, an assistant working out where a note sits had to stitch
+      # `burl_tree` + `burl_links_out` + `burl_backlinks` +
+      # `burl_ancestors` together — and still could not see a link whose
+      # target has no note yet, because those tools only report resolved
+      # edges. `Burl::LinksGraph` owns the semantics (the three kinds,
+      # derivation, determinism); this is the argument-shaped wrapper the
+      # class comment above promises every tool is.
+      #
+      # `depth` follows `burl_tree`'s convention exactly: omitted means
+      # unbounded, through the same sentinel. `limit` follows the
+      # reintegration tools': counts are always the full totals,
+      # `truncated` says whether the *edge* listing was cut. Nodes are
+      # never cut — they are the legend the edges are read by, there is
+      # one per distinct endpoint, and a node without its edges is
+      # orientation while an edge without its nodes is two opaque
+      # strings.
+      private def links_graph(args : JSON::Any) : String
+        depth = arg_i32?(args, "depth") || UNBOUNDED_DEPTH
+        limit = change_limit(args)
+        root_id = arg_i64?(args, "id")
+
+        graph =
+          if root_id
+            fetch(root_id)
+            LinksGraph.around(@notes, root_id, depth)
+          else
+            LinksGraph.build(@notes)
+          end
+
+        JSON.build do |json|
+          json.object do
+            json.field "node_count", graph.nodes.size
+            json.field "edge_count", graph.edges.size
+            json.field "truncated", graph.edges.size > limit
+            json.field "nodes" do
+              json.array do
+                graph.nodes.each do |node|
+                  json.object do
+                    # Null for a virtual node, which is the honest value:
+                    # there is no row, so there is no rowid, and the
+                    # stable_id is the only name it has. Real nodes carry
+                    # both, so an agent can hand `id` straight to
+                    # `burl_note_read` without a lookup call per node.
+                    json.field "id", node.id
+                    json.field "parent_id", node.parent_id
+                    json.field "stable_id", node.stable_id
+                    json.field "title", node.title
+                    json.field "virtual", node.virtual
+                  end
+                end
+              end
+            end
+            json.field "edges" do
+              json.array do
+                graph.edges.first(limit).each do |edge|
+                  json.object do
+                    json.field "kind", edge.kind
+                    json.field "src", edge.src
+                    json.field "dst", edge.dst
+                    # Only on tree edges, where `kind` already announces
+                    # it — a null ordinal on every link and shadow edge
+                    # would be noise pretending to be a field.
+                    if ordinal = edge.ordinal
+                      json.field "ordinal", ordinal
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
       end
 
       # --- writes ---
@@ -1687,8 +1763,8 @@ module Burl
           name: "burl_links_out",
           title: "Notes this one links to",
           description: "Every note this note's body links to with a [[Wiki link]]. " \
-                       "Links that resolve to no note are not listed — they exist only " \
-                       "as text in the body.",
+                       "Links that resolve to no note are not listed here — " \
+                       "burl_links_graph reports those as shadow edges.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
@@ -1704,6 +1780,31 @@ module Burl
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
              "required":["id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_links_graph",
+          title: "The graph over tree and links",
+          description: "Containment and association in one graph, so one call shows " \
+                       "where a note sits. Returns nodes plus labeled edges of three " \
+                       "kinds, with src/dst naming node stable_ids: \"tree\" (parent " \
+                       "to child, derived from parent_id, with the 0-based sibling " \
+                       "ordinal in reading order), \"link\" (a [[Wiki link]] resolved " \
+                       "to an existing note), and \"shadow\" (a [[Wiki link]] whose " \
+                       "target has no note yet — dst is a virtual note with a derived " \
+                       "stable id, virtual true and a null numeric id; it is not " \
+                       "readable, and writing a note with that title is what makes it " \
+                       "real). Real nodes carry the numeric id the other tools take. " \
+                       "With no id, the whole database; with an id, everything within " \
+                       "depth hops of that note along any edge in either direction, " \
+                       "plus its ancestors.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note to centre the graph on; omit for the whole database"},
+               "depth":{"type":"integer","description":"How many hops from the centre to include, following any edge kind in either direction; omit for all"},
+               "limit":{"type":"integer","description":"Maximum edges to list, 1-2000, default 200. node_count and edge_count are always the full totals, and truncated says whether the edge listing was cut; nodes are never cut"}},
+             "required":[]}
             JSON
         ),
         Definition.new(

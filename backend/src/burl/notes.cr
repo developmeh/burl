@@ -1,6 +1,7 @@
 require "uuid"
 require "./note"
 require "./wiki_links"
+require "./link_identity"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
@@ -715,6 +716,18 @@ module Burl
         SQL
     end
 
+    # Every `ref` edge at once, as `{src_id, dst_id}` pairs -- what
+    # `Burl::LinksGraph` reads instead of one `#links_out` per note
+    # (ADR-0030, ticket #274). Ordered so that anything built from the
+    # list is deterministic.
+    def ref_links : Array({Int64, Int64})
+      pairs = [] of {Int64, Int64}
+      @db.query("SELECT src_id, dst_id FROM links WHERE kind = 'ref' ORDER BY src_id, dst_id") do |rs|
+        rs.each { pairs << {rs.read(Int64), rs.read(Int64)} }
+      end
+      pairs
+    end
+
     # --- D7: wikilinks (ticket #1) --------------------------------------
     #
     # `links` rows of kind `ref` are *derived* from note bodies: the
@@ -1032,20 +1045,46 @@ module Burl
     # once and recorded -- which also means the choice is visible in the
     # body text, where a person can see it and change it.
     def resolve_title(title : String) : Int64?
-      @db.query_one?(<<-SQL, title, as: Int64)
-        SELECT id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
-        SQL
+      resolve_title_row(title).try(&.[0])
     end
 
     # `#resolve_title`'s answer as a stable id rather than a rowid -- the
-    # same query, one column over, rather than two round trips. A
+    # same lookup, one column over, rather than two round trips. A
     # separate method rather than a flag because the tie-break comment
     # above is the contract, and both callers depend on the two answers
     # naming the same note.
     private def resolve_title_stable_id(title : String) : String?
-      @db.query_one?(<<-SQL, title, as: String)
-        SELECT stable_id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
+      resolve_title_row(title).try(&.[1])
+    end
+
+    # The one title lookup behind both resolvers, restructured for
+    # ADR-0030 (ticket #274) so that resolution and virtual-id derivation
+    # share a normalization *function* rather than two agreeing
+    # implementations.
+    #
+    # `LinkIdentity.resolution_key` is the definition of "same target":
+    # the candidates below are accepted or rejected by comparing keys in
+    # Crystal, and `LinkIdentity.derived_stable_id` hashes the identical
+    # key. The `COLLATE NOCASE` clause stays because it is what reaches
+    # `notes_title_nocase_idx` -- `dangling_links_bench.cr` is the record
+    # of why this lookup must stay indexed (it runs once per distinct
+    # link on every autosave flush) -- and NOCASE equality *is* key
+    # equality: both fold exactly ASCII `A-Z` and nothing else, which
+    # `links_graph_spec.cr` pins from both sides. If they ever diverged,
+    # the failure is a missed candidate here, never a wrong acceptance:
+    # the judge is this method's `select`, not the index.
+    private def resolve_title_row(title : String) : {Int64, String}?
+      key = LinkIdentity.resolution_key(title)
+      candidates = [] of {Int64, String, String}
+      @db.query(<<-SQL, title) do |rs|
+        SELECT id, stable_id, title FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id
         SQL
+        rs.each { candidates << {rs.read(Int64), rs.read(String), rs.read(String)} }
+      end
+      candidates.each do |(id, stable_id, candidate)|
+        return {id, stable_id} if LinkIdentity.resolution_key(candidate) == key
+      end
+      nil
     end
 
     # `%`, `_` and the escape character itself, escaped for a `LIKE`
