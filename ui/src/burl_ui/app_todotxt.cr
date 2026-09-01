@@ -303,7 +303,14 @@ module Burl
         toggle = toggle_index
         spans << StyledSpan.new(done ? "[x] " : "[ ] ", done ? muted : Palette.marker, size,
           action: toggle && toggle < MAX_TODO_TOGGLES ? App.todo_toggle_action(toggle) : nil)
-        if priority = todo.priority
+        # Not when the priority *is* a token of the sentence (#284). A
+        # line `todo.sh` completed reads `x 2026-08-22 pri:A Email the
+        # list`: the shard reports `priority == 'A'` and leaves `pri:A`
+        # in `text` so the line round-trips, which drew here as
+        # `[x] (A) pri:A Email the list` -- one priority, twice. The
+        # `Placement` says which token carries it, and for `KeyValue`
+        # the loop below is about to draw it.
+        if (priority = todo.priority) && !todo.layout.priority_at.key_value?
           spans << StyledSpan.new("(#{priority}) ", done ? muted : Palette.strong, size)
         end
         rest = done ? muted : Palette.text
@@ -319,11 +326,34 @@ module Burl
         # *click* on one of these tokens to the tag it names, and the
         # word that is drawn as a tag and the word that filters as one
         # have to be the same word.
+        #
+        # A `key:value` pair is the third coloured token (#284), on the
+        # same rule: `#todo_pair_token?` asks `todo.pairs`, never the
+        # shape, so `due:a:b` -- which the format does not read as a
+        # pair -- draws as prose. `https://example.com` *is* a pair by
+        # the spec's letter (`https` and `//example.com`, one colon
+        # between), the shard reports it as one, and it is coloured as
+        # one here on purpose: the view says what the parser read.
+        #
+        # The colour is `Palette.code`, and the choice is a role, not a
+        # hue. A pair is the part of the sentence written for a tool --
+        # `due:2026-09-01` is read by a date picker, `rec:1m` by a
+        # scheduler -- which is what inline `` `code` `` is in markdown:
+        # a machine-shaped span inside prose, and `code` is the one code
+        # role tuned to read *against* prose rather than inside a fence.
+        # base16's own slot for "XML Attributes" and "Markup Link Url"
+        # is `base09`, which names both things a pair can be, but burl
+        # spent it on `code_string` -- a fence-internal role that is
+        # `strong`'s maroon under `Theme::BURL`, so a `due:` would draw
+        # in `(A)`'s colour on the same line and two claims would share
+        # one ink.
         BodyDisplay.strip(todo.text).split(' ').each_with_index do |token, i|
           spans << StyledSpan.new(" ", rest, size) unless i.zero?
           tag = TaskList.tag_of_token(todo, token)
-          color = if done || tag.nil?
+          color = if done
                     rest
+                  elsif tag.nil?
+                    todo_pair_token?(todo, token) ? Palette.code : rest
                   elsif tag.kind.project?
                     Palette.link
                   else
@@ -332,6 +362,22 @@ module Burl
           spans << StyledSpan.new(token, color, size)
         end
         spans
+      end
+
+      # Whether `token` is one of the line's `key:value` pairs -- equal
+      # to `"#{key}:#{value}"` for some entry of `todo.pairs`, which is
+      # membership rather than shape, exactly as `TaskList.tag_of_token`
+      # decides a tag (#284).
+      #
+      # `pairs` is one value per key, the first, so a repeated key's
+      # later token (`id:2` on a line that already said `id:1`) is not
+      # a member and draws as prose. That is the index's own answer to
+      # the same question -- the PAIRS row in the context panel lists
+      # `id:1` alone -- and a view that coloured both would be claiming
+      # a pair the panel does not show.
+      private def todo_pair_token?(todo : Todotxt::TodoLine, token : String) : Bool
+        key, sep, value = token.partition(':')
+        !sep.empty? && !value.empty? && todo.pairs[key]? == value
       end
 
       # The buffer row holding the `index`-th task, or nil when there is

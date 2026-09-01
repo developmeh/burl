@@ -372,6 +372,13 @@ module Burl
             # it back into ADD, which is the round trip that proves the
             # panel is a view of the line rather than a list it built
             # once when it opened.
+            #
+            # `pairs` is the PAIRS row's drawn string (#284), on the
+            # tag rows' terms -- and it is the field that says what the
+            # row *left out*. `rec:1m id:7` on a line that also says
+            # `due:2026-09-01` and `pri:A` is the assertion that `due`
+            # went to its own row and `pri` to PRIORITY; a golden can
+            # only say the box has some glyphs in it.
             j.field "todo_tags" do
               j.object do
                 shown = todo_section_drawn? && !todo_line.nil?
@@ -380,6 +387,8 @@ module Burl
                   TodoTagKind::Project, bounds.width.to_i - TODO_LABEL_GAP) : ""
                 j.field "context", shown ? todo_tag_control_text(
                   TodoTagKind::Context, bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "pairs", shown ? todo_pairs_control_text(
+                  bounds.width.to_i - TODO_LABEL_GAP) : ""
                 j.field "panel", todo_tag_panel_summary
               end
             end
