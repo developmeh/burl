@@ -616,6 +616,7 @@ module Burl
         @ctl = EditController.new(@notes, @tree)
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
+        @body_base = [] of Blocks::Block
         @body_note_id = nil.as(Int64?)
         # The `format` and `rich_spans` of the note `@body_editor` is
         # currently holding -- deliberately *not* re-derived from
@@ -996,6 +997,7 @@ module Burl
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
+        @body_base = [] of Blocks::Block
         @body_note_id = nil
         @body_format = nil
         @body_extension = nil
@@ -1583,7 +1585,13 @@ module Burl
         # The whole read-diff-write-assign cycle is inside this one call
         # and finishes before it returns; see `BodyBlocks` for why that is
         # load-bearing rather than incidental.
-        BodyBlocks.flush!(@notes, id, @body_editor)
+        #
+        # Against `@body_base` -- the snapshot this buffer was loaded
+        # from -- since #270: a block a second writer created or edited
+        # while the buffer was open is merged, not flushed away as a
+        # deletion. When the merge `diverged` the buffer no longer
+        # spells the note and gets rebuilt from the database below.
+        merge = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
         # Styling rides the *same* flush the text does rather than
         # getting a save path of its own, and that is the point: spans
         # are character offsets into the body, so a build that could
@@ -1610,7 +1618,17 @@ module Burl
         # the column was supposed to avoid. A note that has never been
         # styled still writes nothing, which is what preserves the
         # `updated_at` reasoning above.
-        @notes.set_rich_spans(id, RichText.serialize(@rich_spans)) if @body_format == "richtext" || !@rich_spans.empty?
+        #
+        # ...and skipped when the merge diverged (#270): spans are
+        # offsets into the buffer's text, and the note now spells
+        # different text. Writing them anyway would be the exact
+        # formatting-over-other-words corruption this block exists to
+        # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
+        # for never applying spans across a text merge. The reload
+        # below re-reads spans and text out of the same row together.
+        if !merge.diverged && (@body_format == "richtext" || !@rich_spans.empty?)
+          @notes.set_rich_spans(id, RichText.serialize(@rich_spans))
+        end
         @body_autosaver.saved
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
@@ -1626,6 +1644,24 @@ module Burl
         # `@expanded` and clamps rather than resets the selection, and a
         # body edit changes no ordering, so nothing moves under the user.
         @tree.replace_items(@notes.all)
+        if merge.diverged
+          # The note spells lines this buffer does not hold -- a foreign
+          # block kept, a foreign edit adopted, a conflict pair. The
+          # buffer is rebuilt from the fresh rows (base included), with
+          # the caret kept where it was; the guards inside skip the
+          # rebuild when the selection has already moved off this note
+          # (`#sync_body_to_selection!` reloads the arriving note
+          # itself). Not under an open spell menu, though: #115's menu
+          # holds columns into this exact buffer, and the next flush
+          # merges again anyway.
+          reload_body_preserving_caret! unless @mode == Mode::SpellMenu
+        else
+          # The buffer and the note agree line for line, so the base
+          # moves forward to this save -- without this, the user's own
+          # last edit would read as "both sides moved" on the next
+          # flush and conflict with itself.
+          @body_base = @notes.blocks.of(id)
+        end
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -1710,7 +1746,14 @@ module Burl
         # same predicate every other destructive path here uses: a flush
         # that is not needed still rewrites `body`, re-derives its links
         # and touches `updated_at`.
-        flush_body! if @body_autosaver.dirty?
+        #
+        # "Outranks" stopped meaning "overwrites" with #270: the flush
+        # merges against the buffer's base snapshot, so the other
+        # writer's blocks survive it, and a diverged merge has already
+        # rebuilt the buffer by the time it returns -- which is why the
+        # caret-preserving reload further down skips the flushed case.
+        flushed = @body_autosaver.dirty?
+        flush_body! if flushed
 
         # By id, not by index: `replace_items` clamps `@selected` by
         # *index*, so a note inserted above the selection would silently
@@ -1724,22 +1767,32 @@ module Burl
         @tree.replace_items(@notes.all)
         @tree.reveal(selected_id) if selected_id
 
-        # The body pane is reloaded only when the caret is not in it.
+        # The body pane, in three cases rather than the two it had
+        # before #270.
         #
-        # In `EditBody` the buffer is the newer of the two by definition
-        # and was just flushed, so the database has the user's text;
-        # rebuilding the `TextEditor` under them would throw away their
-        # caret and scroll position mid-keystroke. Everywhere else the
-        # pane is a read-only view -- and "a read-only view cannot have
-        # diverged from the database", the invariant
-        # `#sync_body_to_selection!` documents, is exactly what stops
-        # being true when a second writer exists. This is where it gets
-        # put back.
-        # `editing_body?`, so an open spell menu is as protected from an
-        # external reload as the editor under it is: the buffer behind
-        # the menu is unsaved editing state, and #115's menu holds
-        # columns into it.
-        reload_body_from_tree! unless editing_body?
+        # Outside the editor the pane is a read-only view -- and "a
+        # read-only view cannot have diverged from the database", the
+        # invariant `#sync_body_to_selection!` documents, is exactly
+        # what stops being true when a second writer exists. This is
+        # where it gets put back, wholesale, as ever.
+        #
+        # In `EditBody` with nothing flushed above, the buffer is
+        # *idle*: the user is looking at it, not mid-word in it, and an
+        # MCP append they asked for should appear rather than sit
+        # invisible in the file (#270's second bug). The caret-keeping
+        # reload adopts it without moving them; its own guards make it
+        # a no-op when this note is not the one that changed. When the
+        # flush *did* run, it merged and -- if anything diverged --
+        # already rebuilt the buffer itself, so reloading again here
+        # would only cost the editor's undo history for nothing.
+        #
+        # An open spell menu still blocks any reload: #115's menu holds
+        # columns into the buffer behind it.
+        if @mode == Mode::EditBody
+          reload_body_preserving_caret! unless flushed
+        elsif !editing_body?
+          reload_body_from_tree!
+        end
 
         # Find results carry titles and ids copied out of the database
         # when the query was last run, so an open find panel would go on
@@ -1780,7 +1833,13 @@ module Burl
         # when the second writer of ADR-0015 is the reason we are here.
         # This method is that reload as well as the selection load, so
         # re-seeding in one place covers both.
-        @body_editor = BodyBlocks.editor_for(@notes, @body_note_id, row.try(&.item.body) || "")
+        #
+        # The base snapshot rides the same read (#270): it is what the
+        # next flush merges against, so it must describe the exact rows
+        # this buffer was built from -- captured here and advanced by
+        # `#flush_body!` after each save, it can never describe a buffer
+        # other than the one beside it.
+        @body_editor, @body_base = BodyBlocks.load(@notes, @body_note_id, row.try(&.item.body) || "")
         # Text and the offsets describing it, always out of the same row
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.
@@ -1788,6 +1847,26 @@ module Burl
         @body_extension = row.try(&.item.extension)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
+      end
+
+      # `#reload_body_from_tree!` for a buffer somebody is *in* (#270):
+      # same wholesale reload, with the caret put back where it was --
+      # `TextEditor#move_to` clamps, so a caret past the new text's end
+      # lands on the nearest position that exists.
+      #
+      # The guards are the method's other half. It rebuilds nothing when
+      # the selection has moved off the loaded note (that reload belongs
+      # to `#sync_body_to_selection!`, which is mid-flight in exactly
+      # that case) and nothing when the tree's copy already reads like
+      # the buffer -- an external change to some *other* note must not
+      # cost this one its editor undo history, which a rebuild discards.
+      private def reload_body_preserving_caret! : Nil
+        row = @tree.selected_row
+        return unless row && row.item.id == @body_note_id
+        return if @body_editor.text == row.item.body
+        cursor = @body_editor.cursor
+        reload_body_from_tree!
+        @body_editor.move_to(cursor)
       end
 
       # --- text: one pair of primitives, not seven raw raylib calls ---

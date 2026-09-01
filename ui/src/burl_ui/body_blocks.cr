@@ -62,13 +62,30 @@ module Burl
       # cause some. With `nil` ids throughout, the first flush stores every
       # line and the note repairs itself.
       def self.editor_for(notes : Notes, note_id : Int64?, body : String) : RaylibWidgets::TextEditor
-        return RaylibWidgets::TextEditor.new(body) unless note_id
+        load(notes, note_id, body)[0]
+      end
+
+      # `#editor_for` plus the **base snapshot** the buffer was built
+      # from -- the very rows the ids were seeded out of, kept whole so
+      # the base-aware `#flush!` below can tell a line the user deleted
+      # from a block the user never saw (ticket #270). The two travel
+      # together on purpose: a base captured anywhere other than the
+      # read that built the buffer would describe some other moment,
+      # which is the misalignment this file's own header warns about.
+      #
+      # The fallback cases carry an *empty* base, and that is the right
+      # emptiness: with no ids in the buffer there are no deletions to
+      # prove, and an empty base marks every block in the table as
+      # foreign -- untouchable -- until the first flush seeds both.
+      def self.load(notes : Notes, note_id : Int64?, body : String) : {RaylibWidgets::TextEditor, Array(Blocks::Block)}
+        none = [] of Blocks::Block
+        return {RaylibWidgets::TextEditor.new(body), none} unless note_id
         blocks = notes.blocks.of(note_id)
-        return RaylibWidgets::TextEditor.new(body) if blocks.empty?
-        RaylibWidgets::TextEditor.new(
+        return {RaylibWidgets::TextEditor.new(body), none} if blocks.empty?
+        {RaylibWidgets::TextEditor.new(
           Blocks.join(blocks.map(&.text)),
           blocks.map { |block| block.stable_id.as(String?) },
-        )
+        ), blocks}
       end
 
       # Write the buffer back, per block, and take the ids home.
@@ -93,6 +110,39 @@ module Burl
                 "#{editor.line_count} lines: the editor changed under a save"
         end
         ids.each_with_index { |id, row| editor.set_line_id(row, id) }
+      end
+
+      # The base-aware flush (#270): same read of the buffer, but the
+      # write is a three-way merge against `base` -- the snapshot
+      # `#load` handed over with this editor -- so a block another
+      # writer created or edited while the buffer was open survives
+      # instead of being flushed away as a line the buffer "deleted".
+      # `Blocks#merge_buffer` carries the whole argument.
+      #
+      # The id write-back only happens when the merge did **not**
+      # diverge: a diverged merge means the note now spells lines the
+      # buffer does not hold, so the ids are not parallel to it and the
+      # owner's obligation is the opposite one -- rebuild the buffer
+      # (and its base) from the database, which `App#flush_body!` does
+      # off the returned flag.
+      def self.flush!(notes : Notes, note_id : Int64, editor : RaylibWidgets::TextEditor,
+                      base : Array(Blocks::Block)) : Blocks::BufferMerge
+        lines = Array({String?, String}).new(editor.line_count)
+        editor.line_count.times { |row| lines << {editor.line_id(row), editor.line(row)} }
+
+        merged = notes.merge_body_lines(note_id, lines, base)
+
+        unless merged.diverged
+          # The same assertion the whole-buffer flush above makes, for
+          # the same reason: on the undiverged path the ids describe the
+          # buffer line for line, or something ran mid-save that cannot.
+          if merged.ids.size != editor.line_count
+            raise "flush wrote #{merged.ids.size} blocks for a buffer that now has " \
+                  "#{editor.line_count} lines: the editor changed under a save"
+          end
+          merged.ids.each_with_index { |id, row| editor.set_line_id(row, id) }
+        end
+        merged
       end
     end
   end
