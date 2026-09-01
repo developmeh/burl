@@ -2,6 +2,7 @@ require "uuid"
 require "db"
 require "./sort_key"
 require "./device_id"
+require "./diff3"
 
 module Burl
   # A note's content as rows: ADR-0016 part 3, ticket #40.
@@ -612,6 +613,203 @@ module Burl
       # at the same point: `Merkle#touch!` opens its own.
       touch_or_defer!(note_id)
       ids.map(&.not_nil!)
+    end
+
+    # What `#merge_buffer` did, and what its caller owes in return.
+    #
+    # `ids` is one stable id per line the note now spells -- parallel to
+    # the caller's own lines exactly when `diverged` is false, which is
+    # the only case a caller may write them back into its buffer.
+    # `diverged` true means the database now holds content the buffer
+    # does not spell (a foreign block kept, a foreign edit adopted, a
+    # composed merge, a conflict pair), and the buffer's owner must
+    # reload rather than trust its own lines. `body` is the merged text,
+    # so `Notes` can re-derive links without re-reading the rows.
+    # `conflicts` counts overlapping edits kept as adjacent line pairs.
+    record BufferMerge,
+      ids : Array(String),
+      body : String,
+      diverged : Bool,
+      conflicts : Int32
+
+    # `#reconcile` for a buffer that also remembers what it was **loaded
+    # from** -- ticket #270, and the gap that ticket names is exactly the
+    # one sentence `#reconcile`'s contract could not say: "a block in
+    # the table that the buffer does not name is deleted". True for the
+    # blocks the buffer was seeded with and does not name *any more* --
+    # those are the user's deletions -- and false for a block a second
+    # writer (ADR-0015's assistant, another burl, the CLI) created while
+    # the buffer was open, which the buffer has never seen and therefore
+    # cannot name. Without `base`, `#reconcile` cannot tell the two
+    # apart, and every external write died on the buffer's next flush.
+    #
+    # `base` is the block list the buffer was built from
+    # (`Blocks#of(note_id)` at load time), and every question below is a
+    # three-way comparison against it, block by block:
+    #
+    # - in `current`, not in `base`, not named by the buffer -- a
+    #   **foreign insert**. Kept, at its own ordinal.
+    # - in `base`, not named by the buffer -- the user really deleted
+    #   the line. Doomed, as before -- unless a second writer *edited*
+    #   it since base, in which case the edit outlives the deletion (the
+    #   same "deletion loses to edit" rule `Import` documents).
+    # - named by the buffer with both sides moved since base -- an
+    #   **overlapping edit**. `Diff3.merge` per block first, which stays
+    #   inside its size envelope because a block is one line; where the
+    #   two edits genuinely collide, the user's text keeps the line and
+    #   the foreign text survives *beside* it as the next line. Queueing
+    #   into `merge_conflicts` instead is where this wants to end up,
+    #   but that table's rows are drain-shaped -- a NOT NULL import to
+    #   reference and three pinned store hashes -- and a live-save
+    #   conflict has none of those; keeping both lines destroys nothing
+    #   and is visible in the reloaded buffer, which is the property
+    #   that actually matters.
+    #
+    # One wrinkle `base` also has to absorb: `#replace_all` -- the path
+    # every whole-body writer takes, including the MCP server -- edits a
+    # line by re-minting its `stable_id` in the same slot. A foreign
+    # edit therefore usually arrives as "base id gone, unknown id at the
+    # identical ordinal", and matching those back up (the `successor`
+    # map) is what stops an idle buffer from resurrecting the old line
+    # *beside* the new one.
+    #
+    # The write itself is delegated to `#reconcile`: this method only
+    # computes the line list the note should spell, and hands it over,
+    # so there is exactly one implementation of ordinals, resurrection
+    # and deferral. The read here and the read inside `#reconcile` are
+    # two queries, not one transaction; a writer landing between them
+    # meets the old behaviour for that one write. That window is a
+    # frame's fraction where the bug this closes was open for the whole
+    # life of the buffer.
+    def merge_buffer(note_id : Int64, lines : Array({String?, String}),
+                     base : Array(Block)) : BufferMerge
+      current = of(note_id)
+      base_by_id = {} of String => Block
+      base.each { |block| base_by_id[block.stable_id] = block }
+      current_by_id = {} of String => Block
+      current.each { |block| current_by_id[block.stable_id] = block }
+      named = Set(String).new
+      lines.each { |line| line[0].try { |id| named << id } }
+
+      # `#replace_all`'s re-mint, matched back up: a current block whose
+      # id neither base nor the buffer knows, sitting at the exact
+      # ordinal of a base block that is itself gone, is that base
+      # block's successor -- same slot, new identity, a foreign *edit*
+      # rather than a foreign insert-plus-delete.
+      base_by_ordinal = {} of String => Block
+      base.each { |block| base_by_ordinal[block.ordinal] = block }
+      successor = {} of String => Block
+      succeeded = Set(String).new
+      current.each do |block|
+        next if base_by_id.has_key?(block.stable_id)
+        predecessor = base_by_ordinal[block.ordinal]?
+        next unless predecessor
+        next if current_by_id.has_key?(predecessor.stable_id)
+        successor[predecessor.stable_id] = block
+        succeeded << block.stable_id
+      end
+
+      # Everything that must survive without the buffer speaking for it,
+      # to be spliced between the buffer's lines where its ordinals put
+      # it. Two kinds land here: **foreign inserts** (in `current`, in
+      # neither `base` nor the buffer), and a base block the user
+      # deleted that a second writer *edited* since base -- deletion
+      # loses to edit, so the live version stays. A deleted line nobody
+      # touched appears in neither list and falls to `#reconcile`'s
+      # doom, which is what a deletion is.
+      foreign = current.select do |block|
+        !base_by_id.has_key?(block.stable_id) &&
+          !succeeded.includes?(block.stable_id) &&
+          !named.includes?(block.stable_id)
+      end
+      base.each do |block|
+        next if named.includes?(block.stable_id)
+        live = current_by_id[block.stable_id]? || successor[block.stable_id]?
+        next unless live
+        foreign << live if live.text != block.text
+      end
+      foreign.sort_by!(&.ordinal)
+
+      merged = [] of {String?, String}
+      diverged = false
+      conflicts = 0
+      next_foreign = 0
+
+      lines.each do |line|
+        id = line[0]
+        text = line[1]
+        unless id
+          # A line that has never been stored: `#reconcile`'s nil-id
+          # insert, untouched by any of this.
+          merged << {nil, text}
+          next
+        end
+        held = base_by_id[id]?
+        unless held
+          # An id base never held. Either a resurrection out of the
+          # editor's undo snapshot or a base that is somehow behind its
+          # buffer; both times the buffer is the authority, exactly as
+          # it was for every id before base existed.
+          merged << {id.as(String?), text}
+          next
+        end
+        live = current_by_id[id]? || successor[id]?
+        unless live
+          # Gone from the table with no successor at its slot: a
+          # foreign deletion. The user's unchanged line adopts it; a
+          # line the user *edited* outlives it, by resurrection --
+          # deletion loses to edit, in both directions.
+          if text == held.text
+            diverged = true
+          else
+            merged << {id.as(String?), text}
+          end
+          next
+        end
+        while next_foreign < foreign.size && foreign[next_foreign].ordinal < live.ordinal
+          merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
+          diverged = true
+          next_foreign += 1
+        end
+        live_id = live.stable_id.as(String?)
+        if text == live.text
+          merged << {live_id, text}
+        elsif live.text == held.text
+          # Only the buffer moved: the ordinary edit, written as ever.
+          merged << {live_id, text}
+        elsif text == held.text
+          # Only the table moved: a foreign edit under an idle line.
+          # The stale buffer text must not win -- this branch existing
+          # is most of what #270 is about.
+          merged << {live_id, live.text}
+          diverged = true
+        elsif composed = Diff3.merge(held.text, text, live.text)
+          # Both moved, in regions that do not overlap. One line's text
+          # is well inside Diff3's envelope, which is the granularity
+          # that module was scoped to all along.
+          merged << {live_id, composed}
+          diverged = true
+        else
+          # Both moved, overlapping. The user's text keeps the line and
+          # the foreign text survives as the next one -- see the method
+          # comment for why this stands in for the conflict queue.
+          merged << {live_id, text}
+          merged << {nil, live.text}
+          conflicts += 1
+          diverged = true
+        end
+      end
+      while next_foreign < foreign.size
+        merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
+        diverged = true
+        next_foreign += 1
+      end
+      # `""` is one empty block, never zero rows -- the round trip's
+      # rule, kept even if every line above adopted a foreign deletion.
+      merged << {nil, ""} if merged.empty?
+
+      ids = reconcile(note_id, merged)
+      BufferMerge.new(ids, Blocks.join(merged.map { |line| line[1] }), diverged, conflicts)
     end
 
     # Rewrites a note's blocks **in place**, one text per existing block,
