@@ -23,8 +23,9 @@ selected 5
 mode EditBody
 format todotxt
 row 5 title Second root note
-todo_labels PRIORITY, DUE, PROJECT, CONTEXT
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
 todo_project +family +urgent
 todo_context @phone @home
+todo_pairs (none)
 todo_tag_panel REMOVE @phone @home | ADD @errands
 body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent

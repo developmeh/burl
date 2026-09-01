@@ -2577,6 +2577,41 @@ todo-tag-panel-project	expand-all,down,down,down,down,down,edit-body,select-all,
 # into the footer -- the way #164's budget shows up one column over.
 todo-tag-panel-capped	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 @c11 @c12 +burl\n(A) Call Mom @phone +family,paste,todo-context-tags-toggle
 
+# --- ticket #284: key:value pairs, and todo.sh's `pri:A` --------------
+#
+# The demo fixture carries no `key:value` pair and no line todo.sh
+# completed, which is why neither half of this ticket had a frame: the
+# shard has read both since #280/#282 and the UI drew a pair as prose
+# and a `pri:A` line as `[x] (A) pri:A ...`, one priority twice. So the
+# pair below pastes its own three-line note, the same recipe as the #183
+# frames above, and the two scenarios are the two panes over it.
+#
+# The note, line by line. An open task with a `due:` and a `rec:` beside
+# its tags, so the reading view shows a pair coloured next to a
+# `+project` and an `@context` and not in either's colour. A line whose
+# only pairs are `https://example.com` -- a pair by the spec's letter,
+# `https` and `//example.com` with one colon between, which the shard
+# reports and this view therefore colours -- and `t:2026-09-05`. And
+# last, so the caret lands on it for the panel frame, the line todo.sh
+# writes when it completes a prioritised task: `x <date> pri:A ...`,
+# carrying `due:`, `rec:`, `id:` and `t:` as well.
+#
+# The reading view. What this frame is *for* is the third line drawing
+# one priority: the shard reports `priority == 'A'` with
+# `Placement::KeyValue`, keeps `pri:A` in the sentence so the line
+# round-trips, and the view used to draw `(A)` from the field and then
+# `pri:A` from the text. A done line is drawn muted whole, so the pair
+# colouring is asserted by the first two lines and the single priority
+# by the third.
+todotxt-pairs-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,escape
+# The panel, with the caret on that last line. The assertion is
+# `todo_pairs` rather than the image, and it is a subtraction: the line
+# carries five pairs and the row names three, because `due` has the DUE
+# row and `pri` *is* the PRIORITY row's `A` on this line. The count is
+# the same `(n)` the tag rows use, for the same reason -- whole tokens
+# or none, never `rec:1..`.
+todo-pairs-row	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste
+
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
 #

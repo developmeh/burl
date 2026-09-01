@@ -79,7 +79,7 @@ module Burl
     #     mutually exclusive with the other two sections there (one wants
     #     markdown, one wants code, this one wants todotxt).
     #   - **A todo.txt note whose caret is on a blank line.** The section
-    #     is drawn, with its four rows present and every control disabled
+    #     is drawn, with its five rows present and every control disabled
     #     and reading `(none)`. Present-but-inert rather than absent,
     #     because this is the state a user walks *through* -- pressing
     #     Return at the end of a task puts the caret on an empty line for
@@ -111,20 +111,30 @@ module Burl
 
       TODO_LABEL = "TODO"
 
-      # The four rows, as indices into one row grid, named rather than
-      # spelled `1`..`4` at the several places that have to agree about
+      # The five rows, as indices into one row grid, named rather than
+      # spelled `1`..`5` at the several places that have to agree about
       # where each control is. Row 0 is the section label.
+      #
+      # PAIRS is the fifth (#284) and the only one with no verb behind
+      # it: it *shows* the line's `key:value` pairs, in the tag rows'
+      # shape, and a click on it does nothing. The tag panel is a pool
+      # of tags the note already has, and a pair's value is free text --
+      # `rec:1m`, `t:2026-09-05`, `id:7` -- so an editor for it is a
+      # different control and its own ticket (#285). Last in the grid
+      # rather than beside DUE, so the four rows that had goldens kept
+      # their y and only the section grew.
       TODO_ROW_LABEL    = 0
       TODO_ROW_PRIORITY = 1
       TODO_ROW_DUE      = 2
       TODO_ROW_PROJECT  = 3
       TODO_ROW_CONTEXT  = 4
-      TODO_ROWS         = 5
+      TODO_ROW_PAIRS    = 5
+      TODO_ROWS         = 6
 
       # Their labels, in row order, so the label column can be *measured*
       # rather than guessed -- see `#todo_label_w`. What is actually
       # drawn is `#todo_row_label`.
-      TODO_ROW_LABELS = ["", "PRIORITY", "DUE", "PROJECT", "CONTEXT"]
+      TODO_ROW_LABELS = ["", "PRIORITY", "DUE", "PROJECT", "CONTEXT", "PAIRS"]
 
       # Chrome sizes, fixed rather than `@settings.font_size`, the same
       # call the rest of this column makes (`CONTEXT_FONT_SIZE`): the
@@ -490,6 +500,13 @@ module Burl
       # drop one of the four controls or to stack each label above its
       # control at eight rows. Neither beats "a 300px-tall window does
       # not have room for a form".
+      #
+      # **One row taller since #284**, when PAIRS joined the grid, so
+      # every figure above is `ROW_HEIGHT` (22px) short: 132px of
+      # section, a bottom of 354 on the demo note at 800x450 with 76px
+      # to spare, and a threshold of `@window_h >= 374` for that note.
+      # Arithmetic on the measurements above rather than a fresh watch
+      # of the binary, and stated as such.
       def context_todo_height : Int32
         ROW_HEIGHT * TODO_ROWS
       end
@@ -930,6 +947,11 @@ module Burl
         # middle two entries, and the scripted scenarios could not see it
         # because they photographed the *bottom* row's list, which
         # overhangs nothing.
+        #
+        # PAIRS is the bottom row now (#284) and floats nothing, so it
+        # goes first; the tag panel opened on CONTEXT overhangs it and
+        # is drawn after it, as before.
+        draw_todo_pairs_control(live)
         draw_todo_tag_control(TodoTagKind::Context, live)
         draw_todo_tag_control(TodoTagKind::Project, live)
         draw_todo_due_control(live)
@@ -1005,19 +1027,81 @@ module Burl
       # exactly the pair DUE has had since #178 -- a value you can read,
       # and a picker over it that floats.
       private def draw_todo_tag_control(kind : TodoTagKind, live : Bool) : Nil
-        row = todo_tag_row(kind)
+        draw_todo_set_control(todo_tag_row(kind), live) do |width|
+          todo_tag_control_text(kind, width)
+        end
+      end
+
+      # PAIRS: the line's `key:value` pairs, in the same shape (#284) --
+      # and read-only, which the shape does not say and this comment
+      # has to. The tag rows open an editor on a click; this one does
+      # not, because there is nothing to open. The tag panel offers a
+      # pool of tags the note already has, and a pair's value is free
+      # text -- there is no pool of `rec:` values to pick from -- so an
+      # editor is a different control, and #285 is the ticket for it.
+      # Until then the way to change a pair is the way to change any
+      # word of the sentence: type it, one pane to the left.
+      private def draw_todo_pairs_control(live : Bool) : Nil
+        draw_todo_set_control(TODO_ROW_PAIRS, live) do |width|
+          todo_pairs_control_text(width)
+        end
+      end
+
+      # A filled box with a set's summary in it, the one drawing the
+      # three set rows share. `live` is "the caret is on a task"; the
+      # block is asked for the text only then, with the width it has to
+      # fit, and a line-less section reads `(none)` in the disabled grey
+      # without asking.
+      private def draw_todo_set_control(row : Int32, live : Bool,
+                                        & : Int32 -> String) : Nil
         bounds = todo_control_bounds(row)
         Raylib.draw_rectangle(bounds.x.to_i, bounds.y.to_i,
           bounds.width.to_i, bounds.height.to_i, TODO_CONTROL_BG)
-        text = live ? todo_tag_control_text(kind, bounds.width.to_i - TODO_LABEL_GAP)
-                    : TODO_NONE_LABEL
+        text = live ? yield(bounds.width.to_i - TODO_LABEL_GAP) : TODO_NONE_LABEL
         draw_text(text, bounds.x.to_i + 4,
           bounds.y.to_i + (TODO_CONTROL_H - TODO_FONT_SIZE) // 2,
           TODO_FONT_SIZE, live ? TODO_CONTROL_TEXT : TODO_DISABLED)
       end
 
-      # What that box says: every tag on the line that fits, and a count
-      # in parentheses when they do not all fit.
+      # What a tag box says: every tag on the line that fits, and a count
+      # in parentheses when they do not all fit. `#todo_set_control_text`
+      # over the sigilled labels; the argument for the shape is there.
+      def todo_tag_control_text(kind : TodoTagKind, width : Int32) : String
+        tags = todo_tags_on_line(kind).map { |tag| todo_tag_label(kind, tag) }
+        todo_set_control_text(tags, width)
+      end
+
+      # What the PAIRS box says: the line's pairs as the `key:value`
+      # tokens they are in the sentence, on the same terms.
+      def todo_pairs_control_text(width : Int32) : String
+        todo_set_control_text(todo_pairs_on_line, width)
+      end
+
+      # The caret's line's `key:value` pairs as tokens, in the sentence's
+      # order, **minus the two the section already shows** (#284): `due`
+      # has the DUE row, and `pri` is the priority when the line spells
+      # it that way (`Placement::KeyValue`, todo.sh's completed form) and
+      # the PRIORITY row is already saying `A`. A `pri:` that is *not*
+      # the priority -- `pri:urgent`, or `pri:A` on an open line, where
+      # the format's own slot is `(A)` and the shard does not read the
+      # pair as one -- is an ordinary pair and is listed.
+      #
+      # `todo.pairs` is one value per key (the first), so a key repeated
+      # on the line appears once here, with its first value -- the same
+      # answer the body pane gives when it colours only the token the
+      # index holds (`#todo_pair_token?`).
+      def todo_pairs_on_line : Array(String)
+        return [] of String unless todo = todo_line
+        hidden_pri = todo.layout.priority_at.key_value?
+        todo.pairs.compact_map do |key, value|
+          next if key == "due"
+          next if key == "pri" && hidden_pri
+          "#{key}:#{value}"
+        end
+      end
+
+      # Every member of a set that fits, and a count in parentheses when
+      # they do not all fit.
       #
       # **The count is `(3)` and it is the total**, which is the
       # convention this column already keeps two sections up --
@@ -1029,30 +1113,28 @@ module Burl
       # tags it counts, and #182's label qualifier came off in the same
       # commit that put it here.
       #
-      # Dropping whole tags from the end rather than letting
+      # Dropping whole members from the end rather than letting
       # `Footer.truncate` cut one in half: `+fam..` is a tag that does
       # not exist, and this row is read against the sentence one pane to
       # the left. The count is what covers what was dropped, so it is
       # never the thing that goes.
-      def todo_tag_control_text(kind : TodoTagKind, width : Int32) : String
-        tags = todo_tags_on_line(kind)
-        return TODO_NONE_LABEL if tags.empty?
-        tags.size.downto(1) do |shown|
-          text = todo_tag_summary(kind, tags, shown)
+      private def todo_set_control_text(members : Array(String), width : Int32) : String
+        return TODO_NONE_LABEL if members.empty?
+        members.size.downto(1) do |shown|
+          text = todo_set_summary(members, shown)
           return text if measure_text(text, TODO_FONT_SIZE) <= width
         end
-        # Not even one tag and its count fit. What is left to say is the
-        # count -- or, on a line with a single very long tag, that tag
-        # cut by the same `Footer.truncate` every other string in this
-        # column falls back to.
-        Footer.truncate(todo_tag_summary(kind, tags, tags.size > 1 ? 0 : 1),
+        # Not even one member and its count fit. What is left to say is
+        # the count -- or, on a line with a single very long member, that
+        # member cut by the same `Footer.truncate` every other string in
+        # this column falls back to.
+        Footer.truncate(todo_set_summary(members, members.size > 1 ? 0 : 1),
           width) { |s| measure_text(s, TODO_FONT_SIZE) }
       end
 
-      private def todo_tag_summary(kind : TodoTagKind, tags : Array(String),
-                                   shown : Int32) : String
-        parts = tags.first(shown).map { |tag| todo_tag_label(kind, tag) }
-        parts << "(#{tags.size})" if tags.size > shown
+      private def todo_set_summary(members : Array(String), shown : Int32) : String
+        parts = members.first(shown)
+        parts << "(#{members.size})" if members.size > shown
         parts.join(' ')
       end
 
@@ -1423,6 +1505,13 @@ module Burl
           @actions["todo-context-tags-toggle"].call
           return true
         end
+        # PAIRS (#284). Consumed and dispatching nothing, which is what a
+        # read-only row is: the press was aimed at this section, and
+        # letting it fall through would hand it to whatever is nominally
+        # under the box. There is no verb because there is no editor --
+        # see `#draw_todo_pairs_control` -- so there is nothing for a
+        # name to resolve to and nothing the harness could be blind to.
+        return true if todo_row_contains?(TODO_ROW_PAIRS, px, py)
         # PRIORITY. Consumed without dispatching: raygui has already had
         # this press (or will, on the draw that follows), and a second
         # dispatch here would be the parallel input path the action table

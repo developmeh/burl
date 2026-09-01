@@ -1,0 +1,32 @@
+# Ticket #284: the PAIRS row, on the line todo.sh wrote.
+#
+# The caret is on the pasted note's last line, `x 2026-08-22 pri:A Email
+# the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05`, which carries
+# five pairs. **The row names three**, and that subtraction is what this
+# file asserts: `due` is the DUE row, and `pri` is this line's priority
+# -- `Placement::KeyValue`, todo.sh's spelling -- which the PRIORITY row
+# already says. A `pri:` that is not the priority (an open line's, or
+# `pri:urgent`) would be listed.
+#
+# Five labels now, PAIRS last, so the four rows the other todo frames
+# recorded kept their y and the section grew by one `ROW_HEIGHT`.
+#
+# The `(3)` is the tag rows' convention (#183): whole tokens or none, and
+# the total in parentheses for what was dropped -- `rec:1..` is a pair
+# that does not exist. Which tokens fit is the column's width against
+# the UI font, read off the recorded frame rather than guessed, and it
+# is the same `#todo_set_control_text` the tag rows go through.
+#
+# `body_text` is the paste untouched: the row is read-only, and opening
+# the section is not using it.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+todo_project +burl
+todo_context (none)
+todo_pairs rec:1m id:7 (3)
+todo_tag_panel
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05

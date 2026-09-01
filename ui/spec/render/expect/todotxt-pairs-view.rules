@@ -1,0 +1,32 @@
+# Ticket #284: `key:value` pairs coloured in the reading view, and a
+# line todo.sh completed drawing its priority once.
+#
+# Three pasted tasks (see scenarios.tsv for the choice of each), read
+# back in `Mode::Tree` after `escape`, which is the only mode the
+# structural view is drawn in. The pixels carry the claims here and the
+# rules pin the frame they are made in:
+#
+#   - Line 1 draws `due:2026-09-01` and `rec:1m` in `Palette.code`
+#     (DARKGREEN under `Theme::BURL`), beside `@phone` in `qualifier`
+#     and `+family` in `link` -- three coloured token kinds, three
+#     colours, none of them `text`'s grey.
+#   - Line 2 draws `https://example.com` in the same green, because the
+#     shard reports it as the pair `https` = `//example.com` and the view
+#     colours by membership in `todo.pairs`, never by shape.
+#   - Line 3 is `[x] pri:A Email the list ...`, muted whole, with **no
+#     `(A)` in front of it**. Before this ticket it read
+#     `[x] (A) pri:A Email the list`.
+#
+# `todo_labels none` and the bare `todo_pairs` are the negative half:
+# the panel is not drawn outside `EditBody`, and `todo-pairs-row` is the
+# frame that has it.
+rows 6
+selected 5
+mode Tree
+format todotxt
+row 5 title Second root note
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05
+todo_labels none
+todo_project
+todo_context
+todo_pairs
