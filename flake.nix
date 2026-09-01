@@ -24,6 +24,8 @@
 
       imports = [
         ./db/flake-module.nix
+        # Before backend/, which depends on it by path.
+        ./todotxt/flake-module.nix
         ./backend/flake-module.nix
         ./raylib-widgets/flake-module.nix
         ./ui/flake-module.nix
@@ -59,6 +61,17 @@
         # would then be the source of truth for a number the built
         # artifact could not see. VERSION is committed; the tag names the
         # commit that carries it.
+        #
+        # **One exception since #281, and it is a scope correction
+        # rather than a hole.** `todotxt/` takes its version from its
+        # own `shard.yml` and never reads this. The rule above is about
+        # *the product*: burl-ui, burl-backend and burl-mcp ship
+        # together, so one number for the three of them is exactly
+        # right. A library's version is a different statement -- what a
+        # dependent may rely on and what broke -- and burl's release
+        # cadence is not a fact about todo.txt parsing. That shard's
+        # module argues it at length and reads the value out of one
+        # place, just not this one.
         _module.args.burlVersion = lib.fileContents ./VERSION;
         # nixpkgs builds raylib with -DINCLUDE_EVERYTHING=TRUE, which
         # switches on every optional raylib feature — including
@@ -126,6 +139,7 @@
           inputsFrom = [
             config.devShells.db
             config.devShells.backend
+            config.devShells.todotxt
             config.devShells.raylib-widgets
             config.devShells.ui
             config.devShells.pglite-embed

@@ -191,7 +191,7 @@ module Burl
       # the filter it names. Those two must agree about which words are
       # tags or the aggregate would highlight one word and filter on
       # another.
-      def self.tag_of_token(todo : Burl::Todotxt::TodoLine, token : String) : Tag?
+      def self.tag_of_token(todo : Todotxt::TodoLine, token : String) : Tag?
         return nil if token.size < 2
         name = token[1..]
         case token[0]

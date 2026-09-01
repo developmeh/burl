@@ -1,0 +1,21 @@
+name: todotxt
+version: 0.1.0
+
+description: A lossless parser and writer for the todo.txt plain-text task format.
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives
+# inside it (ticket #280). It is a `path:` dependency there, so nothing
+# resolves against this URL yet -- it is here because `repository` is
+# the key a human and shardbox read to find the source, and a library
+# that does not say where it lives is harder to trust than one that
+# points at a monorepo.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+documentation: https://git.sr.ht/~ninjapanzer/burl/tree/master/item/todotxt/README.md
+
+crystal: ">= 1.14.0"

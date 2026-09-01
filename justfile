@@ -229,8 +229,7 @@ check:
     echo "Those are the numbers to put in a commit message.  Nothing else is."
 
 # ---------------------------------------------------------------------
-
-# The local Crystal loop: `just spec [raylib-widgets|backend|ui] [args]`.
+# The local Crystal loop: `just spec [todotxt|raylib-widgets|backend|ui] [args]`.
 #
 # Not a substitute for `just check` -- it runs against this checkout's
 # `lib/`, which is a hand-vendored symlink farm rather than the pinned
@@ -238,36 +237,41 @@ check:
 # loop you use between edits, which is worth having because
 # `nix flake check` is minutes and this is seconds-to-two-minutes.
 #
-# `raylib-widgets` has no dependencies at all and runs its 517 examples
-# in twenty milliseconds (five seconds of that is the compile), so it
-# runs on whatever `crystal` is on PATH and falls back to the dev shell
-# only if there is none. `backend` and `ui` cannot: both reach
+# `todotxt` and `raylib-widgets` have no dependencies at all -- 88 and
+# 517 examples, milliseconds each once compiled -- so they run on
+# whatever `crystal` is on PATH and fall back to the dev shell only if
+# there is none. `backend` and `ui` cannot: both reach
 # `require "cmark"`, whose shard `postinstall` git-clones and
 # cmake-builds cmark-gfm, `cmake` is not on this host, and a bare
 # checkout therefore fails to *compile* rather than to pass. Those two
 # go through `nix develop`, and through the guard below that refuses
 # early with the vendoring instructions rather than letting Crystal
 # report a missing archive.
+#
+# The split is not "which shards are small" but **which shards link a C
+# library**, which is why the test below is `!= backend && != ui`
+# rather than a list of the fast ones: a new zero-dependency shard
+# should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all three, seconds instead of minutes.
+# The local Crystal loop -- one shard or all four, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     set -- {{ ARGS }}
 
-    shards=(raylib-widgets backend ui)
+    shards=(todotxt raylib-widgets backend ui)
     case "${1:-}" in
-      raylib-widgets|backend|ui) shards=("$1"); shift ;;
+      todotxt|raylib-widgets|backend|ui) shards=("$1"); shift ;;
       "") ;;
       -*) ;;
-      *) echo "unknown shard ${1:?}; expected raylib-widgets, backend or ui" >&2; exit 2 ;;
+      *) echo "unknown shard ${1:?}; expected todotxt, raylib-widgets, backend or ui" >&2; exit 2 ;;
     esac
 
     rc=0
     for shard in "${shards[@]}"; do
       echo "=== $shard"
-      if [ "$shard" = raylib-widgets ] && command -v crystal >/dev/null; then
+      if [ "$shard" != backend ] && [ "$shard" != ui ] && command -v crystal >/dev/null; then
         ( cd "$shard" && crystal spec --no-color "$@" ) || rc=1
         continue
       fi
@@ -276,23 +280,25 @@ spec *ARGS:
     done
     exit "$rc"
 
-# Three separate things have to be true before a shard can compile in a
+# Four separate things have to be true before a shard can compile in a
 # checkout, and none of them announces itself well.
 # The shard needs a `lib/`, which here is a symlink into the one checkout
 # `shards install` has ever populated (see the long note in
 # `.gitignore` -- an *absolute* one of these reached master once, which
-# is why this only ever writes a relative link). And `lib/cmark/ext/`
-# needs the two static archives that the shard's postinstall would have
-# built if this machine had cmake, which is the hand-vendoring step
-# CLAUDE.md describes and which nothing automates. And, since #207,
+# is why this only ever writes a relative link). And `lib/todotxt` has
+# to be in that farm, which no `shards install` ever puts there because
+# it is a `path:` dependency (#280). And `lib/cmark/ext/` needs the two
+# static archives that the shard's postinstall would have built if this
+# machine had cmake, which is the hand-vendoring step CLAUDE.md
+# describes and which nothing automates. And, since #207,
 # `lib/clay-cr/ext/` needs `libclay.a` -- same class of problem arriving
 # by a much easier road, because Clay needs no cmake and no network, only
 # `make`.
 #
-# The link is repaired silently because it is derived, gitignored, and
-# has exactly one correct value. The archives are not, because copying
-# binaries out of nixpkgs into a source tree on somebody's behalf is a
-# different kind of act.
+# The two links are repaired silently because they are derived,
+# gitignored, and have exactly one correct value each. The archives are
+# not, because copying binaries out of nixpkgs into a source tree on
+# somebody's behalf is a different kind of act.
 
 # Assert that SHARD can compile in this checkout; say how to fix it if not.
 _vendored shard:
@@ -307,6 +313,27 @@ _vendored shard:
       [ -L "{{ shard }}/lib" ] && rm -f "{{ shard }}/lib"
       ln -s ../lib "{{ shard }}/lib"
       echo "  (linked {{ shard }}/lib -> ../lib)"
+    fi
+
+    # `todotxt` (#280) is a `path:` dependency, so nothing fetches it and
+    # `shards install` has never put it in the symlink farm. Without this
+    # `just spec backend` fails at `require "todotxt"` -- a missing-file
+    # error naming a shard that is sitting right there in the checkout,
+    # which is precisely the class of failure this recipe exists to
+    # convert into a sentence.
+    #
+    # Linked rather than refused, on the `lib` link's reasoning above and
+    # not the cmark archives': it is derived, gitignored, has exactly one
+    # correct value, and copies no binary into anybody's source tree.
+    #
+    # `ln -sr`, not a hand-written `../../todotxt`: the farm is reached
+    # through the root `lib` symlink, so the relative path depends on
+    # where that link points, and coreutils computes it from the link's
+    # real parent rather than from the spelling.
+    if [ ! -e lib/todotxt ]; then
+      [ -L lib/todotxt ] && rm -f lib/todotxt
+      ln -sr todotxt lib/todotxt
+      echo "  (linked lib/todotxt -> {{ justfile_directory() }}/todotxt)"
     fi
 
     if [ ! -f lib/cmark/ext/libcmark-gfm.a ] || [ ! -f lib/cmark/ext/libcmark-gfm-extensions.a ]; then

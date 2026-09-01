@@ -17,12 +17,20 @@ module Burl
     # around it was having been written on the same afternoon.
     # The raylib-free parser it consumes used to sit beside this file,
     # the pairing `app_rich_text.cr`/`rich_text.cr` still set. Ticket
-    # #175 moved it one shard down to
-    # `backend/src/burl/todotxt.cr` -- a cross-note task reader (#179)
-    # and `burl-mcp`'s task tools (#181) need it too, and `ui/` already
-    # depends on `burl-backend`. `Burl::UI` sits inside `Burl`, so the
-    # unqualified `Todotxt.parse` below still resolves, now to
-    # `Burl::Todotxt`.
+    # #175 moved it one shard down to `backend/src/burl/todotxt.cr` --
+    # a cross-note task reader (#179) and `burl-mcp`'s task tools
+    # (#181) need it too, and `ui/` already depends on `burl-backend`.
+    # #280 moved it out of burl entirely, into the zero-dependency
+    # `todotxt` shard, for the reason that file's header gives: every
+    # home it had was a place burl kept code rather than a place the
+    # library belonged.
+    #
+    # The unqualified `Todotxt.parse` below resolved to `Burl::Todotxt`
+    # before that and resolves to the top-level `::Todotxt` now --
+    # Crystal falls back to the outer scope once the inner constant is
+    # gone, which is why 41 call sites across this tree needed no edit.
+    # `ui/` reaches it transitively through `burl-backend` and does not
+    # declare it.
     class App
       # **This view names no colour of its own** (#173). It had six
       # constants until then -- `TODO_TEXT`, `TODO_DONE`, `TODO_BOX`,
