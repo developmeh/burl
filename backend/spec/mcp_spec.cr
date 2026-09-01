@@ -82,6 +82,22 @@ private def listed(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::A
   JSON.parse(tools.call("burl_task_list", args(arguments)))["tasks"].as_a
 end
 
+# `TASKS_BODY`'s markdown counterpart (#273), shaped around what makes
+# markdown addressing its own problem: prose above the items (so the
+# first checkbox is nowhere near line 0), a shouted `[X]`, a fenced
+# `- [ ]` that is text and not a task, and an item that wraps -- whose
+# address must be its checkbox line, 9, not its last line. Tasks sit on
+# lines 2, 3 and 9. `+NotATag` is bait: todotxt vocabulary in markdown
+# prose, which no filter may bite on.
+MD_TASKS_BODY = "# Plan\n\n- [ ] first +NotATag\n- [X] second\n\n```\n- [ ] fenced away\n```\n\n- [ ] wraps over\n  a second line"
+
+private def with_markdown_tasks(&)
+  with_tools do |tools, notes, db|
+    note = notes.create(nil, "Plan", body: MD_TASKS_BODY, format: Burl::Tasks::MARKDOWN_FORMAT)
+    yield tools, notes, note.id, db
+  end
+end
+
 # A published copy that has moved on without home — the state
 # `burl_merge_report` exists to describe.
 #
@@ -1082,22 +1098,34 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "says a note is not a task list rather than saying it has no tasks" do
+    it "says a note holds no task grammar rather than saying it has no tasks" do
       with_tools do |tools, notes|
-        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
-        # `Tasks#of` answers an empty array both for a todotxt note with
-        # no tasks and for a note that is not a task list at all. That is
-        # right for a renderer and dangerous for a model, which reads
-        # "you are done" about a note whose every line is work -- so both
-        # tools raise, naming the format the note actually has.
-        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
-          tools.call("burl_task_list", args(%({"note_id":#{prose.id}})))
+        # `Tasks#of` answers an empty array both for a task note with no
+        # tasks and for a note no grammar even reads. That is right for
+        # a renderer and dangerous for a model, which reads "you are
+        # done" about a note whose every line is work -- so for a format
+        # outside the pair both tools raise, naming the format the note
+        # actually has.
+        scratch = notes.create(nil, "Scratch", body: "Call Mom @Phone +Family", format: "plain")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "plain"/) do
+          tools.call("burl_task_list", args(%({"note_id":#{scratch.id}})))
         end
-        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "markdown", not "todotxt"/) do
-          tools.call("burl_task_complete", args(%({"note_id":#{prose.id},"line":0})))
+        expect_raises(Burl::MCP::Tools::ToolFailure, /has format "plain"/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{scratch.id},"line":0})))
         end
         expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id 404/) do
           tools.call("burl_task_list", args(%({"note_id":404})))
+        end
+
+        # A markdown note is inside the pair since #273, so *its* empty
+        # list is honest -- a checkbox is exactly what a markdown task
+        # would look like, and this prose has none. Completing still
+        # refuses, per line, because no line here is a task.
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
+        JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{prose.id}}))))["count"].as_i
+          .should eq(0)
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 0/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{prose.id},"line":0})))
         end
       end
     end
@@ -1227,6 +1255,106 @@ describe Burl::MCP::Tools do
       end
     end
 
+    it "lists markdown checkboxes with the same addressing contract, sourced" do
+      with_markdown_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        result["count"].as_i.should eq(3)
+
+        # Line 6 -- the fenced `- [ ]` -- is not here, and line 9 is the
+        # wrapped item's *checkbox* line: the two facts that make this a
+        # parse and not a grep.
+        result["tasks"].as_a.map(&.["line"].as_i).should eq([2, 3, 9])
+        # `[X]` reads as done; nothing below ever writes a capital back.
+        result["tasks"].as_a.map(&.["done"].as_bool).should eq([false, true, false])
+
+        lines = Burl::Blocks.split(MD_TASKS_BODY)
+        result["tasks"].as_a.each do |task|
+          task["source"].as_s.should eq("markdown")
+          task["raw"].as_s.should eq(lines[task["line"].as_i])
+          # The todotxt-only fields are present and empty, not absent:
+          # one row shape for both grammars.
+          task["priority"].raw.should be_nil
+          task["due"].raw.should be_nil
+          task["projects"].as_a.should be_empty
+          task["contexts"].as_a.should be_empty
+        end
+
+        # And the pre-#273 rows now say where they came from too.
+        with_tasks do |todo_tools|
+          listed(todo_tools, "{}").map(&.["source"].as_s).should eq(%w[todotxt todotxt todotxt])
+        end
+      end
+    end
+
+    it "keeps the todotxt filters off markdown tasks, deliberately" do
+      with_markdown_tasks do |tools|
+        # `+NotATag` is right there in a listed task's text, and the
+        # filter must not see it: in markdown it is prose, and a filter
+        # that read it would mint projects out of sentences. Stated in
+        # the tool description as a decision, asserted here so it stays
+        # one.
+        listed(tools, "{}").map(&.["line"].as_i).should eq([2, 3, 9])
+        listed(tools, %({"project":"NotATag"})).should be_empty
+        listed(tools, %({"context":"NotATag"})).should be_empty
+        listed(tools, %({"due_before":"2100-01-01"})).should be_empty
+        # `done` is grammar-neutral and keeps working.
+        listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([3])
+      end
+    end
+
+    it "completes a markdown task by flipping one checkbox cell" do
+      with_markdown_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":2}))))
+        result["changed"].as_bool.should be_true
+        result["before"].as_s.should eq("- [ ] first +NotATag")
+        result["task"]["source"].as_s.should eq("markdown")
+        result["task"]["done"].as_bool.should be_true
+        result["task"]["raw"].as_s.should eq("- [x] first +NotATag")
+
+        # Byte for byte, whole body: one character changed, nothing
+        # reflowed, the fence and the wrap untouched -- the same
+        # assertion the todotxt twin of this spec makes, because it is
+        # the same promise ("a body write and nothing else").
+        expected = Burl::Blocks.split(MD_TASKS_BODY)
+        expected[2] = "- [x] first +NotATag"
+        notes.find(id).not_nil!.body.should eq(Burl::Blocks.join(expected))
+      end
+    end
+
+    it "leaves a shouted [X] alone and reopens it to [ ]" do
+      with_markdown_tasks do |tools, notes, id|
+        # Already done: no write, and the author's capital survives --
+        # the markdown reading of "do not restamp what is already true".
+        result = JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3}))))
+        result["changed"].as_bool.should be_false
+        notes.find(id).not_nil!.body.should eq(MD_TASKS_BODY)
+
+        # Reopening writes the one cell, and a later complete writes the
+        # lowercase x -- the only spelling this side ever produces.
+        JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":3,"done":false}))))["changed"].as_bool.should be_true
+        Burl::Blocks.split(notes.find(id).not_nil!.body)[3].should eq("- [ ] second")
+        tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3})))
+        Burl::Blocks.split(notes.find(id).not_nil!.body)[3].should eq("- [x] second")
+      end
+    end
+
+    it "refuses a markdown address that is not a checkbox line" do
+      with_markdown_tasks do |tools, notes, id|
+        # Line 10 is the wrapped item's continuation -- part of a task's
+        # text, but there is no checkbox there to flip. Line 6 is the
+        # fenced impostor. Both are the addresses a caller that grepped
+        # the body instead of reading the listing would produce.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 10 of note #{id}/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":10})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 6 of note #{id}/) do
+          tools.call("burl_task_complete", args(%({"note_id":#{id},"line":6})))
+        end
+        notes.find(id).not_nil!.body.should eq(MD_TASKS_BODY)
+      end
+    end
+
     it "saves, because completing a task changes the served database" do
       # In `MUTATING` for the reason every body write is: with WAL
       # auto-checkpointing off, a write that only reached SQLite leaves
@@ -1252,6 +1380,22 @@ describe Burl::MCP::Tools do
           ["integer", "string", "boolean"].should contain(schema["type"].as_s)
         end
       end
+    end
+
+    it "teaches a client the markdown rules without it reading source" do
+      # #273's contract lives in the descriptions as much as in the
+      # behaviour: a client that never opens tools.cr has to learn that
+      # rows carry a source, that markdown notes hold tasks too, and --
+      # the one most likely to read as a bug -- that the todotxt filters
+      # miss markdown tasks on purpose.
+      list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
+      list.description.should contain("source")
+      list.description.should contain(Burl::Tasks::MARKDOWN_FORMAT)
+      list.description.should contain("deliberately never match")
+
+      complete = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_complete" }.not_nil!
+      complete.description.should contain(Burl::Tasks::MARKDOWN_FORMAT)
+      complete.description.should contain("[x]")
     end
   end
 

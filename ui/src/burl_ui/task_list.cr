@@ -124,8 +124,13 @@ module Burl
         projects = Set(String).new
         contexts = Set(String).new
         tasks.each do |task|
-          task.todo.projects.each { |name| projects << name }
-          task.todo.contexts.each { |name| contexts << name }
+          # A markdown task (#273) contributes nothing here: `+tags` are
+          # todotxt vocabulary, and the reader's filters deliberately
+          # never match a markdown task, so a chip minted from one would
+          # filter to an empty list every time.
+          next unless todo = task.todo
+          todo.projects.each { |name| projects << name }
+          todo.contexts.each { |name| contexts << name }
         end
         projects.to_a.sort!.map { |name| Tag.new(Kind::Project, name) } +
           contexts.to_a.sort!.map { |name| Tag.new(Kind::Context, name) }
@@ -216,7 +221,7 @@ module Burl
             rows << Row.new(text: task.note_title, note_id: task.note_id, task_index: nil)
             current = task.note_id
           end
-          rows << Row.new(text: task.todo.text, note_id: task.note_id, task_index: index)
+          rows << Row.new(text: task.text, note_id: task.note_id, task_index: index)
         end
         rows
       end

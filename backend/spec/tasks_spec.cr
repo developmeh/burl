@@ -15,11 +15,13 @@ BLANK_LINE_BODY = <<-BODY
   BODY
 
 describe Burl::Tasks do
-  it "names a format the schema knows by that name" do
-    # `FORMAT` is a string in Crystal and a CHECK constraint in SQL, and
-    # the failure mode when the two disagree is an empty list rather
-    # than an error -- so assert the membership instead of trusting it.
+  it "names formats the schema knows by those names" do
+    # `FORMAT` and `MARKDOWN_FORMAT` are strings in Crystal and a CHECK
+    # constraint in SQL, and the failure mode when the two disagree is
+    # an empty list rather than an error -- so assert the membership
+    # instead of trusting it.
     Burl::Note::FORMATS.should contain(Burl::Tasks::FORMAT)
+    Burl::Note::FORMATS.should contain(Burl::Tasks::MARKDOWN_FORMAT)
   end
 
   describe "addressing" do
@@ -37,7 +39,7 @@ describe Burl::Tasks do
       tasks.map(&.note_title).should eq(["Chores", "Chores", "Chores"])
 
       tasks.each do |task|
-        lines[task.line].should eq(task.todo.to_line)
+        lines[task.line].should eq(task.todo!.to_line)
       end
     end
 
@@ -47,14 +49,14 @@ describe Burl::Tasks do
       # nothing else moves.
       task = Burl::Tasks.of_body(1_i64, "Chores", BLANK_LINE_BODY).first
       lines = Burl::Blocks.split(BLANK_LINE_BODY)
-      lines[task.line] = "x 2026-08-23 #{task.todo.to_line}"
+      lines[task.line] = "x 2026-08-23 #{task.todo!.to_line}"
       rewritten = Burl::Blocks.join(lines)
 
       rewritten.should eq(BLANK_LINE_BODY.sub("Task on line 0", "x 2026-08-23 Task on line 0"))
       # And the tasks that were not touched keep the lines they had.
       after = Burl::Tasks.of_body(1_i64, "Chores", rewritten)
       after.map(&.line).should eq([0, 3, 5])
-      after.first.todo.done.should be_true
+      after.first.todo!.done.should be_true
     end
 
     it "is a block ordinal too, because a body is its blocks joined" do
@@ -64,7 +66,7 @@ describe Burl::Tasks do
         blocks = notes.blocks.of(note.id)
 
         Burl::Tasks.new(db.db).of(note.id).each do |task|
-          blocks[task.line].text.should eq(task.todo.to_line)
+          blocks[task.line].text.should eq(task.todo!.to_line)
         end
       end
     end
@@ -78,29 +80,43 @@ describe Burl::Tasks do
       body = "Call Mom\r\nPay rent\r\n"
       tasks = Burl::Tasks.of_body(1_i64, "n", body)
       tasks.map(&.line).should eq([0, 1])
-      tasks.map(&.todo.to_line).should eq(["Call Mom\r", "Pay rent\r"])
-      Burl::Blocks.join(tasks.map(&.todo.to_line) << "").should eq(body)
+      tasks.map(&.todo!.to_line).should eq(["Call Mom\r", "Pay rent\r"])
+      Burl::Blocks.join(tasks.map(&.todo!.to_line) << "").should eq(body)
     end
   end
 
   describe "#all" do
-    it "reads every todotxt note and no note of any other format" do
+    it "reads todotxt lines and markdown checkboxes, and nothing from any other format" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         chores = notes.create(nil, "Chores", "Call Mom +Family\nPay rent +Home", format: "todotxt")
-        notes.create(nil, "Prose", "Call Mom +Family", format: "markdown")
+        # Markdown prose is not a task list; a markdown *checkbox* is
+        # (#273). Both in one note, so the scan has to tell them apart.
+        plan = notes.create(nil, "Plan", "Call Mom +Family\n\n- [ ] Ship the plan", format: "markdown")
+        # A checkbox-shaped line in a format neither grammar reads stays
+        # invisible -- the WHERE is still excluding something.
+        notes.create(nil, "Scratch", "- [ ] looks like a task", format: "plain")
         work = notes.create(nil, "Work", "Ship it +burl", format: "todotxt")
 
         tasks = Burl::Tasks.new(db.db).all
-        tasks.map(&.note_id).should eq([chores.id, chores.id, work.id])
-        tasks.map(&.line).should eq([0, 1, 0])
-        tasks.map(&.todo.text).should eq(["Call Mom +Family", "Pay rent +Home", "Ship it +burl"])
+        tasks.map(&.note_id).should eq([chores.id, chores.id, plan.id, work.id])
+        tasks.map(&.line).should eq([0, 1, 2, 0])
+        tasks.map(&.text).should eq(["Call Mom +Family", "Pay rent +Home", "Ship the plan", "Ship it +burl"])
+        tasks.map(&.source).should eq(["todotxt", "todotxt", "markdown", "todotxt"])
+
+        # `source` narrows the scan to one grammar; nil is both.
+        Burl::Tasks.new(db.db).all(source: Burl::Tasks::FORMAT).map(&.note_id)
+          .should eq([chores.id, chores.id, work.id])
+        Burl::Tasks.new(db.db).all(source: Burl::Tasks::MARKDOWN_FORMAT).map(&.note_id)
+          .should eq([plan.id])
       end
     end
 
-    it "returns nothing at all for a file with no todotxt note in it" do
+    it "returns nothing at all for a file with no task in it" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
+        # Markdown, and scanned -- but prose with no checkbox holds no
+        # tasks, which is different from the format being skipped.
         notes.create(nil, "Prose", "Call Mom +Family")
         Burl::Tasks.new(db.db).all.should be_empty
       end
@@ -125,7 +141,7 @@ describe Burl::Tasks do
         tasks.all(project: "+Family").should be_empty
         # A tag round-trips back through the filter it came out of.
         found = tasks.all.first
-        tasks.all(project: found.todo.projects.first).map(&.line).should eq([0, 2])
+        tasks.all(project: found.todo!.projects.first).map(&.line).should eq([0, 2])
       end
     end
 
@@ -214,7 +230,7 @@ describe Burl::Tasks do
 
         tasks = Burl::Tasks.new(db.db).all
         tasks.map(&.line).should eq([0, 1])
-        tasks.first.todo.done.should be_true
+        tasks.first.todo!.done.should be_true
       end
     end
   end
@@ -232,15 +248,92 @@ describe Burl::Tasks do
       end
     end
 
-    it "is empty for a note of another format, and for one that is gone" do
+    it "is empty for a note with no tasks, and for one that is gone" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
+        # Markdown is scanned since #273; prose with no checkbox in it
+        # is simply a note with no tasks.
         prose = notes.create(nil, "Prose", "Call Mom +Family")
+        scratch = notes.create(nil, "Scratch", "- [ ] not read", format: "plain")
         tasks = Burl::Tasks.new(db.db)
 
         tasks.of(prose.id).should be_empty
+        tasks.of(scratch.id).should be_empty
         tasks.of(9999_i64).should be_empty
       end
+    end
+
+    it "reads a markdown note's checkboxes with #all's addresses" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Plan", "intro\n\n- [ ] one\n- [x] two", format: "markdown")
+        tasks = Burl::Tasks.new(db.db)
+
+        tasks.of(note.id).should eq(tasks.all.select { |t| t.note_id == note.id })
+        tasks.of(note.id, done: true).map(&.line).should eq([3])
+      end
+    end
+  end
+
+  # GFM task items out of markdown bodies (#273). The parse itself --
+  # what is and is not a tasklist item -- is `markdown_tasks_spec.cr`'s
+  # subject; this block is about the *addressing and filtering* contract
+  # `Tasks` wraps around it, on the same terms as the todotxt specs
+  # above.
+  describe "markdown" do
+    it "addresses an item by its body line, 0-based, blanks counted" do
+      # The off-by-one trap, spelled out: cmark's source positions are
+      # 1-based, a task's address is not, and the leading blank lines
+      # are what catch a conversion that forgot -- the first checkbox
+      # sits on line 4 of the body and nothing else is an acceptable
+      # answer.
+      body = "\n\nintro prose\n\n- [ ] first\n- [x] second\n"
+      tasks = Burl::Tasks.of_body(7_i64, "Plan", body, "markdown")
+
+      tasks.map(&.line).should eq([4, 5])
+      tasks.map(&.done).should eq([false, true])
+      tasks.map(&.source).should eq(["markdown", "markdown"])
+      lines = Burl::Blocks.split(body)
+      tasks.each { |task| lines[task.line].should eq(task.raw) }
+    end
+
+    it "addresses a wrapped item at the line carrying its checkbox" do
+      # The continuation line is part of the item's text and has no
+      # checkbox on it -- an address pointing there would hand
+      # `set_checked` a line with nothing to toggle.
+      body = "- [ ] a task whose text\n  wraps onto a second line"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.line).should eq([0])
+      tasks.first.text.should eq("a task whose text wraps onto a second line")
+      tasks.first.raw.should eq("- [ ] a task whose text")
+    end
+
+    it "lists nested items flat, each at its own line" do
+      body = "- [ ] parent\n  - [x] child\n    - [ ] grandchild"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.line).should eq([0, 1, 2])
+      tasks.map(&.done).should eq([false, true, false])
+      # A parent's text is its own, not its children's.
+      tasks.map(&.text).should eq(["parent", "child", "grandchild"])
+    end
+
+    it "never matches the todotxt filters, deliberately" do
+      # The words are todotxt-shaped on purpose: parsed as todo.txt this
+      # line carries +Family, @phone and a due date, and the whole point
+      # is that in markdown they are ordinary prose. A filter that found
+      # them would mint projects out of sentences.
+      body = "- [ ] Call Mom +Family @phone due:2026-01-01"
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", project: "Family").should be_empty
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", context: "phone").should be_empty
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown",
+        due_before: Time.utc(2100, 1, 1)).should be_empty
+
+      # `done` is the one filter both grammars mean the same thing by.
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: false).map(&.line).should eq([0])
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: true).should be_empty
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first.due_date.should be_nil
     end
   end
 end

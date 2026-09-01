@@ -248,9 +248,13 @@ module Burl
       # not on screen.
       private def each_task_span(task_index : Int32, & : StyledSpan, Int32 -> Nil) : Nil
         return unless task = @tasks[task_index]?
+        # This panel scans todotxt only (`#refresh_tasks!` says why), so
+        # a markdown task cannot reach here; the guard is the type's,
+        # not a live branch.
+        return unless todo = task.todo
         right = PANEL_X + @panel_w
         x = TASKS_TEXT_X
-        todo_spans(task.todo, @settings.font_size).each do |span|
+        todo_spans(todo, @settings.font_size).each do |span|
           room = right - x
           return if room <= 0
           width = measure_text(span.text, span.size)
@@ -272,11 +276,13 @@ module Burl
       # an email address is neither in both places at once.
       private def tasks_tag_at(task_index : Int32, px : Int32) : TaskList::Tag?
         return nil unless task = @tasks[task_index]?
+        # See `#each_task_span`: this panel never holds a markdown task.
+        return nil unless todo = task.todo
         found = nil.as(TaskList::Tag?)
         each_task_span(task_index) do |span, x|
           next if found
           next unless px >= x && px < x + measure_text(span.text, span.size)
-          found = TaskList.tag_of_token(task.todo, span.text)
+          found = TaskList.tag_of_token(todo, span.text)
         end
         found
       end
@@ -316,7 +322,15 @@ module Burl
       # by hand.
       private def refresh_tasks! : Nil
         reader = Burl::Tasks.new(@db.db)
-        all = reader.all
+        # Todotxt only, for now, and stated rather than inherited: since
+        # #273 the reader also finds GFM `- [ ]` items in markdown
+        # notes, but every row this panel draws goes through
+        # `#todo_spans`' todotxt colouring and the `+tag` chip
+        # machinery, none of which a markdown task participates in.
+        # Listing them here as bare grey lines is a feature that
+        # deserves its own drawing pass, not a side effect of a filter
+        # default.
+        all = reader.all(source: Burl::Tasks::FORMAT)
         @tasks_tags = TaskList.tags(all)
         # A filter naming a tag the file no longer has would leave a chip
         # lit over an empty list with nothing on screen explaining why.
