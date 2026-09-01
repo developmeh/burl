@@ -1155,7 +1155,7 @@ describe Burl::MCP::Tools do
         # published the first number would send `burl_task_complete` at
         # a blank line -- silently, since a blank line is a legal thing
         # to write `x ` onto and nothing would report a failure.
-        Burl::Todotxt.parse(TASKS_BODY).size.should eq(3)
+        Todotxt.parse(TASKS_BODY).size.should eq(3)
         result["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3, 5])
 
         lines = Burl::Blocks.split(TASKS_BODY)
@@ -1348,7 +1348,7 @@ describe Burl::MCP::Tools do
         # it was reopened.
         reopened = Burl::Blocks.split(notes.find(id).not_nil!.body)[5]
         reopened.should eq("Old thing +Home")
-        Burl::Todotxt.parse_line(reopened).creation_date.should be_nil
+        Todotxt.parse_line(reopened).creation_date.should be_nil
       end
     end
 

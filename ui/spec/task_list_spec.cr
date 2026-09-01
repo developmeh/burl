@@ -12,7 +12,7 @@ require "../src/burl_ui/task_list"
 private def task(note_id : Int64, note_title : String, line : Int32, text : String)
   Burl::Tasks::Task.new(
     note_id: note_id, note_title: note_title, line: line,
-    todo: Burl::Todotxt.parse_line(text))
+    todo: Todotxt.parse_line(text))
 end
 
 describe Burl::UI::TaskList do
@@ -73,7 +73,7 @@ describe Burl::UI::TaskList do
 
   describe ".tag_of_token" do
     it "answers for a token the parser called a tag" do
-      todo = Burl::Todotxt.parse_line("Call Mom @phone +family")
+      todo = Todotxt.parse_line("Call Mom @phone +family")
       Burl::UI::TaskList.tag_of_token(todo, "+family").try(&.label).should eq("+family")
       Burl::UI::TaskList.tag_of_token(todo, "@phone").try(&.label).should eq("@phone")
     end
@@ -83,7 +83,7 @@ describe Burl::UI::TaskList do
       # the project set and an email address out of the context set --
       # the parser already decided, and asking it again here is what
       # stops a second, worse answer existing.
-      todo = Burl::Todotxt.parse_line("Learn C++ and mail a@b.com +real")
+      todo = Todotxt.parse_line("Learn C++ and mail a@b.com +real")
       todo.projects.should eq(["real"])
       Burl::UI::TaskList.tag_of_token(todo, "C++").should be_nil
       Burl::UI::TaskList.tag_of_token(todo, "a@b.com").should be_nil
@@ -91,7 +91,7 @@ describe Burl::UI::TaskList do
     end
 
     it "refuses a bare sigil and ordinary words" do
-      todo = Burl::Todotxt.parse_line("nothing tagged here")
+      todo = Todotxt.parse_line("nothing tagged here")
       Burl::UI::TaskList.tag_of_token(todo, "+").should be_nil
       Burl::UI::TaskList.tag_of_token(todo, "").should be_nil
       Burl::UI::TaskList.tag_of_token(todo, "nothing").should be_nil
@@ -101,7 +101,7 @@ describe Burl::UI::TaskList do
       # `@desk,` is a legal context: todo.txt's token is `\S+` and
       # matching is exact. The demo fixture contains exactly this, and a
       # UI that trimmed it would filter on a tag no task carries.
-      todo = Burl::Todotxt.parse_line("Write it @desk, then rest")
+      todo = Todotxt.parse_line("Write it @desk, then rest")
       Burl::UI::TaskList.tag_of_token(todo, "@desk,").try(&.label).should eq("@desk,")
       Burl::UI::TaskList.tag_of_token(todo, "@desk").should be_nil
     end

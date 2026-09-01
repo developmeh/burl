@@ -24,6 +24,8 @@
 
       imports = [
         ./db/flake-module.nix
+        # Before backend/, which depends on it by path.
+        ./todotxt/flake-module.nix
         ./backend/flake-module.nix
         ./raylib-widgets/flake-module.nix
         ./ui/flake-module.nix
@@ -126,6 +128,7 @@
           inputsFrom = [
             config.devShells.db
             config.devShells.backend
+            config.devShells.todotxt
             config.devShells.raylib-widgets
             config.devShells.ui
             config.devShells.pglite-embed

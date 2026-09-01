@@ -11,6 +11,7 @@ Monorepo, one nix flake:
 |------|-----------|-------|
 | `ui/` | Native desktop UI — the thing you install | Crystal + [raylib](https://www.raylib.com/) |
 | `backend/` | Storage library over SQLite, plus `burl-mcp` | Crystal |
+| `todotxt/` | [todo.txt](https://github.com/todotxt/todo.txt) parser and writer; no dependencies, specs run outside nix, publication candidate | Crystal |
 | `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — demoted, not the shipping path | C (Postgres fork) |
 | `pglite-embed/` | Research: genuinely embedded Postgres via PGlite's WASM build — proved out, then superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
@@ -301,14 +302,16 @@ Underneath, for when you want one of them on its own:
     nix flake check             # every suite, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
-`crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
-which has no dependencies at all. **`backend/` and `ui/` no longer do** —
+`crystal spec` runs outside nix in milliseconds for `todotxt/` and
+`raylib-widgets/`, which have no dependencies at all. **`backend/` and
+`ui/` no longer do** —
 both depend on the `cmark` shard, whose `postinstall` git-clones and
 cmake-builds cmark-gfm, so a plain checkout's `lib/cmark/ext/*.a` is
 missing and `require "cmark"` fails. Run those two under nix.
 
 The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
-`pglite-embed-spec`, `burl-ui-render` and `burl-macos-bundle` — the last
+`todotxt-spec`, `pglite-embed-spec`, `burl-ui-render` and
+`burl-macos-bundle` — the last
 one xmllints the bundle's `Info.plist` and asserts the `.icns` container's
 header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so

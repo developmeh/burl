@@ -67,6 +67,16 @@
           ../backend/db/schema.sql
         ];
       };
+      # todotxt (#280), reached transitively: `ui/shard.yml` does not
+      # name it, `backend/shard.yml` does, and shards flattens it into
+      # ui/'s own lib/ like every other transitive dependency here.
+      todotxtSrc = lib.fileset.toSource {
+        root = ../todotxt;
+        fileset = lib.fileset.unions [
+          ../todotxt/src
+          ../todotxt/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -458,16 +468,33 @@
       # reasoned about. The directory stays `clay-cr` regardless: matching
       # what `shards install` really writes is the property that keeps
       # `just spec ui` and `nix flake check` building the same tree.
-      vendorShards = ''
-        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-        cp -r ${raylib-cr-src}/. lib/raylib-cr/
+      # Split in two at #280, and the split is the fix rather than the
+      # tidying. Three derivations here vendored siblings: this one, and
+      # `burl-ui-spec`/`burl-body-frame-bench`, which hand-copied the
+      # same list minus raylib-cr because neither links any raylib. Two
+      # of the three were therefore a *copy* of this list rather than a
+      # use of it, so adding `lib/todotxt` here reached one of them and
+      # the other two failed at `require "todotxt"` -- pointing at
+      # `lib/burl-backend/src/burl.cr`, a file that had not changed, for
+      # a shard sitting in the checkout.
+      #
+      # So the shared part is named and the raylib-cr part wraps it. The
+      # next sibling shard is then one line in one place, which is what
+      # the old shape only looked like.
+      vendorShardsHeadless = ''
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
+        cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
         cp -r ${clay-cr-src}/. lib/clay-cr/
       '' + vendorCmarkArchives + buildClayArchive;
+      vendorShards = ''
+        mkdir -p lib/raylib-cr
+        cp -r ${raylib-cr-src}/. lib/raylib-cr/
+      '' + vendorShardsHeadless;
       # raygui is a single-header library -- nixpkgs' own `raygui` package
       # (confirmed by inspecting its derivation) ships only `raygui.h` and
       # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
@@ -953,15 +980,7 @@
         nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.gnumake ];
         buildPhase = ''
           export HOME=$TMPDIR
-          mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-          cp -r ${backendSrc}/. lib/burl-backend/
-          cp -r ${widgetsSrc}/. lib/raylib-widgets/
-          cp -r ${crystal-db-src}/. lib/db/
-          cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-          cp -r ${cmark-gfm-src}/. lib/cmark/
-          cp -r ${clay-cr-src}/. lib/clay-cr/
-          ${vendorCmarkArchives}
-          ${buildClayArchive}
+          ${vendorShardsHeadless}
           crystal build bench/body_frame_bench.cr -o body-frame-bench --release
         '';
         installPhase = ''
@@ -1191,15 +1210,7 @@
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
-            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-            cp -r ${backendSrc}/. lib/burl-backend/
-            cp -r ${widgetsSrc}/. lib/raylib-widgets/
-            cp -r ${crystal-db-src}/. lib/db/
-            cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-            cp -r ${cmark-gfm-src}/. lib/cmark/
-            cp -r ${clay-cr-src}/. lib/clay-cr/
-            ${vendorCmarkArchives}
-            ${buildClayArchive}
+            ${vendorShardsHeadless}
             # spell_spec.cr's Checker examples need a real dictionary;
             # without one they skip themselves and the interesting half
             # (`Spell.words`) still runs. Setting it means the suite

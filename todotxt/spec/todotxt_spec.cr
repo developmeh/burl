@@ -87,9 +87,9 @@ TODOTXT_CORPUS = [
   "Emoji in the body 🎉 +party",
 ]
 
-describe Burl::Todotxt do
+describe Todotxt do
   it "parses a plain line as an open, unprioritised, untagged task" do
-    line = Burl::Todotxt.parse_line("Buy milk")
+    line = Todotxt.parse_line("Buy milk")
     line.done.should be_false
     line.priority.should be_nil
     line.text.should eq("Buy milk")
@@ -101,7 +101,7 @@ describe Burl::Todotxt do
   end
 
   it "parses a done line, keeping the completion and creation dates" do
-    line = Burl::Todotxt.parse_line("x 2026-08-10 2026-08-01 Renew passport")
+    line = Todotxt.parse_line("x 2026-08-10 2026-08-01 Renew passport")
     line.done.should be_true
     line.text.should eq("Renew passport")
     line.completion_date.should eq("2026-08-10")
@@ -109,51 +109,51 @@ describe Burl::Todotxt do
   end
 
   it "reads a done line's single date as the completion date" do
-    line = Burl::Todotxt.parse_line("x 2026-08-10 Renew passport")
+    line = Todotxt.parse_line("x 2026-08-10 Renew passport")
     line.completion_date.should eq("2026-08-10")
     line.creation_date.should be_nil
   end
 
   it "reads an open line's single date as the creation date" do
-    line = Burl::Todotxt.parse_line("2026-08-01 Renew passport")
+    line = Todotxt.parse_line("2026-08-01 Renew passport")
     line.completion_date.should be_nil
     line.creation_date.should eq("2026-08-01")
   end
 
   it "stops at two dates, leaving a third in the text" do
-    line = Burl::Todotxt.parse_line("x 2026-08-10 2026-08-01 2026-07-30 was the deadline")
+    line = Todotxt.parse_line("x 2026-08-10 2026-08-01 2026-07-30 was the deadline")
     line.completion_date.should eq("2026-08-10")
     line.creation_date.should eq("2026-08-01")
     line.text.should eq("2026-07-30 was the deadline")
   end
 
   it "only treats a leading 'x' followed by whitespace as the done marker" do
-    Burl::Todotxt.parse_line("xylophone lesson").done.should be_false
-    Burl::Todotxt.parse_line("xylophone lesson").text.should eq("xylophone lesson")
+    Todotxt.parse_line("xylophone lesson").done.should be_false
+    Todotxt.parse_line("xylophone lesson").text.should eq("xylophone lesson")
     # A bare "x" with nothing after it is a task named "x", not a task
     # marked done with no text.
-    Burl::Todotxt.parse_line("x").done.should be_false
-    Burl::Todotxt.parse_line("x").text.should eq("x")
+    Todotxt.parse_line("x").done.should be_false
+    Todotxt.parse_line("x").text.should eq("x")
     # ...and "x" mid-line is just a word.
-    Burl::Todotxt.parse_line("Draw an x here").done.should be_false
+    Todotxt.parse_line("Draw an x here").done.should be_false
   end
 
   it "parses a priority, and only an uppercase one" do
-    line = Burl::Todotxt.parse_line("(A) Call Mom")
+    line = Todotxt.parse_line("(A) Call Mom")
     line.priority.should eq('A')
     line.text.should eq("Call Mom")
 
-    Burl::Todotxt.parse_line("(Z) Later").priority.should eq('Z')
+    Todotxt.parse_line("(Z) Later").priority.should eq('Z')
 
     # Lowercase is not a priority per the format; eating it would silently
     # delete a real word from the task.
-    lower = Burl::Todotxt.parse_line("(a) Call Mom")
+    lower = Todotxt.parse_line("(a) Call Mom")
     lower.priority.should be_nil
     lower.text.should eq("(a) Call Mom")
   end
 
   it "keeps the priority that precedes a creation date" do
-    line = Burl::Todotxt.parse_line("(B) 2026-08-01 Water the plants")
+    line = Todotxt.parse_line("(B) 2026-08-01 Water the plants")
     line.priority.should eq('B')
     line.done.should be_false
     line.creation_date.should eq("2026-08-01")
@@ -161,7 +161,7 @@ describe Burl::Todotxt do
   end
 
   it "collects multiple projects and contexts, keeping them in the text" do
-    line = Burl::Todotxt.parse_line(
+    line = Todotxt.parse_line(
       "x 2026-08-10 (A) Email +burl release notes to @paul and @list about +docs")
     line.done.should be_true
     line.priority.should eq('A')
@@ -173,7 +173,7 @@ describe Burl::Todotxt do
   end
 
   it "accepts a completed line's priority before the completion date too" do
-    line = Burl::Todotxt.parse_line("x (A) 2026-08-10 Email release notes")
+    line = Todotxt.parse_line("x (A) 2026-08-10 Email release notes")
     line.done.should be_true
     line.priority.should eq('A')
     line.completion_date.should eq("2026-08-10")
@@ -181,33 +181,33 @@ describe Burl::Todotxt do
   end
 
   it "deduplicates repeated tags, in first-appearance order" do
-    line = Burl::Todotxt.parse_line("Tidy +home again +home @weekend @weekend")
+    line = Todotxt.parse_line("Tidy +home again +home @weekend @weekend")
     line.projects.should eq(["home"])
     line.contexts.should eq(["weekend"])
   end
 
   it "does not mistake an infix + or @ for a tag" do
-    line = Burl::Todotxt.parse_line("Mail alice@example.com about C++")
+    line = Todotxt.parse_line("Mail alice@example.com about C++")
     line.projects.should be_empty
     line.contexts.should be_empty
     line.text.should eq("Mail alice@example.com about C++")
   end
 
   it "handles empty and whitespace-only lines without raising" do
-    blank = Burl::Todotxt.parse_line("")
+    blank = Todotxt.parse_line("")
     blank.done.should be_false
     blank.priority.should be_nil
     blank.text.should eq("")
     blank.projects.should be_empty
     blank.contexts.should be_empty
 
-    spaces = Burl::Todotxt.parse_line("   \t  ")
+    spaces = Todotxt.parse_line("   \t  ")
     spaces.text.should eq("")
     spaces.done.should be_false
   end
 
   it "parses a whole body, dropping blank lines" do
-    lines = Burl::Todotxt.parse(<<-TODO)
+    lines = Todotxt.parse(<<-TODO)
       (A) Ship the format column +burl
 
       x 2026-08-10 Read the todo.txt spec @research
@@ -221,7 +221,7 @@ describe Burl::Todotxt do
 
   describe "due:" do
     it "reads the one key/value pair burl models" do
-      line = Burl::Todotxt.parse_line("Turn off the oven due:2026-09-01")
+      line = Todotxt.parse_line("Turn off the oven due:2026-09-01")
       line.due.should eq("2026-09-01")
       # An index into `text`, like the tags: the token stays where the
       # file put it.
@@ -229,38 +229,38 @@ describe Burl::Todotxt do
     end
 
     it "takes the value verbatim rather than requiring a date" do
-      Burl::Todotxt.parse_line("Book flights due:tomorrow").due.should eq("tomorrow")
+      Todotxt.parse_line("Book flights due:tomorrow").due.should eq("tomorrow")
     end
 
     it "needs a word boundary, so a word ending in 'due:' is not one" do
-      Burl::Todotxt.parse_line("Read the spec overdue:soon").due.should be_nil
+      Todotxt.parse_line("Read the spec overdue:soon").due.should be_nil
     end
 
     it "leaves every other key/value pair alone, in the text" do
-      line = Burl::Todotxt.parse_line("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
+      line = Todotxt.parse_line("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
       line.due.should eq("2026-08-24")
       line.text.should eq("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
     end
 
     it "takes the first of a repeated key" do
-      Burl::Todotxt.parse_line("Thing due:2026-01-01 due:2027-01-01").due.should eq("2026-01-01")
+      Todotxt.parse_line("Thing due:2026-01-01 due:2027-01-01").due.should eq("2026-01-01")
     end
   end
 
   describe ".parse_date" do
     it "turns a date field into a Time" do
-      Burl::Todotxt.parse_date("2026-08-22").should eq(Time.utc(2026, 8, 22))
+      Todotxt.parse_date("2026-08-22").should eq(Time.utc(2026, 8, 22))
     end
 
     it "is nil for a value that is shaped like a date but is not one" do
-      Burl::Todotxt.parse_date("2026-13-45").should be_nil
-      Burl::Todotxt.parse_date("2026-02-30").should be_nil
+      Todotxt.parse_date("2026-13-45").should be_nil
+      Todotxt.parse_date("2026-02-30").should be_nil
     end
 
     it "is nil for a value that is not a date at all, and for nil" do
-      Burl::Todotxt.parse_date("tomorrow").should be_nil
-      Burl::Todotxt.parse_date("2026-8-1").should be_nil
-      Burl::Todotxt.parse_date(nil).should be_nil
+      Todotxt.parse_date("tomorrow").should be_nil
+      Todotxt.parse_date("2026-8-1").should be_nil
+      Todotxt.parse_date(nil).should be_nil
     end
   end
 
@@ -269,14 +269,14 @@ describe Burl::Todotxt do
     # above for what "real-world" is standing in for.
     it "round-trips every line of the corpus byte-identically" do
       TODOTXT_CORPUS.each do |source|
-        Burl::Todotxt.parse_line(source).to_line.should eq(source)
+        Todotxt.parse_line(source).to_line.should eq(source)
       end
     end
 
     it "round-trips the corpus a second time, so the writer is a fixpoint" do
       TODOTXT_CORPUS.each do |source|
-        once = Burl::Todotxt.parse_line(source).to_line
-        Burl::Todotxt.parse_line(once).to_line.should eq(once)
+        once = Todotxt.parse_line(source).to_line
+        Todotxt.parse_line(once).to_line.should eq(once)
       end
     end
 
@@ -284,14 +284,14 @@ describe Burl::Todotxt do
       # The two spellings mean the same task and must not converge: a
       # writer that normalised them would rewrite half of anyone's file
       # the first time burl touched the other half.
-      Burl::Todotxt.parse_line("x 2026-08-22 (A) Email the list").to_line
+      Todotxt.parse_line("x 2026-08-22 (A) Email the list").to_line
         .should eq("x 2026-08-22 (A) Email the list")
-      Burl::Todotxt.parse_line("x (A) 2026-08-22 Email the list").to_line
+      Todotxt.parse_line("x (A) 2026-08-22 Email the list").to_line
         .should eq("x (A) 2026-08-22 Email the list")
     end
 
     it "writes a hand-built line in the format's canonical spelling" do
-      line = Burl::Todotxt::TodoLine.new(
+      line = Todotxt::TodoLine.new(
         done: false,
         priority: 'A',
         completion_date: nil,
@@ -305,7 +305,7 @@ describe Burl::Todotxt do
     end
 
     it "does not trail a space when there is no text to separate" do
-      line = Burl::Todotxt::TodoLine.new(
+      line = Todotxt::TodoLine.new(
         done: true,
         priority: nil,
         completion_date: "2026-08-22",
@@ -323,7 +323,7 @@ describe Burl::Todotxt do
       # `Layout#priority_after_dates` -- #176's `#toggled` picks between
       # them (see the `describe` below) and this is the writer underneath
       # it, asked for each in turn.
-      open = Burl::Todotxt.parse_line("(A) 2026-08-01 Call Mom +Family")
+      open = Todotxt.parse_line("(A) 2026-08-01 Call Mom +Family")
       open.copy_with(done: true, completion_date: "2026-08-23").to_line
         .should eq("x (A) 2026-08-23 2026-08-01 Call Mom +Family")
       open.copy_with(done: true, completion_date: "2026-08-23",
@@ -335,7 +335,7 @@ describe Burl::Todotxt do
       # Un-completing clears both; a stray completion date on an open
       # line would read back as that line's *creation* date, which is a
       # silent corruption rather than a formatting difference.
-      line = Burl::Todotxt.parse_line("x 2026-08-22 2026-08-01 Call Mom")
+      line = Todotxt.parse_line("x 2026-08-22 2026-08-01 Call Mom")
       line.copy_with(done: false).to_line.should eq("2026-08-01 Call Mom")
     end
 
@@ -345,17 +345,17 @@ describe Burl::Todotxt do
       # `after_creation_date` (LEADING_DATE's `\z` arm), so giving it a
       # body glued the two together and `"x 2026-08-10due:2026-09-01"`
       # read back as a task about a word.
-      Burl::Todotxt.parse_line("x 2026-08-10").with_due("2026-09-01").to_line
+      Todotxt.parse_line("x 2026-08-10").with_due("2026-09-01").to_line
         .should eq("x 2026-08-10 due:2026-09-01")
-      Burl::Todotxt.parse_line("2026-08-01").with_project("burl").to_line
+      Todotxt.parse_line("2026-08-01").with_project("burl").to_line
         .should eq("2026-08-01 +burl")
       # And still no trailing space when the edit leaves no text at all.
-      Burl::Todotxt.parse_line("x 2026-08-10 due:2026-09-01").with_due(nil).to_line
+      Todotxt.parse_line("x 2026-08-10 due:2026-09-01").with_due(nil).to_line
         .should eq("x 2026-08-10")
     end
 
     it "preserves the whitespace a file happened to have" do
-      Burl::Todotxt.parse_line("  (A)\t2026-08-01   Wide  gaps  ").to_line
+      Todotxt.parse_line("  (A)\t2026-08-01   Wide  gaps  ").to_line
         .should eq("  (A)\t2026-08-01   Wide  gaps  ")
     end
   end
@@ -366,7 +366,7 @@ describe Burl::Todotxt do
   describe "the edit path" do
     describe "#with_priority" do
       it "sets, replaces and clears" do
-        line = Burl::Todotxt.parse_line("Call Mom @phone")
+        line = Todotxt.parse_line("Call Mom @phone")
         line.with_priority('A').to_line.should eq("(A) Call Mom @phone")
         line.with_priority('A').with_priority('B').to_line.should eq("(B) Call Mom @phone")
         line.with_priority('A').with_priority(nil).to_line.should eq("Call Mom @phone")
@@ -375,20 +375,20 @@ describe Burl::Todotxt do
       it "upcases, because the format says '(a)' is not a priority" do
         # Writing it through unchanged would produce a line that reads
         # back with no priority and "(a)" glued to the front of its text.
-        line = Burl::Todotxt.parse_line("Call Mom").with_priority('a')
+        line = Todotxt.parse_line("Call Mom").with_priority('a')
         line.to_line.should eq("(A) Call Mom")
-        Burl::Todotxt.parse_line(line.to_line).priority.should eq('A')
+        Todotxt.parse_line(line.to_line).priority.should eq('A')
       end
 
       it "keeps a completed line's priority where the file had it" do
-        Burl::Todotxt.parse_line("x 2026-08-22 (A) Email the list")
+        Todotxt.parse_line("x 2026-08-22 (A) Email the list")
           .with_priority('C').to_line.should eq("x 2026-08-22 (C) Email the list")
       end
     end
 
     describe "#with_due" do
       it "appends at the end of the sentence when there is none" do
-        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        Todotxt.parse_line("(A) Call Mom @phone +family")
           .with_due("2026-09-01").to_line
           .should eq("(A) Call Mom @phone +family due:2026-09-01")
       end
@@ -398,32 +398,32 @@ describe Burl::Todotxt do
         # lifted-out field: a writer that re-emitted it would have to
         # decide where, and here the file already decided -- between
         # `rec:` and `t:`.
-        Burl::Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
+        Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
           .with_due("2026-09-09").to_line
           .should eq("Water rec:1w due:2026-09-09 t:2026-08-20")
       end
 
       it "removes the token and its separator, never leaving a double space" do
-        Burl::Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
+        Todotxt.parse_line("Water rec:1w due:2026-08-24 t:2026-08-20")
           .with_due(nil).to_line
           .should eq("Water rec:1w t:2026-08-20")
       end
 
       it "removes a token that opened the line without orphaning its space" do
-        Burl::Todotxt.parse_line("due:tomorrow Call Mom")
+        Todotxt.parse_line("due:tomorrow Call Mom")
           .with_due(nil).to_line.should eq("Call Mom")
       end
 
       it "writes the value verbatim rather than requiring a date" do
         # `due:tomorrow` is in files people keep, and the reader already
         # reads it; a setter that took only a Time could not say it.
-        line = Burl::Todotxt.parse_line("Book flights").with_due("tomorrow")
+        line = Todotxt.parse_line("Book flights").with_due("tomorrow")
         line.due.should eq("tomorrow")
         line.to_line.should eq("Book flights due:tomorrow")
       end
 
       it "lands before the whitespace the line ended with" do
-        Burl::Todotxt.parse_line("  x 2026-08-01\t2026-07-01 Buy milk  ")
+        Todotxt.parse_line("  x 2026-08-01\t2026-07-01 Buy milk  ")
           .with_due("2026-12-25").to_line
           .should eq("  x 2026-08-01\t2026-07-01 Buy milk due:2026-12-25  ")
       end
@@ -431,20 +431,20 @@ describe Burl::Todotxt do
 
     describe "#with_project / #with_context" do
       it "replaces the first tag in place" do
-        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        line = Todotxt.parse_line("(A) Call Mom @phone +family")
         line.with_project("burl").to_line.should eq("(A) Call Mom @phone +burl")
         line.with_context("desk").to_line.should eq("(A) Call Mom @desk +family")
       end
 
       it "appends when the line has none" do
-        Burl::Todotxt.parse_line("Call Mom").with_project("family").to_line
+        Todotxt.parse_line("Call Mom").with_project("family").to_line
           .should eq("Call Mom +family")
-        Burl::Todotxt.parse_line("").with_project("family").to_line
+        Todotxt.parse_line("").with_project("family").to_line
           .should eq("+family")
       end
 
       it "removes with nil" do
-        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        line = Todotxt.parse_line("(A) Call Mom @phone +family")
         line.with_project(nil).to_line.should eq("(A) Call Mom @phone")
         line.with_context(nil).to_line.should eq("(A) Call Mom +family")
       end
@@ -452,9 +452,9 @@ describe Burl::Todotxt do
       it "leaves a second tag of the same kind alone" do
         # The control behind this names one tag; a setter that dropped
         # the others would be losing text the user can see.
-        Burl::Todotxt.parse_line("Ship it +burl +docs")
+        Todotxt.parse_line("Ship it +burl +docs")
           .with_project("ui").to_line.should eq("Ship it +ui +docs")
-        Burl::Todotxt.parse_line("Ship it +burl +docs")
+        Todotxt.parse_line("Ship it +burl +docs")
           .with_project(nil).to_line.should eq("Ship it +docs")
       end
     end
@@ -463,18 +463,18 @@ describe Burl::Todotxt do
     # sits rather than on whichever token of a kind comes first.
     describe "#with_project_added / #with_project_removed" do
       it "adds at the end of the sentence, leaving every existing tag put" do
-        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        Todotxt.parse_line("(A) Call Mom @phone +family")
           .with_project_added("urgent").to_line
           .should eq("(A) Call Mom @phone +family +urgent")
-        Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        Todotxt.parse_line("(A) Call Mom @phone +family")
           .with_context_added("home").to_line
           .should eq("(A) Call Mom @phone +family @home")
       end
 
       it "adds to a line that has no tags at all, and to one with no text" do
-        Burl::Todotxt.parse_line("Call Mom").with_project_added("family")
+        Todotxt.parse_line("Call Mom").with_project_added("family")
           .to_line.should eq("Call Mom +family")
-        Burl::Todotxt.parse_line("").with_project_added("family")
+        Todotxt.parse_line("").with_project_added("family")
           .to_line.should eq("+family")
       end
 
@@ -482,13 +482,13 @@ describe Burl::Todotxt do
         # Load-bearing rather than tidy: the control reads its own state
         # back every frame, and an add that rewrote the line
         # unconditionally would retype the user's task at frame rate.
-        line = Burl::Todotxt.parse_line("Ship it +burl +docs")
+        line = Todotxt.parse_line("Ship it +burl +docs")
         line.with_project_added("burl").should eq(line)
         line.with_project_added("burl").to_line.should eq("Ship it +burl +docs")
       end
 
       it "is a no-op for a blank name" do
-        line = Burl::Todotxt.parse_line("Ship it +burl")
+        line = Todotxt.parse_line("Ship it +burl")
         line.with_project_added("").should eq(line)
         line.with_context_added("  ").should eq(line)
       end
@@ -497,7 +497,7 @@ describe Burl::Todotxt do
         # The whole difference from `#with_project(nil)`, which takes
         # whichever project comes first regardless of which chip the user
         # clicked.
-        line = Burl::Todotxt.parse_line("Ship it +burl +docs")
+        line = Todotxt.parse_line("Ship it +burl +docs")
         line.with_project_removed("docs").to_line.should eq("Ship it +burl")
         line.with_project(nil).to_line.should eq("Ship it +docs")
       end
@@ -506,11 +506,11 @@ describe Burl::Todotxt do
         # `.rewrite_token`'s rule, which is why this does not go through
         # `#with_text` at the call site: a line left with a double space
         # is burl reformatting somebody's file.
-        Burl::Todotxt.parse_line("Call +family Mom").with_project_removed("family")
+        Todotxt.parse_line("Call +family Mom").with_project_removed("family")
           .to_line.should eq("Call Mom")
-        Burl::Todotxt.parse_line("+family Call Mom").with_project_removed("family")
+        Todotxt.parse_line("+family Call Mom").with_project_removed("family")
           .to_line.should eq("Call Mom")
-        Burl::Todotxt.parse_line("Call Mom +family").with_project_removed("family")
+        Todotxt.parse_line("Call Mom +family").with_project_removed("family")
           .to_line.should eq("Call Mom")
       end
 
@@ -519,22 +519,22 @@ describe Burl::Todotxt do
         # in burl believes it carries two projects. A removal that took
         # one token out would redraw the chip the user just clicked and
         # would have silently eaten a word of the sentence.
-        line = Burl::Todotxt.parse_line("Ship it +burl +docs +burl")
+        line = Todotxt.parse_line("Ship it +burl +docs +burl")
         line.projects.should eq(["burl", "docs"])
         line.with_project_removed("burl").to_line.should eq("Ship it +docs")
       end
 
       it "is a no-op for a tag the line does not carry" do
-        line = Burl::Todotxt.parse_line("Ship it +burl")
+        line = Todotxt.parse_line("Ship it +burl")
         line.with_project_removed("docs").should eq(line)
         line.with_context_removed("burl").should eq(line)
       end
 
       it "keeps text and its indices in step across a set edit" do
-        line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+        line = Todotxt.parse_line("(A) Call Mom @phone +family")
           .with_project_added("urgent").with_context_added("home")
           .with_project_removed("family")
-        reparsed = Burl::Todotxt.parse_line(line.to_line)
+        reparsed = Todotxt.parse_line(line.to_line)
         line.projects.should eq(reparsed.projects)
         line.contexts.should eq(reparsed.contexts)
         line.projects.should eq(["urgent"])
@@ -547,7 +547,7 @@ describe Burl::Todotxt do
         # with a `due:` in the middle of it is where a set edit could do
         # the most damage and must do none.
         source = "x 2026-08-10 2026-08-01 (A) Ship it due:2026-09-01 +burl"
-        line = Burl::Todotxt.parse_line(source)
+        line = Todotxt.parse_line(source)
         added = line.with_project_added("docs")
         added.to_line.should eq(
           "x 2026-08-10 2026-08-01 (A) Ship it due:2026-09-01 +burl +docs")
@@ -563,7 +563,7 @@ describe Burl::Todotxt do
         # example up, extended to the pair that can touch any token on the
         # line rather than only the first.
         TODOTXT_CORPUS.each do |source|
-          line = Burl::Todotxt.parse_line(source)
+          line = Todotxt.parse_line(source)
           line.projects.each do |tag|
             line.with_project_added(tag).to_line.should eq(source)
           end
@@ -580,7 +580,7 @@ describe Burl::Todotxt do
         # the line has to come back byte-identical, which is the property
         # a chip that can be clicked twice depends on.
         TODOTXT_CORPUS.each do |source|
-          line = Burl::Todotxt.parse_line(source)
+          line = Todotxt.parse_line(source)
           line.with_project_added("scratch").with_project_removed("scratch")
             .to_line.should eq(source)
           line.with_context_added("scratch").with_context_removed("scratch")
@@ -594,9 +594,9 @@ describe Burl::Todotxt do
       # said one thing and whose `projects` said another would make every
       # reader downstream wrong, and there is no parse step between an
       # edit and the next draw.
-      line = Burl::Todotxt.parse_line("(A) Call Mom @phone +family")
+      line = Todotxt.parse_line("(A) Call Mom @phone +family")
         .with_due("2026-09-01").with_project("burl").with_context("desk")
-      reparsed = Burl::Todotxt.parse_line(line.to_line)
+      reparsed = Todotxt.parse_line(line.to_line)
       line.due.should eq(reparsed.due)
       line.projects.should eq(reparsed.projects)
       line.contexts.should eq(reparsed.contexts)
@@ -611,7 +611,7 @@ describe Burl::Todotxt do
       # is what makes the CONTEXT column safe to leave open on somebody
       # else's file.
       TODOTXT_CORPUS.each do |source|
-        line = Burl::Todotxt.parse_line(source)
+        line = Todotxt.parse_line(source)
         line.with_priority(line.priority).to_line.should eq(source)
         line.with_due(line.due).to_line.should eq(source)
         line.with_project(line.projects.first?).to_line.should eq(source)
@@ -636,9 +636,9 @@ end
 # examples are here. `.parse_line` accepts a done line's priority in
 # either position, so burl reads its own malformed output back
 # perfectly and every round-trip example still passes.
-describe "Burl::Todotxt::TodoLine#completed / #reopened" do
+describe "Todotxt::TodoLine#completed / #reopened" do
   it "puts the completion date directly after the marker, not after the priority" do
-    line = Burl::Todotxt.parse_line("(A) Call Mom @Phone +Family")
+    line = Todotxt.parse_line("(A) Call Mom @Phone +Family")
     done = line.completed("2026-08-23")
 
     done.to_line.should eq("x 2026-08-23 (A) Call Mom @Phone +Family")
@@ -651,28 +651,28 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # that a reader looking for a date directly after the `x` finds
     # `(A)`, takes the rest as task text, and loses the date in silence.
     # So this asserts the shape a *stricter* reader sees.
-    done = Burl::Todotxt.parse_line("(A) Call Mom").completed("2026-08-23")
+    done = Todotxt.parse_line("(A) Call Mom").completed("2026-08-23")
     done.to_line.should start_with("x 2026-08-23 ")
   end
 
   it "leaves a line with no priority alone beyond the marker and date" do
-    done = Burl::Todotxt.parse_line("Buy milk @Shop").completed("2026-08-23")
+    done = Todotxt.parse_line("Buy milk @Shop").completed("2026-08-23")
     done.to_line.should eq("x 2026-08-23 Buy milk @Shop")
   end
 
   it "keeps a creation date in its slot behind the completion date" do
-    done = Burl::Todotxt.parse_line("(B) 2026-08-01 Ship burl").completed("2026-08-23")
+    done = Todotxt.parse_line("(B) 2026-08-01 Ship burl").completed("2026-08-23")
     done.to_line.should eq("x 2026-08-23 2026-08-01 (B) Ship burl")
   end
 
   it "does not restamp a task that is already done" do
-    done = Burl::Todotxt.parse_line("x 2026-08-01 Buy milk")
+    done = Todotxt.parse_line("x 2026-08-01 Buy milk")
     done.completed("2026-08-23").should eq(done)
   end
 
   it "returns the original line when a completion is reopened" do
     original = "(A) Call Mom @Phone +Family"
-    Burl::Todotxt.parse_line(original).completed("2026-08-23").reopened
+    Todotxt.parse_line(original).completed("2026-08-23").reopened
       .to_line.should eq(original)
   end
 
@@ -680,14 +680,14 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # Separately would be a silent corruption rather than a formatting
     # difference: the format is positional, so a completion date left on
     # a line with no `x ` reads back as the line's *creation* date.
-    reopened = Burl::Todotxt.parse_line("x 2026-08-23 (A) Call Mom").reopened
+    reopened = Todotxt.parse_line("x 2026-08-23 (A) Call Mom").reopened
     reopened.done.should be_false
     reopened.completion_date.should be_nil
-    Burl::Todotxt.parse_line(reopened.to_line).creation_date.should be_nil
+    Todotxt.parse_line(reopened.to_line).creation_date.should be_nil
   end
 
   it "does not touch a line that is already open" do
-    open = Burl::Todotxt.parse_line("(A) Call Mom")
+    open = Todotxt.parse_line("(A) Call Mom")
     open.reopened.should eq(open)
   end
 
@@ -697,7 +697,7 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # contains the malformed shape must come back byte-identical --
     # preserving input is not the same obligation as emitting output.
     original = "x (A) 2026-08-23 Call Mom"
-    Burl::Todotxt.parse_line(original).to_line.should eq(original)
+    Todotxt.parse_line(original).to_line.should eq(original)
   end
 
   # --- the same failure, pointed the other way (#176) -----------------
@@ -715,14 +715,14 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # slot on an open line: the writer emitted
     # `2026-08-01 (B) Deep clean`, and `.parse_line` reads that back as a
     # task with **no priority** whose text begins "(B)".
-    reopened = Burl::Todotxt.parse_line("x 2026-08-22 2026-08-01 (B) Deep clean @home").reopened
+    reopened = Todotxt.parse_line("x 2026-08-22 2026-08-01 (B) Deep clean @home").reopened
     reopened.to_line.should eq("(B) 2026-08-01 Deep clean @home")
 
     # The assertion that actually catches it. `#to_line` of the reparsed
     # record equalled the string either way -- because the record
     # genuinely *had* become a task called "(B) Deep clean" -- so only a
     # question about the field can tell the two apart.
-    back = Burl::Todotxt.parse_line(reopened.to_line)
+    back = Todotxt.parse_line(reopened.to_line)
     back.priority.should eq('B')
     back.text.should eq("Deep clean @home")
     back.creation_date.should eq("2026-08-01")
@@ -733,11 +733,11 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # clearing the flag unconditionally gives nothing up: ticking a box
     # and un-ticking it leaves the line exactly as it was, whitespace,
     # priority position and unknown key/value pairs included.
-    open = TODOTXT_CORPUS.reject { |line| Burl::Todotxt.parse_line(line).done }
+    open = TODOTXT_CORPUS.reject { |line| Todotxt.parse_line(line).done }
     open.size.should be > 20
     open.each do |line|
-      done = Burl::Todotxt.parse_line(line).completed("2026-08-23")
-      Burl::Todotxt.parse_line(done.to_line).reopened.to_line.should eq(line)
+      done = Todotxt.parse_line(line).completed("2026-08-23")
+      Todotxt.parse_line(done.to_line).reopened.to_line.should eq(line)
     end
   end
 
@@ -746,11 +746,11 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # one, because the completion date is deliberately forgotten -- and
     # because asserting bytes here is what would have hidden the
     # priority loss above.
-    done = TODOTXT_CORPUS.select { |line| Burl::Todotxt.parse_line(line).done }
+    done = TODOTXT_CORPUS.select { |line| Todotxt.parse_line(line).done }
     done.size.should be > 5
     done.each do |line|
-      was = Burl::Todotxt.parse_line(line)
-      back = Burl::Todotxt.parse_line(was.reopened.to_line)
+      was = Todotxt.parse_line(line)
+      back = Todotxt.parse_line(was.reopened.to_line)
       back.done.should be_false
       back.priority.should eq(was.priority)
       back.creation_date.should eq(was.creation_date)
@@ -763,9 +763,9 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # one is constructed, so the promise is re-checked rather than
     # inherited, over the whole corpus and in both directions.
     TODOTXT_CORPUS.each do |line|
-      parsed = Burl::Todotxt.parse_line(line)
+      parsed = Todotxt.parse_line(line)
       {parsed.completed("2026-08-23").to_line, parsed.reopened.to_line}.each do |written|
-        Burl::Todotxt.parse_line(written).to_line.should eq(written)
+        Todotxt.parse_line(written).to_line.should eq(written)
       end
     end
   end
@@ -778,7 +778,7 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # `#reopened` clears fields rather than layout, so the record still
     # knows the marker was followed by a tab and re-completing the same
     # record puts it back.
-    line = Burl::Todotxt.parse_line("x\t2026-08-10\tTabs between the fields")
+    line = Todotxt.parse_line("x\t2026-08-10\tTabs between the fields")
     reopened = line.reopened
     reopened.to_line.should eq("Tabs between the fields")
     reopened.completed("2026-08-23").to_line
@@ -790,7 +790,7 @@ describe "Burl::Todotxt::TodoLine#completed / #reopened" do
     # ticked again comes back canonically spelled -- which is the right
     # trade, since the promise that matters is about a line burl did not
     # change, and that one is untouched.
-    Burl::Todotxt.parse_line(reopened.to_line).completed("2026-08-23").to_line
+    Todotxt.parse_line(reopened.to_line).completed("2026-08-23").to_line
       .should eq("x 2026-08-23 Tabs between the fields")
   end
 end

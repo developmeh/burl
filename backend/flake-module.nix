@@ -32,6 +32,24 @@
       # nothing compiled here opens.
       backendCode = [ ./src ./shard.yml ./shard.lock ./db/schema.sql ];
 
+      # todotxt (#280), the one `path:` dependency backend/ has. Narrowed
+      # like everything else here: `${../todotxt}` would hash that
+      # shard's `spec/` too, so editing its corpus would relink both
+      # binaries to produce identical bytes -- #168's bug, one directory
+      # over.
+      #
+      # Copied in rather than resolved through `path:`, because
+      # `narrowSrc` roots the sandbox source at `./.` and `../todotxt`
+      # is outside it. That is the same treatment ui/ gives *its* path
+      # deps and is not a workaround: a nix build has no working tree to
+      # walk up out of.
+      todotxtSrc = lib.fileset.toSource {
+        root = ../todotxt;
+        fileset = lib.fileset.unions [
+          ../todotxt/src
+          ../todotxt/shard.yml
+        ];
+      };
       crystal-db-src = pkgs.fetchFromGitHub {
         owner = "crystal-lang";
         repo = "crystal-db";
@@ -64,10 +82,11 @@
         hash = "sha256-wu1xc3awPT7rZy5SxCNBMoqFBDnu/178QJ4khwPgHac=";
       };
       vendorShards = ''
-        mkdir -p lib/db lib/sqlite3 lib/cmark
+        mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
+        cp -r ${todotxtSrc}/. lib/todotxt/
         chmod -R u+w lib/cmark
         mkdir -p lib/cmark/ext
         cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/

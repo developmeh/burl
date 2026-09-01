@@ -1,5 +1,5 @@
 require "db"
-require "./todotxt"
+require "todotxt"
 require "./blocks"
 require "./markdown_tasks"
 
@@ -7,7 +7,7 @@ module Burl
   # Every task in the database, each one knowing where it came from
   # (ticket #179; markdown since #273).
   #
-  # `Burl::Todotxt` can read the note in front of you. This reads the
+  # `Todotxt` can read the note in front of you. This reads the
   # *file*: it scans the notes whose `format` is `'todotxt'`, parses each
   # body, and returns one `Task` per task line — so "everything tagged
   # `+Family`" and "what is due this week" have somewhere to be asked.

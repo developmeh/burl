@@ -33,7 +33,7 @@ describe Burl::Tasks do
       lines = BLANK_LINE_BODY.split('\n')
       tasks = Burl::Tasks.of_body(7_i64, "Chores", BLANK_LINE_BODY)
 
-      Burl::Todotxt.parse(BLANK_LINE_BODY).size.should eq(3)
+      Todotxt.parse(BLANK_LINE_BODY).size.should eq(3)
       tasks.map(&.line).should eq([0, 3, 5])
       tasks.map(&.note_id).should eq([7_i64, 7_i64, 7_i64])
       tasks.map(&.note_title).should eq(["Chores", "Chores", "Chores"])

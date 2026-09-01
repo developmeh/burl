@@ -13,7 +13,7 @@ module Burl
     #     `ui/spec/spell_spec.cr` leans on.
     #
     # No raylib, no `App`, no colours and no pixels, on exactly the terms
-    # `markdown.cr` next door and `Burl::Todotxt` already set: the half that
+    # `markdown.cr` next door and `Todotxt` already set: the half that
     # decides what the text *means* is plain functions with a spec, and
     # only the half that knows what a pixel is lives in the renderer.
     # Where the squiggle is drawn is `app_body.cr`'s business (#114).
