@@ -220,7 +220,7 @@ describe Todotxt do
   end
 
   describe "due:" do
-    it "reads the one key/value pair burl models" do
+    it "reads the one key/value pair with a field of its own" do
       line = Todotxt.parse_line("Turn off the oven due:2026-09-01")
       line.due.should eq("2026-09-01")
       # An index into `text`, like the tags: the token stays where the
@@ -236,7 +236,7 @@ describe Todotxt do
       Todotxt.parse_line("Read the spec overdue:soon").due.should be_nil
     end
 
-    it "leaves every other key/value pair alone, in the text" do
+    it "leaves every other key/value pair where the file put it" do
       line = Todotxt.parse_line("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
       line.due.should eq("2026-08-24")
       line.text.should eq("Water the plants rec:1w t:2026-08-20 due:2026-08-24")
@@ -320,14 +320,14 @@ describe Todotxt do
 
     it "puts a completed line's priority wherever the record says" do
       # Both spellings are writable, which is the whole point of
-      # `Layout#priority_after_dates` -- #176's `#toggled` picks between
+      # `Layout#priority_at` -- #176's `#toggled` picks between
       # them (see the `describe` below) and this is the writer underneath
       # it, asked for each in turn.
       open = Todotxt.parse_line("(A) 2026-08-01 Call Mom +Family")
       open.copy_with(done: true, completion_date: "2026-08-23").to_line
         .should eq("x (A) 2026-08-23 2026-08-01 Call Mom +Family")
       open.copy_with(done: true, completion_date: "2026-08-23",
-        layout: open.layout.copy_with(priority_after_dates: true)).to_line
+        layout: open.layout.copy_with(priority_at: Todotxt::Placement::AfterDates)).to_line
         .should eq("x 2026-08-23 2026-08-01 (A) Call Mom +Family")
     end
 
@@ -626,7 +626,7 @@ end
 # against a live database while verifying #181).
 #
 # `#to_line` writes the priority before the dates when
-# `layout.priority_after_dates` is false, and that is the *correct*
+# `layout.priority_at` is `Leading`, and that is the *correct*
 # recorded layout for an open `(A) Call Mom` -- the priority really did
 # come first. Flip `done` with `copy_with` alone and the writer
 # faithfully emits `x (A) 2026-08-23 Call Mom`, which the format does
@@ -709,7 +709,7 @@ describe "Todotxt::TodoLine#completed / #reopened" do
   # `to_line == original` check.
 
   it "keeps a priority when reopening a line that also has a creation date" do
-    # The bug this pins. `priority_after_dates` was cleared only when
+    # The bug this pins. The placement was reset to leading only when
     # there was no creation date left, on the reasoning that a priority
     # with a date to follow could stay where it was. There is no such
     # slot on an open line: the writer emitted
@@ -754,7 +754,19 @@ describe "Todotxt::TodoLine#completed / #reopened" do
       back.done.should be_false
       back.priority.should eq(was.priority)
       back.creation_date.should eq(was.creation_date)
-      back.text.should eq(was.text)
+      # `text` survives intact except for a `pri:` token, which
+      # `#reopened` takes out on purpose (#281): the priority moves
+      # back to the leading slot the format keeps for an open task, and
+      # leaving the pair behind would put it on the line twice. The
+      # condition is on the recorded placement rather than on "does the
+      # text contain `pri:`", because a line can carry a `pri:` pair
+      # that is not where its priority lives.
+      expected = if was.layout.priority_at.key_value?
+                   Todotxt.remove_matching(was.text, Todotxt::PRI_KEY)
+                 else
+                   was.text
+                 end
+      back.text.should eq(expected)
     end
   end
 
@@ -792,5 +804,193 @@ describe "Todotxt::TodoLine#completed / #reopened" do
     # change, and that one is untouched.
     Todotxt.parse_line(reopened.to_line).completed("2026-08-23").to_line
       .should eq("x 2026-08-23 Tabs between the fields")
+  end
+end
+
+# The specification's `key:value` pairs, read as a set rather than as
+# one key with a name (ticket #281).
+#
+# Before this the module modelled `due:` alone and left `t:`, `rec:`,
+# `id:` and `pri:` as opaque text. That is defensible for an
+# application and wrong for a library that calls itself a todo.txt
+# parser: "Additional File Format Definitions" is a section of the
+# format, not an extension to it.
+describe "Todotxt::TodoLine#pairs" do
+  it "reads every pair on the line, in first-appearance order" do
+    line = Todotxt.parse_line(
+      "(C) 2026-08-01 Refactor +burl due:2026-08-30 t:2026-08-25 id:42 p:17")
+    line.pairs.map(&.key).should eq(["due", "t", "id", "p"])
+    line.pairs.map(&.value).should eq(["2026-08-30", "2026-08-25", "42", "17"])
+  end
+
+  it "keeps duplicates, unlike the tag index next door" do
+    # The asymmetry argued at `Pair`: `+home +home` is one project named
+    # twice and a reader should not see it twice, but `id:1 id:2` is a
+    # line carrying two ids and collapsing them would be this record
+    # deciding something the file did not say.
+    line = Todotxt.parse_line("Sync +home +home id:1 id:2")
+    line.projects.should eq(["home"])
+    line.pairs.map(&.value).should eq(["1", "2"])
+    # `#value_of` is the accessor for the ordinary question, and takes
+    # the first.
+    line.value_of("id").should eq("1")
+    line.value_of("nope").should be_nil
+  end
+
+  it "requires exactly one colon, as the format does" do
+    # `due:a:b` is not a pair with a colon in its value; it is not a
+    # pair. The old `(\S+)` lexer read it as a due date of "a:b", which
+    # is a value no other tool would agree the line contained.
+    line = Todotxt.parse_line("Ship it due:a:b")
+    line.due.should be_nil
+    line.pairs.should be_empty
+    # And the sentence is untouched either way -- a pair is an index
+    # into `text`, so a token this does not recognise is still text.
+    line.to_line.should eq("Ship it due:a:b")
+  end
+
+  it "does not read a pair out of the middle of a word" do
+    # Same word-start anchor the tags use. `overdue:soon` is a pair with
+    # the key `overdue`, and emphatically not a `due` of `soon`.
+    line = Todotxt.parse_line("Read the spec overdue:soon @reading")
+    line.due.should be_nil
+    line.pairs.map(&.key).should eq(["overdue"])
+  end
+
+  it "sets, replaces and removes a pair without moving anybody's token" do
+    line = Todotxt.parse_line("Pay rent due:2026-08-01 +Home @errands")
+    # In place, because the file already decided where the token goes.
+    line.with_pair("due", "2026-09-01").to_line
+      .should eq("Pay rent due:2026-09-01 +Home @errands")
+    # Appended when the line has no such key, which is where the format
+    # says pairs go.
+    line.with_pair("rec", "1m").to_line
+      .should eq("Pay rent due:2026-08-01 +Home @errands rec:1m")
+    # Removed with its separator, never leaving a double space behind.
+    line.with_pair("due", nil).to_line.should eq("Pay rent +Home @errands")
+  end
+
+  it "removes every pair with a key, not the first" do
+    line = Todotxt.parse_line("Sync id:1 and id:2 now")
+    line.with_pair_removed("id").to_line.should eq("Sync and now")
+    # Idempotent, so a control that reads its own state back every frame
+    # cannot retype the user's task.
+    line.with_pair_removed("nope").should eq(line)
+  end
+
+  it "refuses a key or value the format cannot express" do
+    # Rather than writing a token `.parse_line` would not read back,
+    # which would leave the record reporting a pair its own line does
+    # not contain.
+    line = Todotxt.parse_line("Ship it")
+    expect_raises(ArgumentError, /no whitespace and no colon/) do
+      line.with_pair("due", "a:b")
+    end
+    expect_raises(ArgumentError, /no whitespace and no colon/) do
+      line.with_pair("a key", "1")
+    end
+    expect_raises(ArgumentError, /non-empty/) do
+      line.with_pair("", "1")
+    end
+  end
+end
+
+# `pri:A`, which `todo.sh` -- the reference implementation -- writes
+# when it completes a prioritised task (ticket #281).
+#
+# The line was in the corpus and round-tripped perfectly the whole time,
+# because nothing read it: `priority` was nil and the task's text began
+# "pri:A". A file burl could not sort, filter or display correctly, and
+# no test could see it, because every test asked about bytes.
+describe "Todotxt::Placement::KeyValue" do
+  it "reads todo.sh's completed priority as a priority" do
+    line = Todotxt.parse_line("x 2026-08-22 pri:A Email the list +burl")
+    line.priority.should eq('A')
+    line.layout.priority_at.should eq(Todotxt::Placement::KeyValue)
+    # The token stays in the sentence, which is what makes the round
+    # trip survive: `#to_line` writes no `(A)` for this placement.
+    line.text.should eq("pri:A Email the list +burl")
+    line.to_line.should eq("x 2026-08-22 pri:A Email the list +burl")
+  end
+
+  it "does not mistake a pri: pair that is not a priority" do
+    # One uppercase letter is what a priority *is*; `pri:urgent` is an
+    # ordinary pair and stays one.
+    line = Todotxt.parse_line("x 2026-08-22 pri:urgent Email the list")
+    line.priority.should be_nil
+    line.value_of("pri").should eq("urgent")
+  end
+
+  it "reads pri: only on a done line" do
+    # `todo.sh` writes it on completion and nowhere else, and an open
+    # task's priority has a slot of its own. Reading it here would be
+    # this parser inventing a spelling no tool produces.
+    line = Todotxt.parse_line("pri:A Email the list")
+    line.priority.should be_nil
+    line.layout.priority_at.should eq(Todotxt::Placement::Leading)
+  end
+
+  it "writes todo.sh's spelling when a caller asks for it" do
+    line = Todotxt.parse_line("(A) Call Mom @Phone")
+    line.completed("2026-08-23", Todotxt::Placement::KeyValue).to_line
+      .should eq("x 2026-08-23 Call Mom @Phone pri:A")
+    # And the default is unchanged, so #281 widens rather than switches.
+    line.completed("2026-08-23").to_line
+      .should eq("x 2026-08-23 (A) Call Mom @Phone")
+  end
+
+  it "refuses to write a leading priority onto a completed line" do
+    # The format has no slot there once a completion date exists, and a
+    # reader looking for a date directly after the `x` would swallow
+    # `(A) 2026-08-23` as task text.
+    line = Todotxt.parse_line("(A) Call Mom")
+    expect_raises(ArgumentError, /no leading priority slot/) do
+      line.completed("2026-08-23", Todotxt::Placement::Leading)
+    end
+  end
+
+  it "moves the priority back to the leading slot on reopen" do
+    # The mirror of the write above: an open task's priority belongs in
+    # front, so the pair comes out rather than staying as a second copy.
+    reopened = Todotxt.parse_line("x 2026-08-22 pri:A Email the list +burl").reopened
+    reopened.priority.should eq('A')
+    reopened.to_line.should eq("(A) Email the list +burl")
+    # And it reads back as the same task, which is the assertion that
+    # would have caught the loss this whole placement exists to stop.
+    Todotxt.parse_line(reopened.to_line).priority.should eq('A')
+  end
+
+  it "keeps the record and its text agreeing when the priority changes" do
+    # Setting the field alone would not appear in the line at all, since
+    # `#to_line` writes no `(A)` for this placement.
+    line = Todotxt.parse_line("x 2026-08-22 pri:A Email the list")
+    line.with_priority('B').to_line.should eq("x 2026-08-22 pri:B Email the list")
+    line.with_priority('B').priority.should eq('B')
+  end
+
+  it "steps down to a writable placement if the pri: token is taken out" do
+    # A `KeyValue` placement is a claim that `text` carries the token.
+    # An edit that removes it must not leave a record whose `priority`
+    # is 'A' and whose `#to_line` writes no priority anywhere.
+    line = Todotxt.parse_line("x 2026-08-22 pri:A Email the list")
+    stripped = line.with_pair_removed("pri")
+    stripped.priority.should eq('A')
+    stripped.layout.priority_at.should eq(Todotxt::Placement::AfterDates)
+    stripped.to_line.should eq("x 2026-08-22 (A) Email the list")
+  end
+
+  it "round-trips a completion written in either spelling" do
+    # `#to_line` promises a round trip for a parsed line; both
+    # transitions produce constructed ones, so the promise is rechecked
+    # over the corpus rather than inherited.
+    TODOTXT_CORPUS.each do |source|
+      parsed = Todotxt.parse_line(source)
+      next if parsed.done
+      [Todotxt::Placement::AfterDates, Todotxt::Placement::KeyValue].each do |at|
+        written = parsed.completed("2026-08-23", at).to_line
+        Todotxt.parse_line(written).to_line.should eq(written)
+        Todotxt.parse_line(written).priority.should eq(parsed.priority)
+      end
+    end
   end
 end

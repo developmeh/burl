@@ -58,16 +58,59 @@
 #    have all of them and none of them mean anything. They are
 #    captured verbatim in `Layout` rather than normalised on the way
 #    out.
-# 2. **A completed line's priority sits in either of two places.**
+# 2. **A completed line's priority sits in any of three places.**
 #    `todo.sh` rewrites `(A)` to a `pri:A` pair when it completes a
 #    task; other tools leave `x 2026-08-10 (A) …` alone; and some
-#    write `x (A) 2026-08-10 …`. The parser has accepted both
-#    positions for a while, which means the position is information
-#    the record has to carry — `Layout#priority_after_dates`.
+#    write `x (A) 2026-08-10 …`. All three are read, which means the
+#    position is information the record has to carry —
+#    `Layout#priority_at`, a `Placement`.
+#
+#    The third of those is why that field is an enum and not the
+#    boolean it was until #281. `pri:A` lives *inside* `text`, so a
+#    record that reported `priority == 'A'` and also let `#to_line`
+#    emit `(A)` would write the priority twice and stop round-tripping
+#    the file it came from. `Placement::KeyValue` is how the writer
+#    knows the sentence is already carrying it.
 # 3. **Unknown `key:value` pairs have to survive.** They do, for free,
 #    because this module does not lift them out of `text` in the first
-#    place. See `TodoLine`.
+#    place — `#pairs` is an index into the sentence on exactly the
+#    terms `projects` and `contexts` are. See `TodoLine`.
 module Todotxt
+  # Where a line keeps its priority.
+  #
+  # A priority is one field with three spellings, and which one a file
+  # used is not a formatting detail the writer may choose for itself:
+  # two of the three put the token somewhere `#to_line` has to *not*
+  # write it again. Hence an enum on `Layout` rather than a flag, and
+  # hence the rule that reading accepts all three while a transition
+  # emits one.
+  enum Placement
+    # `(A) Call Mom` — the format's own slot, and the only legal one on
+    # an open task. The default, because it is what a line built from
+    # scratch wants.
+    Leading
+
+    # `x 2026-08-22 (A) Email the list` — after the dates on a
+    # completed task. Not in the specification, which says a completed
+    # task's priority is optional and then says nothing about where it
+    # goes; topydo and simpletask write this and burl has written it
+    # since #175.
+    AfterDates
+
+    # `x 2026-08-22 pri:A Email the list` — as a `key:value` pair, which
+    # is what `todo.sh`, the reference implementation, writes when it
+    # completes a prioritised task.
+    #
+    # The odd one out for the writer: the token is part of `text`, so
+    # `#to_line` emits **no** parenthesised priority at all and the
+    # sentence carries it. Everything else about the record is
+    # unchanged — `#priority` answers `'A'`, filters and sorts see it,
+    # and the line still round-trips byte-identically, which is the
+    # whole reason this arm exists rather than leaving `pri:A` glued to
+    # the front of `text` as four characters of prose (#281).
+    KeyValue
+  end
+
   # Where the whitespace went, and where the priority was.
   #
   # Everything in here is presentation: two lines that differ only in
@@ -91,7 +134,33 @@ module Todotxt
     after_completion_date : String = " ",
     after_creation_date : String = " ",
     trailing : String = "",
-    priority_after_dates : Bool = false
+    priority_at : Placement = Placement::Leading
+
+  # One `key:value` pair, as the format's "Additional File Format
+  # Definitions" section defines them: a key and a value, neither
+  # empty, neither containing whitespace or a colon, with exactly one
+  # colon between them.
+  #
+  # Modelled as a record rather than folded into a `Hash(String,
+  # String)` for two reasons, and both are about not answering a
+  # question the file did not ask. A hash loses order, and these are an
+  # index into a sentence somebody wrote — `#pairs` is in
+  # first-appearance order like `projects` and `contexts`. And a hash
+  # loses duplicates, which are not a defect to normalise away: `id:1
+  # id:2` is a line carrying two ids, and deciding that it carries one
+  # is a decision a *reader* may make and this record may not.
+  #
+  # That is the one place `#pairs` deliberately parts company with
+  # `Todotxt.tags`, which *does* deduplicate. The asymmetry is real and
+  # is about what the tokens mean: `+home +home` is one project named
+  # twice, because a project is a label and a line either carries it or
+  # does not. `due:mon due:tue` is not one due date named twice.
+  record Pair, key : String, value : String do
+    # `key:value`, the token as it appears in a line.
+    def to_s(io : IO) : Nil
+      io << key << ':' << value
+    end
+  end
 
   # One parsed line.
   #
@@ -104,18 +173,39 @@ module Todotxt
   # and `contexts` are therefore an index into `text`, not a partition
   # of it.
   #
-  # **`due` is a third index into `text`, on the same terms**, and that
-  # is the more interesting choice. The tempting alternative is to lift
-  # `due:2026-09-01` out of the sentence into a typed field and have
-  # the writer put it back — but *back where?* The format says
-  # key/value pairs live at the end of the line and real files put them
-  # wherever the tool that wrote them felt like, so re-emitting means
-  # either remembering the offset (the index, with extra steps) or
-  # moving somebody's token. Leaving it in place also settles the
-  # unknown-key question by construction: `t:`, `rec:`, `pri:`, `id:`
-  # and whatever a tool nobody has heard of writes are not modelled,
-  # not extracted, and therefore cannot be dropped. `due` is the one
-  # key burl reads; it is not the one key burl owns.
+  # **`pairs` and `due` are two more indices into `text`, on the same
+  # terms**, and that is the more interesting choice. The tempting
+  # alternative is to lift `due:2026-09-01` out of the sentence into a
+  # typed field and have the writer put it back — but *back where?* The
+  # format says key/value pairs live at the end of the line and real
+  # files put them wherever the tool that wrote them felt like, so
+  # re-emitting means either remembering the offset (the index, with
+  # extra steps) or moving somebody's token.
+  #
+  # Leaving them in place also settles the unknown-key question by
+  # construction: `t:`, `rec:`, `id:` and whatever a tool nobody has
+  # heard of writes are read, reported and never rewritten, so nothing
+  # here can drop them. Before #281 that was true for a *stronger* and
+  # worse reason — they were not parsed at all, and `due` was the only
+  # key with a name. A todo.txt library that reads one key of a
+  # first-class format feature is under-reading its own input, so
+  # `#pairs` reports the lot and `#value_of` reaches one by name.
+  #
+  # `due` keeps its own field regardless, because it is the key with
+  # semantics: `#due_date`, sorting and "due this week" all go through
+  # it, and a caller should not have to spell `value_of("due")` to ask
+  # the one question the format has an answer for. It is derived from
+  # the same lexer as `pairs`, so the two cannot disagree.
+  #
+  # The lexer is the specification's and not a looser one, which is a
+  # change of behaviour rather than a tightening of prose: `due:a:b`
+  # used to parse as a due date of `a:b` and does not now, because two
+  # colons is not a key/value pair. One consequence worth knowing
+  # rather than special-casing: `http://example.com` *is* one by that
+  # rule — key `http`, value `//example.com`, one colon between them —
+  # so it appears in `#pairs`. It costs nothing, since a pair is an
+  # index and nothing is lifted out of the sentence, and the only keys
+  # anything acts on are `due` and `pri`.
   #
   # A caller wanting a `Time` out of any of the three date fields calls
   # `Todotxt.parse_date`. They are `String?` here because that is what
@@ -136,6 +226,7 @@ module Todotxt
     text : String,
     projects : Array(String),
     contexts : Array(String),
+    pairs : Array(Pair) = [] of Pair,
     layout : Layout = Layout.new do
     # This line, as it would appear in a file — byte-identical to the
     # string it was parsed from if nothing has been changed since.
@@ -200,16 +291,45 @@ module Todotxt
     #
     # A task that is already done is returned unchanged, so completing
     # twice does not restamp a date set a week ago.
-    def completed(on : String) : TodoLine
+    # `priority_at` names which of the two completed-task spellings to
+    # write (#281). It is a parameter rather than a fixed choice
+    # because the two have different readers and neither is *the*
+    # answer: `AfterDates` is `x 2026-08-23 (A) Call Mom`, which topydo
+    # and simpletask read and which burl has written since #175, and
+    # `KeyValue` is `x 2026-08-23 Call Mom pri:A`, which is what
+    # `todo.sh` -- the reference implementation -- writes. Defaulting
+    # to `AfterDates` keeps this method's output what it has always
+    # been, so #281 is a widening rather than a change of behaviour.
+    #
+    # `Leading` raises, and that is the whole reason this method exists
+    # rather than a `copy_with`: a completed line has no leading slot,
+    # so writing one produces `x (A) 2026-08-23 Call Mom`, where a
+    # reader looking for a date directly after the `x` finds none and
+    # swallows the rest as task text.
+    def completed(on : String,
+                  priority_at : Placement = Placement::AfterDates) : TodoLine
       return self if done
-      copy_with(
+      if priority && priority_at.leading?
+        raise ArgumentError.new(
+          "a completed task has no leading priority slot: the completion " \
+          "date goes directly after the `x`.  Use Placement::AfterDates " \
+          "or Placement::KeyValue.")
+      end
+      done_line = copy_with(
         done: true,
         completion_date: on,
-        # The priority can no longer precede the completion date, so
-        # it goes after the dates -- `x 2026-08-23 (A) Call Mom`, the
-        # placement `todo.sh` and topydo both read.
-        layout: priority ? layout.copy_with(priority_after_dates: true) : layout,
+        layout: priority ? layout.copy_with(priority_at: priority_at) : layout,
       )
+      # The `pri:` spelling has to put the token in the sentence as
+      # well as record the placement, because that placement is exactly
+      # the claim that the sentence carries it -- `#to_line` writes no
+      # `(A)` for it. `#with_text` rebuilds `pairs` from the result, so
+      # the record and its text agree without either being trusted.
+      if (pri = priority) && priority_at.key_value?
+        done_line = done_line.with_text(
+          Todotxt.append_tag(done_line.text, "pri:#{pri}"))
+      end
+      done_line
     end
 
     # This task, reopened.
@@ -251,18 +371,28 @@ module Todotxt
     # is checked over every open line in the corpus.
     def reopened : TodoLine
       return self unless done
-      copy_with(
+      line = self
+      # The `pri:` token has to come *out* of the sentence, for the
+      # mirror of the reason `#completed` puts it in: an open task's
+      # priority belongs in the leading slot, and leaving `pri:A`
+      # behind would either duplicate it (with the `(A)` written below)
+      # or, if the placement were kept, hide it from the one slot the
+      # format has. Every `pri:` token goes, not the first: a line
+      # carrying two is a line where "the first one" is not a fact
+      # about the task.
+      line = line.with_text(Todotxt.remove_matching(line.text, PRI_KEY)) if layout.priority_at.key_value?
+      line.copy_with(
         done: false,
         completion_date: nil,
-        layout: layout.copy_with(priority_after_dates: false),
+        layout: line.layout.copy_with(priority_at: Placement::Leading),
       )
     end
 
     def to_line : String
       parts = [] of {String, String}
       parts << {"x", layout.after_marker} if done
-      if pri = priority
-        parts << {"(#{pri})", layout.after_priority} unless layout.priority_after_dates
+      if (pri = priority) && layout.priority_at.leading?
+        parts << {"(#{pri})", layout.after_priority}
       end
       if done && (completed = completion_date)
         parts << {completed, layout.after_completion_date}
@@ -270,9 +400,12 @@ module Todotxt
       if created = creation_date
         parts << {created, layout.after_creation_date}
       end
-      if pri = priority
-        parts << {"(#{pri})", layout.after_priority} if layout.priority_after_dates
+      if (pri = priority) && layout.priority_at.after_dates?
+        parts << {"(#{pri})", layout.after_priority}
       end
+      # `Placement::KeyValue` emits nothing here on purpose: the `pri:A`
+      # token is inside `text`, a few lines below, and writing `(A)` as
+      # well would put the priority on the line twice.
 
       String.build do |io|
         io << layout.indent
@@ -323,17 +456,78 @@ module Todotxt
     # rather than written out as something the parser would read back
     # as ordinary text.
     def with_priority(priority : Char?) : TodoLine
-      copy_with(priority: priority.try(&.upcase))
+      upcased = priority.try(&.upcase)
+      # The `pri:` spelling keeps the priority in the sentence, so
+      # setting the field alone would leave the record disagreeing with
+      # its own text -- `#to_line` writes no `(A)` for this placement,
+      # so the change would simply not appear in the line.
+      return with_pair("pri", upcased.try(&.to_s)).copy_with(priority: upcased) if layout.priority_at.key_value?
+      copy_with(priority: upcased)
+    end
+
+    # This line's first value for `key`, or nil when it carries none.
+    #
+    # First, because `#pairs` keeps duplicates and this is the accessor
+    # for the ordinary question -- see `Pair` for why the record does
+    # not collapse them on the reader's behalf.
+    def value_of(key : String) : String?
+      pairs.find { |pair| pair.key == key }.try(&.value)
+    end
+
+    # This line with `key:value` set, or with its first such pair
+    # removed when `value` is nil (ticket #281).
+    #
+    # `#with_due`'s generalisation, and it lands the same way: in place
+    # when the line already had a pair with that key -- the token stays
+    # in the sentence where the file put it -- and appended to the end
+    # of `text` when it did not, which is where the format says
+    # key/value pairs go.
+    #
+    # Refuses a key or value the format cannot express, rather than
+    # writing a token `.parse_line` would not read back. That is a
+    # sharper reaction than `#with_priority`'s silent upcasing next
+    # door, and the difference is that a lowercase priority has an
+    # obvious intended meaning while `due:a:b` has none: it is neither
+    # a pair with a colon in its value nor two pairs, and every answer
+    # to "what did the caller mean" is a guess that ends with the
+    # record and its text disagreeing.
+    def with_pair(key : String, value : String?) : TodoLine
+      Todotxt.check_pair_token(key, "key")
+      value.try { |v| Todotxt.check_pair_token(v, "value") }
+      with_text(Todotxt.rewrite_token(
+        text, Todotxt.key_pattern(key), value.try { |v| "#{key}:#{v}" }))
+    end
+
+    # This line with **every** pair whose key is `key` taken out,
+    # wherever they sit (ticket #281).
+    #
+    # Every one, not the first, on exactly the terms
+    # `#with_project_removed` is every one and `#with_project(nil)` is
+    # the first -- the set edit and the positional edit are different
+    # gestures and the noun carries the difference.
+    def with_pair_removed(key : String) : TodoLine
+      return self if pairs.none? { |pair| pair.key == key }
+      with_text(Todotxt.remove_matching(text, Todotxt.key_pattern(key)))
     end
 
     # This line with `due:value`, or with its due token removed when
     # `value` is nil.
     #
+    # `#with_pair("due", …)` under a name, since #281 — the one key with
+    # semantics, so the one key with a method. Everything below is that
+    # method's behaviour, restated here because this is the spelling
+    # callers reach for.
+    #
     # The value is written **verbatim** and is not required to be a
     # date, for the same reason `due` is a `String?` in the first
     # place: `due:tomorrow` is in files people keep, and a setter that
     # accepted only a `Time` could not express half of what the reader
-    # already reads.
+    # already reads. What it will not take is a value the *format*
+    # cannot express — whitespace, or a colon — because writing one
+    # produces a token `.parse_line` does not read back. Every caller
+    # in burl hands this a `CalendarDate#to_s` or nil, so the refusal
+    # is a guard on a library's public surface rather than a path the
+    # app can reach.
     #
     # Where it lands: in place when the line already had one — which is
     # the whole point of the index representation, the token stays in
@@ -341,7 +535,7 @@ module Todotxt
     # `text` when it did not, which is where the format says key/value
     # pairs go.
     def with_due(value : String?) : TodoLine
-      with_text(Todotxt.rewrite_token(text, DUE, value.try { |v| "due:#{v}" }))
+      with_pair("due", value)
     end
 
     # This line's **first** `+project` replaced, or removed with `nil`.
@@ -439,11 +633,23 @@ module Todotxt
     # what a caller rewriting the prose itself wants: #176's completion
     # toggle does not need it, a task rename does.
     def with_text(new_text : String) : TodoLine
+      # `priority_at` is rebuilt too, and only ever downgraded. A
+      # `KeyValue` placement is a claim that `text` carries a `pri:`
+      # token, and an edit that takes the token out -- `#with_pair_
+      # removed("pri")`, or a rename -- would otherwise leave a record
+      # whose `priority` is `'A'` and whose `#to_line` writes no
+      # priority anywhere. `AfterDates` is the right landing place
+      # rather than `Leading`, because a record in this state is a done
+      # line and a done line has no leading slot.
+      placement = layout.priority_at
+      placement = Placement::AfterDates if placement.key_value? && !new_text.matches?(PRI_KEY)
       copy_with(
         text: new_text,
         due: new_text.match(DUE).try(&.[1]),
         projects: Todotxt.tags(new_text, PROJECT),
-        contexts: Todotxt.tags(new_text, CONTEXT))
+        contexts: Todotxt.tags(new_text, CONTEXT),
+        pairs: Todotxt.pairs(new_text),
+        layout: layout.copy_with(priority_at: placement))
     end
   end
 
@@ -474,9 +680,35 @@ module Todotxt
   PROJECT = /(?:\A|\s)\+(\S+)/
   CONTEXT = /(?:\A|\s)@(\S+)/
 
-  # The one key/value extension burl models. Same word-start anchoring
-  # as the tags, so `overdue:soon` is a word and not a due date.
-  DUE = /(?:\A|\s)due:(\S+)/
+  # A `key:value` pair, exactly as the format's "Additional File Format
+  # Definitions" section defines one: key and value both non-empty,
+  # neither containing whitespace or a colon, with one colon between
+  # them.
+  #
+  # `[^\s:]+` on both halves is what enforces "no colons", and the
+  # trailing `(?=\s|\z)` is what enforces "one". Without the lookahead
+  # `a:b:c` would match its `a:b` prefix and report a pair the file does
+  # not contain; with it, the match fails, and since the word-start
+  # anchor needs whitespace before a key there is no later position to
+  # retry from. A lookahead rather than a consumed `\s` so that
+  # `.rewrite_token` still sees only the separator *before* the token in
+  # `match[0]` — two adjacent pairs must not eat each other's gap.
+  #
+  # Same word-start anchoring as the tags, so `overdue:soon` is a word
+  # with a colon in it and not a `due` of `soon`.
+  KEY_VALUE = /(?:\A|\s)([^\s:]+):([^\s:]+)(?=\s|\z)/
+
+  # The one key/value pair with a field of its own, on the lexer above
+  # rather than a looser one of its own (#281): `due:a:b` is not a due
+  # date of `a:b`, because it is not a pair.
+  DUE = /(?:\A|\s)due:([^\s:]+)(?=\s|\z)/
+
+  # `pri:A`, `todo.sh`'s spelling of a completed task's priority. The
+  # value is one uppercase letter and not `[^\s:]+`, because that is
+  # what a priority *is* — `pri:urgent` is a perfectly good key/value
+  # pair that this parser reports in `#pairs` and does not mistake for
+  # a priority.
+  PRI_KEY = /(?:\A|\s)pri:([A-Z])(?=\s|\z)/
 
   # Parses one line. Never raises and never returns nil: every string
   # is a valid todo.txt line, including an empty one, which is simply a
@@ -501,7 +733,7 @@ module Todotxt
 
     priority = nil
     after_priority = " "
-    priority_after_dates = false
+    priority_at = Placement::Leading
     if match = rest.match(PRIORITY)
       priority = match[1][0]
       after_priority = match[2]
@@ -529,26 +761,43 @@ module Todotxt
       rest = rest[match[0].size..]
     end
 
-    # A completed line may carry its priority *after* the dates rather
-    # than before them. The format says a completed task's priority is
-    # optional and tools disagree on where to keep it (todo.sh moves it
-    # to a `pri:A` key/value pair, others leave `x 2026-08-10 (A) …` in
-    # place), so accept both positions instead of silently leaving
-    # "(A)" glued to the front of `text` for files another tool wrote.
+    # A completed line may carry its priority somewhere other than the
+    # front. The format says a completed task's priority is optional
+    # and then says nothing about where it goes, so tools disagree:
+    # todo.sh rewrites it to a `pri:A` key/value pair, others leave
+    # `x 2026-08-10 (A) …` in place, and some write
+    # `x (A) 2026-08-10 …`. All three are accepted, instead of silently
+    # leaving "(A)" or "pri:A" glued to the front of `text` for files
+    # another tool wrote.
+    #
     # Only on a done line, and only if a priority was not already
     # found: `(A) 2026-08-01 (B) thing` is one A-priority task about
     # "(B) thing", not a re-prioritised one.
     #
-    # Which of the two it was is recorded, because the writer has to
-    # put it back where the file had it.
+    # Which of the three it was is recorded in `priority_at`, because
+    # the writer has to put it back where the file had it -- and, for
+    # the `pri:` arm, has to *not* put it anywhere, since that token is
+    # part of the sentence and is already being written.
     if done && priority.nil? && (match = rest.match(PRIORITY))
       priority = match[1][0]
       after_priority = match[2]
-      priority_after_dates = true
+      priority_at = Placement::AfterDates
       rest = rest[match[0].size..]
     end
 
     text = rest
+
+    # The `pri:` arm, and it runs on `text` rather than on a prefix of
+    # it because that is where the token lives: `todo.sh` appends it,
+    # so it can sit anywhere in the sentence and there is no position
+    # to peel it off from. Nothing is consumed -- `text` keeps the
+    # token, `#pairs` reports it, and `#to_line` writes it back as part
+    # of the sentence it was always part of.
+    if done && priority.nil? && (match = text.match(PRI_KEY))
+      priority = match[1][0]
+      priority_at = Placement::KeyValue
+    end
+
     TodoLine.new(
       done: done,
       priority: priority,
@@ -558,6 +807,7 @@ module Todotxt
       text: text,
       projects: tags(text, PROJECT),
       contexts: tags(text, CONTEXT),
+      pairs: pairs(text),
       layout: Layout.new(
         indent: indent,
         after_marker: after_marker,
@@ -565,7 +815,7 @@ module Todotxt
         after_completion_date: after_completion_date,
         after_creation_date: after_creation_date,
         trailing: trailing,
-        priority_after_dates: priority_after_dates,
+        priority_at: priority_at,
       ),
     )
   end
@@ -654,39 +904,60 @@ module Todotxt
   # Take **every** `pattern` token whose name is `name` out of `text`
   # (ticket #183), with the separator that belongs to it.
   #
-  # The separator rule is `.rewrite_token`'s and is copied here rather
-  # than shared because the two functions differ in what they scan for:
-  # that one takes the first token of a *kind*, this one takes every
-  # token with a *name*. `match[0]` carries the word-start anchor's
-  # whitespace as well as the token, so removing the whole match takes
-  # one space with it and never leaves `Call Mom  @phone` behind -- and
-  # a token at position 0 had no leading separator to take, so its
-  # trailing one is the one that would be orphaned instead.
+  # A name filter over `.remove_matching` since #281, which is where
+  # the separator rule and the back-to-front cut now live. It used to
+  # hold a copy of `.rewrite_token`'s rule, argued at the time on the
+  # grounds that the two scan for different things -- true, and not a
+  # reason for two copies of the part they share.
+  def self.remove_tag(text : String, pattern : Regex, name : String) : String
+    remove_matching(text, pattern) { |match| match[1] == name }
+  end
+
+  # Take **every** match of `pattern` out of `text`, with the separator
+  # that belongs to it -- or every match the block accepts, when one is
+  # given (ticket #281).
+  #
+  # `.remove_tag`'s body, generalised the moment a second caller wanted
+  # it: `#with_pair_removed` takes out every token of a *key*, and the
+  # key is already baked into the pattern there, so its filter is "all
+  # of them" rather than a comparison against `match[1]` -- which for a
+  # pair is the value, not the name. One cut algorithm rather than two
+  # copies of the separator rule, which is a rule with a bug in it in
+  # every implementation that has ever been written twice.
+  #
+  # The separator rule, since this is now where it lives: `match[0]`
+  # carries the word-start anchor's whitespace as well as the token, so
+  # removing the whole match takes one space with it and never leaves
+  # `Call Mom  @phone` behind -- and a token at position 0 had no
+  # leading separator to take, so its trailing one is the one that
+  # would be orphaned instead.
   #
   # Cut back to front, so that an earlier cut's indices are still the
   # indices of the string being cut. Scanning is non-overlapping and
   # each match's anchor consumes only the whitespace before its own
   # token, so `+a +b` yields two matches and neither eats the other's
   # separator.
-  def self.remove_tag(text : String, pattern : Regex, name : String) : String
+  def self.remove_matching(text : String, pattern : Regex,
+                           & : Regex::MatchData -> Bool) : String
     cuts = [] of Tuple(Int32, Int32)
     text.scan(pattern) do |match|
-      cuts << {match.begin(0), match.end(0)} if match[1] == name
+      cuts << {match.begin(0), match.end(0)} if yield match
     end
     return text if cuts.empty?
     result = text
     cuts.reverse_each do |(start, finish)|
       whole = result[start...finish]
-      # The whitespace the anchor consumed, empty only when the token
-      # was at the very start of the sentence -- in which case there is
-      # no leading separator to take, and the *trailing* one is the one
-      # that would be orphaned.
       lead = whole[0, whole.size - whole.lstrip.size]
       rest = result[finish..]
       rest = rest.lstrip if lead.empty?
       result = "#{result[0...start]}#{rest}"
     end
     result
+  end
+
+  # :ditto:
+  def self.remove_matching(text : String, pattern : Regex) : String
+    remove_matching(text, pattern) { true }
   end
 
   # Deduplicated, in first-appearance order: "+home +home" is one
@@ -705,5 +976,49 @@ module Todotxt
       found << tag unless found.includes?(tag)
     end
     found
+  end
+
+  # Every `key:value` pair in `text`, in first-appearance order and
+  # **not** deduplicated (ticket #281).
+  #
+  # The asymmetry with `.tags` next door is deliberate and is argued at
+  # `Pair`: `+home +home` is one project named twice, `id:1 id:2` is
+  # two ids. A reader that wants "the value for this key" asks
+  # `TodoLine#value_of`, which takes the first, and a reader that wants
+  # to know the line said it twice can see that here.
+  def self.pairs(text : String) : Array(Pair)
+    found = [] of Pair
+    text.scan(KEY_VALUE) do |match|
+      found << Pair.new(key: match[1], value: match[2])
+    end
+    found
+  end
+
+  # `KEY_VALUE` narrowed to one key -- the pattern the pair edits scan
+  # for (ticket #281).
+  #
+  # `Regex.escape`, because a key is a caller's string and `.` or `+`
+  # in one would otherwise match tokens it does not name. A key with
+  # whitespace or a colon in it cannot appear in a line at all, and is
+  # refused by `TodoLine#with_pair` rather than quietly compiled into a
+  # pattern that can never match.
+  def self.key_pattern(key : String) : Regex
+    /(?:\A|\s)#{Regex.escape(key)}:([^\s:]+)(?=\s|\z)/
+  end
+
+  # Refuse a key or value the format cannot express (ticket #281).
+  #
+  # Non-empty, no whitespace, no colon -- the specification's rule, and
+  # therefore exactly what `KEY_VALUE` matches. A token that fails this
+  # would be written into `text` by `TodoLine#with_pair` and then not
+  # read back by `.parse_line`, so the record would report a pair its
+  # own line does not contain. Raising is the only answer that does not
+  # end in that state; `which` names the half at fault so the message
+  # is about the caller's argument rather than about a regex.
+  def self.check_pair_token(token : String, which : String) : Nil
+    return if !token.empty? && !token.matches?(/[\s:]/)
+    raise ArgumentError.new(
+      "#{which} #{token.inspect} is not a todo.txt key/value #{which}: " \
+      "it must be non-empty and contain no whitespace and no colon")
   end
 end

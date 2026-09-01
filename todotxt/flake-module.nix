@@ -56,5 +56,27 @@
         '';
         installPhase = "touch $out";
       };
+
+      # CONFORMANCE.md's citations, checked (ticket #281).
+      #
+      # The table there names, for every rule in the format, the spec
+      # example that proves this shard follows it. That is only worth
+      # anything if the citations are real, and the way such a table
+      # rots is not that somebody edits it wrongly -- it is that
+      # somebody renames an example and the prose still reads
+      # perfectly. #205's lesson, one shard over.
+      #
+      # `bash` is named rather than assumed: the script is `#!/usr/bin/
+      # env bash` and a nix builder's PATH has only what is listed here.
+      checks.todotxt-conformance = pkgs.stdenv.mkDerivation {
+        name = "todotxt-conformance";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.bash ];
+        buildPhase = ''
+          patchShebangs conformance-check.sh
+          ./conformance-check.sh
+        '';
+        installPhase = "touch $out";
+      };
     };
 }
