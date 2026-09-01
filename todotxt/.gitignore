@@ -1,3 +1,7 @@
 /lib
 /bin/
 .shards/
+
+# Written by doc-examples-check.sh and removed by its trap; named here
+# so a killed run cannot leave an untracked file behind.
+/doc_examples_generated.cr

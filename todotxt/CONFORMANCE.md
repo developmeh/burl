@@ -95,11 +95,12 @@ Deliberate, so that an absence is not read as an oversight:
 
 ## Re-checking
 
-    cd todotxt && crystal spec        # 88 examples, no display, no link step
-    ./conformance-check.sh            # every row above names a real example
+    cd todotxt && crystal spec  # 88 examples, no display, no link step
+    ./conformance-check.sh      # every row above names a real example
+    ./doc-examples-check.sh     # every `# =>` in a doc comment is real
 
-Both run inside `nix flake check` as `checks.todotxt-spec` and
-`checks.todotxt-conformance`.
+All three run inside `nix flake check` as `checks.todotxt-spec`,
+`checks.todotxt-conformance` and `checks.todotxt-doc-examples`.
 
 The property underneath all of it is the corpus in
 `spec/todotxt_spec.cr` — ninety-odd lines that are mostly *other

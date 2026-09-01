@@ -2,8 +2,9 @@
 # shard.yml). Zero shard dependencies -- plain Crystal over plain
 # records, with no C library behind it -- so like raylib-widgets and
 # unlike backend/ and ui/ there is nothing to vendor here and no binary
-# to build. Two things here are worth a nix check: that its specs pass,
-# and that CONFORMANCE.md still cites examples that exist.
+# to build. Three things here are worth a nix check: that its specs
+# pass, that CONFORMANCE.md still cites examples that exist, and that
+# the examples in the doc comments still produce what they claim.
 #
 # That is also what makes it the only shard in this repo besides
 # raylib-widgets whose specs run *outside* nix: `cd todotxt && crystal
@@ -110,6 +111,25 @@
         buildPhase = ''
           patchShebangs conformance-check.sh
           ./conformance-check.sh
+        '';
+        installPhase = "touch $out";
+      };
+
+      # The examples in src/todotxt.cr's doc comments, run.
+      #
+      # Crystal has no doctest runner, and examples are the first thing
+      # a reader trusts and the last thing anyone re-runs -- one in this
+      # shard was wrong on the day it was written. This compiles and
+      # executes every fenced block and checks each `# => ` against the
+      # real `#inspect`.
+      checks.todotxt-doc-examples = pkgs.stdenv.mkDerivation {
+        name = "todotxt-doc-examples";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.crystal pkgs.bash ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          patchShebangs doc-examples-check.sh
+          ./doc-examples-check.sh
         '';
         installPhase = "touch $out";
       };

@@ -91,11 +91,12 @@ line.with_text("a new sentence") # the three indices rebuilt with it
 
 ## Running the specs
 
-    crystal spec          # 88 examples, no display, no link step
-    ./conformance-check.sh
+    crystal spec             # 88 examples, no display, no link step
+    ./conformance-check.sh   # CONFORMANCE.md cites examples that exist
+    ./doc-examples-check.sh  # every `# =>` in a doc comment is real
 
-Both also run under nix, as `checks.todotxt-spec` and
-`checks.todotxt-conformance`.
+All three also run under nix, as `checks.todotxt-spec`,
+`checks.todotxt-conformance` and `checks.todotxt-doc-examples`.
 
 ## Provenance
 
