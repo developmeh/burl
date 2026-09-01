@@ -1,35 +1,21 @@
 name: todotxt
 version: 0.1.0
 
+description: A lossless parser and writer for the todo.txt plain-text task format.
+
 authors:
   - Paul Scarrone <paul@scarrone.co>
 
-description: >
-  A parser and writer for todo.txt, the plain-text task format
-  (github.com/todotxt/todo.txt). Zero dependencies, plain Crystal over
-  plain records: no display, no C library, no link step, so `crystal
-  spec` runs it anywhere.
+license: MIT
 
-  The contract that shapes the whole library is that a line it did not
-  change comes back byte-identical -- `parse_line(s).to_line == s` for
-  every string, asserted over a corpus of other people's files rather
-  than over hand-picked examples. todo.txt is a format many tools
-  write, and one that silently reformats somebody's file because it
-  touched an unrelated line of it is worse than one that cannot edit
-  the file at all. Whitespace runs are captured rather than
-  normalised, a completed task's priority is read in all three of the
-  places real tools put it, and unknown `key:value` pairs survive
-  because `due`, `+projects`, `@contexts` and the pairs are indices
-  into the sentence rather than fields lifted out of it.
-
-  Reading is deliberately lenient -- `2026-13-45` and `due:tomorrow`
-  are in files people keep, and both are preserved rather than
-  rejected. Only *transitions* (`#completed`, `#reopened`) emit
-  conforming output.
-
-  Pulled out of burl (git.sr.ht/~ninjapanzer/burl) once it became
-  clear this part of that project had no burl in it at all.
+# The canonical repository, which is burl's while this shard lives
+# inside it (ticket #280). It is a `path:` dependency there, so nothing
+# resolves against this URL yet -- it is here because `repository` is
+# the key a human and shardbox read to find the source, and a library
+# that does not say where it lives is harder to trust than one that
+# points at a monorepo.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+documentation: https://git.sr.ht/~ninjapanzer/burl/tree/master/item/todotxt/README.md
 
 crystal: ">= 1.14.0"
-
-license: MIT

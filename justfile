@@ -237,7 +237,7 @@ check:
 # loop you use between edits, which is worth having because
 # `nix flake check` is minutes and this is seconds-to-two-minutes.
 #
-# `todotxt` and `raylib-widgets` have no dependencies at all -- 72 and
+# `todotxt` and `raylib-widgets` have no dependencies at all -- 88 and
 # 517 examples, milliseconds each once compiled -- so they run on
 # whatever `crystal` is on PATH and fall back to the dev shell only if
 # there is none. `backend` and `ui` cannot: both reach

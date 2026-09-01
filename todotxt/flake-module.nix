@@ -2,7 +2,8 @@
 # shard.yml). Zero shard dependencies -- plain Crystal over plain
 # records, with no C library behind it -- so like raylib-widgets and
 # unlike backend/ and ui/ there is nothing to vendor here and no binary
-# to build. The one artifact worth a nix check is that its specs pass.
+# to build. Two things here are worth a nix check: that its specs pass,
+# and that CONFORMANCE.md still cites examples that exist.
 #
 # That is also what makes it the only shard in this repo besides
 # raylib-widgets whose specs run *outside* nix: `cd todotxt && crystal
@@ -11,7 +12,41 @@
 # which is precisely one of the couplings #280 took this file out of.
 { ... }:
 {
-  perSystem = { pkgs, burlVersion, ... }:
+  perSystem = { pkgs, lib, ... }:
+    let
+      # **This shard's version comes from its own `shard.yml`, and it is
+      # the one derivation here that does not take `burlVersion`.**
+      #
+      # That is a deliberate exception to the root flake's
+      # one-place-a-version-is-written rule, and the rule is right for
+      # everything it still covers: `burl-ui`, `burl-backend` and
+      # `burl-mcp` are one product released together, so a release there
+      # is "edit VERSION, commit, tag".
+      #
+      # This is not that. A library's version is a statement about *its*
+      # API -- what a dependent may rely on and what broke -- and
+      # nothing about burl's release cadence is a fact about todo.txt
+      # parsing. Stamping `burl-ui`'s number on it would have said
+      # 1.23.0 for a shard whose first published API this is, and every
+      # burl release after would have claimed a change here that never
+      # happened. raylib-widgets' module flags this as the thing that
+      # flips "if this shard is ever actually extracted"; #281 flips it
+      # a step early, because the version is read by `shards` today and
+      # extraction only changes who hosts the repository.
+      #
+      # Read out of `shard.yml` rather than duplicated into nix, so
+      # there is still exactly one place -- just a different one.
+      # `lib.head` on an empty list is an eval error, so a `version:`
+      # key that disappears fails the flake rather than defaulting to
+      # something plausible.
+      shardVersion =
+        let
+          lines = lib.splitString "\n" (builtins.readFile ./shard.yml);
+          versionLines = lib.filter (lib.hasPrefix "version:") lines;
+          raw = lib.removePrefix "version:" (lib.head versionLines);
+        in
+        lib.trim raw;
+    in
     {
       devShells.todotxt = pkgs.mkShell {
         packages = with pkgs; [ crystal shards ];
@@ -30,14 +65,14 @@
       # the source of truth and this argument leaves with it.
       packages.todotxt-docs = pkgs.stdenv.mkDerivation {
         pname = "todotxt-docs";
-        version = burlVersion;
+        version = shardVersion;
         src = ./.;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
           crystal docs --no-color \
             --project-name=todotxt \
-            --project-version=${burlVersion} \
+            --project-version=${shardVersion} \
             --output=generated-docs
         '';
         installPhase = ''
