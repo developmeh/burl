@@ -819,22 +819,22 @@ describe "Todotxt::TodoLine#pairs" do
   it "reads every pair on the line, in first-appearance order" do
     line = Todotxt.parse_line(
       "(C) 2026-08-01 Refactor +burl due:2026-08-30 t:2026-08-25 id:42 p:17")
-    line.pairs.map(&.key).should eq(["due", "t", "id", "p"])
-    line.pairs.map(&.value).should eq(["2026-08-30", "2026-08-25", "42", "17"])
+    line.pairs.keys.should eq(["due", "t", "id", "p"])
+    line.pairs.values.should eq(["2026-08-30", "2026-08-25", "42", "17"])
   end
 
-  it "keeps duplicates, unlike the tag index next door" do
-    # The asymmetry argued at `Pair`: `+home +home` is one project named
-    # twice and a reader should not see it twice, but `id:1 id:2` is a
-    # line carrying two ids and collapsing them would be this record
-    # deciding something the file did not say.
+  it "reports one value per key, the first, as the tag index reports one project" do
+    # The spec says nothing about a repeated key, so this is the
+    # library's choice rather than conformance: one value per key, the
+    # way `+home +home` is one project. The first, because `due` is the
+    # first `due:` and `#with_pair` rewrites the first, so reading and
+    # writing see the same token. The line keeps both; only the index
+    # collapses them.
     line = Todotxt.parse_line("Sync +home +home id:1 id:2")
     line.projects.should eq(["home"])
-    line.pairs.map(&.value).should eq(["1", "2"])
-    # `#value_of` is the accessor for the ordinary question, and takes
-    # the first.
-    line.value_of("id").should eq("1")
-    line.value_of("nope").should be_nil
+    line.pairs.should eq({"id" => "1"})
+    line.pairs["nope"]?.should be_nil
+    line.to_line.should eq("Sync +home +home id:1 id:2")
   end
 
   it "requires exactly one colon, as the format does" do
@@ -854,7 +854,7 @@ describe "Todotxt::TodoLine#pairs" do
     # the key `overdue`, and emphatically not a `due` of `soon`.
     line = Todotxt.parse_line("Read the spec overdue:soon @reading")
     line.due.should be_nil
-    line.pairs.map(&.key).should eq(["overdue"])
+    line.pairs.keys.should eq(["overdue"])
   end
 
   it "sets, replaces and removes a pair without moving anybody's token" do
@@ -870,12 +870,17 @@ describe "Todotxt::TodoLine#pairs" do
     line.with_pair("due", nil).to_line.should eq("Pay rent +Home @errands")
   end
 
-  it "removes every pair with a key, not the first" do
+  it "removes every pair with a key, and leaves a key it writes single" do
     line = Todotxt.parse_line("Sync id:1 and id:2 now")
-    line.with_pair_removed("id").to_line.should eq("Sync and now")
+    line.with_pair("id", nil).to_line.should eq("Sync and now")
     # Idempotent, so a control that reads its own state back every frame
     # cannot retype the user's task.
-    line.with_pair_removed("nope").should eq(line)
+    line.with_pair("nope", nil).should eq(line)
+    # A write replaces the first in place and takes the later one out,
+    # so the line says what the index reads back from it.
+    written = line.with_pair("id", "3")
+    written.to_line.should eq("Sync id:3 and now")
+    written.pairs.should eq({"id" => "3"})
   end
 
   it "refuses a key or value the format cannot express" do
@@ -918,7 +923,7 @@ describe "Todotxt::Placement::KeyValue" do
     # ordinary pair and stays one.
     line = Todotxt.parse_line("x 2026-08-22 pri:urgent Email the list")
     line.priority.should be_nil
-    line.value_of("pri").should eq("urgent")
+    line.pairs["pri"]?.should eq("urgent")
   end
 
   it "reads pri: only on a done line" do
@@ -973,7 +978,7 @@ describe "Todotxt::Placement::KeyValue" do
     # An edit that removes it must not leave a record whose `priority`
     # is 'A' and whose `#to_line` writes no priority anywhere.
     line = Todotxt.parse_line("x 2026-08-22 pri:A Email the list")
-    stripped = line.with_pair_removed("pri")
+    stripped = line.with_pair("pri", nil)
     stripped.priority.should eq('A')
     stripped.layout.priority_at.should eq(Todotxt::Placement::AfterDates)
     stripped.to_line.should eq("x 2026-08-22 (A) Email the list")

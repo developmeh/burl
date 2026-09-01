@@ -90,22 +90,6 @@ module Todotxt
     trailing : String = "",
     priority_at : Placement = Placement::Leading
 
-  # One `key:value` pair.
-  #
-  # Key and value are both non-empty and contain no whitespace and no
-  # colon, with exactly one colon between them.
-  #
-  # ```
-  # Todotxt.parse_line("Renew passport t:2026-09-01").pairs
-  # # => [Todotxt::Pair(@key="t", @value="2026-09-01")]
-  # ```
-  record Pair, key : String, value : String do
-    # `key:value`, as the token appears in a line.
-    def to_s(io : IO) : Nil
-      io << key << ':' << value
-    end
-  end
-
   # One parsed line.
   #
   # `text` keeps its `+project`, `@context` and `key:value` tokens in
@@ -118,8 +102,15 @@ module Todotxt
   # line.text     # => "Call Mom @Phone +Family"
   # ```
   #
+  # `pairs` holds one value per key, the first when a key repeats:
+  #
+  # ```
+  # Todotxt.parse_line("Renew passport t:2026-09-01 id:7").pairs
+  # # => {"t" => "2026-09-01", "id" => "7"}
+  # ```
+  #
   # `due` has a field of its own because it is the key with semantics;
-  # it is derived from the same lexer as `pairs`, so the two agree.
+  # it is `pairs["due"]?` under a name, so the two agree.
   #
   # The three date fields are `String?` rather than `Time`, because a
   # date-shaped token need not be a date. `Todotxt.parse_date` is the
@@ -137,7 +128,7 @@ module Todotxt
     text : String,
     projects : Array(String),
     contexts : Array(String),
-    pairs : Array(Pair) = [] of Pair,
+    pairs : Hash(String, String) = {} of String => String,
     layout : Layout = Layout.new do
     # This task, marked done on *on* (a `YYYY-MM-DD` string).
     #
@@ -271,29 +262,28 @@ module Todotxt
       copy_with(priority: upcased)
     end
 
-    # This line's first value for *key*, or `nil`.
-    #
-    # ```
-    # line = Todotxt.parse_line("Sync id:1 id:2")
-    # line.value_of("id")   # => "1"
-    # line.value_of("none") # => nil
-    # ```
-    def value_of(key : String) : String?
-      pairs.find { |pair| pair.key == key }.try(&.value)
-    end
-
-    # This line with `key:value` set, or with its first such pair
-    # removed when *value* is `nil`.
+    # This line with `key:value` set, or with every `key:` pair removed
+    # when *value* is `nil`.
     #
     # Replaced in place when the line already has that key, and appended
-    # otherwise:
+    # otherwise. A key this has written is single on the line: a later
+    # duplicate of it is taken out.
     #
     # ```
     # line = Todotxt.parse_line("Pay rent due:2026-08-01 +Home")
     # line.with_pair("due", "2026-09-01").to_line # => "Pay rent due:2026-09-01 +Home"
     # line.with_pair("rec", "1m").to_line         # => "Pay rent due:2026-08-01 +Home rec:1m"
     # line.with_pair("due", nil).to_line          # => "Pay rent +Home"
+    #
+    # Todotxt.parse_line("Sync id:1 and id:2 now").with_pair("id", "3").to_line
+    # # => "Sync id:3 and now"
+    # Todotxt.parse_line("Sync id:1 and id:2 now").with_pair("id", nil).to_line
+    # # => "Sync and now"
     # ```
+    #
+    # A value is one token. The format permits a comma in it, so a list
+    # is a caller's convention — `tags:a,b` — that this neither imposes
+    # nor splits.
     #
     # Raises `ArgumentError` for a key or value the format cannot
     # express — empty, or containing whitespace or a colon — since
@@ -301,23 +291,11 @@ module Todotxt
     # back.
     def with_pair(key : String, value : String?) : TodoLine
       Todotxt.check_pair_token(key, "key")
-      value.try { |v| Todotxt.check_pair_token(v, "value") }
-      with_text(Todotxt.rewrite_token(
-        text, Todotxt.key_pattern(key), value.try { |v| "#{key}:#{v}" }))
-    end
-
-    # This line with every pair whose key is *key* taken out.
-    #
-    # ```
-    # Todotxt.parse_line("Sync id:1 and id:2 now").with_pair_removed("id").to_line
-    # # => "Sync and now"
-    # ```
-    #
-    # Every one, unlike `#with_pair`'s first. Idempotent for a key the
-    # line does not carry.
-    def with_pair_removed(key : String) : TodoLine
-      return self if pairs.none? { |pair| pair.key == key }
-      with_text(Todotxt.remove_matching(text, Todotxt.key_pattern(key)))
+      pattern = Todotxt.key_pattern(key)
+      return with_text(Todotxt.remove_matching(text, pattern)) if value.nil?
+      Todotxt.check_pair_token(value, "value")
+      with_text(Todotxt.remove_repeats(
+        Todotxt.rewrite_token(text, pattern, "#{key}:#{value}"), pattern))
     end
 
     # This line with `due:value`, or with its due token removed when
@@ -412,12 +390,13 @@ module Todotxt
     def with_text(new_text : String) : TodoLine
       placement = layout.priority_at
       placement = Placement::AfterDates if placement.key_value? && !new_text.matches?(PRI_KEY)
+      found = Todotxt.pairs(new_text)
       copy_with(
         text: new_text,
-        due: new_text.match(DUE).try(&.[1]),
+        due: found["due"]?,
         projects: Todotxt.tags(new_text, PROJECT),
         contexts: Todotxt.tags(new_text, CONTEXT),
-        pairs: Todotxt.pairs(new_text),
+        pairs: found,
         layout: layout.copy_with(priority_at: placement))
     end
   end
@@ -450,9 +429,6 @@ module Todotxt
   # *before* the token, so two adjacent pairs do not eat each other's
   # gap.
   KEY_VALUE = /(?:\A|\s)([^\s:]+):([^\s:]+)(?=\s|\z)/
-
-  # `due:`, the one key with a field of its own, on `KEY_VALUE`'s rule.
-  DUE = /(?:\A|\s)due:([^\s:]+)(?=\s|\z)/
 
   # `pri:A`, `todo.sh`'s spelling of a completed task's priority. One
   # uppercase letter, so `pri:urgent` stays an ordinary pair.
@@ -530,16 +506,17 @@ module Todotxt
       priority_at = Placement::KeyValue
     end
 
+    found = pairs(text)
     TodoLine.new(
       done: done,
       priority: priority,
       completion_date: completion_date,
       creation_date: creation_date,
-      due: text.match(DUE).try(&.[1]),
+      due: found["due"]?,
       text: text,
       projects: tags(text, PROJECT),
       contexts: tags(text, CONTEXT),
-      pairs: pairs(text),
+      pairs: found,
       layout: Layout.new(
         indent: indent,
         after_marker: after_marker,
@@ -663,6 +640,16 @@ module Todotxt
     remove_matching(text, pattern) { true }
   end
 
+  # Take every match of *pattern* but the first out of *text*.
+  #
+  # ```
+  # Todotxt.remove_repeats("a +x b +x c +x", Todotxt::PROJECT) # => "a +x b c"
+  # ```
+  def self.remove_repeats(text : String, pattern : Regex) : String
+    index = -1
+    remove_matching(text, pattern) { (index += 1) > 0 }
+  end
+
   # Every *pattern* tag in *text*, deduplicated, in first-appearance
   # order.
   #
@@ -680,19 +667,19 @@ module Todotxt
     found
   end
 
-  # Every `key:value` pair in *text*, in first-appearance order and
-  # **not** deduplicated.
+  # Every `key:value` pair in *text*, keyed in first-appearance order,
+  # the first value winning for a key that repeats.
   #
   # ```
-  # Todotxt.pairs("Sync id:1 id:2").map(&.value) # => ["1", "2"]
+  # Todotxt.pairs("Sync id:1 id:2 t:2026-09-01") # => {"id" => "1", "t" => "2026-09-01"}
   # ```
   #
-  # The asymmetry with `.tags` is deliberate: `+home +home` is one
-  # project named twice, `id:1 id:2` is two ids.
-  def self.pairs(text : String) : Array(Pair)
-    found = [] of Pair
+  # One value per key, as `.tags` reports one project per name. The
+  # repeat stays in *text*; only the index collapses it.
+  def self.pairs(text : String) : Hash(String, String)
+    found = {} of String => String
     text.scan(KEY_VALUE) do |match|
-      found << Pair.new(key: match[1], value: match[2])
+      found[match[1]] = match[2] unless found.has_key?(match[1])
     end
     found
   end

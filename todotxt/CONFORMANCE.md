@@ -41,11 +41,12 @@ row for an example that does not exist yet fails.
 
 | The rule | This shard | Asserted by |
 |---|---|---|
-| `key:value`, with key and value non-empty | `#pairs`, in first-appearance order | `reads every pair on the line, in first-appearance order` |
+| `key:value`, with key and value non-empty | `#pairs`, one value per key, in first-appearance order | `reads every pair on the line, in first-appearance order` |
 | Neither half contains whitespace or a colon; exactly one colon separates them | `KEY_VALUE`'s `[^\s:]+` halves and its `(?=\s\|\z)` lookahead — `due:a:b` is not a pair | `requires exactly one colon, as the format does` |
 | A pair needs a word boundary before it | `overdue:soon` is a pair with key `overdue`, never a `due` of `soon` | `does not read a pair out of the middle of a word` |
 | Unknown keys are a tool's own business | Read, reported, never rewritten — `t:`, `rec:`, `id:` survive any edit | `leaves every other key/value pair where the file put it` |
-| `due:` is the key this library gives semantics to | `#due`, `#value_of("due")` and `#with_due` all agree, off one lexer | `reads the one key/value pair with a field of its own` |
+| A repeated key — **the spec is silent**, so this is a choice, not conformance | First value wins on read; `#with_pair` leaves the key single on write. The line keeps both tokens | `reports one value per key, the first, as the tag index reports one project` |
+| `due:` is the key this library gives semantics to | `#due`, `#pairs["due"]?` and `#with_due` all agree, off one lexer | `reads the one key/value pair with a field of its own` |
 
 ## Beyond the specification
 

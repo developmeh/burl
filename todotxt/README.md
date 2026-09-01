@@ -84,8 +84,7 @@ about *the* project (the first one, replaced in place),
 line.with_priority('B')          # a real field
 line.with_due("2026-10-01")      # in place if present, appended if not
 line.with_project_added("burl")  # idempotent
-line.with_pair("rec", "1w")      # any key:value pair
-line.with_pair_removed("id")     # every one, not the first
+line.with_pair("rec", "1w")      # any key:value pair; nil removes it
 line.with_text("a new sentence") # the three indices rebuilt with it
 ```
 
