@@ -455,6 +455,120 @@ describe Burl::MCP::Tools do
         path["notes"].as_a.map { |n| n["title"] }.should eq(["Ideas", "Reading list"])
       end
     end
+
+    # ADR-0030 slice 1 (ticket #274): one traversal shows containment,
+    # association and absence, so an agent stops stitching burl_tree +
+    # burl_links_out + burl_backlinks + burl_ancestors together — and
+    # starts seeing the links those tools hide, the ones whose target
+    # has no note yet.
+    it "draws one graph over the tree, the links and what is missing" do
+      with_tools do |tools, notes|
+        hub = notes.create(nil, "Hub")
+        alpha = notes.create(hub.id, "Alpha", body: "see [[Beta]] and [[Beamlet]]")
+        beta = notes.create(hub.id, "Beta", body: "also [[beamlet]]")
+
+        graph = JSON.parse(tools.call("burl_links_graph", args("{}")))
+        graph["node_count"].should eq(4)
+        graph["edge_count"].should eq(5)
+        graph["truncated"].should eq(false)
+
+        nodes = graph["nodes"].as_a
+        # Real nodes carry the rowid every other tool takes, so a
+        # follow-up read needs no lookup call per node.
+        real = nodes.reject { |n| n["virtual"].as_bool }
+        real.map { |n| {n["id"], n["title"]} }
+          .should eq([{hub.id, "Hub"}, {alpha.id, "Alpha"}, {beta.id, "Beta"}])
+
+        # Two spellings of one missing title are one virtual node — the
+        # id is derived from the resolution-normalized title, so every
+        # spelling that would resolve to one note once written is one
+        # node now. `virtual: true`, and no rowid because there is no
+        # row.
+        virtual = nodes.select { |n| n["virtual"].as_bool }
+        virtual.size.should eq(1)
+        ghost = virtual[0]
+        ghost["id"].raw.should be_nil
+        ghost["title"].should eq("Beamlet")
+        ghost["stable_id"].should eq(Burl::LinkIdentity.derived_stable_id("beamlet"))
+        ghost["stable_id"].as_s.should match(/^virtual:1:[0-9a-f]{32}$/)
+
+        edges = graph["edges"].as_a
+        by_kind = edges.group_by { |e| e["kind"].as_s }
+        by_kind.keys.sort.should eq(["link", "shadow", "tree"])
+
+        # Tree edges carry the sibling ordinal in reading order; the
+        # other kinds carry none at all rather than a null one.
+        by_kind["tree"].map { |e| {e["src"], e["dst"], e["ordinal"]} }.should eq([
+          {hub.stable_id, alpha.stable_id, 0},
+          {hub.stable_id, beta.stable_id, 1},
+        ])
+        by_kind["link"].map { |e| {e["src"], e["dst"]} }
+          .should eq([{alpha.stable_id, beta.stable_id}])
+        by_kind["shadow"].map { |e| {e["src"], e["dst"]} }.should eq([
+          {alpha.stable_id, ghost["stable_id"].as_s},
+          {beta.stable_id, ghost["stable_id"].as_s},
+        ])
+        (by_kind["link"] + by_kind["shadow"]).each do |edge|
+          edge.as_h.has_key?("ordinal").should be_false
+        end
+
+        # Byte-identical on an unchanged database: nothing here is
+        # stored, minted or clocked, so nothing can vary between calls.
+        tools.call("burl_links_graph", args("{}"))
+          .should eq(tools.call("burl_links_graph", args("{}")))
+      end
+    end
+
+    it "centres the graph on a note, ancestors always, depth honoured" do
+      with_tools do |tools, notes|
+        root = notes.create(nil, "Root")
+        mid = notes.create(root.id, "Mid")
+        leaf = notes.create(mid.id, "Leaf")
+        notes.create(nil, "Other", body: "[[Leaf]]")
+        notes.create(nil, "Far away", body: "[[Other]]")
+
+        # One hop from Leaf reaches Mid (tree, upward) and Other (a
+        # backlink — hops follow any edge in either direction), and the
+        # ancestor chain rides along whole; two hops out stays out.
+        near = JSON.parse(tools.call("burl_links_graph", args(%({"id":#{leaf.id},"depth":1}))))
+        near["nodes"].as_a.map { |n| n["title"] }.should eq(["Root", "Mid", "Leaf", "Other"])
+
+        whole = JSON.parse(tools.call("burl_links_graph", args(%({"id":#{leaf.id}}))))
+        whole["nodes"].as_a.map { |n| n["title"] }
+          .should eq(["Root", "Mid", "Leaf", "Other", "Far away"])
+      end
+    end
+
+    it "truncates the edge listing at limit, never the nodes" do
+      with_tools do |tools, notes|
+        hub = notes.create(nil, "Hub")
+        3.times { |i| notes.create(hub.id, "Child #{i}") }
+
+        cut = JSON.parse(tools.call("burl_links_graph", args(%({"limit":2}))))
+        cut["edge_count"].should eq(3)
+        cut["edges"].as_a.size.should eq(2)
+        cut["truncated"].should eq(true)
+        cut["nodes"].as_a.size.should eq(4)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between/) do
+          tools.call("burl_links_graph", args(%({"limit":0})))
+        end
+      end
+    end
+
+    it "keeps the graph read-only: not MUTATING, and no tool reaches a virtual note" do
+      # A virtual note is not a row: no rowid, and a stable id in a
+      # namespace no minted id can occupy (wrong length, `:` is not
+      # hex). Every other tool addresses notes by integer id, so the
+      # graph can *name* what does not exist yet without anything being
+      # able to edit, move or delete it — reach stays exactly where
+      # ADR-0015 put it. Promotion is deliberately not here (ADR-0030's
+      # out-of-scope list); writing a note with that title is what makes
+      # a virtual node real.
+      Burl::MCP::Tools::MUTATING.includes?("burl_links_graph").should be_false
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_links_graph")
+    end
   end
 
   describe "writes" do
