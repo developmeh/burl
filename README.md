@@ -60,6 +60,16 @@ becoming a ticket — an open ticket claims something is pending. Close
 tickets as part of the commit that lands them, and reference the ticket
 number in the commit message.
 
+## Contributing
+
+burl is [MIT licensed](LICENSE) and developed entirely on sourcehut —
+there is no GitHub mirror. Patches go by email to
+[~ninjapanzer/burl-devel@lists.sr.ht](https://lists.sr.ht/~ninjapanzer/burl-devel),
+bugs to the [tracker](https://todo.sr.ht/~ninjapanzer/burl).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup, the verification
+gates a patch is expected to pass, and where to start if the email
+workflow is unfamiliar.
+
 ## Why decisions were made the way they were
 
 [`docs/adr/`](docs/adr/) holds the architecture decision records — the
