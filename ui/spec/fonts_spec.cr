@@ -1,12 +1,17 @@
 require "./spec_helper"
-require "../src/burl_ui/fonts"
+require "../src/burl_ui/fonts_charset"
 
-# The atlas charset (#272): what `Fonts.load` and `Fonts.load_bold`
-# bake, and what the codepoints every drawn string is measured against
-# actually are. Specced rather than only photographed for the reason
+# The atlas charset: what `Fonts.load` and `Fonts.load_bold` bake, and
+# what the codepoints every drawn string is measured against actually
+# are. Specced rather than only photographed for the reason
 # `word_list_spec.cr` gives for its ASCII rule — a comment has never
 # stopped anybody pasting in a nicer character, and this is the file
 # that decides what "nicer" renders as.
+#
+# Requires `fonts_charset`, not `fonts`: the full module's first line is
+# `require "raylib-cr"`, which the spec derivation deliberately cannot
+# resolve, and as first written this file took the whole ui-spec check
+# down with it (#272).
 describe Burl::UI::Fonts do
   describe ".CODEPOINTS" do
     it "covers every printable ASCII codepoint" do
