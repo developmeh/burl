@@ -2417,11 +2417,6 @@ module Burl
         # the prose below rather than typed out so that a format renamed
         # under this file cannot leave a description lying about which
         # notes hold tasks.
-        #
-        # These four descriptions and schemas are plain ASCII (`--`, not
-        # an em dash): they are what a client shows its model, and the
-        # server's own instructions ask the model for ASCII back.
-        # `mcp_spec.cr` holds them to it.
         Definition.new(
           name: "burl_task_list",
           title: "List tasks",

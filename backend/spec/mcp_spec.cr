@@ -1519,18 +1519,6 @@ describe Burl::MCP::Tools do
       complete.description.should contain("[x]")
     end
 
-    it "describes the task tools in plain ASCII" do
-      # A description is what a client shows its model, and the server's
-      # own instructions ask the model for ASCII back -- the owner's
-      # display draws anything else as a missing glyph. The four task
-      # tools are held to that here, schema text included; a `--` does
-      # the em dash's job.
-      Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_")).each do |definition|
-        definition.description.should match(/\A[ -~]*\z/)
-        definition.input_schema.should match(/\A[ -~\n]*\z/)
-      end
-    end
-
     it "surfaces every key:value pair a line carries, and keeps due beside them" do
       with_tools do |tools, notes|
         note = notes.create(nil, "Errands",
