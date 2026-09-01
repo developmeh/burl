@@ -300,12 +300,16 @@ entries it was written in.
 
 ## Platform reach, measured rather than assumed
 
-Prompted by #94 (a platform seam). Both cross-compile targets **work
-today** on Crystal 1.18.2 — `crystal build --cross-compile --target
-aarch64-linux-android` succeeds and emits an Android-specific link line
-(`/system/lib64/libdl.so`), as does `aarch64-apple-darwin`. So the
-compiler is not the obstacle for either, which is the opposite of what
-was assumed before checking.
+Prompted by #94 (a platform seam). Both cross-compile targets **work**,
+re-measured 2026-09-01 on Crystal 1.19.1 — `crystal build
+--cross-compile --target aarch64-linux-android` succeeds and emits an
+Android-specific link line (`/system/lib64/libdl.so`), as does
+`aarch64-apple-darwin`. So the compiler is not the obstacle for either,
+which is the opposite of what was assumed before checking. It first read
+this way on 1.18.2, and that number went stale where it stood: **nothing
+here pins a Crystal version.** Every derivation asks for `pkgs.crystal`,
+so the compiler is whatever `nixos-unstable` had when `flake.lock` was
+last updated — re-measure rather than trusting a version written down.
 
 What actually stands in the way:
 
