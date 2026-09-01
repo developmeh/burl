@@ -1,15 +1,21 @@
 require "db"
 require "./todotxt"
 require "./blocks"
+require "./markdown_tasks"
 
 module Burl
-  # Every todo.txt task in the database, each one knowing where it came
-  # from (ticket #179).
+  # Every task in the database, each one knowing where it came from
+  # (ticket #179; markdown since #273).
   #
   # `Burl::Todotxt` can read the note in front of you. This reads the
   # *file*: it scans the notes whose `format` is `'todotxt'`, parses each
   # body, and returns one `Task` per task line — so "everything tagged
   # `+Family`" and "what is due this week" have somewhere to be asked.
+  # Since #273 it scans `'markdown'` notes on the same pass: every GFM
+  # `- [ ]` task item `MarkdownTasks` finds is a `Task` too, addressed
+  # by the same `{note_id, line}` pair, so the callers below never care
+  # which grammar a task was written in — `Task#source` says, for the
+  # ones that do.
   #
   # Beside `Notes` rather than inside it, and a class rather than a
   # module of functions, for the reason `Notes` itself is one: it holds a
@@ -59,8 +65,11 @@ module Burl
   # A full scan: one query, then one `Todotxt.parse_line` per non-blank
   # line of every todotxt note. Measured rather than assumed —
   # `backend/db/tasks_scan_bench.cr` is the measurement, half the notes
-  # in it markdown so the `WHERE` is excluding something, and on this
-  # machine:
+  # in it markdown, and on this machine (before #273 — the bench's
+  # markdown half was excluded by the `WHERE` then; it is cmark-parsed
+  # now, so a re-measure would price the C parser per markdown note on
+  # top of these numbers, still a view opening and nothing like a
+  # frame):
   #
   #     100 notes x 20 lines      800 tasks     0.9 ms
   #     300 notes x 40 lines    4 800 tasks     6.1 ms
@@ -93,19 +102,29 @@ module Burl
   # is, `Task#line` is already a block ordinal, so the swap is invisible
   # to every caller.
   class Tasks
-    # The one `notes.format` this reads. A member of `Note::FORMATS`,
+    # The two `notes.format`s this reads. Members of `Note::FORMATS`,
     # which `schema.sql`'s CHECK is the authority on — `tasks_spec.cr`
-    # asserts the membership rather than trusting this string, so a
-    # format renamed out from under it fails a spec instead of returning
-    # an empty list forever.
-    FORMAT = "todotxt"
+    # asserts the membership rather than trusting these strings, so a
+    # format renamed out from under either fails a spec instead of
+    # returning an empty list forever. They double as `Task#source`
+    # values, because "which format was this parsed from" and "which
+    # note format was scanned" are one fact.
+    FORMAT          = "todotxt"
+    MARKDOWN_FORMAT = "markdown"
 
     # One task, and where it lives.
     #
-    # `todo` is the parsed line, unchanged and unwrapped: everything
-    # about the task itself — `done`, `priority`, `projects`, `text`,
-    # `to_line` — is `Todotxt::TodoLine`'s to say, and re-exporting a
-    # subset of it here would be a second vocabulary for the same thing.
+    # Exactly one of `todo` and `markdown` is set, and which one is what
+    # `#source` reports. For a todotxt task, `todo` is the parsed line,
+    # unchanged and unwrapped: everything about the task itself —
+    # `done`, `priority`, `projects`, `text`, `to_line` — is
+    # `Todotxt::TodoLine`'s to say, and re-exporting a subset of it here
+    # would be a second vocabulary for the same thing. For a markdown
+    # task, `markdown` is `MarkdownTasks`' `Item` on the same terms. The
+    # accessors below (`#done`, `#text`, `#raw`) are the questions both
+    # grammars can answer, dispatched; anything todotxt-only stays on
+    # `todo`, reached through `#todo!` by a caller that has already
+    # checked — or filtered for — the source.
     # What this record adds is only the address.
     #
     # `note_title` is carried rather than looked up because the caller
@@ -118,9 +137,58 @@ module Burl
       note_id : Int64,
       note_title : String,
       line : Int32,
-      todo : Todotxt::TodoLine do
+      todo : Todotxt::TodoLine?,
+      markdown : MarkdownTasks::Item? = nil do
+      # Which grammar this task was parsed from: `FORMAT` or
+      # `MARKDOWN_FORMAT`. Derived from which payload is set rather than
+      # stored beside them, so the two cannot disagree.
+      def source : String
+        todo ? FORMAT : MARKDOWN_FORMAT
+      end
+
+      # The parsed todotxt line, for a caller that has already
+      # established this is a todotxt task — the raising accessor, on
+      # `getter!`'s convention. A markdown task has no `TodoLine`, and
+      # pretending otherwise (parsing its text as todo.txt) would grow
+      # it phantom `+projects` out of ordinary words, which is exactly
+      # what #273 rules out.
+      def todo! : Todotxt::TodoLine
+        todo || raise "#{source} task has no todotxt line"
+      end
+
+      # Completed? `x ` for todotxt, a checked box (`[x]` or `[X]`, as
+      # cmark reads them) for markdown.
+      def done : Bool
+        if parsed = todo
+          parsed.done
+        else
+          markdown!.checked
+        end
+      end
+
+      # The task's own words, markers and markup stripped.
+      def text : String
+        if parsed = todo
+          parsed.text
+        else
+          markdown!.text
+        end
+      end
+
+      # The exact line of the body this task was parsed from —
+      # `body.split('\n')[line]`, byte for byte, whichever grammar it
+      # was read with.
+      def raw : String
+        if parsed = todo
+          parsed.to_line
+        else
+          markdown!.raw
+        end
+      end
+
       # This task's `due:` value as a `Time`, or nil when the file's
-      # value is not a day.
+      # value is not a day — and always nil for a markdown task, which
+      # has no `due:` vocabulary at all (#273 keeps it that way).
       #
       # Straight through to `Todotxt.parse_date`, which is the single
       # place in the codebase with an opinion about whether a date token
@@ -129,7 +197,11 @@ module Burl
       # bucketing tasks by date goes through this rather than reaching
       # for `todo.due` and parsing it again.
       def due_date : Time?
-        Todotxt.parse_date(todo.due)
+        todo.try { |parsed| Todotxt.parse_date(parsed.due) }
+      end
+
+      private def markdown! : MarkdownTasks::Item
+        markdown || raise "#{source} task has no markdown item"
       end
     end
 
@@ -165,21 +237,38 @@ module Burl
     # to a day strictly before that instant, and therefore drops every
     # task with no due date and every task whose due date is not one —
     # "due this week" is a question about tasks that have a due date.
+    #
+    # `project`, `context` and `due_before` never match a markdown task
+    # (#273's deliberate line, argued at `.of_markdown_body`), so any of
+    # them set makes this a todotxt-only scan in effect. `done` matches
+    # both grammars — a checked box is as completed as an `x `.
+    #
+    # `source` restricts the scan to one grammar — `FORMAT` or
+    # `MARKDOWN_FORMAT` — and nil, the default, is both. It exists for
+    # the caller that renders todotxt vocabulary (the UI's task panel
+    # colours `+tags` and cannot yet draw a task that has none) rather
+    # than as a general filter; most callers should take both.
     def all(project : String? = nil, context : String? = nil,
-            done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+            done : Bool? = nil, due_before : Time? = nil,
+            source : String? = nil) : Array(Task)
       found = [] of Task
       # Streamed rather than buffered into an array of bodies first,
       # unlike `Notes#each_referrer` next door: that one buffers because
       # its block writes through the same pool while the cursor is open,
       # and nothing here writes anything.
-      @db.query(<<-SQL, FORMAT) do |rs|
-        SELECT id, title, body FROM notes WHERE format = :format ORDER BY id
+      #
+      # With `source` set, both placeholders hold it and the `IN`
+      # degenerates to an equality — one query shape for both cases.
+      @db.query(<<-SQL, source || FORMAT, source || MARKDOWN_FORMAT) do |rs|
+        SELECT id, title, body, format FROM notes
+        WHERE format IN (:todotxt, :markdown) ORDER BY id
         SQL
         rs.each do
           id = rs.read(Int64)
           title = rs.read(String)
           body = rs.read(String)
-          found.concat(Tasks.of_body(id, title, body,
+          format = rs.read(String)
+          found.concat(Tasks.of_body(id, title, body, format,
             project: project, context: context, done: done, due_before: due_before))
         end
       end
@@ -188,10 +277,11 @@ module Burl
 
     # One note's tasks, on the same terms.
     #
-    # Empty for a note that does not exist *and* for a note of any other
-    # format — a markdown body is not a task list, and parsing one as
-    # todo.txt would answer with a task per prose line. The format check
-    # is in the query so both cases cost one round trip.
+    # Empty for a note that does not exist *and* for a note of any
+    # format neither grammar reads — a `plain` or `code` body is not a
+    # task list, and parsing one as todo.txt would answer with a task
+    # per prose line. The format check is in the query so both cases
+    # cost one round trip.
     #
     # This is the method the "complete the task in front of me" paths
     # want (#176 from the UI, #181 from an assistant) even though they
@@ -201,11 +291,12 @@ module Burl
     # prevent.
     def of(note_id : Int64, project : String? = nil, context : String? = nil,
            done : Bool? = nil, due_before : Time? = nil) : Array(Task)
-      row = @db.query_one?(<<-SQL, note_id, FORMAT, as: {String, String})
-        SELECT title, body FROM notes WHERE id = :id AND format = :format
+      row = @db.query_one?(<<-SQL, note_id, FORMAT, MARKDOWN_FORMAT, as: {String, String, String})
+        SELECT title, body, format FROM notes
+        WHERE id = :id AND format IN (:todotxt, :markdown)
         SQL
       return [] of Task unless row
-      Tasks.of_body(note_id, row[0], row[1],
+      Tasks.of_body(note_id, row[0], row[1], row[2],
         project: project, context: context, done: done, due_before: due_before)
     end
 
@@ -225,15 +316,49 @@ module Burl
     # `String#lines` chomps a `\r\n`, which would hand `parse_line` a
     # line the file does not contain and cost `to_line` its
     # byte-identical round trip on a CRLF file.
+    #
+    # `format` names the grammar — `MARKDOWN_FORMAT` dispatches to
+    # `.of_markdown_body`, anything else parses as todo.txt, which keeps
+    # every pre-#273 caller meaning what it meant.
     def self.of_body(note_id : Int64, note_title : String, body : String,
+                     format : String = FORMAT,
                      project : String? = nil, context : String? = nil,
                      done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      if format == MARKDOWN_FORMAT
+        return of_markdown_body(note_id, note_title, body,
+          project: project, context: context, done: done, due_before: due_before)
+      end
       found = [] of Task
       Blocks.split(body).each_with_index do |line, index|
         next if line.blank?
         todo = Todotxt.parse_line(line)
         next unless matches?(todo, project, context, done, due_before)
         found << Task.new(note_id: note_id, note_title: note_title, line: index, todo: todo)
+      end
+      found
+    end
+
+    # `.of_body`'s markdown half: `MarkdownTasks.scan` finds the items,
+    # this addresses and filters them.
+    #
+    # ## The todotxt filters never match a markdown task, deliberately
+    #
+    # `+project`, `@context` and `due:` are todo.txt *vocabulary* — in a
+    # markdown body they are ordinary words, and a filter that read them
+    # out of prose would turn `C++ notes` into a project the moment the
+    # note grew a checkbox. So any of those three filters set answers
+    # with no markdown tasks at all, rather than with a guess (#273
+    # states this as a decision, not a gap). `done` is the one filter
+    # both grammars share a meaning for: cmark's checked bit.
+    private def self.of_markdown_body(note_id : Int64, note_title : String, body : String,
+                                      project : String? = nil, context : String? = nil,
+                                      done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      found = [] of Task
+      return found if project || context || due_before
+      MarkdownTasks.scan(body).each do |item|
+        next if !done.nil? && item.checked != done
+        found << Task.new(note_id: note_id, note_title: note_title,
+          line: item.line, todo: nil, markdown: item)
       end
       found
     end

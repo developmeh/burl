@@ -1,0 +1,193 @@
+require "cmark"
+require "./blocks"
+
+module Burl
+  # GFM task-list items read out of a markdown body (ticket #273): the
+  # `- [ ]` / `- [x]` lines cmark-gfm's tasklist extension recognises,
+  # each addressed the way `Tasks` addresses a todotxt task — by the
+  # 0-based index of its line in `Blocks.split(body)`, blanks counted.
+  #
+  # cmark is the parser, not a regex, and that is the point of this
+  # module existing at all: a `- [ ]` inside a fenced or indented code
+  # block is text, a checkbox on an item nested three lists deep is a
+  # task, and the ~60-page specification deciding which is which is the
+  # same one burl renders with (`ui/src/burl_ui/markdown.cr` argues this
+  # at length). The one regex here, `CHECKBOX`, runs only on a line cmark
+  # has *already* called a tasklist item — it locates the cell to
+  # rewrite, it never decides what is a task.
+  #
+  # ## No cmark memory outlives `.scan` — ticket #37's rule, kept
+  #
+  # The parse below goes at `Cmark::LibCmark` directly, exactly as the
+  # UI wrapper does and for the reason its header documents: the shard's
+  # `Cmark::Node` wrappers register per-node finalizers over pointers
+  # they do not own, and Boehm runs finalizers unordered, so a walk that
+  # constructs them can read freed memory at the next collection. No
+  # wrapper is ever constructed here; every Crystal `String` is copied
+  # out while the C tree is alive, and the tree is freed under an
+  # `ensure` inside the one call that made it. The twenty lines of
+  # parser setup this duplicates from `Cmark.parse_document` (and from
+  # the UI wrapper, which duplicated them first) are the price, and
+  # everything called is the shard's public API.
+  module MarkdownTasks
+    # Every GFM extension, matching `Burl::UI::Markdown::EXTENSIONS`:
+    # this scan and the renderer must be reading the same document, or a
+    # line the screen shows as a table cell could be listed here as a
+    # task. Only `tasklist` is *used*, but which nodes exist depends on
+    # the whole set.
+    EXTENSIONS = Cmark::Extension::All
+
+    # One task item: the 0-based body line carrying its checkbox (for a
+    # wrapped item, the first line — continuation lines have no checkbox
+    # to address), whether cmark read the box as checked (`[x]` and
+    # `[X]` both count), the item's own text with markup stripped, and
+    # the checkbox line exactly as the body holds it.
+    record Item, line : Int32, checked : Bool, text : String, raw : String
+
+    # The checkbox cell on a tasklist item's own line: the list marker
+    # (bullet or ordered — cmark accepts both), whitespace, `[`. Group 1
+    # is everything through the `[`, so the state character sits at
+    # exactly `match[1].size`. No block-quote prefix, because there is
+    # no line it could match: cmark-gfm's tasklist extension does not
+    # flag items inside a block quote (measured, not read off a spec —
+    # `markdown_tasks_spec.cr` pins it), so `.scan` never addresses one
+    # and a prefix here would claim support the parser does not give.
+    #
+    # This is a *locator*, not a parser — see the module comment. It is
+    # anchored to the shapes cmark itself accepts for a tasklist item,
+    # and `set_checked` returns nil rather than guessing when a line
+    # does not match, so a caller can refuse loudly instead of writing
+    # over the wrong characters.
+    CHECKBOX = /\A(\s*(?:[-+*]|\d{1,9}[.)])\s+\[)[ xX]\]/
+
+    # Every tasklist item in `body`, in document order — nested ones
+    # included, flat, which is #273's stated shape.
+    def self.scan(body : String) : Array(Item)
+      lines = Blocks.split(body)
+      found = [] of Item
+      root = parse_to_c(body)
+      begin
+        walk(root, lines, found)
+      ensure
+        Cmark::LibCmark.cmark_node_free(root)
+      end
+      found
+    end
+
+    # `line` with its checkbox cell set to `checked`, and **no other
+    # character touched** — lowercase `x` always, whatever case the body
+    # had (#273 writes `[x]`; it only ever *reads* `[X]`). Nil when the
+    # line carries no checkbox cell, which for a line cmark called a
+    # tasklist item should be impossible — the caller's move is to
+    # refuse, not to fall back to a looser match.
+    def self.set_checked(line : String, checked : Bool) : String?
+      match = CHECKBOX.match(line)
+      return nil unless match
+      cell = match[1].size
+      line[0, cell] + (checked ? 'x' : ' ') + line[cell + 1..]
+    end
+
+    # `Cmark.parse_document`'s body with no `Cmark::Node` constructed —
+    # the same inlining `ui/src/burl_ui/markdown.cr` performs, verbatim,
+    # for the #37 reason the module comment carries.
+    private def self.parse_to_c(source : String) : Cmark::LibCmark::CmarkNode*
+      allocator = Cmark::LibCmark.cmark_get_default_mem_allocator
+      parser = Cmark::LibCmark.cmark_parser_new_with_mem(Cmark::Option::None.value, allocator)
+      raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
+      begin
+        EXTENSIONS.each do |extension|
+          name = extension.to_s.downcase
+          extension_p = Cmark::LibCmark.cmark_find_syntax_extension(name)
+          raise Cmark::Error.new("Invalid syntax extension `#{name}`.") if extension_p.null?
+          if Cmark::LibCmark.cmark_parser_attach_syntax_extension(parser, extension_p).zero?
+            raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
+          end
+        end
+        Cmark::LibCmark.cmark_parser_feed(parser, source, LibC::SizeT.new(source.bytesize))
+        root = Cmark::LibCmark.cmark_parser_finish(parser)
+        raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
+        root
+      ensure
+        # Freeing the parser does not free the document it produced;
+        # `cmark_parser_finish` hands ownership of that to the caller.
+        Cmark::LibCmark.cmark_parser_free(parser)
+      end
+    end
+
+    # Depth-first pre-order over the whole tree, which is document
+    # order — the same order `Tasks` promises for todotxt lines and the
+    # same walk the renderer makes. Recursing *through* a matched item
+    # is what lists its nested items too.
+    private def self.walk(p : Cmark::LibCmark::CmarkNode*, lines : Array(String),
+                          found : Array(Item)) : Nil
+      if tasklist_item?(p)
+        # cmark's source positions are 1-based; a task's address is
+        # 0-based over `Blocks.split`, per `Tasks`' contract. An item's
+        # start line is the line its marker — and therefore its
+        # checkbox — sits on, wrapped continuation lines notwithstanding.
+        line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1
+        if raw = lines[line]?
+          checked = Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+          found << Item.new(line: line, checked: checked, text: item_text(p), raw: raw)
+        end
+      end
+      child_p = Cmark::LibCmark.cmark_node_first_child(p)
+      until child_p.null?
+        walk(child_p, lines, found)
+        child_p = Cmark::LibCmark.cmark_node_next(child_p)
+      end
+    end
+
+    # A tasklist item is an ordinary `Item` carrying the tasklist syntax
+    # extension — GFM adds no node type for it. The same test, spelled
+    # the same way, as the UI wrapper's snapshot.
+    private def self.tasklist_item?(p : Cmark::LibCmark::CmarkNode*) : Bool
+      return false unless core_type(p).item?
+      extension_p = Cmark::LibCmark.cmark_node_get_syntax_extension(p)
+      !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
+    end
+
+    # The item's own text, markup stripped: its paragraphs and inline
+    # runs, softbreaks as spaces — so a wrapped item reads as the one
+    # sentence it is. A nested `List` child is skipped whole, because
+    # its items are *their own* tasks and their words belong to them.
+    private def self.item_text(item_p : Cmark::LibCmark::CmarkNode*) : String
+      String.build do |io|
+        child_p = Cmark::LibCmark.cmark_node_first_child(item_p)
+        until child_p.null?
+          append_text(io, child_p) unless core_type(child_p).list?
+          child_p = Cmark::LibCmark.cmark_node_next(child_p)
+        end
+      end
+    end
+
+    # `Burl::UI::Markdown.text`'s conventions, over C nodes instead of
+    # snapshots: literals for text and code, a space for a softbreak, a
+    # newline for a hard break, everything else transparent.
+    private def self.append_text(io : IO, p : Cmark::LibCmark::CmarkNode*) : Nil
+      case core_type(p)
+      when .text?, .code?, .code_block?
+        literal = Cmark::LibCmark.cmark_node_get_literal(p)
+        io << String.new(literal) unless literal.null?
+      when .softbreak?
+        io << ' '
+      when .linebreak?
+        io << '\n'
+      end
+      child_p = Cmark::LibCmark.cmark_node_first_child(p)
+      until child_p.null?
+        append_text(io, child_p)
+        child_p = Cmark::LibCmark.cmark_node_next(child_p)
+      end
+    end
+
+    # Core node types only — the GFM extension types are registered at
+    # runtime and fall to `None` here, which is the right answer for
+    # every question this module asks (an extension node is not an
+    # `Item`, not a `List`, and carries no literal worth collecting
+    # beyond its children's).
+    private def self.core_type(p : Cmark::LibCmark::CmarkNode*) : Cmark::NodeType
+      Cmark::NodeType.from_value?(Cmark::LibCmark.cmark_node_get_type(p).value) || Cmark::NodeType::None
+    end
+  end
+end
