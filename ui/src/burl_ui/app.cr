@@ -617,6 +617,7 @@ module Burl
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
+        @body_entry_text = {} of String => String
         @body_note_id = nil.as(Int64?)
         # The `format` and `rich_spans` of the note `@body_editor` is
         # currently holding -- deliberately *not* re-derived from
@@ -998,6 +999,7 @@ module Burl
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
+        @body_entry_text = {} of String => String
         @body_note_id = nil
         @body_format = nil
         @body_extension = nil
@@ -1840,6 +1842,25 @@ module Burl
         # `#flush_body!` after each save, it can never describe a buffer
         # other than the one beside it.
         @body_editor, @body_base = BodyBlocks.load(@notes, @body_note_id, row.try(&.item.body) || "")
+        # The **entry snapshot**: block id to the text that block held
+        # when this buffer was built (#292). It looks like `@body_base`
+        # under another name, and the difference is the whole of why it
+        # exists -- `@body_base` moves forward on every autosave flush,
+        # and this does not move until the buffer is rebuilt.
+        #
+        # `#body_row_written?` is what reads it, and #289 is why it has
+        # to exist. "Did this session write row N" cannot be asked of
+        # `@body_base` without the answer depending on whether the 1.5s
+        # debounce happened to fire, which is a coin toss rather than a
+        # rule. Nor can it be asked of `TextEditor#line_id` alone: a
+        # line typed and then autosaved comes back *with* an id, so a
+        # nil id proves a line is new and a non-nil one proves nothing.
+        # Against a snapshot the autosaver cannot touch, both questions
+        # answer the same way whatever the timer did.
+        #
+        # A `Hash` rather than the `Array(Block)` beside it because the
+        # lookup is by id, once per row, on the way out of the editor.
+        @body_entry_text = @body_base.to_h { |block| {block.stable_id, block.text} }
         # Text and the offsets describing it, always out of the same row
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.

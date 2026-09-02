@@ -24,6 +24,7 @@ require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
 require "./burl_ui/app_images"
+require "./burl_ui/app_markdown_tasks"
 require "./burl_ui/app_todotxt"
 require "./burl_ui/app_table_cell"
 require "./burl_ui/app_settings"
@@ -54,6 +55,7 @@ require "./burl_ui/app_todo_context"
 # `burl_ui/app_script.cr`, `burl_ui/app_draw.cr`,
 # `burl_ui/app_text_field.cr`, `burl_ui/app_body.cr`,
 # `burl_ui/app_structured_view.cr`, `burl_ui/app_markdown.cr`,
+# `burl_ui/app_markdown_tasks.cr`,
 # `burl_ui/app_todotxt.cr`, `burl_ui/app_settings.cr`,
 # `burl_ui/app_theme_editor.cr`,
 # `burl_ui/app_footer.cr`, `burl_ui/app_context_pane.cr`,

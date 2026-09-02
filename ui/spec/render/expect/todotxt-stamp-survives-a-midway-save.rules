@@ -1,0 +1,42 @@
+# Ticket #292, closing a gap #289 left in ADR-0031's rule 2 -- and, in
+# the same frame, showing where rule 3 still draws its line.
+#
+# Two task lines pasted over the note's body, **saved while still in the
+# editor**, and then left. What comes out is one stamped line and one
+# unstamped one, and each is a rule:
+#
+#   * `Buy milk` is a row the editor created for this paste, so it is a
+#     line burl had never stored -- rule 2, stamped with today. The bug
+#     this pins is that the save is also what gives such a row its block
+#     id, and "has no id" was how the stamp pass recognised a new line.
+#     So the rule applied or did not depending on whether a flush had
+#     happened first: the 1.5s autosave debounce in a real session,
+#     Ctrl+S here. That is the same coin toss #289 declined to build
+#     rule 3 on, and it had been sitting under rule 2 the whole time.
+#     `#body_row_added?` asks the buffer's *entry* snapshot instead,
+#     which no flush advances.
+#
+#   * `Call Mom` is not a new row at all, which is the part worth
+#     reading twice. A select-all-and-paste deletes the selection and
+#     inserts into what is left, so the note's **first block survives**
+#     with its identity and its text replaced -- an *edited* line, not
+#     an added one. ADR-0031 rule 3 leaves those to `#toggle_todo!` on
+#     purpose: stamping every edited row is how opening somebody else's
+#     todo.txt and changing one line gives forty tasks today's date.
+#     #292 deliberately does not move that boundary; it only stops the
+#     debounce deciding which side of it a *new* line falls on.
+mode Tree
+format todotxt
+rows 6
+selected 5
+row 5 title Second root note
+
+# `2026-08-23` because `BURL_UI_TODAY` pins the day: a real date in a
+# committed expectation would expire at midnight, which is what that
+# override exists for.
+body_text Call Mom @phone\n2026-08-23 Buy milk @errands
+
+# Nothing is completed, so nothing carries a second date -- rule 1 asks
+# for both dates on a line burl *completes*, and this scenario completes
+# nothing.
+task_counts 2 open - 0 done

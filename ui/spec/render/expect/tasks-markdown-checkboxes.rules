@@ -4,9 +4,9 @@
 # fixture, which is a fair picture of how burl's tasks are usually
 # written and a poor one of what `Burl::Tasks` reads. Since #273 the
 # same reader also scans `markdown` notes for GFM `- [ ]` items, and
-# `Task#done` dispatches to `MarkdownTasks::Item#checked` instead of
-# `TodoLine#done` -- so this section counts a markdown checklist with no
-# code of its own, and this frame is the only thing that proves it.
+# `Task#done` reads a checkbox item instead of a `TodoLine` -- so this
+# section counts a markdown checklist with no code of its own, and this
+# frame is the only thing that proves it.
 #
 # It is also the second half of "the section is about the note, not the
 # caret's line". `escape` left `EditBody`, and a markdown note has no
@@ -33,4 +33,20 @@ todo_pairs
 # rather than of the feature, and an unasserted one is the kind that
 # quietly changes meaning when somebody edits the fixture.
 links_out none
-body_text - [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens
+
+# The three lines as they come back out of the leave pass, not as they
+# were pasted (#292).
+#
+# This session wrote all three, so all three adopt: each gains the
+# creation date ADR-0031 stamps on every task line burl writes, which is
+# also the marker #292 reads back as "burl wrote this line". The ticked
+# one gains the `x` and a completion date with it -- adoption is the one
+# write that runs checkbox to text, and it runs once per line, ever.
+# Without it the flush would have derived `[ ]` from a sentence that
+# never said it was done.
+#
+# `2026-08-23` twice on that line rather than two real days because
+# `BURL_UI_TODAY` pins both. The counts above are unmoved by any of it,
+# which is the point: adoption changes *where* `Task#done` reads its
+# answer, not what the answer is.
+body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens

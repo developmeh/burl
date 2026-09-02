@@ -1084,11 +1084,20 @@ module Burl
       #
       # ## A markdown task is the same edit with a smaller alphabet
       #
-      # One character of one line — the checkbox cell — and nothing
-      # else, through the identical `set_body` write (#273). There is no
-      # date to stamp or clear because GFM has nowhere to put one, which
-      # is also why both directions are just the cell: `[ ]` to `[x]`
+      # For an **unadopted** item: one character of one line — the
+      # checkbox cell — and nothing else, through the identical
+      # `set_body` write (#273). There is no date to stamp or clear
+      # because there is nowhere on that line to put one, which is also
+      # why both directions are just the cell: `[ ]` to `[x]`
       # completing, back again reopening.
+      #
+      # An **adopted** item's line carries a whole todo.txt line behind
+      # its sentinel (#292), so it is the todotxt edit *and* the cell:
+      # the marker, the completion date, and the box that mirrors them,
+      # written together by `MarkdownFlush.set_done`. Ticking the cell
+      # alone there would leave the line saying it is open — `#done`
+      # reads the text on an adopted line — and burl's own next flush
+      # would put the box back.
       #
       # ## `kv` appends, and refuses a key the line already carries
       #
@@ -1184,14 +1193,49 @@ module Burl
             # checkbox cell is findable; a line the locator cannot match
             # is refused rather than approximated, because the wrong
             # match would edit somebody's prose.
-            rewritten = MarkdownTasks.set_checked(before, done)
+            #
+            # **Both sides on an adopted line** (#292). The box mirrors
+            # the todo.txt `x` behind the sentinel, and `Tasks::Task#done`
+            # reads that `x` rather than the box, so flipping the cell
+            # alone here would report a state the line does not carry —
+            # and burl's own next flush would put the box straight back.
+            # `MarkdownFlush.set_done` writes the marker, the completion
+            # date and the cell together, which is what
+            # `App#toggle_todo!` does for a todotxt line.
+            #
+            # An **unadopted** line is one burl has never written, so it
+            # has no todo.txt half to move and one character of one line
+            # is still the whole edit — #273's behaviour, kept exactly
+            # where the ruling leaves it. Ticking it here does not adopt
+            # it: adoption belongs to the gesture that can also write the
+            # creation date the marker is made of, and this tool does not
+            # stamp one (note 39 records that gap against burl_task_create's
+            # rule, and it is not #292's to close).
+            today = Time.local.to_s("%Y-%m-%d")
+            rewritten = if task.adopted?
+                          MarkdownFlush.set_done(before, done, today)
+                        else
+                          MarkdownTasks.set_checked(before, done)
+                        end
             unless rewritten
               raise ToolFailure.new(
                 "Line #{line} of note #{note_id} parses as a task but its checkbox cell " \
                 "could not be located; nothing was written.")
             end
             lines[line] = rewritten
-            task = Tasks::Task.new(note_id: task.note_id, note_title: task.note_title,
+            # Re-read rather than reconstructed, since #292. The old
+            # code built the `Item` by hand with `text: task.text`,
+            # which was exact while the edit was one character of the
+            # checkbox cell and stops being exact the moment the
+            # todo.txt half moves too: an `x` and a completion date in
+            # front of the sentence change the item's words as cmark
+            # reads them. One more parse of a body already in memory,
+            # against a stale `text` in every reply — and this is a tool
+            # call, not a frame.
+            rescanned = Tasks.of_body(note_id, task.note_title,
+              Blocks.join(lines), note.format).find { |found| found.line == line }
+            task = rescanned || Tasks::Task.new(
+              note_id: task.note_id, note_title: task.note_title,
               line: task.line, todo: nil,
               markdown: MarkdownTasks::Item.new(
                 line: task.line, checked: done, text: task.text, raw: rewritten))
@@ -2225,11 +2269,20 @@ module Burl
       # structure with no information in it.
       #
       # `source` says which grammar the row was parsed from, and one
-      # shape serves both: a markdown task carries the todotxt-only
-      # fields as nulls and empty arrays rather than omitting them,
-      # because a key that comes and goes reads as schema drift to a
-      # client and as absence-of-information to a model, and this is the
-      # former saying the latter.
+      # shape serves both: a task with no todo.txt reading carries the
+      # todotxt-only fields as nulls and empty arrays rather than
+      # omitting them, because a key that comes and goes reads as schema
+      # drift to a client and as absence-of-information to a model, and
+      # this is the former saying the latter.
+      #
+      # Which markdown tasks have one is `Tasks::Task#adopted?` (#292):
+      # a checkbox line burl has written carries a complete todo.txt
+      # line behind its `- [ ] `, and these fields are read off it — the
+      # same fields, spelled the same way, that `burl_task_list`'s
+      # `project`/`context`/`due_before` filters now match on. A line
+      # burl has never written is prose with a box on it, and reports
+      # nulls: the two must agree, or a filter would select a row whose
+      # own payload says it carries nothing to have matched.
       #
       # `raw` is the exact line in the body, and it is worth its bytes —
       # for todotxt `TodoLine#to_line` round-trips byte-identically, and
@@ -2243,8 +2296,9 @@ module Burl
       # an object that silently dropped `due` would send a caller
       # restating the sentence without it. One value per key, the first
       # when a line carries a key twice: `TodoLine#pairs`' rule, and
-      # every todo.txt reader's. A markdown task reports an empty object,
-      # on the same terms as its other todotxt-only fields.
+      # every todo.txt reader's. An unadopted markdown task reports an
+      # empty object, on the same terms as its other todotxt-only
+      # fields.
       private def write_task(json : JSON::Builder, task : Tasks::Task) : Nil
         json.object do
           json.field "note_id", task.note_id
@@ -2254,7 +2308,17 @@ module Burl
           json.field "raw", task.raw
           json.field "text", task.text
           json.field "done", task.done
-          if todo = task.todo
+          # Why the fields below say what they say, in one boolean
+          # (#292). Always true for a todotxt task, whose whole line is
+          # a todo.txt line by the note's format; for a markdown item it
+          # is "burl has written this line", read off the creation date
+          # that line carries. Reported rather than left to be inferred
+          # from a null `creation_date`, because a caller inferring one
+          # from the other would be re-deriving burl's rule at the far
+          # end of the wire.
+          json.field "adopted", task.adopted?
+          if task.adopted?
+            todo = task.sentinel_todo
             json.field "priority", todo.priority.try(&.to_s)
             json.field "completion_date", todo.completion_date
             json.field "creation_date", todo.creation_date
@@ -2821,15 +2885,19 @@ module Burl
                        "#{Tasks::MARKDOWN_FORMAT} note -- a checkbox inside a code block is " \
                        "text, not a task. A #{Tasks::FORMAT} task reports every key:value pair " \
                        "its line carries in pairs, one value per key (due included; it keeps " \
-                       "its own field too); a #{Tasks::MARKDOWN_FORMAT} task's pairs is empty. " \
+                       "its own field too). A #{Tasks::MARKDOWN_FORMAT} checkbox item reports " \
+                       "those fields only once burl has written its line: such a line holds a " \
+                       "whole #{Tasks::FORMAT} line behind its \"- [ ] \", creation date first, " \
+                       "and adopted true says so. An item burl has never written is prose with " \
+                       "a box on it -- adopted false, pairs empty, every #{Tasks::FORMAT} field " \
+                       "null -- because +project, @context and due: are #{Tasks::FORMAT} " \
+                       "vocabulary and in markdown prose they are ordinary words. " \
                        "Filters combine, and matching is exact including case: project and " \
                        "context name the tag without its + or @ sigil, and done true keeps " \
                        "completed tasks while done false keeps open ones. The project, context " \
-                       "and due_before filters deliberately never match a " \
-                       "#{Tasks::MARKDOWN_FORMAT} task -- +project, @context and due: are " \
-                       "#{Tasks::FORMAT} vocabulary, and in markdown prose they are ordinary " \
-                       "words -- so those filters return #{Tasks::FORMAT} tasks only; done " \
-                       "filters both. line counts every line of the note, blank ones included, " \
+                       "and due_before filters therefore match #{Tasks::FORMAT} tasks and " \
+                       "adopted #{Tasks::MARKDOWN_FORMAT} ones, never an unadopted item; done " \
+                       "filters every task. line counts every line of the note, blank ones included, " \
                        "so it is not a position in this list; a markdown item that wraps over " \
                        "several lines is addressed at the line carrying its checkbox. The " \
                        "listing is capped: count is always the full number of tasks the filters " \
@@ -2840,10 +2908,10 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
                "limit":{"type":"integer","description":"Maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. count is always the full total matched and truncated says whether the listing was cut"},
-               "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +; matches todotxt tasks only"},
-               "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @; matches todotxt tasks only"},
+               "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +; never matches an unadopted markdown item"},
+               "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @; never matches an unadopted markdown item"},
                "done":{"type":"boolean","description":"true keeps completed tasks, false keeps open ones; omit for both"},
-               "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date, so it matches todotxt tasks only"}},
+               "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date, so it never matches an unadopted markdown item"}},
              "required":[]}
             JSON
         ),
@@ -2852,9 +2920,14 @@ module Burl
           title: "Complete a task",
           description: "Mark one task done, and nothing else in the note changes. On a " \
                        "#{Tasks::FORMAT} note the line gains a leading \"x \" and today's " \
-                       "completion date; on a #{Tasks::MARKDOWN_FORMAT} note the item's " \
+                       "completion date; on an unadopted #{Tasks::MARKDOWN_FORMAT} item the " \
                        "checkbox cell becomes [x] -- one character of one line, the rest of " \
-                       "the line untouched. This is the same edit as ticking the task in " \
+                       "the line untouched. An adopted #{Tasks::MARKDOWN_FORMAT} item (see " \
+                       "adopted in burl_task_list) gets both: the \"x \" and the completion " \
+                       "date go into the todo.txt line behind its \"- [ ] \", and the cell " \
+                       "is set to match, because on such a line the text is the task and the " \
+                       "box only shows what it says. This is the same edit as ticking the " \
+                       "task in " \
                        "burl, so the result is indistinguishable from one. Address the task " \
                        "with the note_id and line burl_task_list reports; line is an index " \
                        "into the note's own lines, counting blank ones, not a position in " \

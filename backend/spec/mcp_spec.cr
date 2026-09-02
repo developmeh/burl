@@ -1482,7 +1482,13 @@ describe Burl::MCP::Tools do
         JSON.parse(whole)["tasks"].as_a.size.should eq(BIG_TASKS)
 
         capped = tools.call("burl_task_list", args(%({"note_id":#{id}})))
-        capped.bytesize.should be < 30_000
+        # 31_000 rather than #298's 30_000: #292 gave every row an
+        # `adopted` field, which is fifteen bytes fifty times over. A
+        # bound that moves when a field is added is the bound doing its
+        # job -- the *ratio* below is the assertion that carries #298's
+        # actual claim, and a row growing by a quarter would still trip
+        # this one.
+        capped.bytesize.should be < 31_000
         capped.bytesize.should be < whole.bytesize // 2
 
         listing = JSON.parse(capped)
@@ -1760,7 +1766,11 @@ describe Burl::MCP::Tools do
           task["source"].as_s.should eq("markdown")
           task["raw"].as_s.should eq(lines[task["line"].as_i])
           # The todotxt-only fields are present and empty, not absent:
-          # one row shape for both grammars.
+          # one row shape for both grammars. Every line of this fixture
+          # is prose with a box on it -- burl has written none of them,
+          # which `adopted` says outright so a client is not left to
+          # infer it from a null (#292).
+          task["adopted"].as_bool.should be_false
           task["priority"].raw.should be_nil
           task["due"].raw.should be_nil
           task["pairs"].as_h.should be_empty
@@ -1775,19 +1785,95 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "keeps the todotxt filters off markdown tasks, deliberately" do
+    it "keeps the todotxt filters off markdown lines burl has not written" do
       with_markdown_tasks do |tools|
         # `+NotATag` is right there in a listed task's text, and the
-        # filter must not see it: in markdown it is prose, and a filter
-        # that read it would mint projects out of sentences. Stated in
-        # the tool description as a decision, asserted here so it stays
-        # one.
+        # filter must not see it: in markdown prose it is a word, and a
+        # filter that read it would mint projects out of sentences.
+        # Stated in the tool description as a decision, asserted here so
+        # it stays one. #292 narrowed the rule from "no markdown task"
+        # to "no *unadopted* one" and this fixture is entirely
+        # unadopted, so the answers are unchanged.
         listed(tools, "{}").map(&.["line"].as_i).should eq([2, 3, 9])
         listed(tools, %({"project":"NotATag"})).should be_empty
         listed(tools, %({"context":"NotATag"})).should be_empty
         listed(tools, %({"due_before":"2100-01-01"})).should be_empty
         # `done` is grammar-neutral and keeps working.
         listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([3])
+      end
+    end
+
+    it "reads an adopted markdown item's todotxt fields and filters on them" do
+      with_tools do |tools, notes|
+        # The same sentence on two lines, one carrying the creation date
+        # burl stamps on every task line it writes and one not. #292's
+        # ruling is that the date is the whole of the difference, and
+        # every field and every filter below separates the pair.
+        note = notes.create(nil, "Plan", format: Burl::Tasks::MARKDOWN_FORMAT,
+          body: "- [ ] (A) 2026-09-02 Call Mom @phone +Family due:2026-09-10 est:2h\n" \
+                "- [ ] Call Dad @phone +Family due:2026-09-10")
+
+        rows = listed(tools, %({"note_id":#{note.id}}))
+        rows.map(&.["adopted"].as_bool).should eq([true, false])
+
+        adopted = rows.first
+        adopted["priority"].as_s.should eq("A")
+        adopted["creation_date"].as_s.should eq("2026-09-02")
+        adopted["due"].as_s.should eq("2026-09-10")
+        adopted["pairs"].as_h.keys.sort.should eq(["due", "est"])
+        adopted["projects"].as_a.map(&.as_s).should eq(["Family"])
+        adopted["contexts"].as_a.map(&.as_s).should eq(["phone"])
+
+        prose = rows[1]
+        prose["priority"].raw.should be_nil
+        prose["due"].raw.should be_nil
+        prose["pairs"].as_h.should be_empty
+        prose["projects"].as_a.should be_empty
+
+        # And the filters agree with the payload, which is the property
+        # that has to hold: a filter must never return a row whose own
+        # fields say it carries nothing to have matched.
+        listed(tools, %({"note_id":#{note.id},"project":"Family"}))
+          .map(&.["line"].as_i).should eq([0])
+        listed(tools, %({"note_id":#{note.id},"context":"phone"}))
+          .map(&.["line"].as_i).should eq([0])
+        listed(tools, %({"note_id":#{note.id},"due_before":"2100-01-01"}))
+          .map(&.["line"].as_i).should eq([0])
+      end
+    end
+
+    it "completes an adopted markdown item on both sides at once" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Plan", format: Burl::Tasks::MARKDOWN_FORMAT,
+          body: "- [ ] 2026-09-02 Call Mom +Family")
+        today = Time.local.to_s("%Y-%m-%d")
+
+        result = JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{note.id},"line":0}))))
+        result["changed"].as_bool.should be_true
+        # The marker, the completion date *and* the cell. Flipping the
+        # cell alone would leave the line saying it is open -- `done`
+        # reads the text on an adopted line -- and burl's own next flush
+        # would put the box straight back.
+        result["task"]["raw"].as_s.should eq("- [x] x #{today} 2026-09-02 Call Mom +Family")
+        result["task"]["done"].as_bool.should be_true
+        result["task"]["completion_date"].as_s.should eq(today)
+        result["task"]["creation_date"].as_s.should eq("2026-09-02")
+        notes.find(note.id).not_nil!.body
+          .should eq("- [x] x #{today} 2026-09-02 Call Mom +Family")
+
+        # A second call changes nothing, so a retry cannot restamp the
+        # date -- the markdown reading of the rule the todotxt path has
+        # had since #181.
+        JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{note.id},"line":0}))))["changed"].as_bool.should be_false
+
+        # And reopening gives back the line that was there, byte for
+        # byte: ADR-0031's complete/reopen identity, arrived at through
+        # the sentinel.
+        JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{note.id},"line":0,"done":false}))))["changed"].as_bool.should be_true
+        notes.find(note.id).not_nil!.body.should eq("- [ ] 2026-09-02 Call Mom +Family")
       end
     end
 
@@ -1887,16 +1973,27 @@ describe Burl::MCP::Tools do
       # #273's contract lives in the descriptions as much as in the
       # behaviour: a client that never opens tools.cr has to learn that
       # rows carry a source, that markdown notes hold tasks too, and --
-      # the one most likely to read as a bug -- that the todotxt filters
-      # miss markdown tasks on purpose.
+      # the one most likely to read as a bug -- which markdown items the
+      # todotxt filters skip.
+      #
+      # #292 is what changed that last clause from "every markdown task,
+      # deliberately" to "every *unadopted* one", and the word the spec
+      # asks for moved with it. A client reading `projects: []` beside a
+      # row that a `+Family` filter did not return has to be able to
+      # find out why without opening this file.
       list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
       list.description.should contain("source")
       list.description.should contain(Burl::Tasks::MARKDOWN_FORMAT)
-      list.description.should contain("deliberately never match")
+      list.description.should contain("adopted")
+      list.description.should contain("never an unadopted item")
 
       complete = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_complete" }.not_nil!
       complete.description.should contain(Burl::Tasks::MARKDOWN_FORMAT)
       complete.description.should contain("[x]")
+      # And that ticking an *adopted* item is the todotxt edit as well
+      # as the cell, which is the half a client cannot guess from the
+      # tool's name.
+      complete.description.should contain("adopted")
     end
 
     it "surfaces every key:value pair a line carries, and keeps due beside them" do

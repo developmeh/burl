@@ -637,10 +637,76 @@ module Burl
       # rebuild, and every caller here is in `Mode::EditBody` -- the
       # global `escape` action, which is the one that can arrive from
       # `SpellMenu`, closes the menu on its own path.
+      #
+      # #292 adds a fourth step between 2 and 3, on those same terms:
+      # the markdown grammar's flush is another buffer edit, it must be
+      # made with nobody typing, and it must be carried to disk by the
+      # same save. The two passes are one per grammar and each refuses
+      # the other's format, so exactly one of them ever does anything.
       private def leave_body_editor! : Nil
         @mode = Mode::Tree
         stamp_new_todos!
+        flush_markdown_tasks!
         flush_body!
+      end
+
+      # Did **this** editing session write buffer row *row*?
+      #
+      # The question ADR-0031 rule 3 declared unanswerable (#289), asked
+      # where it has an answer. Its objection was exact about what it
+      # objected to: "was this row edited" as a comparison against
+      # `@body_base`, which moves forward on every autosave flush, so
+      # the answer would depend on whether the 1.5s debounce happened to
+      # fire while the user was typing. This compares against
+      # `@body_entry_text` instead -- the block texts the buffer was
+      # *built* from, captured in `#reload_body_from_tree!` and never
+      # advanced by a save -- and the debounce cannot reach it.
+      #
+      # Three cases, and the middle one is what a `line_id` test alone
+      # gets wrong:
+      #
+      #   * **No id.** A line burl has never stored: typed or pasted
+      #     since the buffer was loaded. `TextEditor#line_id`'s own
+      #     answer for one, and ADR-0031 rule 2's signal.
+      #   * **An id the snapshot does not know.** A line typed *and then
+      #     autosaved*: `BodyBlocks.flush!` writes the new blocks' ids
+      #     back into the buffer, so the row stops being new by the
+      #     first test while being every bit as new in fact. Missing
+      #     this is what made rule 2 itself depend on the timer.
+      #   * **A known id whose text has moved.** The edit rule 3 wanted
+      #     and could not have.
+      #
+      # A line edited and then edited *back* answers false, which is
+      # right: the row is the text it was, and nothing about it was
+      # written.
+      #
+      # It says nothing about *what* a row is -- a task, a checkbox
+      # line, prose. The two callers ask different questions of the one
+      # fact, and this is only the fact.
+      private def body_row_written?(row : Int32) : Bool
+        id = @body_editor.line_id(row)
+        return true unless id
+        entry = @body_entry_text[id]?
+        return true unless entry
+        entry != @body_editor.line(row)
+      end
+
+      # Is buffer row *row* a line this editing session **added**?
+      #
+      # `#body_row_written?`'s first two cases without its third, and
+      # the missing case is a whole ADR clause rather than an
+      # optimisation: ADR-0031 rule 2 stamps a line that never existed
+      # before, rule 3 leaves an *edited* legacy line to
+      # `#toggle_todo!`, and `#stamp_new_todos!` must not quietly become
+      # the second of those. A todotxt file somebody else maintains,
+      # edited in one place, must not come away with forty lines each
+      # claiming to have been created today -- which is the boundary
+      # ADR-0031's rule 4 draws and the reason this predicate is
+      # narrower than the one above rather than the same one reused.
+      private def body_row_added?(row : Int32) : Bool
+        id = @body_editor.line_id(row)
+        return true unless id
+        !@body_entry_text.has_key?(id)
       end
 
       private def in_body_pane?(px : Int32, py : Int32) : Bool
