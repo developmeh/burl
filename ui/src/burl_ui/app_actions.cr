@@ -248,8 +248,19 @@ module Burl
             # editor whether or not a suggestion menu happens to be open
             # over it. The menu's *own* Escape is `#update_spell_menu`'s
             # and returns to the body instead (#115).
-            flush_body! if @mode == Mode::EditBody || @mode == Mode::SpellMenu
+            #
+            # The menu closes *first* here, where it used to close
+            # second (#289). `#close_spell_menu` puts the mode back to
+            # `EditBody` -- it is the menu's own "back to the buffer" --
+            # so closing it before leaving folds the two arms into one
+            # condition, and it has to be that way round: leaving first
+            # would have the close undo the leave. What the order buys
+            # is that `#leave_body_editor!` becomes the single way out
+            # of the editor for every gesture, which is what lets the
+            # creation stamp (#289) live inside it rather than at each
+            # of its callers.
             close_spell_menu if @mode == Mode::SpellMenu
+            leave_body_editor! if @mode == Mode::EditBody
             if @mode == Mode::Settings
               @settings_menu.close
               # Leaving the panel with the dropdown still flagged open
