@@ -15,8 +15,10 @@ require "./burl_ui/note_ref"
 require "./burl_ui/clipboard"
 require "./burl_ui/platform"
 require "./burl_ui/external_links"
+require "./burl_ui/crash_report"
 require "./burl_ui/app"
 require "./burl_ui/app_actions"
+require "./burl_ui/app_crash"
 require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_text_field"
@@ -63,7 +65,8 @@ require "./burl_ui/app_todo_context"
 # `burl_ui/app_empty_state.cr`, `burl_ui/app_find.cr`,
 # `burl_ui/app_manifest.cr`, `burl_ui/app_context_menu.cr`,
 # `burl_ui/app_rich_text.cr`, `burl_ui/app_reflow.cr`,
-# `burl_ui/app_code.cr`, `burl_ui/app_todo_context.cr`),
+# `burl_ui/app_code.cr`, `burl_ui/app_todo_context.cr`,
+# `burl_ui/app_crash.cr`),
 # split apart specifically because Crystal does not share
 # top-level local variables across `require`d files (checked, not
 # assumed) -- the ~15 loose locals this file used to hold (`mode`,
@@ -104,6 +107,54 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
     Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save.
     USAGE
   exit 0
+end
+
+# The crash artifact (ticket #312). burl used to leave nothing behind
+# when it died: the one diagnosable crash on record was diagnosable only
+# because that machine launches burl from a `.desktop` file, so systemd
+# caught stderr. From a terminal that output dies with the terminal.
+#
+# **`at_exit` rather than a `begin`/`rescue` around this whole file**,
+# which is what the ticket's "catch, write, flush" reads as. Crystal
+# hands an `at_exit` handler the unhandled exception that is ending the
+# process (`Crystal::AtExitHandlers.run status, exception`), and it runs
+# it *before* the runtime prints `Unhandled exception:` to stderr. So
+# this gets the ticket's ordering -- artifact written before anything
+# else is attempted -- for free, keeps the existing stderr dump exactly
+# as it is (the journal line that made #311 diagnosable still appears),
+# and does not re-indent 250 lines of this file into a `begin` block,
+# where the diff would hide the change inside a whitespace pass.
+#
+# Registered *here*, before the database is opened, on purpose: opening
+# the `.burl` is itself a place burl has crashed (#311's is a
+# `SQLite3::Exception`), and a handler installed after that point could
+# not report the one crash that has actually happened. `crash_app` is
+# nil until there is an `App`, which is exactly what the report should
+# say for a crash that early.
+#
+# Nothing here draws. A dialog after an unhandled exception in a raylib
+# app means a GL context that may not have survived the fault, and it
+# would be taking the report down with it; the file plus the two stderr
+# lines `CrashReport.write!` prints is the whole announcement. See the
+# note on `Platform::URL_SCHEMES` in `crash_report.cr`'s neighbours for
+# why nothing tries to *open* the file either -- burl refuses `file:`
+# URLs so a note body cannot make it launch things, and quietly growing
+# a second launcher for burl's own files would make that restriction
+# look negotiable to whoever reads it next.
+crash_app = nil.as(Burl::UI::App?)
+at_exit do |_status, unhandled|
+  if unhandled
+    # The context is best-effort and separately rescued: reading it
+    # touches only ivars (see `App#crash_context`), but this runs while
+    # something has already gone wrong, and a report with no state table
+    # is worth far more than no report. `write!` itself never raises.
+    context = begin
+      crash_app.try(&.crash_context)
+    rescue
+      nil
+    end
+    Burl::UI::CrashReport.write!(unhandled, context)
+  end
 end
 
 # The `.burl` this run starts against, or nil for "none yet".
@@ -167,6 +218,16 @@ initial_db = if path.nil?
                Burl::Database.create(path).tap { |d| seed_demo(d) }
              end
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
+# What the `at_exit` above reports state from, from this line onward.
+crash_app = app
+
+# `BURL_UI_CRASH_TEST=startup` (ticket #312's harness hook). Here rather
+# than in the frame loop because this point needs no display: the
+# database is open and `App` exists, `Raylib.init_window` has not been
+# called, so `checks.burl-crash-artifact` can run the *real* binary in a
+# plain `runCommand` and read the *real* file off disk. `frame:<n>`
+# below is the same hook one layer in, for a run with a note open.
+Burl::UI::CrashReport.inject_fault!("startup")
 
 # raylib's TakeScreenshot ignores the directory part of the path it is
 # given -- it takes the basename and writes it under the working
@@ -352,6 +413,14 @@ end
 # Both ways out land on the same `app.shutdown!` below, so quitting from
 # the menu saves exactly as much as closing the window does.
 until Raylib.close_window? || app.quit_requested?
+  # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
+  # crash from inside a running app, after `BURL_UI_SCRIPT` has had a
+  # chance to open a note and type into it, so the report has a real
+  # unsaved buffer to recover. Does nothing unless that variable names
+  # this point. Before `app.update` so the frame it names is the frame
+  # the report says it is.
+  Burl::UI::CrashReport.inject_fault!("frame", app.frame)
+
   app.update
 
   Raylib.begin_drawing

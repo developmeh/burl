@@ -1145,6 +1145,35 @@
           touch $out
         '';
 
+        # The crash artifact, driven through the real binary (#312).
+        #
+        # `ui/spec/crash_report_spec.cr` asserts what the report says;
+        # this asserts that there *is* one -- that `ui.cr`'s `at_exit`
+        # fires on an unhandled exception, that the context comes off a
+        # live `App`, that the file lands on disk under the directory it
+        # was pointed at, and that stderr names it before the runtime
+        # prints its own dump. A crash handler nothing exercises is a
+        # crash handler that is broken when it is finally needed, which
+        # is the ticket's own sentence and this repo's #205 shape.
+        #
+        # **No Xvfb**, deliberately: `BURL_UI_CRASH_TEST=startup` raises
+        # after the database is open and `App` exists but before
+        # `Raylib.init_window`, so this is coreutils and one process
+        # rather than another display-dependent check. Not in the
+        # `isLinux` group below for the same reason -- there is nothing
+        # here a Mac cannot run, and `$out/bin/burl-ui` exists on both
+        # (darwin's is a symlink into the bundle).
+        #
+        # It builds `packages.burl-ui`, which is the expensive part and
+        # is already built by `checks.burl-ui-render` and by anyone who
+        # has run `just ui`, so in practice this costs a cache hit and a
+        # second.
+        burl-crash-artifact = pkgs.runCommand "burl-crash-artifact" { } ''
+          export HOME=$TMPDIR
+          bash ${./crash-artifact-check.sh} ${config.packages.burl-ui}/bin/burl-ui
+          touch $out
+        '';
+
         # burl's own editing/undo/autosave logic (EditController, Autosaver)
         # — the actual widget algorithms (tree flattening, text cursor/
         # selection/wrap) moved to raylib-widgets/ and are checked by
