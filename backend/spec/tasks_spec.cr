@@ -319,30 +319,85 @@ describe Burl::Tasks do
       tasks.map(&.text).should eq(["parent", "child", "grandchild"])
     end
 
-    it "never matches the todotxt filters, deliberately" do
+    it "never matches the todotxt filters on a line burl has not written" do
       # The words are todotxt-shaped on purpose: parsed as todo.txt this
       # line carries +Family, @phone and a due date, and the whole point
-      # is that in markdown they are ordinary prose. A filter that found
-      # them would mint projects out of sentences.
+      # is that in markdown prose they are ordinary words. A filter that
+      # found them would mint projects out of sentences.
       #
-      # #292 does **not** change this, which is why the spec still reads
-      # the way it did. `Task#sentinel_todo` can now parse that same
-      # line and does find `+Family` in it -- the block below asserts so
-      # -- and these filters keep answering nothing until #292's open
-      # question has an answer: does the sentinel reinterpret checkbox
-      # lines written before the rule existed? This spec failing is what
-      # a change of that decision looks like, and it should be a
-      # decision rather than a side effect.
+      # #292 keeps that answer for this line and moves the guard from
+      # "no markdown task, ever" to "not a line burl has never written".
+      # The difference is the creation date, which this line has not got
+      # -- see `#adopted?` below for the same sentence with one.
       body = "- [ ] Call Mom +Family @phone due:2026-01-01"
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", project: "Family").should be_empty
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", context: "phone").should be_empty
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown",
         due_before: Time.utc(2100, 1, 1)).should be_empty
 
-      # `done` is the one filter both grammars mean the same thing by.
+      # `done` is the one filter every task answers, adopted or not.
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: false).map(&.line).should eq([0])
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: true).should be_empty
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first.due_date.should be_nil
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first.adopted?.should be_false
+    end
+  end
+
+  # #292's ruling, read: **the marker is the creation date** ADR-0031
+  # stamps on every task line burl writes. A checkbox line carrying one
+  # is a line burl wrote; every other checkbox line is prose with a box
+  # on it. Nothing else is stored anywhere, which is the standing rule.
+  describe "#adopted?" do
+    it "is the creation date, and nothing else is consulted" do
+      body = "- [ ] 2026-09-02 Call Mom +Family\n- [ ] Call Mom +Family"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.adopted?).should eq([true, false])
+    end
+
+    it "is always true for a todotxt task, which has nothing to adopt" do
+      # Every non-blank line of a todotxt note is a task by the note's
+      # own format, dated or not, so there is no second state for one to
+      # be in and no line there that could be prose.
+      Burl::Tasks.of_body(1_i64, "Chores", "Pay rent\nx 2026-08-10 Buy milk", "todotxt")
+        .map(&.adopted?).should eq([true, true])
+    end
+
+    it "gives an adopted line the todotxt filters and its neighbour none" do
+      # Near enough the same sentence twice, one line burl has written
+      # and one it has not. Every vocabulary filter separates them,
+      # which is the ruling in one assertion: a note is adopted line by
+      # line, so a half-edited note is half-adopted.
+      body = "- [ ] 2026-09-02 Call Mom +Family @phone due:2026-01-01\n" \
+             "- [ ] Call Dad +Family @phone due:2026-01-01"
+
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", project: "Family")
+        .map(&.line).should eq([0])
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", context: "phone")
+        .map(&.line).should eq([0])
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown",
+        due_before: Time.utc(2100, 1, 1)).map(&.line).should eq([0])
+
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+      tasks[0].due_date.should eq(Time.utc(2026, 1, 1))
+      tasks[1].due_date.should be_nil
+    end
+
+    it "reads done off an adopted line's text and off a prose line's box" do
+      # Both halves of the ruling in the one accessor. The first line is
+      # a completion burl wrote into the text and has not yet drawn; the
+      # second is the legacy note the guard exists for -- a ticked box
+      # with no `x` anywhere, which reading the text would silently
+      # un-complete.
+      body = "- [ ] x 2026-09-03 2026-09-02 Call Mom\n- [x] Call Dad"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.adopted?).should eq([true, false])
+      tasks.map(&.done).should eq([true, true])
+
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: true)
+        .map(&.line).should eq([0, 1])
+      Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: false).should be_empty
     end
   end
 
@@ -366,7 +421,10 @@ describe Burl::Tasks do
       todo.text.should eq("Call Mom @phone +family due:2026-09-10 est:2h")
       # The parse is derived from the line and stored nowhere: the
       # record's own `todo` field is still nil, which is what keeps
-      # `#source`, `#done` and the MCP shapes on the pre-#292 answer.
+      # `#source` and `#todo!` on the pre-#292 answer. #292's second
+      # half moved `#done`, `#due_date` and the filters onto this
+      # reading and deliberately left the field alone -- filling it in
+      # would switch every caller that branches on it in one commit.
       task.todo.should be_nil
       task.source.should eq("markdown")
     end
@@ -386,9 +444,11 @@ describe Burl::Tasks do
       tasks[0].sentinel_todo.creation_date.should eq("2026-09-02")
       tasks[1].sentinel_todo.done.should be_false
 
-      # `#done` is still cmark's box, in both directions, because the
-      # flush is not written yet.
-      tasks.map(&.done).should eq([false, true])
+      # `#done` reads whichever half of each line means anything: the
+      # text on the adopted first line, the box on the second, which
+      # burl has never written. `#adopted?` above is where that split is
+      # argued; here it is only the reading the flush flushes from.
+      tasks.map(&.done).should eq([true, true])
     end
 
     it "parses `x marks the spot` as done, because the parser is the only opinion" do

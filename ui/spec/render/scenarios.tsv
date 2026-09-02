@@ -3096,3 +3096,86 @@ tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:650:277,click
 # geometry of this note's column is a different arithmetic problem with
 # nothing to prove at the end of it.
 tasks-hidden-markdown	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks
+
+# --- ticket #292: the markdown flush, and adoption ---------------------
+#
+# A markdown checkbox line is `- [ ] ` followed by a complete todo.txt
+# line, and the box *mirrors* the `x` rather than replacing it. So the
+# flush runs one direction -- text to checkbox -- and the only question
+# is which lines it is allowed to run on.
+#
+# The owner's ruling: existing checkbox lines adopt **on edit and
+# flush**, and otherwise stay prose. The marker is the creation date
+# ADR-0031 already stamps on every task line burl writes, so nothing new
+# is stored and the answer is materialisable from the line itself.
+# `markdown_flush_spec.cr` proves the rule as a function; these three
+# scenarios prove the *wiring*, which is the half a pure spec cannot
+# reach: which lines the editor decides were written, and when.
+#
+# `tasks-markdown-checkboxes` above is the fourth: its pasted checklist
+# is three lines burl wrote just now, so all three adopt and one of them
+# takes the `x` its box already claimed.
+
+# A markdown note whose checkbox lines burl has **never written**,
+# opened and left with nothing typed: byte for byte the note that was
+# there. This is the frame the whole ruling exists to make possible --
+# a legacy checklist keeps its ticks, gains no vocabulary, and is not
+# reinterpreted by having been read.
+#
+# Getting a legacy note takes the detour it takes because there is no
+# other way in: the demo fixture has no GFM checkbox anywhere (#293
+# found that and pasted its own), and anything pasted into a *markdown*
+# note is a line burl wrote. So the checklist goes in while the note is
+# `plain` -- neither grammar's leave pass touches that format -- the
+# format is switched afterwards, and `up,down` forces the reload that
+# re-reads the note and its entry snapshot from the database. What
+# `edit-body,escape` then leaves the editor over is a checklist that
+# arrived from somewhere else, which is exactly the note somebody else
+# maintains.
+markdown-legacy-untouched	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,escape
+
+# ...and the same note with **one line edited**, which is the ruling's
+# other half and the scenario #292 turns on.
+#
+# `click:560:35` puts the caret past the end of the second line (the
+# editor clamps to the line's end), ` now` is typed into it, and leaving
+# adopts *that line and no other*. The two neighbours are untouched
+# prose in the identical frame, so a build that adopted the file rather
+# than the line fails here and nowhere else.
+#
+# The edited line is the ticked one on purpose: adoption is the one
+# write that runs checkbox to text, so `- [x] read the ticket now`
+# gains the `x` and the two dates its box had been claiming on its own.
+markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:560:35,type: now,escape
+
+# The flush's other direction of travel, on a line that is already
+# adopted: a box hand-ticked in the editor is corrected on the next
+# leave, because the line is the task and the box only shows what it
+# says. Known and accepted -- the reading view is the way to tick.
+#
+# The pasted body is already adopted (both lines carry a creation date),
+# so `adopt` decides nothing here and the flush runs regardless. The
+# second line's `x` says done and its box does not; the first line's box
+# says done and its text does not. One leave, and both boxes end up
+# saying what their lines say.
+markdown-flush-box-follows-text	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] 2026-08-23 write the ADR\n- [ ] x 2026-08-23 2026-08-22 read the ticket,paste,escape
+
+# The other half of the same fix, in the other grammar (#292, closing a
+# gap #289 left).
+#
+# ADR-0031 rule 2 stamps a creation date on a line burl has never stored
+# before, and `#stamp_new_todos!` used to recognise one by its block id
+# being nil. A flush *assigns* those ids -- so a task typed at the top
+# of a session and saved before the user left came back with an id and
+# was silently not stamped. Whether rule 2 applied therefore depended on
+# whether the 1.5s autosave debounce happened to fire, which is exactly
+# the coin toss #289 refused to build the *other* rule on.
+#
+# `save` is that flush, made a gesture a scenario can perform: the
+# autosaver's own tick is dispatched before the first `#update` and so
+# never reaches `#flush_body!` from inside a script, and Ctrl+S runs the
+# identical write. The pasted `Buy milk` row is stamped and the first
+# line is not -- a select-all paste edits block 0 rather than replacing
+# it, which is rule 3's boundary rather than this fix's. The `.rules`
+# argues both.
+todotxt-stamp-survives-a-midway-save	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Call Mom @phone\nBuy milk @errands,paste,save,escape

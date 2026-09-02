@@ -1,0 +1,48 @@
+# Ticket #292, and the frame the ruling turns on: **adoption is per
+# line, on edit and flush.**
+#
+# `markdown-legacy-untouched` is the same note with nothing typed, and
+# every line there stays prose. Here one line is typed into -- ` now` at
+# the end of `- [x] read the ticket` -- and exactly that line crosses
+# over. Its two neighbours are in the identical frame, still undated,
+# still prose, so a build that adopted the *file* rather than the line
+# fails here and passes everywhere else.
+#
+# What the crossing writes, in the order `MarkdownFlush.flush` writes
+# it:
+#
+#   * the creation date, which is the marker (ADR-0031: burl retains one
+#     on every task line it writes, and nothing else is stored anywhere
+#     for this);
+#   * the `x` and a completion date, because the box was already ticked
+#     and its line said nothing about it. This is the one write that
+#     runs checkbox to text, and it runs once per line, ever. Without it
+#     the flush below would derive `[ ]` from a line that never said it
+#     was done.
+#
+# Both dates are `2026-08-23` because `BURL_UI_TODAY` pins them --
+# `#todo_creation_date` lets the override beat the uuid inference for
+# the reason ADR-0031's consequences section gives, or a committed
+# expectation asserting a backfilled date would expire at midnight.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# The whole of it, in one line. Line 1 adopted and was completed on its
+# own evidence; lines 0 and 2 are the bytes that were pasted in.
+body_text - [ ] write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket now\n- [ ] record the goldens
+
+# Unchanged by adoption, which is the point: the box said done before
+# and the text says done now, so nothing about the count moved. A flush
+# that un-completed the line would read `3 open - 0 done` here.
+task_counts 2 open - 1 done
+
+# No TODO section on a markdown note, adopted lines or not.
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+links_out none

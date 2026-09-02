@@ -188,23 +188,12 @@ module Burl
       # `- [ ] ` prefix and the file is a valid todo.txt file" means in
       # code rather than in prose.
       #
-      # ## Reading is all this does, and that is not an oversight
+      # ## Which lines get the reading is `#adopted?`, below
       #
-      # `#done` is still cmark's checked bit for a markdown task and not
-      # `sentinel_todo.done`; `#due_date` is still nil; the filters in
-      # `.of_markdown_body` still match no markdown task. Those are the
-      # **flush**, and the flush waits on #292's open question: does the
-      # sentinel reinterpret checkbox lines written before the rule
-      # existed? Every one of them would change the answer a caller
-      # already gets for a note nobody has edited — #273's release note
-      # growing a `+burl` project, its URL growing an `https:` pair —
-      # and an accessor nobody has to call does not answer that.
-      #
-      # So this is the capability and not its application, which is also
-      # what makes it safe to land ahead of the decision: all three
-      # candidate answers (reinterpret everything, adopt per file, opt
-      # in per note) parse the sentinel exactly this way and differ only
-      # in *which lines get it*.
+      # This parses every checkbox line's sentinel half, adopted or not,
+      # because parsing is free of consequence. What #292's second half
+      # decided is which lines the *answers* come from — see
+      # `#adopted?`.
       def sentinel : String
         markdown.try(&.sentinel) || ""
       end
@@ -218,19 +207,58 @@ module Burl
         end
       end
 
-      # Completed? `x ` for todotxt, a checked box (`[x]` or `[X]`, as
-      # cmark reads them) for markdown.
+      # Does this task's line carry todo.txt vocabulary, or is it prose
+      # that happens to have a checkbox on it?
       #
-      # The box, still, and **not** `sentinel_todo.done` — #292's flush
-      # runs text to checkbox and would make this the parse's answer,
-      # but it cannot run until the open question is settled: a markdown
-      # note written before this grammar has ticked boxes and no `x` in
-      # any line, so deriving done-ness from the text there un-completes
-      # every finished task in the file. Reading the box is what keeps
-      # that from happening to a note nothing has adopted.
+      # Always true for a todotxt task: every line of a todotxt note is
+      # a task by the format's own definition, and there is nothing to
+      # adopt.
+      #
+      # For a markdown task it is #292's ruling, read off the line:
+      # **burl has written this line, and the marker is the creation
+      # date** ADR-0031 stamps on every task line burl writes.
+      #
+      #     - [ ] 2026-09-02 Call Mom +family    adopted
+      #     - [ ] Call Mom +family               prose
+      #
+      # Materialisable from the text and therefore stored nowhere, which
+      # is the standing rule (ADR-0016: a fact stored twice is a fact
+      # that can disagree with itself). There is no per-note opt-in, no
+      # fifth `notes.format`, and no adoption pass over a file on open;
+      # `MarkdownFlush` is where a line crosses over, on the one gesture
+      # that can honour "never rewrite a line burl merely read".
+      #
+      # The consequence is real and was accepted rather than missed: a
+      # markdown note nobody has edited stays inert. Its `+tokens` are
+      # words, its `due:` is prose, and `#done` is whatever its box
+      # says — which is exactly #273's behaviour, kept for every line
+      # burl has not touched.
+      def adopted? : Bool
+        return true if todo
+        !sentinel_todo.creation_date.nil?
+      end
+
+      # Completed? `x ` for todotxt, and for markdown whichever of the
+      # two halves of the line is the one that means anything.
+      #
+      # **An adopted line's text is the task**, so `x 2026-09-03 …`
+      # behind the sentinel is what answers here and the box is a
+      # rendering of it — one source, one rendering, nothing to
+      # arbitrate. `MarkdownFlush` keeps the box in step on every write,
+      # so the two agree in the file; when a hand edit in the editor
+      # makes them disagree for a moment, this is the half that is
+      # right.
+      #
+      # **An unadopted line's box is all there is.** A markdown note
+      # written before this grammar has ticked boxes and no `x` in any
+      # line, so reading the text there would silently un-complete every
+      # finished task in the file. That is the failure `#adopted?`
+      # exists to prevent, and this is where it would have happened.
       def done : Bool
         if parsed = todo
           parsed.done
+        elsif adopted?
+          sentinel_todo.done
         else
           markdown!.checked
         end
@@ -257,17 +285,14 @@ module Burl
       end
 
       # This task's `due:` value as a `Time`, or nil when the file's
-      # value is not a day — and still always nil for a markdown task.
+      # value is not a day — and nil for an **unadopted** markdown task,
+      # whose `due:` is prose (#292).
       #
-      # #273's reason for that was that a markdown task has no `due:`
-      # vocabulary at all; #292's sentinel gives it one, and this is
-      # unchanged anyway. What changed is only where the line is drawn:
-      # `sentinel_todo.due` is available to a caller that names it, and
-      # this accessor stays the pre-#292 answer until the flush lands,
-      # so nothing that sorts or buckets by date starts reading `due:`
-      # out of a line somebody wrote as prose. `sentinel_todo` plus
-      # `Todotxt.parse_date` is exactly this method's body, for whoever
-      # needs it first.
+      # #273's reason for answering nil to every markdown task was that
+      # a markdown task had no `due:` vocabulary at all. #292's sentinel
+      # gives an adopted line one, and this reads it; a line burl has
+      # never written is exactly where the old reason still holds, and
+      # `#adopted?` is where that is argued.
       #
       # Straight through to `Todotxt.parse_date`, which is the single
       # place in the codebase with an opinion about whether a date token
@@ -276,7 +301,8 @@ module Burl
       # bucketing tasks by date goes through this rather than reaching
       # for `todo.due` and parsing it again.
       def due_date : Time?
-        todo.try { |parsed| Todotxt.parse_date(parsed.due) }
+        return nil unless adopted?
+        Todotxt.parse_date(sentinel_todo.due)
       end
 
       private def markdown! : MarkdownTasks::Item
@@ -317,10 +343,13 @@ module Burl
     # task with no due date and every task whose due date is not one —
     # "due this week" is a question about tasks that have a due date.
     #
-    # `project`, `context` and `due_before` never match a markdown task
-    # (#273's deliberate line, argued at `.of_markdown_body`), so any of
-    # them set makes this a todotxt-only scan in effect. `done` matches
-    # both grammars — a checked box is as completed as an `x `.
+    # `project`, `context` and `due_before` match a markdown task only
+    # once its line has been **adopted** — burl wrote it, and its
+    # creation date says so (#292, argued at `Task#adopted?` and
+    # `.of_markdown_body`). A markdown note nobody has edited answers
+    # none of the three, which is #273's line kept where it still holds.
+    # `done` matches both grammars and every line — a checked box is as
+    # completed as an `x `.
     #
     # `source` restricts the scan to one grammar — `FORMAT` or
     # `MARKDOWN_FORMAT` — and nil, the default, is both. It exists for
@@ -420,36 +449,46 @@ module Burl
     # `.of_body`'s markdown half: `MarkdownTasks.scan` finds the items,
     # this addresses and filters them.
     #
-    # ## The todotxt filters never match a markdown task, deliberately
+    # ## The todotxt filters match an adopted markdown task, and only one
     #
     # `+project`, `@context` and `due:` are todo.txt *vocabulary* — in a
     # markdown body they are ordinary words, and a filter that read them
     # out of prose would turn `C++ notes` into a project the moment the
-    # note grew a checkbox. So any of those three filters set answers
-    # with no markdown tasks at all, rather than with a guess (#273
-    # states this as a decision, not a gap). `done` is the one filter
-    # both grammars share a meaning for: cmark's checked bit.
+    # note grew a checkbox. #273 answered that by having the three
+    # filters match no markdown task at all; #292 answers it one line
+    # further down, at `Task#adopted?`, which is the same guard put
+    # where it can distinguish a line burl wrote from a line it merely
+    # read.
     #
-    # ## #292 does not change that yet, and this is where it would
+    # So this is the method #292's ruling actually changes, and the
+    # split is per line rather than per note:
     #
-    # `Task#sentinel_todo` now parses a markdown task's line as
-    # todo.txt, so the three filters *could* be answered here — the
-    # change is `matches?(task.sentinel_todo, ...)` and nothing else.
-    # It is not made because it is exactly the reinterpretation #292
-    # leaves open: this method is the one place a filter starts
-    # matching a line nobody rewrote, and a `+burl` in a release note
-    # would arrive here first. When the question is answered, this
-    # guard is what moves — either away, or behind whatever says a note
-    # has adopted the grammar.
+    #   * **Adopted** — the line's todo.txt half carries a creation date
+    #     — goes through the identical `matches?` a todotxt task does.
+    #     One filter, one meaning, whichever grammar the line is
+    #     written in.
+    #   * **Unadopted** keeps #273 exactly: the three vocabulary filters
+    #     drop it, and `done` reads the box.
+    #
+    # A release note nobody has edited therefore still grows no `+burl`
+    # project and no `https:` pair, which was the whole of the worry.
+    # What it costs is the other half of the ruling: that note stays
+    # inert until somebody edits it, line by line.
     private def self.of_markdown_body(note_id : Int64, note_title : String, body : String,
                                       project : String? = nil, context : String? = nil,
                                       done : Bool? = nil, due_before : Time? = nil) : Array(Task)
       found = [] of Task
-      return found if project || context || due_before
+      vocabulary = !(project || context || due_before).nil?
       MarkdownTasks.scan(body).each do |item|
-        next if !done.nil? && item.checked != done
-        found << Task.new(note_id: note_id, note_title: note_title,
+        task = Task.new(note_id: note_id, note_title: note_title,
           line: item.line, todo: nil, markdown: item)
+        if task.adopted?
+          next unless matches?(task.sentinel_todo, project, context, done, due_before)
+        else
+          next if vocabulary
+          next if !done.nil? && item.checked != done
+        end
+        found << task
       end
       found
     end

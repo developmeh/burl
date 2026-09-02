@@ -7,8 +7,10 @@ Accepted — 2026-09-02.
 Extends the `todotxt` shard rather than changing it: the shard conforms
 to the format and picks no dates, and this is burl's own rule on top.
 Grew out of #287 (closed invalid) and #288's record of the spec
-contradicting itself; implemented by #289. `CONFORMANCE.md` deliberately
-says none of this — see "Where this is written down".
+contradicting itself; implemented by #289, amended by #292 (rule 3's
+second reason withdrawn, rule 2's own coin toss fixed, and the markdown
+grammar's adoption ruled on). `CONFORMANCE.md` deliberately says none of
+this — see "Where this is written down".
 
 ## Context
 
@@ -69,18 +71,18 @@ Four parts, and the boundaries are the load-bearing half:
    the v7 timestamp off that id -- but the backfill fires on one
    gesture, ticking the box, not on "the line was edited" in general.
    Editing a legacy line's text and leaving the editor does **not**
-   backfill it: "was this row edited this session" can only be asked as
-   a comparison against `@body_base`, and `@body_base` moves forward on
-   every autosave flush, so whether a mid-session edit got backfilled
-   would depend on whether the 1.5s debounce happened to fire while the
-   user was still typing -- a coin toss, not a rule. `#toggle_todo!` has
-   neither problem: the gesture is discrete, names one line, and is
-   itself the write that destroys the uuid the inference needs, so the
-   read has to happen there or nowhere. For a task typed and never
-   edited the id still gives its creation; for one edited before it was
-   completed, it gives the last edit, which is wrong but bounded, and
-   strictly better than stamping today on a task from three weeks ago.
-   It must be read **before** the write that re-mints the id.
+   backfill it. `#toggle_todo!` is where the read belongs on its own
+   merits: the gesture is discrete, names one line, and is itself the
+   write that destroys the uuid the inference needs, so it has to
+   happen there or nowhere. For a task typed and never edited the id
+   still gives its creation; for one edited before it was completed, it
+   gives the last edit, which is wrong but bounded, and strictly better
+   than stamping today on a task from three weeks ago. It must be read
+   **before** the write that re-mints the id.
+
+   *(The 2026-09-02 amendment below withdraws the second reason this
+   clause used to give -- that the question was unanswerable -- and
+   keeps the decision.)*
 
 4. **Only on a write, and a paste into the editor is one.** Create,
    complete, edit, toggle, and a block of text pasted into the body
@@ -166,6 +168,67 @@ where to get one -- the block's `UUID.v7` timestamp, which for a task
 ticked and left alone is when it was ticked. Same inference, same
 caveat, second use. The alternative was stamping the day burl happened
 to open the file, which is a worse answer to the same question.
+
+**Which lines adopt was ruled on 2026-09-02, and this ADR is the
+answer.** The marker is the creation date, so a checkbox line carrying
+one is a line burl wrote and every other checkbox line is prose with a
+box on it. There is no per-note opt-in, no fifth `notes.format` value
+and no adoption pass over a file on open: adoption happens per line, on
+the same "only on a write" boundary rule 4 already draws, when the
+editor's leave pass finds a line this session wrote. `Burl::MarkdownFlush`
+is that rule and `Tasks::Task#adopted?` is the reading of it. Nothing
+new is stored anywhere, which is what let the ruling be made without
+touching the schema -- the fact was already in the line.
+
+Its cost is real and was accepted rather than missed: a markdown note
+you only ever *read* stays inert. No projects, no due dates, no
+filtering, until each line is edited, so a half-edited note is
+half-adopted. That is the same asymmetry the Consequences section
+below already records about the creation date itself, and it is the
+price of never reinterpreting somebody else's file.
+
+## The amendment rule 3 needed (2026-09-02, #292)
+
+Rule 3 above used to give two reasons for leaving the backfill in
+`#toggle_todo!`. The first stands. **The second was wrong, and it was
+wrong in the way that matters: it declared a question unanswerable.**
+
+It said "was this row edited this session" *can only* be asked as a
+comparison against `@body_base`, which moves forward on every autosave
+flush -- so the answer would depend on whether the 1.5s debounce
+happened to fire, a coin toss rather than a rule. Every word of that is
+true about `@body_base`, and none of it is true about the question. The
+buffer can keep a second snapshot, taken where it is loaded and
+advanced by nothing else, and ask the same comparison against that: the
+autosaver cannot reach it, so the answer is the same whatever the timer
+did. `App#body_row_written?` is eleven lines and `@body_entry_text` is
+one.
+
+Two things follow, and only one of them is a change of behaviour.
+
+**Rule 3's decision is unchanged.** A todotxt line that was already in
+the note when the buffer loaded is still not backfilled on an edit, and
+now for the reason that was always the real one: rule 4's boundary.
+Open a todo.txt somebody else maintains, change one line, and stamping
+every edited row would hand the other forty today's date. That is a
+policy, it is the same policy the "only on a write" rule states, and it
+does not need a coin toss to hold it up.
+
+**Rule 2 was quietly sitting on the same flaw and is fixed.** A line
+with no block id had never been stored -- except that a flush *assigns*
+those ids, so a task typed at the top of a session and autosaved before
+the user left came back with an id and was silently not stamped.
+Whether ADR-0031's own rule 2 applied therefore depended on the 1.5s
+debounce, which is exactly what its rule 3 refused to build on. It asks
+`App#body_row_added?` now: no id, or an id the entry snapshot does not
+know. Pinned by `todotxt-stamp-survives-a-midway-save`, which performs
+the mid-session flush as `Ctrl+S` because a script cannot make the
+autosaver's own tick reach `#flush_body!`.
+
+The general lesson is worth more than either fix: *"this cannot be
+known"* is a much stronger claim than *"the thing I reached for cannot
+know it"*, and an ADR that writes down the first when it measured the
+second forecloses the answer for everybody who reads it afterwards.
 
 ## Two refusals the implementation found (2026-09-02)
 

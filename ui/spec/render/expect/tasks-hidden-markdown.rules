@@ -21,9 +21,13 @@ completed_tasks hidden
 # there is something off screen.
 task_counts 2 open - 1 done
 
-# Untouched, `- [x]` included. A markdown checkbox is a character in the
-# body like any other and this feature does not write.
-body_text - [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens
+# Untouched *by this feature*, which is what it is here to say: hiding a
+# task is a view filter and writes nothing. The lines are the ones
+# `tasks-markdown-checkboxes` ends with, adoption and all, because the
+# leave pass ran before `toggle-completed-tasks` did -- so the two
+# frames stay the same note before and after the filter, which is the
+# whole reason this file quotes the body at all.
+body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
 
 # The paste replaced the whole body, `[[Getting started]]` with it --
 # inherited from `tasks-markdown-checkboxes`, asserted here for the same

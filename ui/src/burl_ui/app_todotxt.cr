@@ -650,18 +650,27 @@ module Burl
       #
       # ## What it will not touch
       #
-      #   * **A line burl has already stored** -- `#line_id` is not nil.
-      #     ADR-0031's rule 3 says a legacy line takes its date from the
-      #     block's uuid "when it is edited", and *this* is not the
-      #     place that can honour it. Whether a row's text changed this
-      #     session is a comparison against `@body_base`, and
-      #     `@body_base` moves forward on every autosave flush -- so
-      #     whether a legacy line got backfilled would depend on
-      #     whether the 1.5s debounce happened to fire while the user
-      #     was typing, which is a coin toss and not a rule. The
-      #     backfill lives in `#toggle_todo!` instead, where the gesture
-      #     is discrete, acts on one named line, and is the one write
-      #     that destroys the uuid it needs to read.
+      #   * **A line that was already in the note when this buffer was
+      #     loaded** -- `#body_row_added?` is false. ADR-0031's rule 3
+      #     says a legacy line takes its date from the block's uuid
+      #     "when it is edited", and this is deliberately still not the
+      #     place that honours it: rule 4's boundary is that opening
+      #     somebody else's todo.txt and editing one line must not date
+      #     the other forty, and a stamp on every *edited* row is that
+      #     failure one step removed. The backfill stays in
+      #     `#toggle_todo!`, where the gesture is discrete, names one
+      #     line, and is the one write that destroys the uuid it reads.
+      #
+      #     What did change here is only *which* lines count as added
+      #     (#292). This asked `#line_id(row).nil?` and had #289's own
+      #     debounce problem in it, from the other direction: a line
+      #     typed at the top of a session comes back from the first
+      #     autosave flush **with** an id (`BodyBlocks.flush!` writes
+      #     them into the buffer), so whether a brand-new task got its
+      #     creation date depended on whether the 1.5s timer fired
+      #     before the user left. Pause to think mid-note and rule 2
+      #     silently did not apply. `#body_row_added?` asks the entry
+      #     snapshot instead, which no flush moves.
       #   * **A blank row**, which is not a task in any grammar.
       #   * **A line the stamp would change the meaning of** --
       #     `TaskDates.stamp` decides that, not this loop.
@@ -694,7 +703,7 @@ module Burl
         # date carries no newline, so every replacement leaves the line
         # count and every other row's index exactly where it was.
         @body_editor.line_count.times do |row|
-          next unless @body_editor.line_id(row).nil?
+          next unless body_row_added?(row)
           source = @body_editor.line(row)
           next if source.blank?
           stamped = TaskDates.stamp(Todotxt.parse_line(source), today).to_line
