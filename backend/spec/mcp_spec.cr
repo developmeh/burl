@@ -1580,14 +1580,17 @@ describe Burl::MCP::Tools do
         pairs["estimate"].as_s.should eq("3h")
         pairs["id"].as_s.should eq("42")
         pairs["due"].as_s.should eq("2026-09-05")
-        # The shard's rule, reported rather than smoothed over:
-        # `http://example.com` is the pair http -> //example.com (one
-        # colon, both sides non-empty) and `ref:a:b` is no pair at all
-        # (#282 -- a second colon makes a word). Both are the file's own
-        # answer, and this tool is not the place for a second opinion.
-        pairs["http"].as_s.should eq("//example.com")
+        # The shard's rule, reported rather than smoothed over. Neither
+        # odd token on that line is a pair: `ref:a:b` never was (#282 --
+        # a second colon makes a word), and `http://example.com` stopped
+        # being one in #302, where a value beginning `//` became a URI
+        # authority rather than metadata. Both are the shard's own
+        # answer and this tool is not the place for a second opinion,
+        # which is why #302 reached the MCP surface as a spec edit and
+        # no code change at all.
+        pairs.has_key?("http").should be_false
         pairs.has_key?("ref").should be_false
-        pairs.size.should eq(4)
+        pairs.size.should eq(3)
       end
     end
 

@@ -1975,17 +1975,25 @@ module Burl
       #
       # The lexer is the shard's own `Todotxt.pairs`, and the rule is
       # exactly one token that it reads as exactly one pair -- so `rec
-      # 1m`, `hello` and `a:b:c` are all refused with one message, and
-      # `https://example.com` is accepted, because the shard reads it
-      # as a pair and the PAIRS row would list it as one. An empty
-      # field commits nothing and says nothing: there is nothing to
-      # refuse.
+      # 1m`, `hello` and `a:b:c` are all refused with one message. An
+      # empty field commits nothing and says nothing: there is nothing
+      # to refuse.
       #
-      # `#with_pair` cannot raise here. Its `ArgumentError` is for a key
-      # or value that is empty or carries whitespace or a colon, and a
-      # token `KEY_VALUE` matched is two runs of `[^\s:]+` by
-      # definition. The field is cleared on success and the panel stays
-      # open, so setting two pairs is two tokens and two Enters.
+      # **`https://example.com` is refused too** (#302), and by the same
+      # line of code rather than by a URL rule of this app's own: the
+      # shard stopped reporting a value beginning `//` as a pair, so
+      # `Todotxt.pairs` reads nothing out of it and the PAIRS row would
+      # not list it. Asking the lexer instead of asking the shape is
+      # what makes a change to the shard's mind arrive here for free.
+      #
+      # `#with_pair` cannot raise here, and now for two reasons. Its
+      # older `ArgumentError` is for a key or value that is empty or
+      # carries whitespace or a colon, and a token `KEY_VALUE` matched
+      # is two runs of `[^\s:]+` by definition; its newer one is for a
+      # value the reading would not read back, which is exactly the case
+      # the guard above has already turned away. The field is cleared on
+      # success and the panel stays open, so setting two pairs is two
+      # tokens and two Enters.
       private def commit_todo_pair! : Nil
         return unless todo_pairs_panel_open?
         text = @todo_pairs_field.text.strip

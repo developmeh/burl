@@ -47,6 +47,7 @@ row for an example that does not exist yet fails.
 | Unknown keys are a tool's own business | Read, reported, never rewritten — `t:`, `rec:`, `id:` survive any edit | `leaves every other key/value pair where the file put it` |
 | A repeated key — **the spec is silent**, so this is a choice, not conformance | First value wins on read; `#with_pair` leaves the key single on write. The line keeps both tokens | `reports one value per key, the first, as the tag index reports one project` |
 | `due:` is the key this library gives semantics to | `#due`, `#pairs["due"]?` and `#with_due` all agree, off one lexer | `reads the one key/value pair with a field of its own` |
+| A value beginning `//` is a pair like any other — **this library does not report it**; see "Where this library deviates on purpose" | `https://example.com` is a URL in somebody's sentence, not metadata. `Reading.strict` reads the letter | `does not read a URI's authority as a pair` |
 
 ## Beyond the specification
 
@@ -118,6 +119,53 @@ bug -- which is exactly what happened, in
 change to `#completed` that broke the complete-then-reopen round trip
 over the whole corpus before the specs caught it.
 
+## Where this library deviates on purpose
+
+**Not the same claim as the section above.** There the spec says two
+things and this library picks one. Here the spec says one thing, it is
+unambiguous, and this library does something else -- which is a
+deviation and has to be written down as one, with the reason and the way
+back. There is exactly one, from [#302][302].
+
+| The rule | This shard | Asserted by |
+|---|---|---|
+| A `key:value` value beginning `//` is a value like any other: `https://example.com` is the pair `https` = `//example.com`, both halves non-empty and colon-free with one colon between | **Not reported as a pair.** A value opening `//` is a URI authority, and nobody writing a URL inside a task means it as metadata | `does not read a URI's authority as a pair` |
+| The rule is the `//`, not the scheme | `mailto:paul@example.com` and `tel:+15551234` stay pairs: no authority, so nothing to mistake. There is no scheme list, so nothing has to be told that `ftp` and `file` exist | `keeps a scheme with no authority as an ordinary pair` |
+| The way back | `Todotxt::Reading.strict`, passed to `.parse_line` / `.parse`. Every reported deviation disappears and the letter of the format applies | `reads a URI as a pair when a caller asks for the format's letter` |
+| The writers agree with the reader | `#with_pair` and `#with_due` refuse a `//` value under the default reading, and `#with_pair(key, nil)` leaves a URI in the sentence -- a writer must not put a token on a line its own reader ignores, in either direction | `refuses to write a value its own reading would not read back` |
+
+### Why deviating is safe here
+
+`parse_line(s).to_line == s` is untouched. The URL lives in `text`,
+`#to_line` writes `text` verbatim, and no byte moves in either
+direction: a tool that disagrees with this rule opens the identical
+file and reads the identical line. Only what this library *reports* as
+a pair changes, and only for a token shape no tool uses as metadata.
+
+That is the whole difference from escaping or quoting the token, which
+was considered alongside this and dropped. Quoting would have made the
+same bytes mean different things in burl and in `todo.sh`,
+undetectably. This cannot.
+
+For the same reason the opt-out is an argument at a call site and never
+a setting beside the file: a configuration that travelled with a
+`.txt` would make a line mean one thing on the machine that wrote it
+and another on the machine that read it, which is the failure the
+paragraph above is claiming this design avoids.
+
+### The false positive
+
+`3://4` is dropped, and it is a URL to nobody. It is recorded rather
+than hidden because it is a **deviation, not a derivation**: the rule is
+"a value beginning `//`" and `3` is a key by the format's grammar, so
+the token goes. RFC 3986 would not call `3` a scheme -- a scheme must
+begin with a letter -- so the loss is scheme-shaped by accident rather
+than by the rule. Reading it as a pair costs `Reading.strict`, and the
+case is asserted rather than merely admitted, in
+`reads a URI as a pair when a caller asks for the format's letter`.
+
+[302]: https://todo.sr.ht/~ninjapanzer/burl/302
+
 ## Not in scope
 
 Deliberate, so that an absence is not read as an oversight:
@@ -139,7 +187,7 @@ Deliberate, so that an absence is not read as an oversight:
 
 ## Re-checking
 
-    cd todotxt && crystal spec  # 88 examples, no display, no link step
+    cd todotxt && crystal spec  # 95 examples, no display, no link step
     ./conformance-check.sh      # every row above names a real example
     ./doc-examples-check.sh     # every `# =>` in a doc comment is real
 

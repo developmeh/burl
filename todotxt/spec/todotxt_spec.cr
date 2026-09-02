@@ -999,3 +999,139 @@ describe "Todotxt::Placement::KeyValue" do
     end
   end
 end
+
+# A URI is not a `key:value` pair (ticket #302).
+#
+# By the letter of the format it is one: `https://example.com` is
+# `https` and `//example.com`, both halves non-empty, neither carrying a
+# colon or whitespace, exactly one colon between. Nobody writing a URL
+# in the middle of a task means it as metadata, so the default reading
+# does not report it and `Todotxt::Reading.strict` is how a caller asks
+# for the letter.
+#
+# The bytes never move, which is what makes this a safe place to
+# deviate: every example below asserts the round trip alongside the
+# index, because a reader that disagrees with this rule still sees the
+# identical line.
+describe "Todotxt::Reading" do
+  it "does not read a URI's authority as a pair" do
+    # Scheme-agnostic on purpose: the rule is the `//` that opens a URI
+    # authority, not a list of schemes this shard would then have to
+    # maintain an opinion about. `file:///` -- three slashes, an empty
+    # authority -- is the case that prompted the ticket.
+    [
+      "Open file:///var/log/syslog now",
+      "Open file:///",
+      "Open file://host/share/x",
+      "Weird https:///triple",
+      "Bare scheme http:// alone",
+      "Ship it ftp://files.example.com/a",
+      "Read https://example.com about it",
+    ].each do |source|
+      line = Todotxt.parse_line(source)
+      line.pairs.should be_empty
+      line.due.should be_nil
+      # The token is still in the sentence; only the index stopped
+      # claiming it was metadata.
+      line.to_line.should eq(source)
+    end
+  end
+
+  it "keeps a scheme with no authority as an ordinary pair" do
+    # `mailto:` and `tel:` are deliberate rather than an oversight: they
+    # carry no `//`, and the rule is about the authority component and
+    # not about "things that look like links". A single slash is not the
+    # marker either.
+    Todotxt.parse_line("Mail mailto:paul@example.com").pairs
+      .should eq({"mailto" => "paul@example.com"})
+    Todotxt.parse_line("Call tel:+15551234").pairs
+      .should eq({"tel" => "+15551234"})
+    Todotxt.parse_line("Fix path key:/single/slash").pairs
+      .should eq({"key" => "/single/slash"})
+    # And the keys with semantics are untouched, which is the blast
+    # radius this rule is claiming for itself: one token shape.
+    line = Todotxt.parse_line("Due soon due:2026-09-01 rec:1m id:7")
+    line.due.should eq("2026-09-01")
+    line.pairs.keys.should eq(["due", "rec", "id"])
+    # `a//b` has no colon and was never a pair under any reading.
+    Todotxt.parse_line("Not a url a//b").pairs.should be_empty
+  end
+
+  it "is not the first value of a key it drops" do
+    # A dropped token is not that key's value at all, so the next one is
+    # the first -- rather than the URI winning the "first value per key"
+    # race and then being thrown away.
+    Todotxt.parse_line("Mirror due://a due:2026-09-01").due
+      .should eq("2026-09-01")
+  end
+
+  it "reads a URI as a pair when a caller asks for the format's letter" do
+    # The opt-out is an argument at the call site, never a setting that
+    # travels with a file: a line must not mean one thing on the machine
+    # that wrote it and another on the machine that read it.
+    strict = Todotxt::Reading.strict
+    Todotxt.parse_line("Read https://example.com about it", strict).pairs
+      .should eq({"https" => "//example.com"})
+    Todotxt.parse_line("Open file:///", strict).pairs
+      .should eq({"file" => "///"})
+    Todotxt.parse_line("Bare scheme http:// alone", strict).pairs
+      .should eq({"http" => "//"})
+    # `3://4` is the honest false positive, recorded in CONFORMANCE.md:
+    # the default drops a token that is scheme-shaped by RFC 3986 and
+    # that nobody writes.
+    Todotxt.parse_line("Odd 3://4").pairs.should be_empty
+    Todotxt.parse_line("Odd 3://4", strict).pairs.should eq({"3" => "//4"})
+    # `Todotxt.parse` takes it too, so a caller reading a whole file
+    # does not have to open one line at a time to get the letter.
+    Todotxt.parse("Read https://example.com\n", strict).first.pairs
+      .should eq({"https" => "//example.com"})
+  end
+
+  it "refuses to write a value its own reading would not read back" do
+    # `.check_pair_token`'s job, one question further on: a writer must
+    # not put a token on a line that its own reader ignores, or the
+    # record and the sentence disagree about the same bytes.
+    line = Todotxt.parse_line("Open the log")
+    expect_raises(ArgumentError, /URI authority/) do
+      line.with_pair("file", "//host/x")
+    end
+    expect_raises(ArgumentError, /URI authority/) do
+      line.with_due("//x")
+    end
+    # And the caller that means the letter can write it, because the
+    # reading rides on the record rather than on the library.
+    written = Todotxt.parse_line("Open the log", Todotxt::Reading.strict)
+      .with_pair("file", "//host/x")
+    written.to_line.should eq("Open the log file://host/x")
+    written.pairs.should eq({"file" => "//host/x"})
+  end
+
+  it "leaves a URI in the sentence when its scheme is removed as a key" do
+    # The other half of the same invariant. `#with_pair(key, nil)`
+    # removes the pairs the index reports; a URI is not one, so this
+    # must not cut a URL out of somebody's prose in the name of a pair
+    # the record never claimed the line had.
+    line = Todotxt.parse_line("Open file://host/x now")
+    line.with_pair("file", nil).to_line.should eq("Open file://host/x now")
+    # Writing that key appends rather than overwriting the URL, for the
+    # same reason: there is no `file:` pair on this line to replace.
+    line.with_pair("file", "x").to_line.should eq("Open file://host/x now file:x")
+    # Under the strict reading the token *is* the pair, and both arms
+    # act on it.
+    strict = Todotxt.parse_line("Open file://host/x now", Todotxt::Reading.strict)
+    strict.with_pair("file", nil).to_line.should eq("Open now")
+    strict.with_pair("file", "y").to_line.should eq("Open file:y now")
+  end
+
+  it "carries the reading through an edit" do
+    # `#with_text` rebuilds the indices out of the new sentence, and it
+    # has to rebuild them the way the record was read -- otherwise an
+    # edit is the thing that changes what the line means, which is the
+    # failure this whole design is avoiding.
+    strict = Todotxt.parse_line("placeholder", Todotxt::Reading.strict)
+    strict.with_text("Read https://x.test").pairs
+      .should eq({"https" => "//x.test"})
+    Todotxt.parse_line("placeholder").with_text("Read https://x.test").pairs
+      .should be_empty
+  end
+end

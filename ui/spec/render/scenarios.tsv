@@ -2608,11 +2608,15 @@ todo-tag-panel-capped	expand-all,down,down,down,down,down,edit-body,select-all,c
 #
 # The note, line by line. An open task with a `due:` and a `rec:` beside
 # its tags, so the reading view shows a pair coloured next to a
-# `+project` and an `@context` and not in either's colour. A line whose
-# only pairs are `https://example.com` -- a pair by the spec's letter,
-# `https` and `//example.com` with one colon between, which the shard
-# reports and this view therefore colours -- and `t:2026-09-05`. And
-# last, so the caret lands on it for the panel frame, the line todo.sh
+# `+project` and an `@context` and not in either's colour. A line
+# carrying `https://example.com` -- a pair by the spec's letter, `https`
+# and `//example.com` with one colon between, which the shard stopped
+# reporting in #302 because a value beginning `//` is a URI authority
+# and not metadata, so this view draws it as prose -- and one real pair,
+# `t:2026-09-05`, beside it. That pairing is the point of the line: the
+# same frame shows a URL uncoloured and a pair coloured, so a regression
+# in either direction moves a pixel. And last, so the caret lands on it
+# for the panel frame, the line todo.sh
 # writes when it completes a prioritised task: `x <date> pri:A ...`,
 # carrying `due:`, `rec:`, `id:` and `t:` as well.
 #
