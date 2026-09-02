@@ -30,3 +30,9 @@ todo_context (none)
 todo_pairs rec:1m id:7 (3)
 todo_tag_panel
 body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05
+
+# The TASKS counts against a *pasted* body rather than the fixture's
+# (#293): three lines, one of them `x 2026-08-22 ...`. Different numbers
+# from every other frame asserting this field, which is what stops the
+# whole set passing on a section that had started drawing a constant.
+task_counts 2 open - 1 done

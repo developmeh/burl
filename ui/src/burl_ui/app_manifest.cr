@@ -330,6 +330,24 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The TASKS section's count row, as drawn -- `3 open - 4
+            # done` -- or `""` on every frame where the section is not
+            # (ticket #293).
+            #
+            # The same reason `attachments` and `todo_labels` are here,
+            # and the sharpest case of it in the column: this section is
+            # *entirely* numbers. A golden can say two rows of small grey
+            # glyphs appeared under LINKS OUT; it cannot say the note had
+            # three tasks left rather than four, and a count that is off
+            # by one looks exactly like a count that is right. The
+            # scenarios asserting this line are the only thing standing
+            # between "the section drew" and "the section was correct".
+            #
+            # The drawn string, truncation included, on `@drawn_backlinks`'
+            # contract -- and the heading is deliberately *not* recorded:
+            # `TASKS (7)` is `3 + 4` computed in the same expression, so
+            # a field for it could only ever restate this one.
+            j.field "task_counts", @drawn_task_counts
             # The TODO section's four row labels, as drawn, or an empty
             # array on every frame where the section is not (ticket
             # #182).

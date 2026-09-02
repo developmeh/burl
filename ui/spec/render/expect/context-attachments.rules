@@ -27,3 +27,9 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # empty one here -- asserted so that a column which had accidentally
 # drawn one list twice could not pass.
 backlinks none
+
+# The TASKS counts for the same note (#293) -- asserted here as well as
+# in `todotxt-view` for the reason the attachments line above is: this
+# is the `EditBody` half of the same claim, and a section that had
+# quietly stopped counting would otherwise fail only the Tree-mode one.
+task_counts 3 open - 1 done

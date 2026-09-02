@@ -1,0 +1,36 @@
+# #293's counts against the *other* grammar.
+#
+# Everything else asserting `task_counts` does it on the todo.txt
+# fixture, which is a fair picture of how burl's tasks are usually
+# written and a poor one of what `Burl::Tasks` reads. Since #273 the
+# same reader also scans `markdown` notes for GFM `- [ ]` items, and
+# `Task#done` dispatches to `MarkdownTasks::Item#checked` instead of
+# `TodoLine#done` -- so this section counts a markdown checklist with no
+# code of its own, and this frame is the only thing that proves it.
+#
+# It is also the second half of "the section is about the note, not the
+# caret's line". `escape` left `EditBody`, and a markdown note has no
+# TODO section in any mode, so nothing in this column is per-line here
+# and the count is drawn anyway.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+task_counts 2 open - 1 done
+
+# The negative half, stated rather than left to the golden: this is a
+# markdown note, so the per-line TODO section and its rows are absent on
+# every frame of it and not merely on this one.
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+# The paste replaced the whole body, `[[Getting started]]` with it, so
+# the note that had the demo's one hand-written outbound link now has
+# none. Asserted because it is a consequence of this scenario's setup
+# rather than of the feature, and an unasserted one is the kind that
+# quietly changes meaning when somebody edits the fixture.
+links_out none
+body_text - [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens

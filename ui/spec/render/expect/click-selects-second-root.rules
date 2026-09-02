@@ -25,3 +25,10 @@ row 1 title Second root note
 row 1 marker none
 format todotxt
 footer_chip nav
+
+# The fourth consequence of the click, and the least visible of all:
+# selecting the todo.txt note gives the CONTEXT column something to
+# count (#293). Drawn in `Mode::Tree`, on a frame that is about the
+# tree, which is the point -- the count follows the selection and not
+# the mode.
+task_counts 3 open - 1 done

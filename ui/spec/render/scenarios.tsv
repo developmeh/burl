@@ -2423,6 +2423,26 @@ tasks-open	tasks,tasks-down,tasks-down,tasks-open
 # pixel-side ink check taking their place rather than nothing.
 tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 
+# --- ticket #293: the CONTEXT column's TASKS counts -------------------
+#
+# Most of what #293 draws is asserted on frames that already existed --
+# `todotxt-view` in `Mode::Tree`, `todo-controls` under the TODO section
+# in `EditBody`, `tasks-none` for a note with nothing to count. This is
+# the one claim none of them can make: the counts read **both**
+# grammars, because `Burl::Tasks` does.
+#
+# `A nested note` (row 3 after expand-all) is the markdown fixture, and
+# it is given three GFM task items -- the `- [ ]` syntax #273 taught the
+# reader, which has nothing to do with todo.txt and is not parsed as it.
+# `escape` leaves `EditBody`, so the frame is the reading view of a
+# markdown note with a checklist in it: no TODO section (that one wants
+# a caret and a todotxt format), and a TASKS count all the same.
+#
+# The paste replaces the body wholesale, `[[Getting started]]` included,
+# which is why this note's LINKS OUT empties on this frame and the
+# `.rules` says so.
+tasks-markdown-checkboxes	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape
+
 # --- ticket #178: the TODO section, and the first per-line controls ---
 #
 # `app_todo_context.cr` puts priority/due/project/context in the CONTEXT

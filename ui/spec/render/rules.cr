@@ -241,6 +241,12 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # Its TASKS count row, as drawn (ticket #293) -- `3 open - 4 done`.
+  # Empty on every frame where the section is not drawn, which is every
+  # frame whose note has no task in either grammar, and for any manifest
+  # that predates the field -- which is what those frames meant, since
+  # nothing counted tasks in this column before #293.
+  getter task_counts : String
   # Its TODO section's four row labels, as drawn (ticket #182) --
   # `PRIORITY`, `DUE`, `PROJECT`, `CONTEXT`, each with the `1/3` scope
   # qualifier the line's own tag count gives it. Empty on every frame
@@ -388,6 +394,7 @@ class Manifest
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @task_counts = j["task_counts"]?.try(&.as_s) || ""
     @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
     todo_tags = j["todo_tags"]?
     @todo_project = todo_tags.try(&.["project"].as_s) || ""
@@ -1055,6 +1062,7 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
+  #   task_counts 3 open - 1 done
   #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
   #   todo_project +family +urgent
   #   todo_context @phone (3)
@@ -1761,6 +1769,29 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "task_counts"
+        # The CONTEXT column's TASKS count row (ticket #293), as drawn:
+        #
+        #   task_counts 3 open - 4 done
+        #   task_counts                 <- the section is not drawn here
+        #
+        # The rest of the line unquoted, like `todo_project` below --
+        # the row's own separator is ` - `, so a comma split would be
+        # measuring nothing, and a bare keyword asserts the empty string
+        # the way it does there. That empty form is half of what this
+        # rule is for: "a prose note grows no TASKS section" is a claim
+        # only the absent case can make, and it is the decision #293
+        # made against `TASKS (0)`.
+        #
+        # This is the assertion no golden can make, and the column has
+        # no sharper case of it: the section is two numbers. Ink under
+        # LINKS OUT proves the section drew; only this proves it drew
+        # `3 open - 4 done` rather than `4 open - 3 done`, which is the
+        # same glyphs in the same places.
+        want_counts = line.split(' ', 2)[1]? || ""
+        check "task_counts: expected #{want_counts.inspect}, got #{@manifest.task_counts.inspect}" do
+          @manifest.task_counts == want_counts
         end
       when "todo_labels"
         # The CONTEXT column's TODO section, as its four labels were

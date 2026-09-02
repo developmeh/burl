@@ -101,6 +101,37 @@ module Burl
         "TASKS#{SEPARATOR}#{count}"
       end
 
+      # The CONTEXT column's heading for the same word (#293) --
+      # `TASKS (7)`. The `(n)` rather than this module's own `SEPARATOR`
+      # is the whole point of it being a second method.
+      #
+      # `#header` above is a *panel* title, where ` - ` is the house
+      # spelling. This one sits under BACKLINKS, ATTACHMENTS and LINKS
+      # OUT, every one of which writes its count as `LABEL (n)`, and a
+      # section heading spelling the same fact a fourth way would read
+      # as a different kind of thing. Both live here because both are
+      # the word TASKS with a number after it, and the two surfaces
+      # disagreeing about the word is the failure worth making
+      # impossible.
+      def self.context_header(count : Int32) : String
+        "TASKS (#{count})"
+      end
+
+      # The row under that heading: `3 open - 4 done`.
+      #
+      # `SEPARATOR`, so it reads in the same voice as the panel title it
+      # names, and ASCII for the reason at the top of this file -- a `·`
+      # or an en dash between the two numbers is a tofu box on burl's
+      # own atlas.
+      #
+      # Both numbers always, including the zeroes. `0 open - 4 done` is
+      # the answer somebody looked at the column for ("is there anything
+      # left"), and dropping a zero half would make "all done" and
+      # "nothing done yet" two shapes of row instead of one.
+      def self.context_counts(open : Int32, done : Int32) : String
+        "#{open} open#{SEPARATOR}#{done} done"
+      end
+
       def self.chip_label(tag : Tag?) : String
         tag ? tag.label : ALL_LABEL
       end

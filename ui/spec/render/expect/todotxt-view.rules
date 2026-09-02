@@ -45,3 +45,15 @@ todo_labels none
 todo_project
 todo_context
 todo_pairs
+
+# ...and the TASKS section *is* here, which is the same distinction from
+# the third side (#293). Both sections are about tasks and only one of
+# them is drawn on this frame: TODO drives the line the caret is on, and
+# there is no caret in `Mode::Tree`; a count is a fact about the note,
+# names no task, and offers nothing to click. So the argument two
+# paragraphs up is exactly why this line is here rather than `none`.
+#
+# The numbers are the fixture read through `Burl::Tasks`: four task
+# lines, of which `x 2026-08-01 Buy milk @errands` is the done one. A
+# golden can only say two rows of grey glyphs appeared under LINKS OUT.
+task_counts 3 open - 1 done
