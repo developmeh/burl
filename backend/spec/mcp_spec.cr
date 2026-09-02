@@ -689,6 +689,52 @@ describe Burl::MCP::Tools do
       end
     end
 
+    it "appends without re-minting the identity of a line above it" do
+      # Ticket #315. This tool used to be a whole-body rewrite, and
+      # `Blocks#replace_all` re-mints the `stable_id` of every line whose
+      # text moved index -- which for an append is none of them, but only
+      # because nothing else was writing. The property worth asserting is
+      # the stronger one it has now: an append reads and writes the tail
+      # and nothing else, so there is no read for a second writer to make
+      # stale.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Log", body: "one\ntwo")
+        before = notes.blocks.of(note.id).map(&.stable_id)
+
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"three"})))
+
+        notes.blocks.of(note.id).map(&.stable_id)[0, before.size].should eq(before)
+        notes.find(note.id).not_nil!.body.should eq("one\ntwo\n\nthree")
+      end
+    end
+
+    it "tells the caller to try again when another writer holds the file" do
+      # Ticket #315. What reached the model before was `database is
+      # locked` -- a SQLite string, which says nothing about whether
+      # anything was written and nothing about what to do. Both halves of
+      # the replacement matter, and "nothing changed" is the one that
+      # makes calling again safe rather than a way to append twice.
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Log", body: "one")
+        failure = nil.as(Exception?)
+        holding_the_write_lock(db.path) do
+          begin
+            tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+          rescue ex
+            failure = ex
+          end
+        end
+
+        failure.should be_a(Burl::MCP::Tools::ToolFailure)
+        failure.try(&.message).should eq(Burl::MCP::Tools::RETRY_ADVICE)
+        failure.try(&.message).to_s.should contain("Nothing changed")
+        notes.find(note.id).not_nil!.body.should eq("one")
+
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+        notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
+      end
+    end
+
     it "keeps a richtext note's spans indexing text that is still there" do
       # Ticket #299. `richtext` is in `Note::FORMATS` and both
       # `burl_note_create` and `burl_note_set_format` accept it, so this

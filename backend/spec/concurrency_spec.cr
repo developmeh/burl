@@ -862,29 +862,9 @@ end
 # class `App#write_to_database!` names: a rescue for `SQLite3::Exception`
 # is only a fix while this is one.
 
-# A peer holding the database's write lock and nothing else, the way
-# another burl process holds it between its `BEGIN` and its `COMMIT`.
-#
-# A raw handle rather than a second `Burl::Database`, for
-# `force_rollback_journal`'s reason one axis over: what has to be
-# arranged here is a lock *held across* the block, and every `Burl::Notes`
-# mutator finishes its transaction before it returns. `busy_timeout=0` on
-# this side keeps the arranging instant -- it is the *other* handle's
-# five-second wait that this spec is about.
-def holding_the_write_lock(path : String, &)
-  handle = uninitialized LibSQLite3::SQLite3
-  code = LibSQLite3.open_v2(path, pointerof(handle),
-    SQLite3::Flag::READWRITE, nil)
-  raise SQLite3::Exception.new(handle) unless code.zero?
-  begin
-    LibSQLite3.exec(handle,
-      "PRAGMA busy_timeout=0;BEGIN IMMEDIATE;", nil, nil, nil)
-    yield
-  ensure
-    LibSQLite3.exec(handle, "COMMIT;", nil, nil, nil)
-    LibSQLite3.close(handle)
-  end
-end
+# `holding_the_write_lock` lives in `spec_helper.cr` since #315, because
+# `mcp_spec.cr` needs the same peer to check what a refused tool call
+# tells the model.
 
 describe "a writer refused by the other writer (#313)" do
   it "raises rather than silently not writing, and recovers afterwards" do
@@ -936,6 +916,129 @@ describe "a writer refused by the other writer (#313)" do
       notes.find(note.id).try(&.title).should eq("recovered")
       db.save
       db.db.scalar("PRAGMA integrity_check").should eq("ok")
+    end
+  end
+end
+
+# Two peers appending to one note (ticket #315).
+#
+# The failure that filed the ticket, and the reason it is not something
+# `Burl::SortKey` could ever have caught: a sort key's six-character
+# suffix names a **device**, and two `burl-mcp` peers on one machine
+# share `BURL_DEVICE_ID` by design (`Burl::DeviceId` argues why at
+# length). The tiebreaker that keeps two *machines* apart is exactly the
+# thing two peers do not have, so the moment they mint an ordinal from
+# the same read they mint the same string.
+#
+# Two `Burl::Database` handles on one path, as everywhere else in this
+# file: `flock` is per open file description and the WAL is shared
+# through the filesystem, so this is the cross-process case rather than a
+# simulation of it.
+describe "two peers appending to one note (#315)" do
+  it "cannot tell itself apart from its peer by sort key alone" do
+    # The lead in the ticket, pinned as fact rather than left as a
+    # plausible story -- and the whole argument for why the fix is not in
+    # `SortKey`. Making two same-device minters differ would break the
+    # property #44 built the suffix for (two devices converge without
+    # exchanging anything) to paper over a stale read, which would then
+    # go on losing lines silently instead of failing loudly.
+    one = Burl::SortKey.key_between("V", nil, "one-machine")
+    two = Burl::SortKey.key_between("V", nil, "one-machine")
+    one.should eq(two)
+    Burl::SortKey.key_between("V", nil, "other-machine").should_not eq(one)
+  end
+
+  it "does not collide through #append_paragraph, whoever gets there first" do
+    # The same two peers, the same shared device id, the same note --
+    # and no window between the read and the insert for the other one to
+    # land in, because both are inside one `BEGIN IMMEDIATE`.
+    with_test_db do |first|
+      second = Burl::Database.open(first.path)
+      begin
+        one = Burl::Notes.new(first.db, device_id: "one-machine")
+        two = Burl::Notes.new(second.db, device_id: "one-machine")
+        note = one.create(nil, "Log")
+
+        20.times do |i|
+          one.append_body(note.id, "app #{i}")
+          two.append_body(note.id, "assistant #{i}")
+        end
+
+        blocks = one.blocks.of(note.id)
+        blocks.map(&.ordinal).uniq.size.should eq(blocks.size)
+        blocks.map(&.ordinal).should eq(blocks.map(&.ordinal).sort)
+        written = blocks.map(&.text).reject(&.empty?)
+        written.size.should eq(40)
+        written.uniq.size.should eq(40)
+        one.blocks.consistent?.should be_true
+        first.db.scalar("PRAGMA integrity_check").should eq("ok")
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "keeps both peers' lines where a whole-body append lost one" do
+    # The other half of the same race, and the one with no error message
+    # attached to it. `burl_note_append` used to read the body, compose
+    # `body + "\n\n" + text` and hand the result to `#set_body` -- so a
+    # peer whose read was one append old did not collide, it *deleted*
+    # what the other peer had written, durably and silently.
+    with_test_db do |first|
+      second = Burl::Database.open(first.path)
+      begin
+        one = Burl::Notes.new(first.db, device_id: "one-machine")
+        two = Burl::Notes.new(second.db, device_id: "one-machine")
+        note = one.create(nil, "Log", body: "shared")
+
+        # What the old shape held across the write: a body read before
+        # the other peer got there.
+        stale = two.find(note.id).not_nil!.body
+        one.append_body(note.id, "from the app")
+
+        two.set_body(note.id, "#{stale.rstrip('\n')}\n\nfrom the assistant")
+        one.find(note.id).not_nil!.body.should_not contain("from the app")
+
+        # And the same interleaving through the path that replaced it.
+        # Nothing above the append is read, so there is no stale read to
+        # be wrong about.
+        one.append_body(note.id, "app again")
+        two.append_body(note.id, "assistant again")
+        body = one.find(note.id).not_nil!.body
+        body.should contain("app again")
+        body.should contain("assistant again")
+      ensure
+        second.close
+      end
+    end
+  end
+
+  it "refuses rather than writing, and says so as a SQLite3::Exception" do
+    # `Burl::WriteRefused` narrows `SQLite3::Exception` on purpose: every
+    # recovery path in the UI rescues that type *by name* (#311, #313),
+    # and a refusal raised as a sibling would slip past all of them and
+    # take the window. This is what keeps the subclassing honest.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Log", body: "one")
+
+      refused = nil.as(Exception?)
+      holding_the_write_lock(db.path) do
+        begin
+          notes.append_body(note.id, "two")
+        rescue ex : SQLite3::Exception
+          refused = ex
+        end
+      end
+
+      refused.should be_a(Burl::WriteRefused)
+      refused.try(&.message).should eq("database is locked")
+      # Nothing was written, which is what makes "call it again" a
+      # complete answer rather than a way to append twice.
+      notes.find(note.id).not_nil!.body.should eq("one")
+
+      notes.append_body(note.id, "two")
+      notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
     end
   end
 end
