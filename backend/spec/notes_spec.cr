@@ -398,6 +398,69 @@ describe Burl::Notes do
     end
   end
 
+  # Ticket #297. The merge base a whole-body writer sends is 64 hex
+  # characters, and this is where they become a block list again.
+  describe "#blocks_at" do
+    it "reconstructs the lines a note had at that hash" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "alpha\nbeta")
+        before = notes.merkle.hash_of(note.id).not_nil!
+        was = notes.blocks.of(note.id)
+
+        notes.set_body(note.id, "alpha\nbeta\ngamma")
+
+        base = notes.blocks_at(note.id, before).not_nil!
+        # Identity as well as text, which is the whole reason the base is
+        # a hash rather than a body: `Merkle.serialize_block` puts a
+        # block's `stable_id` inside its hash precisely so a merge can
+        # say "this block changed" rather than "the text is different
+        # somewhere".
+        base.map(&.text).should eq(["alpha", "beta"])
+        base.map(&.stable_id).should eq(was.map(&.stable_id))
+        # Borrowed positionally from the live rows, because an ordinal is
+        # a local sort key and stays out of the hash. Both of these
+        # blocks still exist, so both ordinals are the real ones.
+        base.map(&.ordinal).should eq(was.map(&.ordinal))
+      end
+    end
+
+    it "answers nil once the collector has taken that version" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "alpha")
+        before = notes.merkle.hash_of(note.id).not_nil!
+
+        notes.set_body(note.id, "beta")
+        notes.merkle.prune_checkpoints!(0, 0, 0)
+        notes.merkle.gc!
+
+        # Nil rather than a raise, and nil rather than an empty list: the
+        # caller has a decision to make (refuse, and say so) and needs
+        # this told apart from "that version had no lines".
+        notes.blocks_at(note.id, before).should be_nil
+      end
+    end
+
+    it "raises rather than merging against another note's past" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        one = notes.create(nil, "One", body: "alpha")
+        two = notes.create(nil, "Two", body: "beta")
+
+        expect_raises(Burl::Notes::BaseMismatch, /different note/) do
+          notes.blocks_at(one.id, notes.merkle.hash_of(two.id).not_nil!)
+        end
+        # Matched on `stable_id`, not on the rowid: that is the identity
+        # the object carries, and the only one it could be checked
+        # against.
+        expect_raises(Burl::Notes::BaseMismatch, /not a note object/) do
+          notes.blocks_at(one.id, notes.merkle.root_hash)
+        end
+      end
+    end
+  end
+
   it "restores a deleted note with its rich_spans intact" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

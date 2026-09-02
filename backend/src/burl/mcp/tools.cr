@@ -297,7 +297,12 @@ module Burl
 
       private def note_read(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
-        JSON.build { |json| write_note(json, note, body: true) }
+        # Through `#note_result`, so the answer carries `hash` -- the
+        # version this read saw, and the string a later
+        # `burl_note_set_body` hands back as its `base` (#297). A read
+        # that did not report it would leave the merge with no way to be
+        # asked for.
+        note_result(note)
       end
 
       private def tree(args : JSON::Any) : String
@@ -432,14 +437,59 @@ module Burl
         note = @notes.create(parent_id, arg_s(args, "title"),
           body: arg_s?(args, "body") || "", format: format,
           extension: arg_s?(args, "extension"))
-        JSON.build { |json| write_note(json, note, body: true) }
+        note_result(note)
       end
 
+      # Ticket #297. Two writes behind one tool, and which one runs is
+      # the caller's decision spelled `base`.
+      #
+      # **With a base** the body is three-way merged against whatever
+      # landed since the caller read it, through the same
+      # `Blocks#merge_buffer` burl's own editor has used since #270 --
+      # see `Notes#merge_body` for why that is the answer rather than a
+      # compare-and-swap, and `Notes#blocks_at` for how 64 hex characters
+      # stand in for a block set.
+      #
+      # **Without one** it is `Notes#set_body`, unchanged, and that is
+      # last-writer-wins: every caller that predates this keeps working
+      # exactly as it did. The tool description says so in as many words,
+      # because an unsafe default that nothing admits to is how this bug
+      # got observed in the first place -- two actors independently
+      # reasoned their way to declining a write that nothing in the tool,
+      # the schema or the server had warned them about.
+      #
+      # A base the store no longer holds is **refused**, never quietly
+      # downgraded to the unmerged write. The whole value of the
+      # guarantee is that a caller can stop checking, and a guarantee
+      # that silently lapses is worth less than none -- so the message
+      # says what to do instead, the way the other refusals here do.
       private def note_set_body(args : JSON::Any) : String
         id = arg_i64(args, "id")
         fetch(id)
-        @notes.set_body(id, arg_s(args, "body"))
-        JSON.build { |json| write_note(json, fetch(id), body: true) }
+        body = arg_s(args, "body")
+        base = arg_s?(args, "base")
+
+        merge =
+          if base
+            check_hash(base)
+            blocks =
+              begin
+                @notes.blocks_at(id, base)
+              rescue ex : Notes::BaseMismatch
+                raise ToolFailure.new(ex.message.to_s)
+              end
+            unless blocks
+              raise ToolFailure.new(
+                "base #{base} is no longer in this database's object store, so the merge " \
+                "has no base to work from and this write was NOT applied. That version was " \
+                "freed by a compaction. Read the note again with burl_note_read, re-apply " \
+                "your change to the body it returns, and send that read's hash as base.")
+            end
+            @notes.merge_body(id, body, blocks)
+          end
+        @notes.set_body(id, body) unless merge
+
+        note_result(fetch(id), base, merge)
       end
 
       private def note_append(args : JSON::Any) : String
@@ -456,7 +506,7 @@ module Burl
         # appending twice cannot drift the gap wider each time.
         body = note.body.empty? ? text : "#{note.body.rstrip('\n')}\n\n#{text}"
         @notes.set_body(id, body)
-        JSON.build { |json| write_note(json, fetch(id), body: true) }
+        note_result(fetch(id))
       end
 
       private def note_rename(args : JSON::Any) : String
@@ -2171,6 +2221,22 @@ module Burl
         raise ToolFailure.new("format must be one of #{FORMATS.join(", ")}, got #{format.inspect}")
       end
 
+      # A merge base is a content hash and nothing else: 64 lower-case
+      # hex characters, which is what `Merkle.digest` produces.
+      #
+      # Checked for *shape* before it is looked up, and that is the whole
+      # reason this exists rather than letting the lookup miss. A
+      # truncated, upper-cased or entirely invented string would find no
+      # object and be reported as "that version has been collected" --
+      # advice that sends the caller off to re-read a note when what it
+      # actually did was mangle the string it already had.
+      private def check_hash(hash : String) : Nil
+        return if hash.size == 64 && hash.each_char.all? { |c| c.ascii_number? || ('a'..'f').includes?(c) }
+        raise ToolFailure.new(
+          "base must be a note hash: 64 lower-case hex characters, exactly as " \
+          "burl_note_read returned it. Got #{hash.inspect}.")
+      end
+
       private def check_kind(kind : String) : Nil
         return if KINDS.includes?(kind)
         raise ToolFailure.new("kind must be one of #{KINDS.join(", ")}, got #{kind.inspect}")
@@ -2218,33 +2284,83 @@ module Burl
       end
 
       private def write_note(json : JSON::Builder, note : Note, body : Bool) : Nil
-        json.object do
-          json.field "id", note.id
-          json.field "parent_id", note.parent_id
-          # The portable half of the note's identity, beside the local
-          # rowid `id` (ADR-0016 part 1). It is carried here for one
-          # concrete reason: `burl_note_delete`'s payload is the only undo
-          # on this side, and a restore that invented a *new* stable id
-          # would hand back a note that every `[[Text::id]]` link and
-          # every content hash considered a different note.
-          json.field "stable_id", note.stable_id
-          json.field "title", note.title
-          json.field "format", note.format
-          # Emitted for every note, not only a `'code'` one, and emitted
-          # even when it is null. A field that vanished when unset would
-          # make "this note has no extension" and "this build does not
-          # report extensions" the same observation, and `#note_from`
-          # below has to read it back off exactly this shape for
-          # `burl_note_restore` to be lossless.
-          json.field "extension", note.extension
-          json.field "sort_key", note.sort_key
-          json.field "created_at", note.created_at
-          json.field "updated_at", note.updated_at
-          if body
-            json.field "body", note.body
-            json.field "icon", note.icon
-            json.field "rich_spans", note.rich_spans
+        json.object { write_note_fields(json, note, body) }
+      end
+
+      # One live note as a whole tool result: `#write_note`'s fields plus
+      # the two a single-note answer carries and a *listing* must not.
+      #
+      # `hash` is the note's content hash (ADR-0016 part 5), and it is
+      # here because #297 gives it a job on this side of the wire: it is
+      # the `base` a later `burl_note_set_body` hands back to say which
+      # version it edited. Emitted by the four tools that answer with one
+      # note the caller is holding, and by no listing — a hash per row of
+      # `burl_tree` would be a `note_hashes` lookup per row for a value
+      # nothing in a listing can use.
+      #
+      # Deliberately *not* on `burl_note_delete`'s captured rows, which
+      # go through `#write_note` directly. Those are an undo payload
+      # rather than a note anybody can write to, `#note_from` reads them
+      # back field by field, and a hash naming a version of a note that
+      # no longer exists is a string with nothing to do.
+      #
+      # `merge` is null unless this write actually merged — see
+      # `#note_set_body`. Present and null rather than absent, on
+      # `extension`'s rule above: a key that comes and goes makes "this
+      # write did not merge" and "this build cannot merge" the same
+      # observation.
+      private def note_result(note : Note, base : String? = nil,
+                              merge : Blocks::BufferMerge? = nil) : String
+        JSON.build do |json|
+          json.object do
+            write_note_fields(json, note, body: true)
+            json.field "hash", @notes.merkle.hash_of(note.id)
+            if merge && base
+              json.field "merge" do
+                json.object do
+                  json.field "base", base
+                  # The one field a caller has to branch on. True means
+                  # the note now spells lines this write's body does not
+                  # — a concurrent line kept, a concurrent edit adopted,
+                  # or a collision kept as a pair — so the body above is
+                  # the answer and the caller's own text is not.
+                  json.field "diverged", merge.diverged
+                  json.field "conflicts", merge.conflicts
+                end
+              end
+            else
+              json.field "merge", nil
+            end
           end
+        end
+      end
+
+      private def write_note_fields(json : JSON::Builder, note : Note, body : Bool) : Nil
+        json.field "id", note.id
+        json.field "parent_id", note.parent_id
+        # The portable half of the note's identity, beside the local
+        # rowid `id` (ADR-0016 part 1). It is carried here for one
+        # concrete reason: `burl_note_delete`'s payload is the only undo
+        # on this side, and a restore that invented a *new* stable id
+        # would hand back a note that every `[[Text::id]]` link and
+        # every content hash considered a different note.
+        json.field "stable_id", note.stable_id
+        json.field "title", note.title
+        json.field "format", note.format
+        # Emitted for every note, not only a `'code'` one, and emitted
+        # even when it is null. A field that vanished when unset would
+        # make "this note has no extension" and "this build does not
+        # report extensions" the same observation, and `#note_from`
+        # below has to read it back off exactly this shape for
+        # `burl_note_restore` to be lossless.
+        json.field "extension", note.extension
+        json.field "sort_key", note.sort_key
+        json.field "created_at", note.created_at
+        json.field "updated_at", note.updated_at
+        if body
+          json.field "body", note.body
+          json.field "icon", note.icon
+          json.field "rich_spans", note.rich_spans
         end
       end
 
@@ -2355,7 +2471,10 @@ module Burl
         Definition.new(
           name: "burl_note_read",
           title: "Read a note",
-          description: "Read one note in full, including its body text.",
+          description: "Read one note in full, including its body text. The hash it " \
+                       "returns names the exact version you read: pass it back as " \
+                       "burl_note_set_body's base and your rewrite is merged with " \
+                       "anything written in between instead of replacing it.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
@@ -2458,12 +2577,25 @@ module Burl
           name: "burl_note_set_body",
           title: "Replace a note's body",
           description: "Replace a note's entire body text. Read the note first — this " \
-                       "discards whatever was there. To add to a note, use burl_note_append.",
+                       "discards whatever was there. To add to a note, use burl_note_append.\n\n" \
+                       "Pass base — the hash burl_note_read returned for the version you " \
+                       "edited — and the write is three-way merged against anything that " \
+                       "landed in between, using the same merge burl's own editor uses: a " \
+                       "line only the other writer changed keeps their version, a line only " \
+                       "you changed keeps yours, and a genuine collision keeps both lines " \
+                       "rather than choosing. The result reports merge.diverged; when that " \
+                       "is true the note spells lines your body does not, so use the body in " \
+                       "the result rather than your own.\n\n" \
+                       "Omit base and this is last-writer-wins: whatever the owner or " \
+                       "another assistant wrote since you read the note is silently gone. " \
+                       "A base the database has since compacted away is refused rather " \
+                       "than downgraded to that.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "body":{"type":"string","description":"The new body, replacing the old one entirely"}},
+               "body":{"type":"string","description":"The new body, replacing the old one entirely"},
+               "base":{"type":"string","description":"The hash burl_note_read returned for the version this body was edited from. Given, the write is merged with concurrent writes; omitted, it overwrites them."}},
              "required":["id","body"]}
             JSON
         ),
