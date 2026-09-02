@@ -190,6 +190,20 @@ module Burl
       # somebody may be *looking at* these notes right now, that deleting
       # one takes its whole subtree with it, and that the two deletes on
       # offer differ on whether anything can be put back.
+      #
+      # Every paragraph earns its place by preventing a *named* mistake,
+      # which is the rule to apply to the next one somebody wants to add.
+      # The tasks paragraph is #294's: four assistants in one wave were
+      # each told to record progress in a `todotxt` note and every one of
+      # them reached for `burl_note_append`, putting a second done-marked
+      # line beside the open line that already said the same thing --
+      # because nothing here had ever used the word "task", and the tool
+      # whose *name* matched the verb was the wrong one. What it does not
+      # restate is the addressing rule `burl_task_list` and
+      # `burl_task_complete` already spell out at length and `#task_at`
+      # refuses loudly on; what it does add is the one hazard neither of
+      # them mentions and nothing detects -- a `line` that is still a
+      # valid index onto a *different* task.
       INSTRUCTIONS = <<-TEXT
         These tools read and write a burl note database (a `.burl` file): a
         tree of notes where every note is both a folder and a document.
@@ -200,6 +214,12 @@ module Burl
         same time; their app picks up your writes within a frame. Prefer
         small, targeted edits over rewriting a whole body, and read a note
         before replacing its text.
+
+        Every non-blank line of a `todotxt` note is a task, as is every
+        checkbox item of a `markdown` note. Tick one with
+        `burl_task_complete` rather than appending a second line saying
+        it is done. A task's `{note_id, line}` address goes stale the
+        moment a line is inserted above it, silently.
 
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
