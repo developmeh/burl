@@ -121,11 +121,20 @@ module Burl
     # `Todotxt::TodoLine`'s to say, and re-exporting a subset of it here
     # would be a second vocabulary for the same thing. For a markdown
     # task, `markdown` is `MarkdownTasks`' `Item` on the same terms. The
-    # accessors below (`#done`, `#text`, `#raw`) are the questions both
-    # grammars can answer, dispatched; anything todotxt-only stays on
-    # `todo`, reached through `#todo!` by a caller that has already
-    # checked — or filtered for — the source.
+    # accessors below (`#done`, `#text`, `#raw`, and since #292
+    # `#sentinel` and `#sentinel_todo`) are the questions both grammars
+    # can answer, dispatched; anything todotxt-only stays on `todo`,
+    # reached through `#todo!` by a caller that has already checked — or
+    # filtered for — the source.
     # What this record adds is only the address.
+    #
+    # #292 gives a markdown task a todo.txt reading and still leaves
+    # `todo` nil for one, which is worth stating here rather than only
+    # at `#todo!`: the reading is *derived* from `markdown.raw` on
+    # demand, so there is no second copy of a line to keep in step with
+    # the first. Storing the parse in `todo` beside the `Item` it came
+    # out of would be one fact on two sides — #283's `is_copy` shape,
+    # and the thing #292's design set out to avoid.
     #
     # `note_title` is carried rather than looked up because the caller
     # this exists for is an aggregate list, which needs the title of
@@ -148,16 +157,77 @@ module Burl
 
       # The parsed todotxt line, for a caller that has already
       # established this is a todotxt task — the raising accessor, on
-      # `getter!`'s convention. A markdown task has no `TodoLine`, and
-      # pretending otherwise (parsing its text as todo.txt) would grow
-      # it phantom `+projects` out of ordinary words, which is exactly
-      # what #273 rules out.
+      # `getter!`'s convention.
+      #
+      # Still raising for a markdown task after #292, and the `todo`
+      # field behind it still nil, which wants saying because #292 is
+      # the ticket that gives a markdown line a todo.txt reading.
+      # `#sentinel_todo` below *is* that reading, and it is a separate
+      # accessor on purpose. Whether `todo` is set is what `#source`,
+      # `#done`, `#raw` and the MCP server's `write_task` all branch on,
+      # so filling it in for markdown would not add a reading — it would
+      # switch every existing caller onto one in a single commit,
+      # silently, including the callers #273 argued should not have it.
+      # A caller that wants the sentinel reading asks for it by name.
       def todo! : Todotxt::TodoLine
         todo || raise "#{source} task has no todotxt line"
       end
 
+      # The `- [ ] ` this task's line opens with, and the todo.txt line
+      # behind it: #292's sentinel, read.
+      #
+      # Both answer for either grammar, and that pairing is the point.
+      # A todotxt task's sentinel is the empty string, because its whole
+      # line is already the todo.txt line, so
+      #
+      #     task.sentinel + task.sentinel_todo.to_line == task.raw
+      #
+      # holds for every task in the database whatever grammar it was
+      # written in. That identity is the contract — `tasks_spec.cr`
+      # asserts it over both — and it is what #292's "strip every
+      # `- [ ] ` prefix and the file is a valid todo.txt file" means in
+      # code rather than in prose.
+      #
+      # ## Reading is all this does, and that is not an oversight
+      #
+      # `#done` is still cmark's checked bit for a markdown task and not
+      # `sentinel_todo.done`; `#due_date` is still nil; the filters in
+      # `.of_markdown_body` still match no markdown task. Those are the
+      # **flush**, and the flush waits on #292's open question: does the
+      # sentinel reinterpret checkbox lines written before the rule
+      # existed? Every one of them would change the answer a caller
+      # already gets for a note nobody has edited — #273's release note
+      # growing a `+burl` project, its URL growing an `https:` pair —
+      # and an accessor nobody has to call does not answer that.
+      #
+      # So this is the capability and not its application, which is also
+      # what makes it safe to land ahead of the decision: all three
+      # candidate answers (reinterpret everything, adopt per file, opt
+      # in per note) parse the sentinel exactly this way and differ only
+      # in *which lines get it*.
+      def sentinel : String
+        markdown.try(&.sentinel) || ""
+      end
+
+      # :ditto:
+      def sentinel_todo : Todotxt::TodoLine
+        if parsed = todo
+          parsed
+        else
+          Todotxt.parse_line(markdown!.after_sentinel)
+        end
+      end
+
       # Completed? `x ` for todotxt, a checked box (`[x]` or `[X]`, as
       # cmark reads them) for markdown.
+      #
+      # The box, still, and **not** `sentinel_todo.done` — #292's flush
+      # runs text to checkbox and would make this the parse's answer,
+      # but it cannot run until the open question is settled: a markdown
+      # note written before this grammar has ticked boxes and no `x` in
+      # any line, so deriving done-ness from the text there un-completes
+      # every finished task in the file. Reading the box is what keeps
+      # that from happening to a note nothing has adopted.
       def done : Bool
         if parsed = todo
           parsed.done
@@ -187,8 +257,17 @@ module Burl
       end
 
       # This task's `due:` value as a `Time`, or nil when the file's
-      # value is not a day — and always nil for a markdown task, which
-      # has no `due:` vocabulary at all (#273 keeps it that way).
+      # value is not a day — and still always nil for a markdown task.
+      #
+      # #273's reason for that was that a markdown task has no `due:`
+      # vocabulary at all; #292's sentinel gives it one, and this is
+      # unchanged anyway. What changed is only where the line is drawn:
+      # `sentinel_todo.due` is available to a caller that names it, and
+      # this accessor stays the pre-#292 answer until the flush lands,
+      # so nothing that sorts or buckets by date starts reading `due:`
+      # out of a line somebody wrote as prose. `sentinel_todo` plus
+      # `Todotxt.parse_date` is exactly this method's body, for whoever
+      # needs it first.
       #
       # Straight through to `Todotxt.parse_date`, which is the single
       # place in the codebase with an opinion about whether a date token
@@ -350,6 +429,18 @@ module Burl
     # with no markdown tasks at all, rather than with a guess (#273
     # states this as a decision, not a gap). `done` is the one filter
     # both grammars share a meaning for: cmark's checked bit.
+    #
+    # ## #292 does not change that yet, and this is where it would
+    #
+    # `Task#sentinel_todo` now parses a markdown task's line as
+    # todo.txt, so the three filters *could* be answered here — the
+    # change is `matches?(task.sentinel_todo, ...)` and nothing else.
+    # It is not made because it is exactly the reinterpretation #292
+    # leaves open: this method is the one place a filter starts
+    # matching a line nobody rewrote, and a `+burl` in a release note
+    # would arrive here first. When the question is answered, this
+    # guard is what moves — either away, or behind whatever says a note
+    # has adopted the grammar.
     private def self.of_markdown_body(note_id : Int64, note_title : String, body : String,
                                       project : String? = nil, context : String? = nil,
                                       done : Bool? = nil, due_before : Time? = nil) : Array(Task)

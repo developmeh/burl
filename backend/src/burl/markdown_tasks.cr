@@ -12,9 +12,13 @@ module Burl
   # block is text, a checkbox on an item nested three lists deep is a
   # task, and the ~60-page specification deciding which is which is the
   # same one burl renders with (`ui/src/burl_ui/markdown.cr` argues this
-  # at length). The one regex here, `CHECKBOX`, runs only on a line cmark
-  # has *already* called a tasklist item — it locates the cell to
-  # rewrite, it never decides what is a task.
+  # at length). The regexes here — `CHECKBOX` and `SENTINEL` — run only
+  # on a line cmark has *already* called a tasklist item: one locates
+  # the cell to rewrite, the other locates where the cell's line stops
+  # being markdown. Neither decides what is a task, and #292 does not
+  # change that: `- [ ]` in a code block is still text, and a quoted
+  # `> - [ ]` is still not a task, whatever todo.txt vocabulary the rest
+  # of the line carries.
   #
   # ## No cmark memory outlives `.scan` — ticket #37's rule, kept
   #
@@ -42,7 +46,50 @@ module Burl
     # to address), whether cmark read the box as checked (`[x]` and
     # `[X]` both count), the item's own text with markup stripped, and
     # the checkbox line exactly as the body holds it.
-    record Item, line : Int32, checked : Bool, text : String, raw : String
+    record Item, line : Int32, checked : Bool, text : String, raw : String do
+      # The `- [ ] ` this line opens with — marker, checkbox cell, and
+      # the whitespace cmark requires after it — and everything after
+      # it, which is #292's sentinel split.
+      #
+      # `sentinel + after_sentinel == raw`, byte for byte, always: this
+      # is a cut, not a parse. `#after_sentinel` is the string #292
+      # calls a complete todo.txt line, and `Tasks::Task#sentinel_todo`
+      # is what parses it. This module never does: it locates, the way
+      # `CHECKBOX` locates a cell without deciding what a task is, and
+      # it has no `Todotxt` dependency to parse with.
+      #
+      # Both raise for a line with no sentinel, which for a line `.scan`
+      # produced cannot happen: cmark's tasklist extension refuses
+      # `- [ ]` at end of line and refuses `- [ ]x`, so every item it
+      # flags has whitespace after its cell (measured —
+      # `markdown_tasks_spec.cr` pins both). Raising rather than
+      # guessing is `#todo!`'s convention and `set_checked`'s: a caller
+      # holding an `Item` from anywhere else should hear about it.
+      def sentinel : String
+        split[0]
+      end
+
+      # :ditto:
+      def after_sentinel : String
+        split[1]
+      end
+
+      private def split : {String, String}
+        MarkdownTasks.split_sentinel(raw) ||
+          raise "markdown task line has no `- [ ] ` sentinel: #{raw.inspect}"
+      end
+    end
+
+    # The prefix cmark-gfm accepts in front of a tasklist item's
+    # checkbox cell: an optional indent, a bullet or ordered list
+    # marker, whitespace. Spelled once, as a string, because the two
+    # patterns below both need it and must agree about what a marker is
+    # — a drifted copy would let `.split_sentinel` refuse a line
+    # `set_checked` rewrites happily, which is the one way this module
+    # could write a line it cannot read back. Escaped rather than a
+    # `%q()` literal because `[.)]` is an unbalanced paren to Crystal's
+    # delimiter counter and a balanced one to a regex engine.
+    MARKER_SOURCE = "\\s*(?:[-+*]|\\d{1,9}[.)])\\s+"
 
     # The checkbox cell on a tasklist item's own line: the list marker
     # (bullet or ordered — cmark accepts both), whitespace, `[`. Group 1
@@ -58,7 +105,18 @@ module Burl
     # and `set_checked` returns nil rather than guessing when a line
     # does not match, so a caller can refuse loudly instead of writing
     # over the wrong characters.
-    CHECKBOX = /\A(\s*(?:[-+*]|\d{1,9}[.)])\s+\[)[ xX]\]/
+    CHECKBOX = /\A(#{MARKER_SOURCE}\[)[ xX]\]/
+
+    # `CHECKBOX` extended through the whitespace after the cell: #292's
+    # sentinel, whole. The `[ \t]+` is **required**, not optional, and
+    # that is measured rather than assumed — cmark reads neither `- [ ]`
+    # at end of line nor `- [ ]x` as a tasklist item, so a line with no
+    # gap after its cell is a line with no task on it, and answering
+    # with a sentinel for one would invent a task the renderer does not
+    # draw. It also keeps `sentinel + todo.to_line` a legal line for
+    # anything that rebuilds one: a sentinel that did not end in
+    # whitespace would splice a todo.txt line straight onto `]`.
+    SENTINEL = /\A#{MARKER_SOURCE}\[[ xX]\][ \t]+/
 
     # Every tasklist item in `body`, in document order — nested ones
     # included, flat, which is #273's stated shape.
@@ -85,6 +143,39 @@ module Burl
       return nil unless match
       cell = match[1].size
       line[0, cell] + (checked ? 'x' : ' ') + line[cell + 1..]
+    end
+
+    # `line` cut in two at its sentinel: what markdown owns, and what
+    # #292 hands to todo.txt. Nil when the line carries no sentinel,
+    # which is `set_checked`'s contract and for `.scan`'s output is
+    # impossible (see `Item#sentinel`).
+    #
+    # ## The cut is not a parse, and this is the whole of the sentinel
+    #
+    # `parts[0] + parts[1] == line`, so nothing is normalised, nothing
+    # is stripped, and a caller can put the line back together without
+    # consulting anything. The second half is a **standalone-valid
+    # todo.txt line**: `Todotxt.parse_line` on it round-trips
+    # byte-identically, which is what makes #292's "strip every `- [ ] `
+    # prefix and the file is a valid todo.txt file" true rather than
+    # aspirational.
+    #
+    # All of the whitespace after the cell goes to the sentinel, not to
+    # the todo.txt half. Either split round-trips — `Todotxt` keeps a
+    # leading run as `Layout#indent` — but a todo.txt line that begins
+    # at its first real character is the one a caller can compare, sort
+    # and re-emit without thinking about the markdown it came out of.
+    #
+    # This module deliberately does not go on to *parse* that half.
+    # `Todotxt` is `Tasks`' dependency, not this module's: what is a
+    # task is markdown's question (cmark answers it), and what a task
+    # says is todo.txt's (`Tasks::Task#sentinel_todo` asks it). Keeping
+    # the two apart is what stopped #292 needing a second parser.
+    def self.split_sentinel(line : String) : {String, String}?
+      match = SENTINEL.match(line)
+      return nil unless match
+      cut = match[0].size
+      {line[0, cut], line[cut..]}
     end
 
     # `Cmark.parse_document`'s body with no `Cmark::Node` constructed —
