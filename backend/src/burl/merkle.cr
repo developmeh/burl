@@ -774,7 +774,7 @@ module Burl
     # partitioning by a bucket that does not describe every row it
     # covers.
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
-                            monthly_keep_days : Int32) : Int64
+                           monthly_keep_days : Int32) : Int64
       dropped = @db.exec(<<-SQL, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'

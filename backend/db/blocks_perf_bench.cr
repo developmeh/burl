@@ -187,7 +187,7 @@ puts
   # touches, and a note rehash writes an `object_edges` row per block, so
   # it answers a different (and much larger) question than "how many
   # blocks did this edit rewrite".
-  snapshot = ->{ notes.blocks.of(note.id).map { |b| {b.id, b.stable_id, b.ordinal, b.text} } }
+  snapshot = -> { notes.blocks.of(note.id).map { |b| {b.id, b.stable_id, b.ordinal, b.text} } }
   # A row is "written" if it is not in the before-image byte for byte (so
   # an insert and an update each count once, not twice), plus one for
   # every rowid that stopped existing.

@@ -89,8 +89,8 @@ module Burl
       # Padding from a pane's edges, and the gap between one line of the
       # placeholder and the next. Chrome-sized, not `ROW_HEIGHT`-sized:
       # none of this is the document's row grid.
-      EMPTY_PAD       = 12
-      EMPTY_LINE_GAP  =  8
+      EMPTY_PAD      = 12
+      EMPTY_LINE_GAP =  8
       # The wordmark, then everything else. Two sizes, not three: the
       # mockup distinguishes the product name from the prose from the
       # hints, but it does that with colour as much as size and a third

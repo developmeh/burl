@@ -87,7 +87,7 @@ module Burl
       # it fits above the footer, and 60 is what that returns at every
       # window size with room for it (so every committed golden is
       # unmoved). See that method for the whole of it.
-      SETTINGS_PANEL_Y = 60
+      SETTINGS_PANEL_Y =  60
       SETTINGS_PANEL_W = 300
       # One form row's slot, and the control's own box inside it -- the
       # control is shorter than its row so neighbouring controls don't
@@ -181,7 +181,7 @@ module Burl
       # nothing about spellcheck. It also has to stay below row 3, whose
       # *open* wrap dropdown reaches y=260 and would paint over anything
       # sharing its columns.
-      SETTINGS_ROW_SPELLCHECK       = 6
+      SETTINGS_ROW_SPELLCHECK = 6
       # #187's tab width, appended for the reason the two rows above it
       # were: every row before it already has committed goldens, and
       # slotting a number next to the other numbers would move four rows

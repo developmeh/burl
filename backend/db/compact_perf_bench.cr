@@ -22,10 +22,10 @@
 
 require "../src/burl"
 
-NOTE_COUNT             = 500
-NOTE_BODY_REPEATS      = 20
-SMALL_ATTACHMENT_COUNT = 200
-SMALL_ATTACHMENT_BYTES = 50_000     # ~10 MB of sqlar blobs
+NOTE_COUNT             =        500
+NOTE_BODY_REPEATS      =         20
+SMALL_ATTACHMENT_COUNT =        200
+SMALL_ATTACHMENT_BYTES =     50_000 # ~10 MB of sqlar blobs
 BIG_ATTACHMENT_BYTES   = 40_000_000 # the one that gets removed
 
 def mb(bytes)

@@ -89,7 +89,7 @@ module Burl
       RICH_TOOLBAR_H     = ROW_HEIGHT
       RICH_TOOLBAR_BTN_W = 22
       RICH_TOOLBAR_BTN_H = ROW_HEIGHT - 4
-      RICH_TOOLBAR_GAP   =  4
+      RICH_TOOLBAR_GAP   = 4
       # Filled, not outlined. `draw_rectangle_lines` is exactly the thin
       # primitive HANDOFF.md records as rasterising ~122 pixels
       # differently between hardware GL and llvmpipe; a filled rectangle

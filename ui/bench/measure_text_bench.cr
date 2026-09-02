@@ -47,7 +47,7 @@ require "../src/burl_ui/fonts"
 
 FONT_SIZE   = 14
 FOOTER_SIZE = 10
-FRAMES      =  60
+FRAMES      = 60
 
 # ~60 KB of prose, the size of the note the headless profile in #36 was
 # taken against.

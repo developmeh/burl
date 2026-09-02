@@ -310,7 +310,7 @@ module Burl
       private def link_manifest_target(target : LinkTarget) : String
         case target
         in Burl::WikiLinks::Ref then target.target
-        in ExternalLinks::Ref then target.url
+        in ExternalLinks::Ref   then target.url
         end
       end
 
@@ -331,7 +331,7 @@ module Burl
       private def followable_link?(target : LinkTarget) : Bool
         case target
         in Burl::WikiLinks::Ref then !dangling_link?(target)
-        in ExternalLinks::Ref then Platform.openable_url?(target.url)
+        in ExternalLinks::Ref   then Platform.openable_url?(target.url)
         end
       end
 
@@ -514,8 +514,7 @@ module Burl
       #     unchanged. Without it the filter would appear to do nothing
       #     until the next keystroke, which is the failure this key is
       #     a list of.
-      alias StructuredKey ={String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
-                             Int32?, String?, Int32?, Int32, Bool}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1437,36 +1436,36 @@ module Burl
           @body_editor.insert_char(ch)
         when Mode::Find   then find_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
-        # #213's table cell. The *first* arm this method has had for
-        # `Mode::Tree`, and it is not a reversal of "the tree takes no
-        # text": `#table_cell_type_char` is a no-op unless a cell holds
-        # the caret, so what this says is that the keyboard in Tree mode
-        # goes to the table when there is a caret in one and nowhere
-        # otherwise. Routed through here rather than read straight out
-        # of `GetCharPressed` in `#update_table_cell_keys`, for the
-        # reason `#theme_type_char` is: `type:foo` is a scenario step,
-        # and a field a script cannot type into is a field nothing
-        # verifies.
+          # #213's table cell. The *first* arm this method has had for
+          # `Mode::Tree`, and it is not a reversal of "the tree takes no
+          # text": `#table_cell_type_char` is a no-op unless a cell holds
+          # the caret, so what this says is that the keyboard in Tree mode
+          # goes to the table when there is a caret in one and nowhere
+          # otherwise. Routed through here rather than read straight out
+          # of `GetCharPressed` in `#update_table_cell_keys`, for the
+          # reason `#theme_type_char` is: `type:foo` is a scenario step,
+          # and a field a script cannot type into is a field nothing
+          # verifies.
         when Mode::Tree then table_cell_type_char(ch)
-        # ADR-0027 (#215): the Resolution pane, and only that one of the
-        # merge editor's three -- Mine/Theirs are read-only by the same
-        # "never call a mutating method on them" convention
-        # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
-        # for the same defensiveness every other arm here has against a
-        # stale mode.
+          # ADR-0027 (#215): the Resolution pane, and only that one of the
+          # merge editor's three -- Mine/Theirs are read-only by the same
+          # "never call a mutating method on them" convention
+          # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
+          # for the same defensiveness every other arm here has against a
+          # stale mode.
         when Mode::MergeEditor then @merge_editor.try &.resolution.insert_char(ch)
-        # #166's hex field, and it is here rather than in a
-        # `Raygui.text_box` for the reason `#draw_find_field` gives:
-        # raygui's box reads the keyboard itself from inside its own
-        # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
-        # through this one method is what makes `type:#1d2021` a
-        # scenario step.
+          # #166's hex field, and it is here rather than in a
+          # `Raygui.text_box` for the reason `#draw_find_field` gives:
+          # raygui's box reads the keyboard itself from inside its own
+          # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
+          # through this one method is what makes `type:#1d2021` a
+          # scenario step.
         when Mode::ThemeEditor then theme_type_char(ch)
-        # #248's filename field, and the fourth destination this router
-        # has. `#browse_type_char` is a no-op unless the open browser's
-        # purpose actually writes something -- the same shape the
-        # `Mode::Tree` arm above has, where the mode alone does not
-        # decide whether there is anywhere for a character to go.
+          # #248's filename field, and the fourth destination this router
+          # has. `#browse_type_char` is a no-op unless the open browser's
+          # purpose actually writes something -- the same shape the
+          # `Mode::Tree` arm above has, where the mode alone does not
+          # decide whether there is anywhere for a character to go.
         when Mode::FileBrowser then browse_type_char(ch)
         end
       end
@@ -1522,14 +1521,14 @@ module Burl
         toolbar_button = left_pressed ? rich_toolbar_button_at(mx, my) : nil
         in_context_controls = left_pressed &&
                               (in_reflow_controls?(mx, my) ||
-                              in_extension_controls?(mx, my) ||
-                              in_todo_controls?(mx, my) ||
-                              in_tasks_filter_controls?(mx, my))
+                               in_extension_controls?(mx, my) ||
+                               in_todo_controls?(mx, my) ||
+                               in_tasks_filter_controls?(mx, my))
         case PressRoute.body_gesture(mx, my,
-              left_pressed: left_pressed, right_pressed: right_pressed,
-              panes: @panes, in_body_pane: in_body_pane?(mx, my),
-              on_toolbar: !toolbar_button.nil?,
-              in_context_controls: in_context_controls)
+          left_pressed: left_pressed, right_pressed: right_pressed,
+          panes: @panes, in_body_pane: in_body_pane?(mx, my),
+          on_toolbar: !toolbar_button.nil?,
+          in_context_controls: in_context_controls)
         in PressRoute::Gesture::Ignore
           # Nothing for this block: the press, if there is one, belongs
           # to the caret and is answered after the keyboard below.
@@ -1808,9 +1807,9 @@ module Burl
         # order it documents.
         @body_word_selected = false if clicking
         case PressRoute.body_caret(left_pressed: clicking, left_down: held,
-              shift: extending, accel: @accel_down.call,
-              in_body_pane: in_body_pane?(mx, my),
-              word_selected: @body_word_selected)
+          shift: extending, accel: @accel_down.call,
+          in_body_pane: in_body_pane?(mx, my),
+          word_selected: @body_word_selected)
         in PressRoute::Caret::Ignore
           # Either the mouse is doing nothing in here, or the button is
           # still down after a gesture that has already had its answer --
@@ -2859,7 +2858,7 @@ module Burl
       # `App#body_wrap_key` -- sees the *same* array on every frame a
       # richtext note is open, rather than a fresh empty one that would
       # invalidate the wrap cache sixty times a second.
-      private NO_LINE_TOKENS  = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
+      private NO_LINE_TOKENS = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
 
       # `{from, to, kind}` runs covering one wrapped segment completely,
       # in segment-local columns, with the gaps between tokens filled in

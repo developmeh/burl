@@ -813,7 +813,6 @@ module Burl
         drop_file!(paths.first) if paths.first?
         !paths.empty?
       end
-
     end
   end
 end

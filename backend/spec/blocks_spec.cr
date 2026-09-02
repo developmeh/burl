@@ -24,21 +24,21 @@ require "./spec_helper"
 # newline (does the empty last line survive?), a run of blank lines (are
 # they blocks or an absence?) and a body that is nothing but newlines.
 AWKWARD_BODIES = {
-  "empty"                      => "",
-  "one empty line"             => "\n",
-  "two empty lines"            => "\n\n",
-  "one line, no newline"       => "single",
-  "one line with a newline"    => "single\n",
-  "two lines"                  => "first\nsecond",
-  "trailing newline"           => "first\nsecond\n",
-  "two trailing newlines"      => "first\nsecond\n\n",
-  "leading blank line"         => "\nfirst",
-  "a run of blank lines"       => "a\n\n\n\nb",
-  "blank lines at both ends"   => "\n\na\n\n",
-  "whitespace-only lines"      => "a\n   \n\tb\n",
-  "unicode and a wide grapheme" => "Ünïcode ✓\n👋 hello\n",
+  "empty"                        => "",
+  "one empty line"               => "\n",
+  "two empty lines"              => "\n\n",
+  "one line, no newline"         => "single",
+  "one line with a newline"      => "single\n",
+  "two lines"                    => "first\nsecond",
+  "trailing newline"             => "first\nsecond\n",
+  "two trailing newlines"        => "first\nsecond\n\n",
+  "leading blank line"           => "\nfirst",
+  "a run of blank lines"         => "a\n\n\n\nb",
+  "blank lines at both ends"     => "\n\na\n\n",
+  "whitespace-only lines"        => "a\n   \n\tb\n",
+  "unicode and a wide grapheme"  => "Ünïcode ✓\n👋 hello\n",
   "text that looks like framing" => "7:gotcha,\n+12:not a field,\n",
-  "a windows line ending"       => "kept\r\nas one line's tail\r\n",
+  "a windows line ending"        => "kept\r\nas one line's tail\r\n",
 }
 
 describe Burl::Blocks do

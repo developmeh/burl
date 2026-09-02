@@ -134,7 +134,7 @@ START_LOAD = File.read("/proc/loadavg").strip
 #
 # Overridable, because the right tier depends on whose file you are
 # arguing about:  BURL_BENCH_SIZES=5,20,100 crystal run ...
-SIZES = (ENV["BURL_BENCH_SIZES"]? || "5,20,100,1000,5000").split(',').map(&.to_i)
+SIZES   = (ENV["BURL_BENCH_SIZES"]? || "5,20,100,1000,5000").split(',').map(&.to_i)
 LINE    = "A line of a note, with enough prose on it to be worth indexing."
 SAMPLES = (ENV["BURL_BENCH_SAMPLES"]? || "20").to_i
 

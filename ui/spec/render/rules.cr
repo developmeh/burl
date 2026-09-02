@@ -403,7 +403,7 @@ class Manifest
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
     @completed_tasks = j["completed_tasks"]?.try(&.as_s) || ""
-    @todo_labels =j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
     todo_tags = j["todo_tags"]?
     @todo_project = todo_tags.try(&.["project"].as_s) || ""
     @todo_context = todo_tags.try(&.["context"].as_s) || ""
@@ -1893,8 +1893,8 @@ class Rules
         # went to their own rows rather than being listed twice.
         want_tag = line.split(' ', 2)[1]? || ""
         got_tag = case parts[0]
-                  when "todo_project" then @manifest.todo_project
-                  when "todo_context" then @manifest.todo_context
+                  when "todo_project"     then @manifest.todo_project
+                  when "todo_context"     then @manifest.todo_context
                   when "todo_pairs"       then @manifest.todo_pairs
                   when "todo_pairs_panel" then @manifest.todo_pairs_panel
                   else                         @manifest.todo_tag_panel

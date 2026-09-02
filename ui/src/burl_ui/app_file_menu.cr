@@ -180,8 +180,8 @@ module Burl
       # would hang off the edge there -- and, worse, would draw outside
       # the region `app_manifest.cr` declares for it, which is the render
       # harness's definition of a bug.
-      FILE_BROWSER_MAX_W = 480
-      FILE_BROWSER_MAX_H = 300
+      FILE_BROWSER_MAX_W  = 480
+      FILE_BROWSER_MAX_H  = 300
       FILE_BROWSER_MARGIN =  30
 
       # The panel's own layout, in the order it stacks: a title bar, the
@@ -210,7 +210,7 @@ module Burl
       # also clamped to a 500x300 window (`#file_browser_bounds`), so
       # growing it is not a thing this panel can do at the size where it
       # would matter.
-      FILE_BROWSER_NAME_H     = 26
+      FILE_BROWSER_NAME_H = 26
       # The box the name is typed into, inside that row.
       FILE_BROWSER_FIELD_H    = 22
       FILE_BROWSER_NAME_LABEL = "Name"
@@ -255,6 +255,7 @@ module Burl
       # empty list is rare enough that a blank panel would read as a
       # failure to draw rather than as an answer.
       FILE_BROWSER_EMPTY = "(nothing here)"
+
       # What the list says when nothing has gone wrong, for the two
       # purposes that pick an existing file. A constant shape rather than
       # an empty line so the panel's layout doesn't jump the moment an
@@ -881,26 +882,26 @@ module Burl
         case @browse_purpose
         # The three purposes that pick a file that already exists write
         # nothing and so name nothing.
-        in BrowsePurpose::ImportCopy     then nil
-        in BrowsePurpose::OpenDatabase   then nil
-        in BrowsePurpose::AttachFile     then nil
-        in BrowsePurpose::NewDatabase    then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
-        # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
-        # (#196). This is the session getting its real name, and for the
-        # case that
-        # motivates it (a never-saved session, whose `@db.path` is
-        # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
-        # exactly the right proposal, "untitled".
-        in BrowsePurpose::SaveAs         then {base, RaylibWidgets::FileBrowser::EXTENSION}
-        in BrowsePurpose::ExportSql      then {base, ".sql"}
-        # A directory, not a file: "Export Markdown" writes one `.md`
-        # per note (`Database#export_markdown`), so the thing being
-        # named here is the folder they go in.
+        in BrowsePurpose::ImportCopy   then nil
+        in BrowsePurpose::OpenDatabase then nil
+        in BrowsePurpose::AttachFile   then nil
+        in BrowsePurpose::NewDatabase  then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
+          # No `-copy` suffix -- `SaveCopy`, which proposed one, is gone
+          # (#196). This is the session getting its real name, and for the
+          # case that
+          # motivates it (a never-saved session, whose `@db.path` is
+          # `$PWD/untitled.burl` -- `App.untitled_path`) `base` is already
+          # exactly the right proposal, "untitled".
+        in BrowsePurpose::SaveAs    then {base, RaylibWidgets::FileBrowser::EXTENSION}
+        in BrowsePurpose::ExportSql then {base, ".sql"}
+          # A directory, not a file: "Export Markdown" writes one `.md`
+          # per note (`Database#export_markdown`), so the thing being
+          # named here is the folder they go in.
         in BrowsePurpose::ExportMarkdown then {"#{base}-markdown", ""}
-        # Also a directory, for the same reason: "Export HTML" writes
-        # an `index.html` plus one page per note
-        # (`Database#export_html`).
-        in BrowsePurpose::ExportHtml     then {"#{base}-html", ""}
+          # Also a directory, for the same reason: "Export HTML" writes
+          # an `index.html` plus one page per note
+          # (`Database#export_html`).
+        in BrowsePurpose::ExportHtml then {"#{base}-html", ""}
         end
       end
 
@@ -1135,15 +1136,15 @@ module Burl
           in BrowsePurpose::SaveAs         then save_as!(path)
           in BrowsePurpose::ExportSql      then @db.export_sql(path)
           in BrowsePurpose::ExportMarkdown then @db.export_markdown(path)
-          # Whole tree. `Database#export_html` also takes a `root_id`
-          # for a subtree, which nothing in the UI reaches yet -- the
-          # system menu has no note under the pointer to mean, and the
-          # place that does (the tree's right-click menu) is a
-          # different file and a different item.
-          in BrowsePurpose::ExportHtml     then @db.export_html(path)
-          # Guarded out by the `destination?` check above; spelled here
-          # so the `in` stays exhaustive.
-          in BrowsePurpose::AttachFile     then return
+            # Whole tree. `Database#export_html` also takes a `root_id`
+            # for a subtree, which nothing in the UI reaches yet -- the
+            # system menu has no note under the pointer to mean, and the
+            # place that does (the tree's right-click menu) is a
+            # different file and a different item.
+          in BrowsePurpose::ExportHtml then @db.export_html(path)
+            # Guarded out by the `destination?` check above; spelled here
+            # so the `in` stays exhaustive.
+          in BrowsePurpose::AttachFile then return
           end
           close_file_browser!
           @mode = Mode::Tree

@@ -42,8 +42,8 @@ module Burl
       SPELL_MENU_WIDTH = 190
       SPELL_MENU_ROW_H =  22
 
-      SPELL_MENU_LEARN_LABEL  = "Add to dictionary"
-      SPELL_MENU_NO_SUGGEST   = "(no suggestions)"
+      SPELL_MENU_LEARN_LABEL = "Add to dictionary"
+      SPELL_MENU_NO_SUGGEST  = "(no suggestions)"
 
       # Which word the open menu is about: the logical row of the
       # *drawn* buffer and the span within it.
@@ -54,8 +54,7 @@ module Burl
       # has since moved to -- which is over the menu.
       record SpellTarget, row : Int32, word : Spell::Word
 
-      @spell_menu : RaylibWidgets::PopupMenu =
-        RaylibWidgets::PopupMenu.new(row_height: SPELL_MENU_ROW_H, width: SPELL_MENU_WIDTH)
+      @spell_menu : RaylibWidgets::PopupMenu = RaylibWidgets::PopupMenu.new(row_height: SPELL_MENU_ROW_H, width: SPELL_MENU_WIDTH)
       @spell_target : SpellTarget? = nil
       @spell_suggestions : Array(String) = [] of String
 

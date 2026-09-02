@@ -263,29 +263,29 @@ module Burl
         # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
-        # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
-        # not for `ThemeEditor`'s: it is not an overlay over the tree, it
-        # *is* what the outline column currently is, and the keyboard is
-        # in it -- Up/Down move a selection there, Tab cycles its chips.
-        # A chip saying `nav` would be describing the tree, which is not
-        # on screen.
-        when Mode::Tasks                     then Footer::TASKS
-        # `Mode::Dictionary` (#252) gets an arm for the reason those two
-        # do: it is not an overlay over the tree, it *is* what the
-        # outline column currently is, and the keyboard is in it --
-        # Up/Down move a selection there and Delete answers a question
-        # only that panel is asking.
-        when Mode::Dictionary                then Footer::DICT
-        else                                      Footer::NAV
+          # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
+          # not for `ThemeEditor`'s: it is not an overlay over the tree, it
+          # *is* what the outline column currently is, and the keyboard is
+          # in it -- Up/Down move a selection there, Tab cycles its chips.
+          # A chip saying `nav` would be describing the tree, which is not
+          # on screen.
+        when Mode::Tasks then Footer::TASKS
+          # `Mode::Dictionary` (#252) gets an arm for the reason those two
+          # do: it is not an overlay over the tree, it *is* what the
+          # outline column currently is, and the keyboard is in it --
+          # Up/Down move a selection there and Delete answers a question
+          # only that panel is asking.
+        when Mode::Dictionary then Footer::DICT
+        else                       Footer::NAV
         end
       end
 
       # --- drawing ----------------------------------------------------
 
-      FOOTER_LINE      = Raylib::LIGHTGRAY
-      FOOTER_TEXT      = Raylib::DARKGRAY
-      FOOTER_CHIP_OFF  = Raylib::GRAY
-      FOOTER_CHIP_ON   = Raylib::BLACK
+      FOOTER_LINE     = Raylib::LIGHTGRAY
+      FOOTER_TEXT     = Raylib::DARKGRAY
+      FOOTER_CHIP_OFF = Raylib::GRAY
+      FOOTER_CHIP_ON  = Raylib::BLACK
       # Horizontal padding inside a chip, and the gap between two of
       # them. Small: the pair is one control, not two buttons.
       FOOTER_CHIP_PAD = 4

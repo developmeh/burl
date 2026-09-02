@@ -479,7 +479,6 @@ describe Burl::CLI do
     end
   end
 
-
   # --- copies / forget: the fork-pin lifecycle -------------------------
   #
   # ADR-0026 asks who retires a fork pin and leaves it open. Nothing did,

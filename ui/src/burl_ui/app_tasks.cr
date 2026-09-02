@@ -206,18 +206,18 @@ module Burl
       # The same walk, keeping the widget's own answer about it -- how
       # many rows it took and how many chips the cap dropped.
       private def place_tasks_chips(& : TaskList::Tag?, Int32, Int32, Int32 -> Nil) \
-                                     : RaylibWidgets::ChipRow::Placement
-        filters = TaskList.filters(@tasks_tags)
-        widths = filters.map do |tag|
-          measure_text(TaskList.chip_label(tag), MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+         : RaylibWidgets::ChipRow::Placement
+          filters = TaskList.filters(@tasks_tags)
+          widths = filters.map do |tag|
+            measure_text(TaskList.chip_label(tag), MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+          end
+          RaylibWidgets::ChipRow.layout(widths,
+            available: PANEL_X + @panel_w - TASKS_TEXT_X,
+            gap: TASKS_CHIP_GAP, max_rows: TASKS_CHIP_MAX_ROWS) do |index, x, row, w|
+            yield filters[index], TASKS_TEXT_X + x,
+              tasks_chips_y + row * (TASKS_CHIP_H + TASKS_CHIP_GAP), w
+          end
         end
-        RaylibWidgets::ChipRow.layout(widths,
-          available: PANEL_X + @panel_w - TASKS_TEXT_X,
-          gap: TASKS_CHIP_GAP, max_rows: TASKS_CHIP_MAX_ROWS) do |index, x, row, w|
-          yield filters[index], TASKS_TEXT_X + x,
-            tasks_chips_y + row * (TASKS_CHIP_H + TASKS_CHIP_GAP), w
-        end
-      end
 
       # How many rows of chips the current vocabulary actually takes --
       # at least one, so the list never rides up over an empty chip row

@@ -242,10 +242,10 @@ module Burl
       # so two or three chips to a row -- which is what makes a *wrapping*
       # chip row the shape here and a single row the shape in the control
       # above it.
-      TODO_TAG_PANEL_PAD = 4
+      TODO_TAG_PANEL_PAD =  4
       TODO_TAG_CHIP_H    = 16
-      TODO_TAG_CHIP_PAD  = 4
-      TODO_TAG_CHIP_GAP  = 3
+      TODO_TAG_CHIP_PAD  =  4
+      TODO_TAG_CHIP_GAP  =  3
       TODO_TAG_HEADER_H  = 14
       TODO_TAG_FONT_SIZE = TODO_CAL_FONT_SIZE
 
@@ -740,11 +740,11 @@ module Burl
       private def todo_tag_placement(kind : TodoTagKind, tags : Array(String),
                                      top : Int32 = 0,
                                      & : Int32, Int32, Int32, Int32 -> Nil) \
-                                     : RaylibWidgets::ChipRow::Placement
-        todo_chip_placement(todo_tag_labels(kind, tags), top) do |index, x, y, w|
-          yield index, x, y, w
+         : RaylibWidgets::ChipRow::Placement
+          todo_chip_placement(todo_tag_labels(kind, tags), top) do |index, x, y, w|
+            yield index, x, y, w
+          end
         end
-      end
 
       # The walk itself, over the labels as drawn (#285). The tag panel
       # hands it sigilled tags and the pairs editor hands it `key:value`
@@ -752,14 +752,14 @@ module Burl
       # the two panels share one hit test and one summary.
       private def todo_chip_placement(labels : Array(String), top : Int32 = 0,
                                       & : Int32, Int32, Int32, Int32 -> Nil) \
-                                      : RaylibWidgets::ChipRow::Placement
-        x0 = @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD
-        RaylibWidgets::ChipRow.layout(todo_chip_widths(labels),
-          available: todo_tag_panel_w - 2 * TODO_TAG_PANEL_PAD,
-          gap: TODO_TAG_CHIP_GAP, max_rows: TODO_TAG_MAX_ROWS) do |index, x, row, w|
-          yield index, x0 + x, top + row * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP), w
+         : RaylibWidgets::ChipRow::Placement
+          x0 = @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD
+          RaylibWidgets::ChipRow.layout(todo_chip_widths(labels),
+            available: todo_tag_panel_w - 2 * TODO_TAG_PANEL_PAD,
+            gap: TODO_TAG_CHIP_GAP, max_rows: TODO_TAG_MAX_ROWS) do |index, x, row, w|
+            yield index, x0 + x, top + row * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP), w
+          end
         end
-      end
 
       # The band this section's controls occupy, including whatever is
       # currently open below them, for the one caller that has to know
