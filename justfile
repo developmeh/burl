@@ -404,6 +404,110 @@ _vendored shard:
     fi
 
 # ---------------------------------------------------------------------
+# `crystal tool format` is not idempotent (#310), so this runs it to a
+# fixed point instead of once.
+#
+# `checks.burl-format` is a single `crystal tool format --check` over the
+# committed tree and stays one: a check that reformats in order to decide
+# whether reformatting is needed can never fail. That leaves a gap on the
+# writing side, and it is a nasty one, because the obvious recovery from
+# a red `burl-format` is "run the formatter" and that is exactly what
+# does not clear it. The next four guesses are all wrong -- a stale
+# `result`, the wrong paths, a version mismatch between the formatter on
+# PATH and the one the check uses, the check reading a different tree --
+# and nobody's fifth guess is "run the identical command a second time".
+#
+# WHAT WAS ACTUALLY MEASURED (crystal 1.19.1, the version the flake pins;
+# a different formatter would give a different answer, so the version is
+# part of the finding)
+#
+# The tree #303 reformatted is the honest sample: 51 files across
+# backend/, todotxt/, raylib-widgets/, ui/, play.cr and
+# seed_playground.cr that one pass rewrote. Formatting all of them twice
+# and diffing the passes, **exactly one file did not converge in one
+# pass** -- `backend/src/burl/cli.cr` -- and it converged in two. So this
+# is an edge and not broad non-convergence, which is what makes "one more
+# pass, then refuse" the right shape rather than an unbounded loop.
+#
+# Minimising it: the trigger is a `rescue` at *def* level with a
+# **multi-paragraph** comment (one carrying a bare `#` line) as the last
+# thing before it, and at least two statements in the body above. Drop
+# any one of the three and the formatter converges in a single pass --
+# which is why the obvious hand-written repro of "a comment above a
+# rescue" does not reproduce it at all.
+#
+# The mechanism, and the reason two passes is enough: the layout that
+# shape settles on has **two** blank lines between the comment and the
+# `rescue`, and a pass only ever adds **one**. Counted, from the same
+# source with different numbers of blank lines already present:
+#
+#     0 blank lines -> 2 changing passes  (this is cli.cr)
+#     1 blank line  -> 1 changing pass
+#     2 blank lines -> 0; already the fixed point
+#     3 blank lines -> 1 changing pass    (collapses back to 2)
+#
+# So a third pass would not be this edge. It would be a formatter bug or
+# a genuine oscillation, and either is worth stopping on rather than
+# looping over -- hence the refusal below rather than `while`.
+
+# Format the Crystal tree to a fixed point; refuse if a third pass is needed.
+format:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    # The same six paths `checks.burl-format` covers, in the same order.
+    # Two lists that must agree, and the check is the one that decides;
+    # if a seventh path is ever added there, it belongs here too.
+    paths=(backend todotxt raylib-widgets ui play.cr seed_playground.cr)
+
+    # `just spec`'s rule: use the `crystal` on PATH if there is one, and
+    # fall back to the dev shell only if there is not. The formatter
+    # links nothing and reads no shard, so unlike a spec run this needs
+    # no vendored `lib/` either way.
+    crystal_cmd=(crystal)
+    command -v crystal >/dev/null || crystal_cmd=(nix develop -c crystal)
+
+    # Printed, not asserted. The measurement above is a property of
+    # crystal 1.19.1 and a different formatter could converge in one pass
+    # or in three, so the version belongs in the output of the thing that
+    # acts on it -- but refusing to format on a version bump would be a
+    # gate on the wrong question.
+    echo "  $("${crystal_cmd[@]}" --version | head -1)  (the finding in #310 is 1.19.1's)"
+
+    # Pass 1, then ask. `--check` exits non-zero the moment any file
+    # would change, and its exit code is read off the command rather than
+    # off a pipe -- the trap this file opens with, and the one that made
+    # `grep -q` report 141 for succeeding.
+    "${crystal_cmd[@]}" tool format "${paths[@]}" || exit 1
+    if "${crystal_cmd[@]}" tool format --check "${paths[@]}"; then
+      echo "  clean after one pass"
+      exit 0
+    fi
+
+    # Pass 2: the documented edge. Say so *before* running it, because a
+    # second format appearing in the output with no explanation is the
+    # same confusion one layer along.
+    echo "  not a fixed point after one pass -- this is #310's edge; formatting again"
+    "${crystal_cmd[@]}" tool format "${paths[@]}" || exit 1
+    if "${crystal_cmd[@]}" tool format --check "${paths[@]}"; then
+      echo "  clean after two passes"
+      exit 0
+    fi
+
+    # A third pass would mean the formatter is oscillating or has a bug,
+    # and looping would turn that into a hang or a silent churn of
+    # somebody's tree. Stop, and say what would have to be true.
+    echo >&2
+    echo "burl: crystal tool format did not reach a fixed point in two passes." >&2
+    echo "  Two is what #310 measured as the worst case (crystal 1.19.1) and this" >&2
+    echo "  is past it, so it is not that edge: either the formatter is oscillating" >&2
+    echo "  or a construct here converges more slowly than anything the tree held." >&2
+    echo "  The files still failing --check are listed above; diff a third pass by" >&2
+    echo "  hand rather than looping, and note the crystal version in the ticket." >&2
+    exit 1
+
+# ---------------------------------------------------------------------
 
 # `--out-link result-ui`, not the default `result`, because
 # docs/how-to/regenerate-screenshots.sh looks for exactly that path and

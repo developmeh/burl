@@ -99,6 +99,7 @@ no longer be is something you have to have read to get a green run.
 
     just check      # refuse on untracked files, then flake check, then print the counts
     just spec       # the local Crystal loop -- one shard or all three
+    just format     # crystal tool format to a fixed point -- twice if it takes twice
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
@@ -166,6 +167,19 @@ first and hit anyway:
   Xvfb probe above. `ui/help-keys-check.sh` does it twice and is safe
   only because its payload is 642 bytes (#247) — which is a property
   nobody chose and nothing checks.
+- **`crystal tool format` is not idempotent (#310).** Measured on the
+  51 files #303 reformatted, with crystal 1.19.1: one of them —
+  `backend/src/burl/cli.cr` — needed a *second* pass, so
+  `checks.burl-format` failed a tree that had just been formatted. The
+  trigger is narrow (a def-level `rescue` with a multi-paragraph comment
+  directly above it and two statements before that); the fixed point has
+  two blank lines there and a pass only ever adds one. What is not
+  narrow is the confusion: the obvious recovery is "run the formatter",
+  it does not clear the red, and the next four guesses are all wrong.
+  `just format` runs to the fixed point and refuses if a third pass is
+  needed; the check prints the sentence and stays a single `--check`,
+  because one that reformats to decide whether reformatting is needed
+  can never fail.
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each
