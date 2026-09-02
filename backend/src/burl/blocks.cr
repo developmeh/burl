@@ -2,6 +2,7 @@ require "uuid"
 require "db"
 require "./sort_key"
 require "./device_id"
+require "./write_transaction"
 require "./diff3"
 
 module Burl
@@ -126,7 +127,17 @@ module Burl
     # Merkle serialisation hashes them in. All three are the same plain
     # `ORDER BY ordinal` and have to be.
     def of(note_id : Int64) : Array(Block)
-      rows("#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
+      of(@db, note_id)
+    end
+
+    # The same question asked *on a given session*, which for a write
+    # transaction's connection is the only way to get an answer that is
+    # still true when the write lands (ticket #315). Reading through
+    # `@db` from inside a transaction checks out a second connection,
+    # which is a different snapshot and, for `Database.in_memory`, no
+    # connection at all.
+    def of(session : DB::Database | DB::Connection, note_id : Int64) : Array(Block)
+      rows(session, "#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
     end
 
     # Every block of every note in `note_ids`, grouped -- one query rather
@@ -219,9 +230,90 @@ module Burl
     end
 
     # Appends a block after the note's current last one.
+    #
+    # **Two statements, not one transaction**, and that is a real
+    # limitation rather than an oversight: the `MAX(ordinal)` this mints
+    # from is read in autocommit, so a second writer appending to the
+    # same note between the two produces the same key and one of the two
+    # `INSERT`s dies on `UNIQUE (note_id, ordinal)`. Anything that can
+    # meet a second writer wants `#append_paragraph` instead, which puts
+    # the read and the insert inside one `BEGIN IMMEDIATE`. Nothing in
+    # `backend/` or `ui/` calls this any more -- only specs do, and it
+    # stays because it is the shortest way for one to add a block and
+    # because `concurrency_spec.cr` uses its shape to reproduce the
+    # collision this warning is about.
     def append(note_id : Int64, text : String = "",
                stable_id : String = Blocks.new_stable_id) : Block
       insert(note_id, text, after: max_ordinal(note_id), stable_id: stable_id)
+    end
+
+    # Adds `text` to the end of a note as its own paragraph, atomically
+    # against every other writer (ticket #315).
+    #
+    # ## What "atomically" buys, and what it replaces
+    #
+    # `burl_note_append` used to be a whole-body rewrite: read
+    # `notes.body`, concatenate, hand the result to `Notes#set_body`.
+    # Two `burl-mcp` peers doing that to one note is three separate
+    # races in a trench coat -- both read the same body, both mint the
+    # same next `blocks.ordinal` from the same stale row set, and the
+    # loser either dies on the UNIQUE constraint or silently overwrites
+    # the winner's line. Measured against four peers and one note: 600
+    # appends produced `UNIQUE constraint failed: blocks.note_id,
+    # blocks.ordinal`, hundreds of `database is locked`, and a note that
+    # had lost most of what was written to it.
+    #
+    # Appending *blocks* removes all three at once. Nothing above the
+    # note's tail is rewritten, so nothing above it can be lost; the
+    # ordinals are minted from a read taken under the same write lock
+    # that inserts them, so no second writer can get between the two;
+    # and two peers appending concurrently both keep their line, in
+    # whatever order they committed. That is the honest meaning of
+    # "safer than burl_note_set_body", which the tool's own description
+    # had been claiming while rewriting the whole body.
+    #
+    # ## The blank line
+    #
+    # One blank line between what was there and what is being added, and
+    # never a leading one on an empty note. Markdown treats a single
+    # newline as a soft break inside the same paragraph, so appending a
+    # new paragraph with one `\n` would silently glue it onto the last
+    # sentence of the previous one. Trailing blank lines are absorbed
+    # rather than added to, so appending twice cannot drift the gap wider
+    # each time -- but **at least one block always survives**, which is
+    # what makes this identical to the `body.rstrip('\n')` it replaces
+    # rather than merely similar: `rstrip` on a body of nothing but
+    # newlines leaves `""`, and `""` is one empty line, not none.
+    def append_paragraph(note_id : Int64, text : String) : Nil
+      lines = Blocks.split(text)
+      deferring(note_id) do |conn|
+        existing = of(conn, note_id)
+        # A note whose body is `""` is exactly one empty block, and the
+        # append replaces it outright: `"" + "\n\n" + text` would have
+        # opened the note with two blank lines nobody asked for. A note
+        # with *no* blocks is the same answer for a shape the round trip
+        # does not produce but `#delete` can leave behind.
+        if existing.size <= 1 && existing.all? { |block| block.text.empty? }
+          existing.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+          write = lines
+          previous = nil.as(String?)
+        else
+          # One block always survives, which is what makes this the same
+          # rule as `body.rstrip('\n')` rather than a stricter one.
+          keep = existing.size
+          while keep > 1 && existing[keep - 1].text.empty?
+            keep -= 1
+          end
+          existing[keep..].each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+          write = [""] + lines
+          previous = existing[keep - 1].ordinal.as(String?)
+        end
+        write.each do |line|
+          previous = SortKey.key_between(previous, nil, @device_id)
+          insert_row(conn, note_id, previous.not_nil!, line)
+        end
+      end
+      touch_or_defer!(note_id)
     end
 
     def delete(stable_id : String) : Nil
@@ -247,7 +339,14 @@ module Burl
     # `MAX` over a TEXT column is the maximum under BINARY collation,
     # which is the same order everything else here sorts by.
     def max_ordinal(note_id : Int64) : String?
-      @db.scalar("SELECT MAX(ordinal) FROM blocks WHERE note_id = :note_id", note_id).as(String?)
+      max_ordinal(@db, note_id)
+    end
+
+    # On a given session, for the reason `#of` gives: the ordinal this
+    # answers with is only safe to mint from if it was read inside the
+    # transaction that inserts (ticket #315).
+    def max_ordinal(session : DB::Database | DB::Connection, note_id : Int64) : String?
+      session.scalar("SELECT MAX(ordinal) FROM blocks WHERE note_id = :note_id", note_id).as(String?)
     end
 
     # ------------------------------------------------------------------
@@ -270,9 +369,15 @@ module Burl
     # Reentrant only in the sense that it does not have to be: nothing
     # here nests, and `INSERT` (not `INSERT OR IGNORE`) is what would say
     # so loudly if that ever changed.
+    #
+    # `Burl::WriteTransaction` rather than `@db.transaction` since #315,
+    # and that is not a refactor: crystal-db's `BEGIN` is `DEFERRED`, so
+    # every read a caller does inside this window could be overtaken by
+    # another writer before the matching write landed. See that module
+    # for what that cost -- a `UNIQUE (note_id, ordinal)` violation on a
+    # plain `burl_note_append`, and a `busy_timeout` that could not fire.
     def deferring(note_id : Int64, &) : Nil
-      @db.transaction do |tx|
-        conn = tx.connection
+      WriteTransaction.open(@db) do |conn|
         conn.exec "INSERT INTO blocks_deferred (note_id) VALUES (:note_id)", note_id
         begin
           yield conn
@@ -435,6 +540,12 @@ module Burl
     # threshold would be the wrong gate on this machine.
     def replace_all(note_id : Int64, body : String) : Array(Block)
       wanted = Blocks.split(body)
+      # Outside the write lock, and only to answer "is there anything to
+      # do at all". A save that changes nothing -- the common autosave --
+      # must not take the write lock away from a peer for the length of a
+      # transaction it would then roll straight back. Being stale is
+      # harmless here: it can only say "there is work", and the read that
+      # decides *what* work happens below, inside the transaction.
       current = of(note_id)
       if current.size == wanted.size
         unchanged = true
@@ -442,8 +553,14 @@ module Burl
         return current if unchanged
       end
 
-      keep = current.size < wanted.size ? current.size : wanted.size
       deferring(note_id) do |conn|
+        # Read again, on the transaction's own connection and under its
+        # write lock (ticket #315). The ordinals minted at the bottom of
+        # this block come from these rows, so a `current` fetched before
+        # the lock was held is exactly how two peers ended up computing
+        # the same `blocks.ordinal` and colliding on it.
+        current = of(conn, note_id)
+        keep = current.size < wanted.size ? current.size : wanted.size
         # A changed line becomes a different block **in the same slot**:
         # the row keeps its rowid and, more to the point, its `ordinal`,
         # and what changes is its text and its `stable_id`. That is the
@@ -887,10 +1004,14 @@ module Burl
         SQL
     end
 
-    private def rows(sql : String, *args) : Array(Block)
+    private def rows(session : DB::Database | DB::Connection, sql : String, *args) : Array(Block)
       blocks = [] of Block
-      @db.query(sql, *args) { |rs| rs.each { blocks << read(rs) } }
+      session.query(sql, *args) { |rs| rs.each { blocks << read(rs) } }
       blocks
+    end
+
+    private def rows(sql : String, *args) : Array(Block)
+      rows(@db, sql, *args)
     end
 
     private def read(rs : DB::ResultSet) : Block

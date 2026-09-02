@@ -5,6 +5,7 @@ require "./link_identity"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
+require "./write_transaction"
 require "./blocks"
 require "./merkle"
 
@@ -359,6 +360,38 @@ module Burl
         # `Merkle.serialize_note`, so it is hashed state changing after
         # the blocks and before the `touch!`. Closing the window earlier
         # would record the note without its re-mapped spans.
+        remap_rich_spans!(id, spans, body)
+      end
+      @merkle.touch!(id)
+    end
+
+    # Adds `text` to the end of a note, without reading -- or rewriting
+    # -- anything above it (ticket #315).
+    #
+    # The fourth body-writing method, and it exists for the reason the
+    # other three do: one method per kind of caller, each discharging all
+    # three obligations (the rows, the links derived from them, the hash
+    # over them). What makes this one its own method rather than sugar
+    # over `#set_body` is that "append" is the one body write that does
+    # not need the rest of the body at all, and a `#set_body` shaped
+    # append has to read it, hold it across a transaction it does not
+    # own, and write it back -- which is precisely how two `burl-mcp`
+    # peers appending to one note lost each other's lines and collided on
+    # `blocks.ordinal`. `Blocks#append_paragraph` argues the mechanism.
+    #
+    # `#sync_links!` still needs the whole body, because a `[[Wiki link]]`
+    # is a property of the note and not of the line that spelt it. It
+    # reads it back after the append rather than composing it, so what
+    # gets indexed is what the database actually holds -- including any
+    # line a peer appended in between, which is the right answer and the
+    # one `#set_body` gives too.
+    def append_body(id : Int64, text : String) : Nil
+      spans = rich_spans_before(id)
+      @blocks.deferring_hash(id) do
+        @blocks.append_paragraph(id, text)
+        body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
+               raise Blocks::Error.new("no note #{id} to append to")
+        sync_links!(id, body)
         remap_rich_spans!(id, spans, body)
       end
       @merkle.touch!(id)
@@ -1016,13 +1049,13 @@ module Burl
       end
       return if current == wanted
 
-      # One transaction, and every statement through `tx.connection` --
-      # `@db` would check out a *second* pooled connection, which would
-      # not join this transaction and, for a `Database.in_memory` (pool
-      # pinned to one connection), would not succeed at all. Same
-      # constraint `Attachments#add_chunked` documents.
-      @db.transaction do |tx|
-        conn = tx.connection
+      # One write transaction, and every statement through the yielded
+      # connection -- `@db` would check out a *second* pooled connection,
+      # which would not join this transaction and, for a
+      # `Database.in_memory` (pool pinned to one connection), would not
+      # succeed at all. Same constraint `Attachments#add_chunked`
+      # documents.
+      WriteTransaction.open(@db) do |conn|
         (current - wanted).each do |dst|
           conn.exec "DELETE FROM links WHERE src_id = :src AND dst_id = :dst AND kind = 'ref'", id, dst
         end
@@ -1178,8 +1211,8 @@ module Burl
       # inside the line it was found on. `#rewrite_texts` raises if that
       # is ever untrue rather than quietly re-blocking the note.
       #
-      # One transaction and every statement through `tx.connection`, for
-      # the reason `#sync_links!` documents just above.
+      # One write transaction and every statement through the yielded
+      # connection, for the reason `#sync_links!` documents just above.
       # The `rich_spans` write below is *inside* the window on purpose,
       # and it is the one site where the boundary genuinely matters:
       # `rich_spans` is covered by `Merkle.serialize_note`, so it is
@@ -1189,8 +1222,7 @@ module Burl
       # `touch!` below as the one that sees everything.
       @blocks.deferring_hash(id) do
         @blocks.rewrite_texts(id, Blocks.split(bound))
-        @db.transaction do |tx|
-          conn = tx.connection
+        WriteTransaction.open(@db) do |conn|
           conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
             RichSpans.shift(spans, insertions), id
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id

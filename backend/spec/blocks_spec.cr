@@ -892,6 +892,14 @@ describe Burl::Blocks do
         notes.blocks.append(child.id, "appended")
         check.call("Blocks#append")
 
+        # #315's pair: the atomic append, and the `Notes` method that
+        # discharges all three obligations around it.
+        notes.blocks.append_paragraph(child.id, "a paragraph")
+        check.call("Blocks#append_paragraph")
+
+        notes.append_body(child.id, "another [[Renamed root]] paragraph")
+        check.call("Notes#append_body")
+
         notes.blocks.delete(notes.blocks.of(child.id).first.stable_id)
         check.call("Blocks#delete")
 
@@ -985,6 +993,82 @@ describe Burl::Blocks do
         notes.restore(captured)
         notes.find(note.id).not_nil!.body.should eq("first line\nsecond line")
         (notes.blocks.of(note.id).map(&.stable_id) & before).should be_empty
+      end
+    end
+  end
+end
+
+# `Blocks#append_paragraph` -- the atomic append behind `burl_note_append`
+# and `Notes#append_body` (ticket #315).
+#
+# Two claims, and the first is the boring one that has to be nailed down
+# anyway: it does *exactly* what the string arithmetic it replaced did.
+# That arithmetic was `body.empty? ? text : body.rstrip('\n') + "\n\n" +
+# text`, and the awkward case is a body of nothing but newlines --
+# `rstrip` leaves `""` there, which is one empty line and not none, so a
+# block-level rule that dropped every trailing blank would quietly change
+# what an append looks like on those notes.
+#
+# The second claim is why this exists at all: an append does not touch a
+# single block above it. `#replace_all` re-mints the `stable_id` of every
+# line whose text moved index, and a `stable_id` is what a block *is* to
+# every peer and every hash -- so the old whole-body append was making
+# work for a sync that had nothing to sync.
+describe Burl::Blocks do
+  describe "#append_paragraph" do
+    it "spells the same body the string arithmetic it replaced did" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        AWKWARD_BODIES.each do |name, body|
+          note = notes.create(nil, "Append #{name}", body: body)
+          expected = body.empty? ? "added" : "#{body.rstrip('\n')}\n\nadded"
+
+          notes.blocks.append_paragraph(note.id, "added")
+
+          notes.find(note.id).not_nil!.body.should eq(expected)
+          notes.blocks.text_of(note.id).should eq(expected)
+        end
+      end
+    end
+
+    it "adds a multi-line paragraph as one block per line" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "first")
+        notes.blocks.append_paragraph(note.id, "two\nlines")
+        notes.blocks.of(note.id).map(&.text).should eq(["first", "", "two", "lines"])
+      end
+    end
+
+    it "leaves every block above it untouched, identity included" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "one\ntwo\nthree")
+        before = notes.blocks.of(note.id).map { |b| {b.stable_id, b.ordinal, b.text} }
+
+        notes.blocks.append_paragraph(note.id, "four")
+
+        after = notes.blocks.of(note.id).map { |b| {b.stable_id, b.ordinal, b.text} }
+        after[0, before.size].should eq(before)
+        # And for contrast, the path this replaced: the same append
+        # through `#replace_all` re-mints nothing here either, but it
+        # *reads and rewrites* the whole note to find that out, which is
+        # what made it raceable. The identity claim above is the one that
+        # survives a concurrent writer.
+        after.size.should eq(before.size + 2)
+      end
+    end
+
+    it "keeps ordinals unique and in order across many appends" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log")
+        50.times { |i| notes.blocks.append_paragraph(note.id, "line #{i}") }
+
+        ordinals = notes.blocks.of(note.id).map(&.ordinal)
+        ordinals.uniq.size.should eq(ordinals.size)
+        ordinals.should eq(ordinals.sort)
+        notes.blocks.of(note.id).map(&.text).select(&.starts_with?("line ")).size.should eq(50)
       end
     end
   end

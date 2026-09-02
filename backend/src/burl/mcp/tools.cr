@@ -214,6 +214,20 @@ module Burl
         "burl_task_delete",
       }
 
+      # A refused write, said in a way the model can act on (ticket
+      # #315).
+      #
+      # `Burl::WriteRefused` reaches here as `database is locked`, which
+      # is a SQLite string and not an instruction: it does not say
+      # whether anything was written, and an assistant reading it has no
+      # way to tell "this can never work" from "somebody else was
+      # holding the file for a moment". Both halves matter -- **nothing
+      # was written** is what makes calling again safe rather than a way
+      # to append the same paragraph twice.
+      RETRY_ADVICE = "another writer -- burl itself, or a second assistant -- was holding " \
+                     "this database and this call was refused before it wrote anything. " \
+                     "Nothing changed. Call the same tool again with the same arguments."
+
       def call(name : String, arguments : JSON::Any) : String
         raise UnknownTool.new("Unknown tool: #{name}") unless DEFINITIONS.any? { |d| d.name == name }
 
@@ -250,6 +264,8 @@ module Burl
 
         @db.save if MUTATING.includes?(name)
         text
+      rescue WriteRefused
+        raise ToolFailure.new(RETRY_ADVICE)
       end
 
       def definitions : Array(Definition)
@@ -492,20 +508,21 @@ module Burl
         note_result(fetch(id), base, merge)
       end
 
+      # `Notes#append_body`, and **not** a read of the body followed by a
+      # `#set_body` of the concatenation, which is what this was until
+      # #315.
+      #
+      # That shape read the whole note, held it across two transactions
+      # it did not own and wrote it back, so two assistants appending to
+      # one note at the same time -- which is not an edge case here, it
+      # is the workflow this server exists for -- raced three ways at
+      # once. The blank-line rule it carried lives in
+      # `Blocks#append_paragraph` now, together with the argument for
+      # why it is the same rule and not merely a similar one.
       private def note_append(args : JSON::Any) : String
         id = arg_i64(args, "id")
-        note = fetch(id)
-        text = arg_s(args, "text")
-
-        # One blank line between what was there and what is being added,
-        # and never a leading one on an empty note. Markdown treats a
-        # single newline as a soft break inside the same paragraph, so
-        # appending a new paragraph with one `\n` would silently glue it
-        # onto the last sentence of the previous one. Trailing newlines on
-        # the existing body are absorbed rather than added to, so
-        # appending twice cannot drift the gap wider each time.
-        body = note.body.empty? ? text : "#{note.body.rstrip('\n')}\n\n#{text}"
-        @notes.set_body(id, body)
+        fetch(id)
+        @notes.append_body(id, arg_s(args, "text"))
         note_result(fetch(id))
       end
 
@@ -2694,8 +2711,11 @@ module Burl
           name: "burl_note_append",
           title: "Append to a note",
           description: "Add text to the end of a note's body, separated from what is " \
-                       "already there by one blank line. Safer than burl_note_set_body " \
-                       "when somebody may be editing the same note.",
+                       "already there by one blank line. Nothing above the new text is " \
+                       "read or rewritten, so this is safe while somebody else edits the " \
+                       "same note: their change and yours both survive, which " \
+                       "burl_note_set_body cannot promise because it replaces the " \
+                       "whole body.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

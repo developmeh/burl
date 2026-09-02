@@ -1,6 +1,7 @@
 require "compress/zlib"
 require "digest/sha256"
 require "./attachment"
+require "./write_transaction"
 
 module Burl
   # Add/list/open/remove over `schema.sql`'s three attachment shapes
@@ -184,21 +185,26 @@ module Burl
     # references it. Two notes attaching the same 200 MiB video cost 200
     # MiB once.
     #
-    # The whole write is one `DB::Database#transaction`, the first in this
-    # codebase to need one: `files` + N `file_chunks` + `note_files` is
-    # three statement kinds, and a half-written file (chunks with no
-    # `files` row, or a `files` row with no chunks) is exactly the state
-    # `#open_bytes` could not distinguish from a truncated file. Every
-    # statement inside goes through `tx.connection`, not `@db` -- `@db`
-    # would check out a *second* pooled connection, which would neither
-    # join this transaction nor, for a `Database.in_memory` database
-    # (whose pool is pinned to one connection on purpose), succeed at all.
+    # The whole write is one `Burl::WriteTransaction`, the first write in
+    # this codebase to need a transaction at all: `files` + N
+    # `file_chunks` + `note_files` is three statement kinds, and a
+    # half-written file (chunks with no `files` row, or a `files` row
+    # with no chunks) is exactly the state `#open_bytes` could not
+    # distinguish from a truncated file. Every statement inside goes
+    # through the yielded connection, not `@db` -- `@db` would check out
+    # a *second* pooled connection, which would neither join this
+    # transaction nor, for a `Database.in_memory` database (whose pool is
+    # pinned to one connection on purpose), succeed at all.
+    #
+    # `Burl::WriteTransaction` rather than `@db.transaction` since #315:
+    # the `content_hash` lookup below is a read this write is minted
+    # from, and `BEGIN IMMEDIATE` is what stops a second writer landing
+    # between the two.
     def add_chunked(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       hash = Digest::SHA256.hexdigest(bytes)
       attachment = nil.as(Attachment?)
 
-      @db.transaction do |tx|
-        cnn = tx.connection
+      WriteTransaction.open(@db) do |cnn|
         existing = cnn.query_one?(
           "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
           hash, as: {Int64, String, String?, Int64})

@@ -584,12 +584,24 @@ module Burl
     # transaction -- `Burl::Migrate` runs the whole rebuild inside its own
     # `BEGIN IMMEDIATE` -- and this steps aside rather than nesting a
     # savepoint inside it for nothing.
+    # `Burl::WriteTransaction` rather than `session.transaction` since
+    # #315, and this is the site that proved why. A rehash *reads* -- the
+    # note row, its blocks, its children's stored hashes -- and only then
+    # writes, which under crystal-db's `DEFERRED` `BEGIN` is the exact
+    # shape SQLite refuses with `SQLITE_BUSY_SNAPSHOT`: immediately, and
+    # without consulting `busy_timeout`, because the snapshot those reads
+    # established is already behind. Driving four `burl-mcp` peers at one
+    # note, every single `database is locked` the run produced came out
+    # of this method -- hundreds of them inside a few seconds, rather
+    # than anybody waiting the five they were configured to wait.
+    # `BEGIN IMMEDIATE` takes the write lock before the first read, and
+    # the busy handler *does* apply to taking it.
     private def transactional(&block : -> String) : String
       session = @db
       return block.call unless session.is_a?(DB::Database)
       result = ""
-      session.transaction do |tx|
-        @db = tx.connection
+      WriteTransaction.open(session) do |conn|
+        @db = conn
         begin
           result = block.call
         ensure
