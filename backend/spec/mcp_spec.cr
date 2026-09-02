@@ -1480,18 +1480,24 @@ describe Burl::MCP::Tools do
       Burl::MCP::Tools::MUTATING.includes?("burl_task_complete").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_create").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_edit").should be_true
+      # And deleting one (#295), which is a body write through a
+      # different method — `Notes#set_body_lines` rather than
+      # `#set_body` — and owes the file exactly the same save. That is
+      # the way this membership could have been missed.
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_delete").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
     end
 
     it "reaches no database but the one the client's config chose" do
-      # ADR-0015's boundary is reach, not authorship, and these four are
+      # ADR-0015's boundary is reach, not authorship, and these five are
       # the newest chance to have broken it. The shape that would take is
       # an argument naming a file, so this looks at the published schemas
       # rather than trusting the implementation -- a property added later
       # has to answer for itself here.
       definitions = Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_"))
       definitions.map(&.name).sort.should eq([
-        "burl_task_complete", "burl_task_create", "burl_task_edit", "burl_task_list",
+        "burl_task_complete", "burl_task_create", "burl_task_delete",
+        "burl_task_edit", "burl_task_list",
       ])
       definitions.each do |definition|
         JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
@@ -1896,6 +1902,166 @@ describe Burl::MCP::Tools do
           # None of the five wrote anything.
           notes.find(id).not_nil!.body.should eq(TASKS_BODY)
         end
+      end
+    end
+
+    it "removes one line, hands back the bytes, and renumbers what is under it" do
+      with_tasks do |tools, notes, id|
+        result = JSON.parse(tools.call("burl_task_delete", args(%({"note_id":#{id},"line":3}))))
+        result["before"].as_s.should eq("(A) Pay rent +Home due:2026-09-01")
+        result["removed"]["line"].as_i.should eq(3)
+        result["removed"]["priority"].as_s.should eq("A")
+        result["lines"].as_i.should eq(5)
+
+        # Byte for byte, blank lines included: the note lost line 3 and
+        # nothing else moved sideways. A body rebuilt from parsed tasks
+        # would also read as two correct task lines and would have
+        # dropped all three blanks.
+        expected = Burl::Blocks.split(TASKS_BODY)
+        expected.delete_at(3)
+        notes.find(id).not_nil!.body.should eq(Burl::Blocks.join(expected))
+
+        # The renumbering the description warns about, measured: the
+        # last task was addressed at 5 before the call and is at 4 now,
+        # and a caller replaying its old listing would tick the blank
+        # line -- except that line 4 is blank, which is why the
+        # refusal below matters as much as this.
+        listed(tools, %({"note_id":#{id}})).map { |task| task["line"].as_i }.should eq([0, 4])
+      end
+    end
+
+    it "keeps the surviving lines' identities, where a body rewrite re-mints them" do
+      with_tasks do |tools, notes, id, db|
+        # #295's write-path decision, asserted rather than argued. A
+        # delete shifts every line below it up one slot, and
+        # `Blocks#replace_all` -- what `burl_note_set_body` goes through
+        # -- walks the two arrays by index and re-mints `stable_id`
+        # wherever the text at a slot changed. That is right for an edit
+        # in place and wrong for a removal: it presents one deletion to
+        # every peer and to the merkle tree as the whole tail of the
+        # note having been deleted and retyped. `#task_delete` goes
+        # through `Notes#set_body_lines` -> `Blocks#reconcile`, which is
+        # addressed by identity, so the survivors keep theirs -- exactly
+        # as they do when a person deletes the line in burl's own
+        # editor, which reaches `#reconcile` too.
+        blocks = Burl::Blocks.new(db.db)
+        twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
+        before = blocks.of(id).map(&.stable_id)
+        twin_before = blocks.of(twin.id).map(&.stable_id)
+
+        rewritten = Burl::Blocks.split(TASKS_BODY)
+        rewritten.delete_at(0)
+        tools.call("burl_task_delete", args(%({"note_id":#{id},"line":0})))
+        tools.call("burl_note_set_body",
+          args(%({"id":#{twin.id},"body":#{Burl::Blocks.join(rewritten).to_json}})))
+
+        # Same text both ways -- which is the point: the difference is
+        # invisible in the body and lives entirely in the rows.
+        notes.find(id).not_nil!.body.should eq(notes.find(twin.id).not_nil!.body)
+
+        # Five survivors, every one of them the row it always was.
+        blocks.of(id).map(&.stable_id).should eq(before[1..])
+        # The same removal through a body rewrite keeps exactly one, and
+        # which one is the tell: slot 1 held a blank line before and
+        # holds a blank line after, so `#replace_all` found it unchanged
+        # *by index* and left it alone. The four slots whose text moved
+        # under them -- including both surviving tasks -- came back as
+        # four blocks nobody typed.
+        after_twin = blocks.of(twin.id).map(&.stable_id)
+        after_twin.size.should eq(5)
+        (after_twin & twin_before).should eq([twin_before[1]])
+        # Stated once more where it is easiest to read: the last line of
+        # the note was not touched by either call, and only one of the
+        # two write paths still calls it the same line.
+        blocks.of(id).last.stable_id.should eq(before[5])
+        blocks.of(twin.id).last.stable_id.should_not eq(twin_before[5])
+
+        # The hash still describes the rows either way -- a write path
+        # that skipped the rehash leaves this false.
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "refuses an address that is not a task, and writes nothing" do
+      with_tasks do |tools, notes, id|
+        # Line 4 is blank. Deleting it would be a legal thing to do to a
+        # file and is not a thing this tool does: the address is a task,
+        # and a caller off by one is told so rather than silently losing
+        # a blank line and shifting everything again.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 4 of note #{id}/) do
+          tools.call("burl_task_delete", args(%({"note_id":#{id},"line":4})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 99/) do
+          tools.call("burl_task_delete", args(%({"note_id":#{id},"line":99})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: line/) do
+          tools.call("burl_task_delete", args(%({"note_id":#{id}})))
+        end
+        notes.find(id).not_nil!.body.should eq(TASKS_BODY)
+      end
+    end
+
+    it "refuses a markdown note because its item is not one line" do
+      with_markdown_tasks do |tools, notes, id|
+        # Line 9 is the wrapping item's checkbox line, and line 10 is the
+        # rest of that item. Deleting 9 alone would leave "  a second
+        # line" behind as prose, so the format is refused rather than
+        # half-served -- and for a different reason than
+        # `burl_task_create`/`burl_task_edit` refuse it, which is why the
+        # message is its own.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is not one line/) do
+          tools.call("burl_task_delete", args(%({"note_id":#{id},"line":9})))
+        end
+        notes.find(id).not_nil!.body.should eq(MD_TASKS_BODY)
+      end
+      with_tools do |tools, notes|
+        # A note in a format no grammar reads gets `#task_note`'s
+        # message instead, which is about formats rather than about
+        # spans -- and it has to come from there rather than from the
+        # refusal above, or "this note holds no tasks" and "this task
+        # spans lines I cannot see" would arrive as one sentence that is
+        # false about both.
+        prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family", format: "richtext")
+        expect_raises(Burl::MCP::Tools::ToolFailure, /holds no tasks/) do
+          tools.call("burl_task_delete", args(%({"note_id":#{prose.id},"line":0})))
+        end
+      end
+    end
+
+    it "leaves an emptied note with one empty line, not with no blocks" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Only", body: "Call Mom @Phone +Family",
+          format: Burl::Tasks::FORMAT)
+        result = JSON.parse(tools.call("burl_task_delete",
+          args(%({"note_id":#{note.id},"line":0}))))
+        result["lines"].as_i.should eq(1)
+        notes.find(note.id).not_nil!.body.should eq("")
+        # An empty body is one empty line -- `Blocks.split("")` is `[""]`
+        # -- so the note keeps one block, which is what
+        # `set_body("")` would have left too. A note with no blocks at
+        # all is a shape nothing else here produces.
+        Burl::Blocks.new(db.db).of(note.id).map(&.text).should eq([""])
+        listed(tools, %({"note_id":#{note.id}})).should be_empty
+      end
+    end
+
+    it "deletes the line a listing addressed, whichever it is" do
+      # `burl_task_complete`'s "completes every task its own listing
+      # addressed" in the destructive direction, and it is the property
+      # #295 is really about: the pair the listing reports is the pair
+      # the tool takes. Re-listed between deletes, deliberately -- that
+      # is the recovery the description prescribes for the shift, and a
+      # spec that held one listing across three deletes would be
+      # asserting the bug.
+      with_tasks do |tools, notes, id|
+        3.times do
+          line = listed(tools, %({"note_id":#{id}})).first["line"].as_i
+          tools.call("burl_task_delete", args(%({"note_id":#{id},"line":#{line}})))
+        end
+        listed(tools, %({"note_id":#{id}})).should be_empty
+        # The blank lines the tasks sat between are still there: this
+        # removed three lines, not "everything that was not blank".
+        notes.find(id).not_nil!.body.should eq("\n\n")
       end
     end
   end
