@@ -2373,7 +2373,17 @@ describe Burl::MCP::Tools do
           expect_raises(Burl::MCP::Tools::ToolFailure, /due "next week" cannot be written/) do
             tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"due":"next week"})))
           end
-          # None of the five wrote anything.
+          # And the shard's *second* refusal (#302, #307): `//x` is one
+          # token the format can spell, so the check above lets it
+          # through, and it is still not a value `#pairs` reads back off
+          # a line. Refused here rather than a layer down in `#with_due`,
+          # so the message names `due` and says why, and so the note is
+          # never read to refuse it.
+          expect_raises(Burl::MCP::Tools::ToolFailure,
+            %r{due "//x" cannot be written.*URI authority}) do
+            tools.call("burl_task_edit", args(%({"note_id":#{id},"line":0,"due":"//x"})))
+          end
+          # None of the six wrote anything.
           notes.find(id).not_nil!.body.should eq(TASKS_BODY)
         end
       end
