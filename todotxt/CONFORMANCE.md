@@ -75,6 +75,49 @@ verbatim, but a transition must emit conforming output.**
 | Tabs, doubled spaces, indents, trailing space | Not canonical in the wild and not meaningful; captured in `Layout`, never normalised | `preserves the whitespace a file happened to have` |
 | `x` with no completion date | The format wants one; a file that omits it still has to survive a read | `still round-trips a non-conforming done line somebody else wrote` |
 
+## Where the spec contradicts itself
+
+Two of the format's rules are stated twice on the same page and the two
+statements disagree. `README.md` is prose; `description.svg`, linked
+from it, is a diagram. **This library follows the prose, both times.**
+
+| The question | `description.svg` says | The prose says | This library |
+|---|---|---|---|
+| Is a creation date required on a done line? | "Optional -- Creation Date (must be specified if completion date is)" | "This is a complete task: `x 2011-03-03 Call Mom`", and "With the completed date (required), if you've used the prepended date (optional)…" | Optional. `#completed` adds nothing a line did not have |
+| Where does a done line's priority go? | Immediately after the `x` | Rule 2: the completion date goes "directly after the x", priority after the dates | After the dates. `x (A) …` is read and never written (above) |
+
+The evidence for taking the prose as definitive, rather than it merely
+being the half we prefer:
+
+- **The reference implementation agrees with the prose.**
+  `todo.txt-cli`, run on a task with no creation date, writes
+  `x 2022-10-30 test issue 70` -- a completion date and no creation
+  date, which the diagram forbids. Transcript in
+  <https://github.com/todotxt/todo.txt/issues/70#issuecomment-1296405954>.
+- **The diagram contradicts the README's own worked example.**
+  `x 2011-03-03 Call Mom` is given under Rule 1 as *the* example of a
+  valid completed task, and has no creation date.
+- The prose marks the completion date "(required)" and the creation
+  date "(optional)" in the same sentence, which is the only place
+  either word is applied to either field.
+
+What this is **not** is a resolved question. todotxt/todo.txt#70 --
+"Ambiguity in the current todo.txt 'spec'" -- has been open since
+January 2022, every comment on it is from an outside contributor, and
+no maintainer has ruled. One commenter posted the diagram as evidence
+that the completion date was optional and then corrected themselves
+("my comment about the svg showing optional is wrong!"); another, a
+year later: "The description image underlines that creation date must
+be specified if completion date is, but then the very examples in this
+issue have a completion date with no creation date... sigh."
+
+So the row above is a **choice this library makes**, recorded because
+somebody reading `description.svg` will otherwise conclude burl has a
+bug -- which is exactly what happened, in
+<https://todo.sr.ht/~ninjapanzer/burl/287>, and cost a nearly-landed
+change to `#completed` that broke the complete-then-reopen round trip
+over the whole corpus before the specs caught it.
+
 ## Not in scope
 
 Deliberate, so that an absence is not read as an oversight:
