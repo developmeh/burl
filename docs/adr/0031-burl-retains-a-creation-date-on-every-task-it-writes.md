@@ -64,18 +64,34 @@ Four parts, and the boundaries are the load-bearing half:
    never been seen before, so there is nothing to infer and the clock is
    exactly right.
 
-3. **Legacy items are inferred from the uuid, when they are edited.** A
-   line that has a `stable_id` and no creation date takes the v7
-   timestamp off that id. For a task typed and never edited that *is*
-   its creation; for an edited one it is the last edit, which is wrong
-   but bounded, and strictly better than stamping today on a task from
-   three weeks ago. It must be read **before** the write that re-mints
-   the id.
+3. **Legacy items are inferred from the uuid, and only `#toggle_todo!`
+   does it.** A line that has a `stable_id` and no creation date takes
+   the v7 timestamp off that id -- but the backfill fires on one
+   gesture, ticking the box, not on "the line was edited" in general.
+   Editing a legacy line's text and leaving the editor does **not**
+   backfill it: "was this row edited this session" can only be asked as
+   a comparison against `@body_base`, and `@body_base` moves forward on
+   every autosave flush, so whether a mid-session edit got backfilled
+   would depend on whether the 1.5s debounce happened to fire while the
+   user was still typing -- a coin toss, not a rule. `#toggle_todo!` has
+   neither problem: the gesture is discrete, names one line, and is
+   itself the write that destroys the uuid the inference needs, so the
+   read has to happen there or nowhere. For a task typed and never
+   edited the id still gives its creation; for one edited before it was
+   completed, it gives the last edit, which is wrong but bounded, and
+   strictly better than stamping today on a task from three weeks ago.
+   It must be read **before** the write that re-mints the id.
 
-4. **Only on a write.** Create, complete, edit, toggle. Never on a line
-   burl merely read, and never on a whole-body replace (paste, import,
-   `burl_note_set_body`), where every line is "new" and none was
-   authored now.
+4. **Only on a write, and a paste into the editor is one.** Create,
+   complete, edit, toggle, and a block of text pasted into the body
+   editor all get stamped with today, the same as anything typed there
+   -- the editor cannot tell a paste from typing, since both leave the
+   new rows with a nil `line_id`, the same signal rule 2 already reads
+   as "never seen before". What is actually exempt is a whole-body
+   replace that never passes through a buffer at all: import, a
+   checkout, `burl_note_set_body`. Those reach `Notes#set_body`
+   directly, so no call site here can even see them happen, let alone
+   decide whether to stamp. Never on a line burl merely read.
 
 That last boundary is the one that keeps this honest. Stamping on save
 would rewrite lines nobody touched: open a todo.txt somebody else
@@ -151,6 +167,44 @@ ticked and left alone is when it was ticked. Same inference, same
 caveat, second use. The alternative was stamping the day burl happened
 to open the file, which is a worse answer to the same question.
 
+## Two refusals the implementation found (2026-09-02)
+
+Both about when `TaskDates.stamp` (`backend/src/burl/task_dates.cr`)
+writes nothing at all, and both found in a spec rather than in the
+design.
+
+**Never date a task after its own completion.** A render scenario
+pasted `x 2026-08-22 Email the list` into a note and got back
+`x 2026-08-22 2026-08-23 Email the list` -- a task claiming to have
+been created the day *after* it was finished. `stamp` refuses that now:
+for a line that already carries a completion date, it will not write a
+creation date later than it. The comparison is lexicographic on
+`YYYY-MM-DD`, exact for well-formed dates and deliberately not made
+safe against the malformed ones the reader accepts (`2026-13-45`
+parses, because files contain it) -- those compare as strings too, and
+the worst outcome is a refused stamp, which is the side to fail on.
+
+The consequence is worth stating plainly, because it reads as a gap and
+is not one: **a completed task from before this rule keeps no creation
+date at all.** burl does not know when that task was made, and today is
+provably not the answer -- a date that is merely present is worse than
+one that is absent, the same argument the Consequences section below
+already makes about an inferred date on an edited legacy line.
+
+**Reopening stamps nothing.** The temptation is symmetry with rule 1 --
+if completing adds a date, un-completing should touch one too -- and
+symmetry is wrong here. A line burl completed already carries its
+creation date, so `#reopened` clearing the marker and the completion
+date gives back byte-identical the line that was there; that is the
+round trip "What it buys" describes above. A *legacy* completed line --
+ticked before this ADR, carrying no creation date -- is where stamping
+on reopen would be actively wrong rather than merely redundant:
+`x 2026-08-01 Buy milk` would untick to `2026-08-23 Buy milk`, a task
+now claiming to have been created three weeks after it was finished --
+the same nonsense the completion-ordering refusal above exists to
+prevent, arrived at from the other direction. Rule 1 asks for a date on
+a line burl completes; nothing asks for one on a line burl reopens.
+
 ## Consequences
 
 - Every task burl writes grows roughly eleven characters. The reading
@@ -166,3 +220,14 @@ to open the file, which is a worse answer to the same question.
   is a file's worth of stamped tasks to look at; choosing a default and
   a name now would be choosing them for a behaviour nobody has lived
   with. `settings.cr` is where it goes when it goes.
+- **`TODAY_OVERRIDE` has to beat the uuid inference, not just the
+  clock.** The render harness seeds a fresh `.burl` per scenario
+  (`harness.sh`), so every block in it carries a `stable_id` minted
+  seconds before the scenario runs -- rule 3's "inferred" date and
+  `Time.local`'s "now" are the same day by construction. Without
+  `TODAY_OVERRIDE` winning, a committed `.rules` asserting a backfilled
+  date would pass today and expire at midnight. The cost is stated
+  rather than hidden: under the override the harness cannot see the
+  inference at all, so what proves rule 3 is
+  `backend/spec/task_dates_spec.cr`, a spec of the pure function rather
+  than of a rendered frame.
