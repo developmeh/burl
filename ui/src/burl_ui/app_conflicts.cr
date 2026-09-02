@@ -191,8 +191,35 @@ module Burl
         # which is right for its own caller), and a dirty buffer reaching
         # *that* flush would write the editor's copy of mine straight back
         # over the theirs we just resolved to. Ordering, not politeness.
-        flush_body! if @body_autosaver.dirty?
-        @db.resolve_conflict!(conflict.id, resolution, edited_text)
+        #
+        # ## The two halves are under two rescues, not one (#313)
+        #
+        # Both can raise `SQLite3::Exception` -- a resolution is a write
+        # and a reload is eight reads, and ADR-0015 puts another writer
+        # on this file by design -- and the two failures need opposite
+        # answers, which is the whole reason the split is here rather
+        # than one `rescue` around the method.
+        #
+        # **Above the queue line**: nothing landed. The row is still
+        # unanswered in `merge_conflicts` and must stay in `@conflicts`,
+        # so the panel holds still with the same conflict on it and
+        # pressing the button again *is* the retry. Reporting it matters
+        # here in a way it does not for the frame's autosaves: this is a
+        # deliberate act at a moment the person has already been told
+        # something went wrong, and a button that silently does nothing
+        # is the worst possible answer to that.
+        #
+        # **Below it**: the resolution landed and only the *view* of it
+        # failed, so the queue bookkeeping has to run anyway -- see
+        # `#reload_after_resolution!` for why that one can be left to
+        # #311's machinery rather than retried here.
+        begin
+          flush_body! if @body_autosaver.dirty?
+          @db.resolve_conflict!(conflict.id, resolution, edited_text)
+        rescue SQLite3::Exception
+          refuse_write!("resolve")
+          return
+        end
         @conflicts.delete_at(@conflict_index)
         # Before the empty check rather than after it, which is half of
         # #240: the refresh used to sit at the bottom of this method, so
@@ -247,8 +274,37 @@ module Burl
       # unrelated rename would quietly take the resolution with it. The
       # old code got that for free by allocating a new `EditController`;
       # it is said out loud here instead, and only when something moved.
+      #
+      # ## Why the rescue here does nothing but count the frame (#313)
+      #
+      # This is the second road to `#reload_from_disk!` -- #311
+      # consolidated the frame's eight reads into
+      # `#refresh_from_database!` and guarded that, and never saw this
+      # one -- and the recovery it needs is the recovery #311 already
+      # built, reached rather than reimplemented.
+      #
+      # `#reload_from_disk!` sets `@reload_incomplete` before the first
+      # thing it mutates and clears it as its last statement, so a run
+      # that raises half-way leaves the flag *set* by itself. That is the
+      # whole of what this path has to get right, and #311 explains why:
+      # a naive retry would find `fresh` equal to the tree it had already
+      # replaced, take the equality guard, return `false`, and report
+      # "nothing differed" -- undo history not cleared, panels stale,
+      # footer silent. A crash traded for a quieter wrong answer.
+      #
+      # With the flag set, `#detect_external_change!` refuses its own
+      # early return on the very next frame and re-runs the whole reload,
+      # `#clear_history!` included (it does that itself, for this same
+      # reason and in the same words). So there is nothing for this
+      # rescue to retry, nothing for it to undo, and nothing to say to
+      # the person: the resolution they asked for *did* land, and the
+      # screen catches up 16 ms later. Counting the frame is all that is
+      # left, and `#note_torn_read!` is what stops a frame in which the
+      # reload and the frame's own reads both failed from counting twice.
       private def reload_after_resolution! : Nil
         @ctl.clear_history! if reload_from_disk!
+      rescue SQLite3::Exception
+        note_torn_read!
       end
 
       def conflict_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
