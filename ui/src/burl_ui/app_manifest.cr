@@ -379,6 +379,13 @@ module Burl
             # `due:2026-09-01` and `pri:A` is the assertion that `due`
             # went to its own row and `pri` to PRIORITY; a golden can
             # only say the box has some glyphs in it.
+            #
+            # `pairs_panel` is the pairs editor (#285) on `panel`'s
+            # terms: `""` shut, otherwise its REMOVE chips, its SET
+            # header, and the refusal it is showing if any --
+            # `REMOVE rec:1m id:7 | SET | not one key:value token`. The
+            # field's text and caret are `text_field` below, which
+            # names this field while the panel is open.
             j.field "todo_tags" do
               j.object do
                 shown = todo_section_drawn? && !todo_line.nil?
@@ -390,6 +397,7 @@ module Burl
                 j.field "pairs", shown ? todo_pairs_control_text(
                   bounds.width.to_i - TODO_LABEL_GAP) : ""
                 j.field "panel", todo_tag_panel_summary
+                j.field "pairs_panel", todo_pairs_panel_summary
               end
             end
             # The palette's model-side ground truth (ticket #166), and

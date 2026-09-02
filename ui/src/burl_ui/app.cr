@@ -2922,8 +2922,11 @@ module Burl
       # change, and it belongs in a diff that owns `app_body.cr`.
       private def paste_from_clipboard! : Nil
         case @mode
-        when Mode::EditBody then @body_editor.paste
-        when Mode::Find     then find_paste!
+        # The pairs editor's field while it is open (#285), the body
+        # otherwise -- the same second question `#type_char`'s arm asks.
+        when Mode::EditBody
+          todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
+        when Mode::Find then find_paste!
         when Mode::Rename   then rename_paste!
         # #188. The hex field had no paste at all before it -- the
         # editor's Ctrl guard existed only to stop a Ctrl+V typing a

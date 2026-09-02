@@ -1315,6 +1315,11 @@ module Burl
       def type_char(ch : Char) : Nil
         case @mode
         when Mode::EditBody
+          # #285's pairs editor is the one field that opens *inside*
+          # this mode rather than as a mode of its own, so it is the
+          # one arm here with a second question in it. `#focused_field`
+          # asks the same one.
+          return todo_pairs_type_char(ch) if todo_pairs_panel_open?
           # Typing hands the body view back to the caret after a wheel
           # scroll (ticket #75). `Scrollbar#follow` re-arms itself
           # whenever the caret changes *visual line*, which is most
@@ -1361,6 +1366,13 @@ module Burl
 
       private def update_edit_body : Nil
         if Raylib::KeyboardKey::Escape.pressed?
+          # The pairs editor (#285) is the outermost layer when it is
+          # open: it has the keyboard, so Escape gives the keyboard
+          # back before it does anything to the carets or the mode.
+          if todo_pairs_panel_open?
+            close_todo_pairs_panel!
+            return
+          end
           # Escape unwinds one layer at a time: with several carets it
           # drops back to one and stays in the editor, and only a
           # second press leaves. Collapsing *and* leaving on the same
@@ -1519,6 +1531,24 @@ module Burl
           flush_body!
           @mode = Mode::Tree
           return
+        end
+
+        # The pairs editor's field has the keyboard while it is open
+        # (#285), so everything below -- every motion, deletion, chord
+        # and typed character the body editor answers -- is answered by
+        # `#update_todo_pairs_keys` instead. The one thing that falls
+        # through is a press that reached here, which is a press the
+        # table routed `Ignore`: it landed in the body pane, and a
+        # click in the body is the user taking the keyboard back, so
+        # the panel closes and the click goes on to place the caret
+        # exactly as it would have with nothing open.
+        if todo_pairs_panel_open?
+          if left_pressed
+            close_todo_pairs_panel!
+          else
+            update_todo_pairs_keys
+            return
+          end
         end
 
         text_before = body_text

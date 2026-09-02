@@ -84,6 +84,15 @@ module Burl
         when Mode::Find        then @find_field
         when Mode::Rename      then @rename_field
         when Mode::ThemeEditor then @theme_hex_field
+        # The fifth (#285): the todo PAIRS editor's field, which is the
+        # first field to open *inside* a mode that already has a text
+        # surface. `EditBody`'s body pane keeps its own richer bindings
+        # (the paragraph above is why), and while the pairs panel is
+        # open the field has the keyboard and the body does not --
+        # `#update_edit_body` returns before its own key block on the
+        # same predicate, so the two cannot both answer a key.
+        when Mode::EditBody
+          todo_pairs_panel_open? ? @todo_pairs_field : nil
         # The fourth caller (#248), and the one this seam was named for.
         # Conditional where the other three are not, because
         # `Mode::FileBrowser` is not one panel's worth of mode: three of
@@ -236,6 +245,9 @@ module Burl
         case @mode
         when Mode::Find        then refresh_find_results!
         when Mode::ThemeEditor then apply_theme_hex!
+        # The pairs editor's refusal is about the text that was refused
+        # (#285), and this is an edit to that text.
+        when Mode::EditBody then @todo_pairs_error = nil
         end
       end
 
@@ -248,9 +260,15 @@ module Burl
       # them went through the table -- a split with no argument behind
       # it, which left "copy" as the one clipboard gesture in the app
       # no render scenario could name.
+      #
+      # The `EditBody` arms ask `#todo_pairs_panel_open?` first (#285):
+      # with the pairs editor open the keyboard is in its field, and a
+      # Ctrl+A that selected the whole note behind a nine-character
+      # field would be the two surfaces answering one key.
       private def copy_to_clipboard! : Nil
         case @mode
-        when Mode::EditBody then @body_editor.copy
+        when Mode::EditBody
+          todo_pairs_panel_open? ? focused_field.try(&.copy) : @body_editor.copy
         else
           focused_field.try &.copy
         end
@@ -258,7 +276,8 @@ module Burl
 
       private def cut_to_clipboard! : Nil
         case @mode
-        when Mode::EditBody then @body_editor.cut
+        when Mode::EditBody
+          todo_pairs_panel_open? ? field_edit(&.cut) : @body_editor.cut
         else
           field_edit &.cut
         end
@@ -266,7 +285,8 @@ module Burl
 
       private def select_all_in_focus! : Nil
         case @mode
-        when Mode::EditBody then @body_editor.select_all
+        when Mode::EditBody
+          todo_pairs_panel_open? ? focused_field.try(&.select_all) : @body_editor.select_all
         else
           focused_field.try &.select_all
         end
@@ -297,7 +317,11 @@ module Burl
       private def move_word!(left : Bool, extending : Bool) : Nil
         case @mode
         when Mode::EditBody
-          left ? @body_editor.move_word_left(extending) : @body_editor.move_word_right(extending)
+          if todo_pairs_panel_open?
+            field_move { |f| left ? f.move_word_left(extending) : f.move_word_right(extending) }
+          else
+            left ? @body_editor.move_word_left(extending) : @body_editor.move_word_right(extending)
+          end
         when Mode::MergeEditor
           if res = @merge_editor.try &.resolution
             left ? res.move_word_left(extending) : res.move_word_right(extending)

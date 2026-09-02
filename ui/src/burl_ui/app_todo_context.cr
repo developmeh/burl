@@ -115,14 +115,11 @@ module Burl
       # spelled `1`..`5` at the several places that have to agree about
       # where each control is. Row 0 is the section label.
       #
-      # PAIRS is the fifth (#284) and the only one with no verb behind
-      # it: it *shows* the line's `key:value` pairs, in the tag rows'
-      # shape, and a click on it does nothing. The tag panel is a pool
-      # of tags the note already has, and a pair's value is free text --
-      # `rec:1m`, `t:2026-09-05`, `id:7` -- so an editor for it is a
-      # different control and its own ticket (#285). Last in the grid
-      # rather than beside DUE, so the four rows that had goldens kept
-      # their y and only the section grew.
+      # PAIRS is the fifth (#284): the line's `key:value` pairs, in the
+      # tag rows' shape, and since #285 a click on it opens the third
+      # floating control of the family (`#draw_todo_pairs_panel`). Last
+      # in the grid rather than beside DUE, so the four rows that had
+      # goldens kept their y and only the section grew.
       TODO_ROW_LABEL    = 0
       TODO_ROW_PRIORITY = 1
       TODO_ROW_DUE      = 2
@@ -282,6 +279,58 @@ module Burl
       # on this line has nothing left to offer.
       TODO_TAG_EMPTY_LABEL = "(none)"
 
+      # --- the pairs editor (ticket #285) ----------------------------------
+      #
+      # The third floating control, under the PAIRS row, and the one
+      # #284 said would be a different control from the tag panel. It
+      # is half the same: the line's pairs are chips under a REMOVE
+      # header, hit-tested by the `ChipRow` walk that draws them, and a
+      # click takes the pair off with `TodoLine#with_pair(key, nil)`.
+      # The other half is what a tag panel cannot have -- a pair's
+      # value is free text, so there is no pool to pick from and the
+      # panel carries **one text field** under a SET header instead. It
+      # takes one `key:value` token; Enter (or `todo-pairs-commit`)
+      # lexes it with the shard and writes it with `#with_pair`, which
+      # replaces an existing key in place and appends a new one.
+      #
+      # ## The field is `RaylibWidgets::LineEdit`, not `Raygui.text_box`
+      #
+      # #166 and #178 both found that raygui's box reads the keyboard
+      # inside its own draw call, so `BURL_UI_SCRIPT` can never type
+      # into it and a golden of it asserts nothing. `LineEdit` is the
+      # field burl's rename row, find query and theme hex already use
+      # (`app_text_field.cr`), it is drawn by the same
+      # `#draw_line_edit`, and `type:rec:1m` reaches it through the same
+      # `#type_char` router -- which is why this panel needs no new
+      # script primitive. What it did need is a router arm: the panel
+      # opens inside `Mode::EditBody`, where the body editor owns every
+      # key, so `#focused_field` and the handful of mode-routed gestures
+      # (`#type_char`, paste, copy, cut, select-all, word motion) each
+      # ask `#todo_pairs_panel_open?` before handing a key to the body.
+      #
+      # ## What a refusal looks like
+      #
+      # A commit that is not exactly one `key:value` token -- two tokens,
+      # a bare word, `a:b:c`, which the format reads as no pair at all --
+      # is refused *inline*: the message is drawn under the field, the
+      # text is kept for correcting, and nothing is written. The message
+      # clears on the next edit. It is one fixed string rather than the
+      # shard's own `ArgumentError` wording because the column is 158px
+      # wide and the shard's sentence is a hundred characters; and the
+      # shard cannot raise here anyway, since a token its own lexer read
+      # as a pair is by construction a key and a value it will accept.
+      TODO_PAIRS_SET_LABEL   = "SET"
+      TODO_PAIRS_PLACEHOLDER = "key:value"
+      TODO_PAIRS_REFUSED     = "not one key:value token"
+      TODO_PAIRS_FIELD_H     = 18
+      TODO_PAIRS_MESSAGE_H   = TODO_TAG_HEADER_H
+      # A cap the column can show. `LineEdit` has no viewport, so a
+      # token wider than the field would run under the panel's edge;
+      # the field is scissored to its box so that it cannot, and 24 is
+      # wider than any token the format's own extensions produce
+      # (`due:2026-09-01` is 14).
+      TODO_PAIRS_MAX_CHARS = 24
+
       # --- the date picker's chrome (#177 is a model; every pixel here
       # --- is this file's)
       #
@@ -376,6 +425,14 @@ module Burl
       # set of words is identical for both, and two copies of it would be
       # two places for a hit test to drift.
       @todo_tag_panel : TodoTagKind? = nil
+
+      # Whether the pairs editor is open (#285), its field, and the
+      # refusal it is showing, if any. The field is one `LineEdit` for
+      # the life of the app and is cleared on every open, which is the
+      # calendar's "built fresh on each open" with a cheaper object.
+      @todo_pairs_panel = false
+      @todo_pairs_field = RaylibWidgets::LineEdit.new(max_chars: TODO_PAIRS_MAX_CHARS)
+      @todo_pairs_error : String? = nil
 
       # The open date picker, or nil for closed. Holding the widget
       # rather than a bare "open" flag is the point of #177 being a
@@ -629,11 +686,38 @@ module Burl
         {x, y, w, h}
       end
 
+      # `{x, y, w, h}` of the open pairs editor (#285), on the same
+      # terms again: anchored under PAIRS, pulled up rather than
+      # clipped, a pixel of slack for the border, the column's width.
+      #
+      # PAIRS is the section's last row, so "below it" is closer to the
+      # footer than either sibling's anchor and the pull-up is the
+      # ordinary case rather than the short-window one: on the demo
+      # note at 800x450 the row's bottom is 354 and a two-chip-row
+      # panel is 92px, so it opens at 337 and overlays its own row --
+      # which `#todo_calendar_bounds` already calls "merely unusual".
+      # With a refusal showing it is 109px and opens over CONTEXT too.
+      def todo_pairs_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x = @context_pane_x + CONTEXT_PAD
+        w = todo_tag_panel_w
+        h = 2 * TODO_TAG_PANEL_PAD + 2 * TODO_TAG_HEADER_H +
+            todo_pairs_rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP) +
+            TODO_PAIRS_FIELD_H
+        h += TODO_TAG_CHIP_GAP + TODO_PAIRS_MESSAGE_H if @todo_pairs_error
+        below = context_todo_top + (TODO_ROW_PAIRS + 1) * ROW_HEIGHT
+        y = {below, {content_h - h - 1, 1}.max}.min
+        {x, y, w, h}
+      end
+
       # The panel's width, which is the column's inner width and depends
       # on nothing else here -- see `#todo_tag_panel_bounds` for why that
       # independence matters.
       private def todo_tag_panel_w : Int32
         {@window_w - CONTEXT_PAD - (@context_pane_x + CONTEXT_PAD), 1}.max
+      end
+
+      private def todo_pairs_rows : Int32
+        todo_chip_placement(todo_pairs_on_line) { }.rows
       end
 
       # How many chip rows a section's tags take, capped -- and at least
@@ -657,8 +741,20 @@ module Burl
                                      top : Int32 = 0,
                                      & : Int32, Int32, Int32, Int32 -> Nil) \
                                      : RaylibWidgets::ChipRow::Placement
+        todo_chip_placement(todo_tag_labels(kind, tags), top) do |index, x, y, w|
+          yield index, x, y, w
+        end
+      end
+
+      # The walk itself, over the labels as drawn (#285). The tag panel
+      # hands it sigilled tags and the pairs editor hands it `key:value`
+      # tokens; the layout does not know which, and that is what lets
+      # the two panels share one hit test and one summary.
+      private def todo_chip_placement(labels : Array(String), top : Int32 = 0,
+                                      & : Int32, Int32, Int32, Int32 -> Nil) \
+                                      : RaylibWidgets::ChipRow::Placement
         x0 = @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD
-        RaylibWidgets::ChipRow.layout(todo_tag_chip_widths(kind, tags),
+        RaylibWidgets::ChipRow.layout(todo_chip_widths(labels),
           available: todo_tag_panel_w - 2 * TODO_TAG_PANEL_PAD,
           gap: TODO_TAG_CHIP_GAP, max_rows: TODO_TAG_MAX_ROWS) do |index, x, row, w|
           yield index, x0 + x, top + row * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP), w
@@ -714,6 +810,10 @@ module Burl
           _, py, _, _ = todo_tag_panel_bounds
           top = {top, py - 1}.min
         end
+        if @todo_pairs_panel
+          _, py, _, _ = todo_pairs_panel_bounds
+          top = {top, py - 1}.min
+        end
         top
       end
 
@@ -730,6 +830,10 @@ module Burl
         end
         if @todo_tag_panel
           _, py, _, ph = todo_tag_panel_bounds
+          bottom = {bottom, py + ph}.max
+        end
+        if @todo_pairs_panel
+          _, py, _, ph = todo_pairs_panel_bounds
           bottom = {bottom, py + ph}.max
         end
         bottom
@@ -852,11 +956,13 @@ module Burl
         "#{kind.project? ? '+' : '@'}#{tag}"
       end
 
-      private def todo_tag_chip_widths(kind : TodoTagKind,
-                                       tags : Array(String)) : Array(Int32)
-        tags.map do |tag|
-          measure_text(todo_tag_label(kind, tag), TODO_TAG_FONT_SIZE) +
-            2 * TODO_TAG_CHIP_PAD
+      private def todo_tag_labels(kind : TodoTagKind, tags : Array(String)) : Array(String)
+        tags.map { |tag| todo_tag_label(kind, tag) }
+      end
+
+      private def todo_chip_widths(labels : Array(String)) : Array(Int32)
+        labels.map do |label|
+          measure_text(label, TODO_TAG_FONT_SIZE) + 2 * TODO_TAG_CHIP_PAD
         end
       end
 
@@ -908,6 +1014,18 @@ module Burl
         # half over it. That is also what keeps this column's ink inside
         # the `context` region `app_manifest.cr` declares -- ink outside
         # a declared region fails every render scenario at once.
+        #
+        # `#sync_todo_row!` *before* that guard rather than only inside
+        # `#place_todo_controls!` (#285). It closes whatever is open
+        # when `#todo_line` is nil, and `#todo_line` is nil the moment
+        # the mode leaves `EditBody` -- so this one call is what makes
+        # leaving the editor close the three floating controls. Before
+        # it, a calendar left open survived an Escape and was open
+        # again on the next `edit-body`, which was odd; the pairs editor
+        # owns the keyboard while it is open, so for it the same
+        # survival would have been the next note's first keystrokes
+        # landing in a field the user had not opened.
+        sync_todo_row!
         return unless todo_section_drawn?
         place_todo_controls!
         draw_context_row(x, top, TODO_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
@@ -956,13 +1074,14 @@ module Burl
         draw_todo_tag_control(TodoTagKind::Project, live)
         draw_todo_due_control(live)
         draw_todo_priority_dropdown(live)
-        # Last of all: the two floating panels overhang everything above,
-        # and neither is a raygui control, so nothing after them could
-        # cover them anyway. They are mutually exclusive by construction
-        # (opening either closes the other), so the order between these
-        # two is arbitrary rather than load-bearing.
+        # Last of all: the three floating panels overhang everything
+        # above, and none is a raygui control, so nothing after them
+        # could cover them anyway. They are mutually exclusive by
+        # construction (opening any one closes the other two), so the
+        # order among them is arbitrary rather than load-bearing.
         draw_todo_calendar
         draw_todo_tag_panel
+        draw_todo_pairs_panel
         Raygui.unlock if locked
       end
 
@@ -1032,15 +1151,10 @@ module Burl
         end
       end
 
-      # PAIRS: the line's `key:value` pairs, in the same shape (#284) --
-      # and read-only, which the shape does not say and this comment
-      # has to. The tag rows open an editor on a click; this one does
-      # not, because there is nothing to open. The tag panel offers a
-      # pool of tags the note already has, and a pair's value is free
-      # text -- there is no pool of `rec:` values to pick from -- so an
-      # editor is a different control, and #285 is the ticket for it.
-      # Until then the way to change a pair is the way to change any
-      # word of the sentence: type it, one pane to the left.
+      # PAIRS: the line's `key:value` pairs, in the same shape (#284),
+      # opening the pairs editor on a click (#285) exactly as the tag
+      # rows open theirs -- a value you can read, and a panel over it
+      # that floats.
       private def draw_todo_pairs_control(live : Bool) : Nil
         draw_todo_set_control(TODO_ROW_PAIRS, live) do |width|
           todo_pairs_control_text(width)
@@ -1301,10 +1415,18 @@ module Burl
       # One section, returning where the next one starts.
       private def draw_todo_tag_section(kind : TodoTagKind, tags : Array(String),
                                         label : String, top : Int32) : Int32
+        draw_todo_chip_section(todo_tag_labels(kind, tags), label, top)
+      end
+
+      # A header and the chips under it, as drawn by both panels (#285
+      # lifted it out of the tag section so the pairs editor's REMOVE
+      # section is the same pixels rather than a second copy of them).
+      private def draw_todo_chip_section(labels : Array(String),
+                                         label : String, top : Int32) : Int32
         chips_top = top + TODO_TAG_HEADER_H
-        placement = todo_tag_placement(kind, tags, chips_top) do |index, cx, cy, cw|
+        placement = todo_chip_placement(labels, chips_top) do |index, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, TODO_TAG_CHIP_H, TODO_CONTROL_BG)
-          draw_text(todo_tag_label(kind, tags[index]), cx + TODO_TAG_CHIP_PAD,
+          draw_text(labels[index], cx + TODO_TAG_CHIP_PAD,
             cy + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
             TODO_TAG_FONT_SIZE, TODO_CONTROL_TEXT)
         end
@@ -1322,13 +1444,59 @@ module Burl
         # collapsing: a REMOVE header with nothing under it reads as a
         # panel that failed to draw, and the row is `ChipRow`'s
         # at-least-one anyway.
-        if tags.empty?
+        if labels.empty?
           draw_text(TODO_TAG_EMPTY_LABEL,
             @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD,
             chips_top + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
             TODO_TAG_FONT_SIZE, TODO_DISABLED)
         end
         chips_top + placement.rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP)
+      end
+
+      # --- drawing: the pairs editor (#285) ---------------------------------
+
+      # A REMOVE section of the line's pairs, a SET header, one text
+      # field, and the refusal under it when there is one. See
+      # `TODO_PAIRS_SET_LABEL` for the argument.
+      private def draw_todo_pairs_panel : Nil
+        return unless @todo_pairs_panel
+        x, y, w, h = todo_pairs_panel_bounds
+        Raylib.draw_rectangle(x - 1, y - 1, w + 2, h + 2, TODO_CAL_BORDER)
+        Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
+        top = y + TODO_TAG_PANEL_PAD
+        top = draw_todo_chip_section(todo_pairs_on_line, TODO_TAG_REMOVE_LABEL, top)
+        draw_text(TODO_PAIRS_SET_LABEL, x + TODO_TAG_PANEL_PAD,
+          top + (TODO_TAG_HEADER_H - TODO_TAG_FONT_SIZE) // 2,
+          TODO_TAG_FONT_SIZE, TODO_CAL_SPILL)
+        field_y = top + TODO_TAG_HEADER_H
+        draw_todo_pairs_field(x + TODO_TAG_PANEL_PAD, field_y, w - 2 * TODO_TAG_PANEL_PAD)
+        return unless message = @todo_pairs_error
+        # The calendar's today-bar colour: the one red this section
+        # already has, and a refusal is the one thing in it that is red.
+        draw_text(message, x + TODO_TAG_PANEL_PAD,
+          field_y + TODO_PAIRS_FIELD_H + TODO_TAG_CHIP_GAP +
+          (TODO_PAIRS_MESSAGE_H - TODO_TAG_FONT_SIZE) // 2,
+          TODO_TAG_FONT_SIZE, TODO_CAL_TODAY)
+      end
+
+      # The field, in the control boxes' grey and drawn by the same
+      # `#draw_line_edit` as the rename row, the find query and the hex
+      # field, so a caret and a selection look the same here as there.
+      # The placeholder is pushed past the caret rather than drawn under
+      # it, for the reason `#draw_find_field` gives. Scissored to its
+      # box: see `TODO_PAIRS_MAX_CHARS`.
+      private def draw_todo_pairs_field(x : Int32, y : Int32, w : Int32) : Nil
+        Raylib.draw_rectangle(x, y, w, TODO_PAIRS_FIELD_H, TODO_CONTROL_BG)
+        text_x = x + 4
+        text_y = y + (TODO_PAIRS_FIELD_H - TODO_TAG_FONT_SIZE) // 2
+        Raylib.begin_scissor_mode(x, y, w, TODO_PAIRS_FIELD_H)
+        draw_line_edit(@todo_pairs_field, text_x, text_y, TODO_TAG_FONT_SIZE)
+        if @todo_pairs_field.empty?
+          caret_x = line_edit_caret_x(@todo_pairs_field, text_x, TODO_TAG_FONT_SIZE)
+          draw_text(TODO_PAIRS_PLACEHOLDER, caret_x + FIND_CARET_W + 4, text_y,
+            TODO_TAG_FONT_SIZE, TODO_DISABLED)
+        end
+        Raylib.end_scissor_mode
       end
 
       # The open editor as one line of ground truth for the render
@@ -1353,11 +1521,33 @@ module Burl
 
       private def todo_tag_summary_section(io : IO, kind : TodoTagKind,
                                            tags : Array(String)) : Nil
-        placement = todo_tag_placement(kind, tags) do |index, _x, _y, _w|
-          io << ' ' << todo_tag_label(kind, tags[index])
+        todo_chip_summary(io, todo_tag_labels(kind, tags))
+      end
+
+      private def todo_chip_summary(io : IO, labels : Array(String)) : Nil
+        placement = todo_chip_placement(labels) do |index, _x, _y, _w|
+          io << ' ' << labels[index]
         end
-        io << ' ' << TODO_TAG_EMPTY_LABEL if tags.empty?
+        io << ' ' << TODO_TAG_EMPTY_LABEL if labels.empty?
         io << " (#{placement.dropped} more)" if placement.dropped?
+      end
+
+      # The pairs editor as one line, on the tag panel's terms (#285):
+      # `REMOVE rec:1m id:7 | SET`, with ` | <message>` appended while a
+      # refusal is drawn, and `""` when it is shut. The field's own text
+      # and caret are the manifest's `text_field` object, which reports
+      # whichever field has the keyboard and so reports this one while
+      # the panel is open -- they are not repeated here.
+      def todo_pairs_panel_summary : String
+        return "" unless @todo_pairs_panel && todo_section_drawn?
+        String.build do |io|
+          io << TODO_TAG_REMOVE_LABEL
+          todo_chip_summary(io, todo_pairs_on_line)
+          io << " | " << TODO_PAIRS_SET_LABEL
+          if message = @todo_pairs_error
+            io << " | " << message
+          end
+        end
       end
 
       # --- placement, and the one piece of per-frame housekeeping ----------
@@ -1410,7 +1600,7 @@ module Burl
 
       private def todo_popup_open? : Bool
         !@todo_due_picker.nil? || @todo_priority_dropdown_open ||
-          !@todo_tag_panel.nil?
+          !@todo_tag_panel.nil? || @todo_pairs_panel
       end
 
       # Whose task the thing that just opened is about. Called from every
@@ -1446,6 +1636,7 @@ module Burl
       def toggle_todo_tag_panel!(kind : TodoTagKind) : Nil
         return unless todo_section_visible?
         @todo_due_picker = nil
+        close_todo_pairs_panel!
         @todo_tag_panel = @todo_tag_panel == kind ? nil : kind
         note_todo_popup_row!
       end
@@ -1454,6 +1645,7 @@ module Burl
         @todo_due_picker = nil
         @todo_priority_dropdown_open = false
         @todo_tag_panel = nil
+        close_todo_pairs_panel!
       end
 
       # --- clicks --------------------------------------------------------
@@ -1483,6 +1675,9 @@ module Burl
         if @todo_tag_panel
           return true if handle_todo_tag_panel_click(px, py)
         end
+        if @todo_pairs_panel
+          return true if handle_todo_pairs_panel_click(px, py)
+        end
         # An open dropdown swallows the frame's press wherever it landed,
         # exactly as `#update_settings` says of its own: the list is
         # over the rows below it, so routing the click to whatever is
@@ -1505,13 +1700,11 @@ module Burl
           @actions["todo-context-tags-toggle"].call
           return true
         end
-        # PAIRS (#284). Consumed and dispatching nothing, which is what a
-        # read-only row is: the press was aimed at this section, and
-        # letting it fall through would hand it to whatever is nominally
-        # under the box. There is no verb because there is no editor --
-        # see `#draw_todo_pairs_control` -- so there is nothing for a
-        # name to resolve to and nothing the harness could be blind to.
-        return true if todo_row_contains?(TODO_ROW_PAIRS, px, py)
+        # PAIRS, by name like the two tag rows (#285).
+        if todo_row_contains?(TODO_ROW_PAIRS, px, py)
+          @actions["todo-pairs-toggle"].call
+          return true
+        end
         # PRIORITY. Consumed without dispatching: raygui has already had
         # this press (or will, on the draw that follows), and a second
         # dispatch here would be the parallel input path the action table
@@ -1566,13 +1759,44 @@ module Burl
 
       private def todo_tag_chip_at(kind : TodoTagKind, tags : Array(String),
                                    top : Int32, px : Int32, py : Int32) : String?
+        index = todo_chip_at(todo_tag_labels(kind, tags), top, px, py)
+        index ? tags[index] : nil
+      end
+
+      # Which chip of a section is under the point, by the walk that
+      # drew it, or nil for none.
+      private def todo_chip_at(labels : Array(String), top : Int32,
+                               px : Int32, py : Int32) : Int32?
         found = nil
-        todo_tag_placement(kind, tags, top) do |index, cx, cy, cw|
+        todo_chip_placement(labels, top) do |index, cx, cy, cw|
           next unless px >= cx && px < cx + cw &&
                       py >= cy && py < cy + TODO_TAG_CHIP_H
-          found = tags[index]
+          found = index
         end
         found
+      end
+
+      # A click while the pairs editor is open (#285): a chip removes
+      # its pair, anywhere else inside the panel is consumed, and
+      # outside closes it -- with the same exemption for the rows that
+      # open something (`#on_todo_opening_row?`) the tag panel keeps, so
+      # a press on DUE with this open swaps panels in one click. The
+      # panel stays open after a removal for the reason the tag panel's
+      # does; and there is no verb per chip, on the same exemption.
+      private def handle_todo_pairs_panel_click(px : Int32, py : Int32) : Bool
+        return false unless @todo_pairs_panel
+        x, y, w, h = todo_pairs_panel_bounds
+        unless px >= x && px < x + w && py >= y && py < y + h
+          return false if on_todo_opening_row?(px, py)
+          close_todo_pairs_panel!
+          return true
+        end
+        tokens = todo_pairs_on_line
+        top = y + TODO_TAG_PANEL_PAD + TODO_TAG_HEADER_H
+        if index = todo_chip_at(tokens, top, px, py)
+          remove_todo_pair!(todo_pair_key(tokens[index]))
+        end
+        true
       end
 
       def in_todo_due_control?(px : Int32, py : Int32) : Bool
@@ -1608,7 +1832,8 @@ module Burl
       private def on_todo_opening_row?(px : Int32, py : Int32) : Bool
         todo_row_contains?(TODO_ROW_DUE, px, py) ||
           todo_row_contains?(TODO_ROW_PROJECT, px, py) ||
-          todo_row_contains?(TODO_ROW_CONTEXT, px, py)
+          todo_row_contains?(TODO_ROW_CONTEXT, px, py) ||
+          todo_row_contains?(TODO_ROW_PAIRS, px, py)
       end
 
       private def todo_row_contains?(row : Int32, px : Int32, py : Int32) : Bool
@@ -1716,6 +1941,124 @@ module Burl
         set_todo_tag!(kind, tag, remove: remove)
       end
 
+      # --- the pairs editor's verbs (#285) ----------------------------------
+
+      # Open while the section is live and the caret is on a task, or
+      # closed. `@todo_pairs_panel` alone is the flag; this is the
+      # question every keyboard router asks, and it is mode-gated so a
+      # flag that outlived the editor by a frame cannot claim a key.
+      def todo_pairs_panel_open? : Bool
+        @todo_pairs_panel && todo_section_visible?
+      end
+
+      # Open the editor over this line, or close it. The other two
+      # floating controls close with it, and the field starts empty --
+      # what was half-typed before an Escape is not offered again, on
+      # the calendar's "built fresh on each open".
+      def toggle_todo_pairs_panel! : Nil
+        return close_todo_pairs_panel! if @todo_pairs_panel
+        return unless todo_line
+        @todo_due_picker = nil
+        @todo_tag_panel = nil
+        @todo_pairs_field.clear
+        @todo_pairs_error = nil
+        @todo_pairs_panel = true
+        note_todo_popup_row!
+      end
+
+      private def close_todo_pairs_panel! : Nil
+        @todo_pairs_panel = false
+        @todo_pairs_error = nil
+      end
+
+      # Enter, or `todo-pairs-commit`: the field as one `key:value`.
+      #
+      # The lexer is the shard's own `Todotxt.pairs`, and the rule is
+      # exactly one token that it reads as exactly one pair -- so `rec
+      # 1m`, `hello` and `a:b:c` are all refused with one message, and
+      # `https://example.com` is accepted, because the shard reads it
+      # as a pair and the PAIRS row would list it as one. An empty
+      # field commits nothing and says nothing: there is nothing to
+      # refuse.
+      #
+      # `#with_pair` cannot raise here. Its `ArgumentError` is for a key
+      # or value that is empty or carries whitespace or a colon, and a
+      # token `KEY_VALUE` matched is two runs of `[^\s:]+` by
+      # definition. The field is cleared on success and the panel stays
+      # open, so setting two pairs is two tokens and two Enters.
+      private def commit_todo_pair! : Nil
+        return unless todo_pairs_panel_open?
+        text = @todo_pairs_field.text.strip
+        return if text.empty?
+        pairs = Todotxt.pairs(text)
+        unless text.split.size == 1 && pairs.size == 1
+          @todo_pairs_error = TODO_PAIRS_REFUSED
+          return
+        end
+        key, value = pairs.first
+        rewrite_todo_line! { |todo| todo.with_pair(key, value) }
+        @todo_pairs_field.clear
+        @todo_pairs_error = nil
+      end
+
+      # Every token for the key off the line -- `#with_pair(key, nil)`'s
+      # contract, so a key the sentence repeats goes whole.
+      private def remove_todo_pair!(key : String) : Nil
+        rewrite_todo_line! { |todo| todo.with_pair(key, nil) }
+      end
+
+      # The scripted half of the REMOVE section: the first chip, by
+      # name, on `toggle_todo_first_tag!`'s terms.
+      private def remove_todo_first_pair! : Nil
+        return unless todo_pairs_panel_open?
+        return unless token = todo_pairs_on_line.first?
+        remove_todo_pair!(todo_pair_key(token))
+      end
+
+      # A chip's key. Exact rather than approximate: the shard's key is
+      # `[^\s:]+`, so the first colon is the only one in the key half.
+      private def todo_pair_key(token : String) : String
+        token.split(':', 2)[0]
+      end
+
+      # `#type_char`'s arm for this field. A refusal is about the text
+      # that was refused, so any edit to it takes the message down.
+      def todo_pairs_type_char(ch : Char) : Nil
+        return unless @todo_pairs_field.insert_char(ch)
+        @todo_pairs_error = nil
+      end
+
+      # Ctrl+V into the field: the clipboard's first line, on the rename
+      # field's terms (`#rename_paste!`).
+      def todo_pairs_paste! : Nil
+        text = clipboard_single_line
+        return if text.empty?
+        return unless @todo_pairs_field.insert(text)
+        @todo_pairs_error = nil
+      end
+
+      # The keyboard while the pairs editor is open, called from
+      # `#update_edit_body` in place of the body editor's own key block.
+      # The field's motions and deletions are `app_text_field.cr`'s
+      # shared bindings, reached because `#focused_field` names this
+      # field in `EditBody` while the panel is open; Enter is the
+      # commit; Escape is answered before this is reached, at the top
+      # of `#update_edit_body`, where the editor's other Escape layer
+      # is. Typed characters drain through `#type_char` like every
+      # other field's, which is what makes `type:rec:1m` a scenario
+      # step here.
+      private def update_todo_pairs_keys : Nil
+        if @accel_down.call
+          update_text_field_accel
+          return
+        end
+        update_text_field_keys
+        @actions["todo-pairs-commit"].call if Raylib::KeyboardKey::Enter.pressed?
+        while (ch = Raylib.get_char_pressed) != 0
+          type_char(ch.chr)
+        end
+      end
+
       # Write a due date, or clear it with nil.
       #
       # The value goes in **verbatim**, which is `TodoLine#with_due`'s
@@ -1747,9 +2090,11 @@ module Burl
           return
         end
         return unless todo_line
-        # The tag editor closes with it -- see `#toggle_todo_tag_panel!`
-        # for why the two floating panels are mutually exclusive.
+        # The tag editor and the pairs editor close with it -- see
+        # `#toggle_todo_tag_panel!` for why the floating panels are
+        # mutually exclusive.
         @todo_tag_panel = nil
+        close_todo_pairs_panel!
         @todo_due_picker = RaylibWidgets::DatePicker.new(
           App.today,
           selected: todo_line.try(&.due).try { |v| RaylibWidgets::CalendarDate.parse?(v) })
