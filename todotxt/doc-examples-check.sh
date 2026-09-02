@@ -11,8 +11,18 @@
 #
 # Every fenced block in a doc comment is extracted, de-commented and run
 # in order. A line ending `# => value` becomes an assertion that the
-# expression's `#inspect` is exactly that text; any other line is run
-# for its effect, which is what lets a block open with `line = ...`.
+# expression's `#inspect` is exactly that text -- whether the arrow
+# trails the expression on the same line (`expr # => value`) or sits
+# alone on the line after it, itself written as a Crystal comment
+# (`expr` then `# => value`), which is how a multi-line example keeps
+# the expected value from crowding a long expression. Any other line is
+# run for its effect, which is what lets a block open with `line = ...`.
+#
+# A population guard backs this up: the number of expectations asserted
+# is checked against the number of `# =>` occurrences in the source, and
+# the script refuses (not warns) if the matcher silently skipped any --
+# see #290, where a run that reported "27 checked" over 39 in the source
+# looked exactly as healthy as a run that checked all of them.
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -27,35 +37,75 @@ out="$gen/doc_examples.cr"
 # next; each becomes its own scope.
 awk '
 BEGIN { print "require \"./src/todotxt\""; print "failures = 0"; print "checks = 0" }
-/^[[:space:]]*#[[:space:]]*```$/ { infence = !infence; if (infence) print "begin"; else print "end"; next }
+
+function flush_pending() {
+  if (pending != "") {
+    print "  " pending
+    pending = ""
+  }
+}
+
+function emit_assert(expr, want) {
+  sub(/^[[:space:]]+/, "", want)
+  gsub(/\\/, "\\\\", want)
+  gsub(/"/, "\\\"", want)
+  print "  checks += 1"
+  print "  __got = (" expr ").inspect"
+  print "  if __got != \"" want "\""
+  print "    failures += 1"
+  print "    STDERR.puts \"  expected: " want "\""
+  print "    STDERR.puts \"       got: #{__got}\""
+  print "    STDERR.puts \"        in: " gensub(/"/, "\\\\\"", "g", expr) "\""
+  print "  end"
+}
+
+/^[[:space:]]*#[[:space:]]*```$/ {
+  flush_pending()
+  infence = !infence
+  if (infence) print "begin"; else print "end"
+  next
+}
 !infence { next }
 {
   line = $0
   sub(/^[[:space:]]*#[[:space:]]?/, "", line)
-  if (line ~ /^[[:space:]]*$/) next
+  if (line ~ /^[[:space:]]*$/) { flush_pending(); next }
+
+  # A bare `# => value` line -- the de-commented form of a source line
+  # written `# # => value`, i.e. the expectation for the PRECEDING
+  # expression rather than a new statement. Attach it to whatever is
+  # pending; nothing pending means no expression preceded it.
+  if (line ~ /^#[[:space:]]*=>/) {
+    if (pending != "") {
+      want = line
+      sub(/^#[[:space:]]*=>[[:space:]]*/, "", want)
+      emit_assert(pending, want)
+      pending = ""
+    } else {
+      print "  " line
+    }
+    next
+  }
+
   # Split an `expr # => expected` line on its LAST ` # => `.
   idx = 0
   for (i = 1; i + 4 <= length(line); i++)
     if (substr(line, i, 5) == " # =>") idx = i
   if (idx > 0) {
+    flush_pending()
     expr = substr(line, 1, idx - 1)
     want = substr(line, idx + 5)
-    sub(/^[[:space:]]+/, "", want)
-    gsub(/\\/, "\\\\", want)
-    gsub(/"/, "\\\"", want)
-    print "  checks += 1"
-    print "  __got = (" expr ").inspect"
-    print "  if __got != \"" want "\""
-    print "    failures += 1"
-    print "    STDERR.puts \"  expected: " want "\""
-    print "    STDERR.puts \"       got: #{__got}\""
-    print "    STDERR.puts \"        in: " gensub(/"/, "\\\\\"", "g", expr) "\""
-    print "  end"
-  } else {
-    print "  " line
+    emit_assert(expr, want)
+    next
   }
+
+  # A plain statement: defer it in case the next line is a bare `# =>`
+  # expectation for it; flushed verbatim otherwise.
+  flush_pending()
+  pending = line
 }
 END {
+  flush_pending()
   print "puts \"doc-examples: #{checks} example expectation(s) checked\""
   print "exit(failures > 0 ? 1 : 0)"
 }
@@ -64,4 +114,25 @@ END {
 # Compiled from the shard root so `require "./src/todotxt"` resolves.
 cp "$out" ./doc_examples_generated.cr
 trap 'rm -rf "$gen"; rm -f ./doc_examples_generated.cr' EXIT
-crystal run --no-color ./doc_examples_generated.cr
+
+# Population guard: every `# =>` in the source must produce an asserted
+# expectation. Read both the run's exit code and its stdout off a file,
+# never a pipe -- see #233 and the "Nix's exit code off a file" note in
+# CLAUDE.md for what a `producer | grep -q` can silently get wrong.
+run_log="$gen/run.log"
+crystal run --no-color ./doc_examples_generated.cr > "$run_log"
+status=$?
+cat "$run_log"
+
+population=$(grep -oF '# =>' "$src" | wc -l)
+checked=$(grep -oE '^doc-examples: [0-9]+' "$run_log" | grep -oE '[0-9]+')
+
+if [ -z "$checked" ]; then
+  echo "doc-examples: could not read the checked count back from the run" >&2
+  status=1
+elif [ "$checked" -lt "$population" ]; then
+  echo "doc-examples: only $checked of $population '# =>' occurrence(s) in $src were asserted -- the matcher is silently skipping some" >&2
+  status=1
+fi
+
+exit "$status"
