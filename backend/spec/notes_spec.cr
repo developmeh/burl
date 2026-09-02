@@ -302,8 +302,99 @@ describe Burl::Notes do
       # `body`, and `body` is still nothing but words.
       notes.search("findable").map(&.id).should contain(note.id)
 
+      # Independent columns, *not* independent lifetimes (#299): the run
+      # covers "findable", the rewrite inserts after it, so these are the
+      # same offsets for a reason rather than by neglect. The describe
+      # block below is the cases where the two numbers have to move.
       notes.set_body(note.id, "findable rewritten prose")
       notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":8,"bold":true}]))
+    end
+  end
+
+  # Ticket #299. `rich_spans` is character offsets into `body`, and
+  # `#set_body` is the one path that replaces `body` wholesale -- the MCP
+  # server's `burl_note_set_body`, `burl_note_append` and every task
+  # tool. Before this it left the column exactly as it found it.
+  describe "rich spans across a whole-body write" do
+    it "moves the offsets with the text they index" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        # Two runs, one either side of where the edit lands, because a
+        # bug that moved *everything* and a bug that moved *nothing* look
+        # identical against a single run.
+        notes.set_rich_spans(note.id,
+          %([{"from":0,"to":5,"bold":true},{"from":6,"to":11,"italic":true}]))
+
+        notes.set_body(note.id, "hello brave world")
+
+        notes.find(note.id).try(&.rich_spans)
+          .should eq(%([{"from":0,"to":5,"bold":true},{"from":12,"to":17,"italic":true}]))
+      end
+    end
+
+    it "drops a run whose characters the rewrite removed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        notes.set_rich_spans(note.id,
+          %([{"from":0,"to":5,"bold":true},{"from":6,"to":11,"italic":true}]))
+
+        notes.set_body(note.id, "hello")
+
+        # The old column claimed italic over characters 6..11 of a
+        # five-character body, which is the corruption the ticket is
+        # about: not wrong styling, styling past the end.
+        notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":5,"bold":true}]))
+      end
+    end
+
+    it "leaves an append's offsets exactly where they were" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello", format: "richtext")
+        notes.set_rich_spans(note.id, %([{"from":0,"to":5,"bold":true}]))
+
+        # `burl_note_append`'s shape: text only ever added at the end.
+        # The ticket calls that "safe by construction rather than by
+        # design" and asks for it to be asserted rather than assumed --
+        # it is safe now because the arithmetic says so, not because
+        # nothing runs.
+        notes.set_body(note.id, "hello\n\nand more")
+
+        notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":5,"bold":true}]))
+      end
+    end
+
+    it "writes nothing at all for a note that has never been styled" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Unstyled", body: "hello world")
+
+        notes.set_body(note.id, "goodbye")
+
+        # NULL, not "[]": writing an empty array over every note anyone
+        # ever edited would put styling-shaped bytes, and a hash change,
+        # where there is no styling to describe -- the same reason
+        # `App#flush_body!` skips the column for a note with no spans.
+        notes.find(note.id).try(&.rich_spans).should be_nil
+      end
+    end
+
+    it "keeps the note's hash describing the column it just rewrote" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        notes.set_rich_spans(note.id, %([{"from":6,"to":11,"bold":true}]))
+
+        notes.set_body(note.id, "hello")
+
+        # `rich_spans` is inside `Merkle.serialize_note`, so a re-map
+        # written *after* the `touch!` would leave the tree describing
+        # spans the file no longer holds -- silently, since nothing
+        # compares a hash until a second device does.
+        notes.merkle.consistent?.should be_true
+      end
     end
   end
 

@@ -340,11 +340,66 @@ module Burl
       # note unhashed. Inside, `#deferring_hash` discharges the hash as
       # it unwinds. Links are not in the note's hash, so nothing about
       # the ordering changes.
+      #
+      # ## The fourth obligation (#299)
+      #
+      # `rich_spans` is character offsets into the very text this
+      # replaces, so a whole-body write that left the column alone left a
+      # richtext note styled over words that are not there any more.
+      # Read *before* the write, because the offsets that have to be
+      # re-mapped are offsets into the body as it stands now, and one
+      # query for both columns because a note that has never been styled
+      # must pay nothing beyond it -- see `#remap_rich_spans!`.
+      spans = rich_spans_before(id)
       @blocks.deferring_hash(id) do
         @blocks.replace_all(id, body)
         sync_links!(id, body)
+        # *Inside* the window, for the reason `#bind_link_ids!` spells
+        # out at the same point: `rich_spans` is covered by
+        # `Merkle.serialize_note`, so it is hashed state changing after
+        # the blocks and before the `touch!`. Closing the window earlier
+        # would record the note without its re-mapped spans.
+        remap_rich_spans!(id, spans, body)
       end
       @merkle.touch!(id)
+    end
+
+    # The `{rich_spans, body}` a span re-map needs, or nil when this note
+    # has no spans and the whole pass can be skipped.
+    #
+    # That early nil is the entire performance argument for #299: a
+    # plain, markdown, todo.txt or code note -- every note that has never
+    # been styled -- pays one indexed lookup of a NULL column and nothing
+    # else, which is the same trade `App#sync_rich_spans!` makes with its
+    # `@rich_spans.empty?` return. One query rather than "ask for the
+    # spans, then ask for the body" because SQLite reads the row either
+    # way, and two statements would only add a round trip for the case
+    # that does the work.
+    private def rich_spans_before(id : Int64) : {String, String}?
+      row = @db.query_one?("SELECT rich_spans, body FROM notes WHERE id = :id", id) do |rs|
+        {rs.read(String?), rs.read(String)}
+      end
+      return nil unless row
+      spans, body = row
+      return nil if spans.nil? || spans.blank?
+      {spans, body}
+    end
+
+    # Writes `before`'s spans back, re-mapped for a body that now spells
+    # `after`. A no-op when `#rich_spans_before` found nothing to do.
+    #
+    # `Burl::RichSpans.remap` owns the arithmetic and the argument for
+    # it; what belongs here is only that the write happens on the same
+    # path as the text, with no state between them a caller could hold
+    # wrong. `Notes#set_rich_spans` is deliberately not what this calls:
+    # that method is the UI's setter and ends in a `touch!` of its own,
+    # and this one runs inside a deferral whose caller does the hashing.
+    private def remap_rich_spans!(id : Int64, before : {String, String}?, after : String) : Nil
+      return unless before
+      spans, body = before
+      return if body == after
+      @db.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+        RichSpans.remap(spans, body, after), id
     end
 
     # `#set_body` for a caller that already knows which block each of its

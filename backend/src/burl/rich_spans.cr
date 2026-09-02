@@ -26,8 +26,12 @@ module Burl
   #
   # So the coupling is taken, and made as small as it can be:
   #
-  #   * **Insertion only.** No deletion, no replacement. That is the one
-  #     branch of `RichText.shift` this needs, and the simplest one.
+  #   * **Two edits, not every edit.** `#shift` is an insertion, which is
+  #     all `#resync_referrers!` ever performs; `#remap` is the single
+  #     replaced region a whole-body rewrite amounts to (#299). Between
+  #     them that is every branch of `RichText.shift`, and `#remap`
+  #     hands the insertion case straight to `#shift` rather than
+  #     spelling it a second time.
   #   * **Two field names, no model.** `from` and `to` are read and
   #     rewritten; every other key -- `bold`, `italic`, `color`, anything
   #     a later version adds -- is copied through untouched as parsed
@@ -58,6 +62,26 @@ module Burl
   # `rich_spans_spec.cr` pins both halves; if `RichText.shift` ever
   # changes its boundary handling, that spec is the thing that has to be
   # changed with it.
+  #
+  # ## The replacement rule, which must match it too (#299)
+  #
+  # `#remap` takes the other branches, and they are transcribed from
+  # `RichText.shift` rather than re-derived. For a region
+  # `[at, at + removed)` becoming `inserted` characters, with
+  # `slide = inserted - removed`:
+  #
+  #     from' = from < at            ? from
+  #           : from >= at + removed ? from + slide
+  #           :                        at + inserted
+  #     to'   = to  <= at            ? to
+  #           : to  >= at + removed  ? to + slide
+  #           :                        at
+  #
+  # ...and a run whose two endpoints meet is **dropped**, because a
+  # deletion that subsumed it left nothing to style. That is the one
+  # thing `#shift` never does and the reason the two cannot share a
+  # signature: an insertion cannot empty a run, so `#shift` returns
+  # exactly the spans it was given, one for one.
   module RichSpans
     # `json` with every span offset moved past `insertions`, or `json`
     # unchanged when there is nothing to do or nothing this understands.
@@ -68,7 +92,127 @@ module Burl
     # not matter.
     def self.shift(json : String?, insertions : Array({Int32, Int32})) : String?
       return json if json.nil? || json.blank? || insertions.empty?
+      map_spans(json) do |from, to|
+        {from + delta(from, insertions, at_boundary: true),
+         to + delta(to, insertions, at_boundary: false)}
+      end
+    end
 
+    # `json` re-mapped for a body that has just been rewritten from
+    # `before` to `after` -- ticket #299.
+    #
+    # ## Why a whole-body writer owes this at all
+    #
+    # `notes.rich_spans` is character offsets into `body`, and
+    # `Notes#set_body` replaces `body` outright. Before #299 it left the
+    # column exactly as it found it, so a richtext note rewritten
+    # through `burl_note_set_body` (or `burl_note_append`, or any of the
+    # task tools) kept every offset it had, now indexing text that is
+    # not there: the styling lands on whatever characters happen to
+    # occupy those positions, or past the end of the body. Three other
+    # paths were already careful about the column -- `#resync_referrers!`
+    # shifts it, `burl_note_delete`/`restore` carry it, `#set_format`
+    # keeps it -- and the one that rewrites the text it indexes did not.
+    #
+    # ## The edit is *recovered*, not described
+    #
+    # A whole-body writer hands over a document and no edit descriptor,
+    # so the change is recovered by comparing the two bodies, which is
+    # exactly what `App#sync_rich_spans!` does on the UI side for the
+    # same reason (`TextEditor` reports no descriptor either). `#diff`
+    # trims the common prefix and suffix and reports the one region
+    # between them: exact for the lengths always, and exact for the
+    # *region* whenever the rewrite touched one contiguous place.
+    #
+    # A rewrite that touched two disjoint places reports the region
+    # spanning both, and the runs caught between them collapse onto its
+    # edges -- styling lost rather than offsets corrupted, the same
+    # known-coarse corner `RichText.diff` records for multi-cursor
+    # editing. That is the trade this takes deliberately: every offset
+    # this returns describes text the note actually spells, which is the
+    # property #299 is about, and no offset it returns can point past
+    # the end of the body.
+    def self.remap(json : String?, before : String, after : String) : String?
+      return json if json.nil? || json.blank? || before == after
+      at, removed, inserted = diff(before, after)
+      # The pure-insertion branch is `#shift`'s, and it is delegated
+      # rather than re-derived: with `removed == 0` the two rules above
+      # are the same rule (`from` moves for `at <= from`, `to` for
+      # `at < to`), and one of them is already pinned against
+      # `RichText.shift` by a spec.
+      return shift(json, [{at, inserted}]) if removed.zero?
+      map_spans(json) do |from, to|
+        replace(from, to, at, removed, inserted)
+      end
+    end
+
+    # The `{at, removed_len, inserted_len}` triple describing the change
+    # from `before` to `after`. A transcription of `RichText.diff`, for
+    # the reason this whole module is a transcription: `backend/` cannot
+    # call into `ui/` without inverting the dependency the project is
+    # arranged around, and the alternative was leaving `burl-mcp` and
+    # the CLI writing bodies with stale offsets behind them.
+    #
+    # Character-wise, not byte-wise: span offsets are character offsets,
+    # and a multi-byte edit would otherwise report a start that lands
+    # mid-codepoint.
+    def self.diff(before : String, after : String) : {Int32, Int32, Int32}
+      return {0, 0, 0} if before == after
+      old_chars = before.chars
+      new_chars = after.chars
+      prefix = 0
+      limit = {old_chars.size, new_chars.size}.min
+      while prefix < limit && old_chars[prefix] == new_chars[prefix]
+        prefix += 1
+      end
+      # Bounded by what the prefix already claimed, so a shared
+      # character is never counted into both ends -- "a" -> "aa" would
+      # otherwise report a prefix of 1 *and* a suffix of 1 over a
+      # one-character string and produce a negative removed length.
+      suffix = 0
+      while suffix < limit - prefix &&
+            old_chars[old_chars.size - 1 - suffix] == new_chars[new_chars.size - 1 - suffix]
+        suffix += 1
+      end
+      {prefix, old_chars.size - prefix - suffix, new_chars.size - prefix - suffix}
+    end
+
+    # One run's endpoints across a replaced region, or nil for a run the
+    # replacement swallowed. See "The replacement rule" above; this is
+    # `RichText.shift`'s table with the names it uses there.
+    private def self.replace(from : Int32, to : Int32, at : Int32,
+                             removed_len : Int32, inserted_len : Int32) : {Int32, Int32}?
+      stop = at + removed_len
+      slide = inserted_len - removed_len
+      moved_from =
+        if from < at
+          from
+        elsif from >= stop
+          from + slide
+        else
+          at + inserted_len
+        end
+      moved_to =
+        if to <= at
+          to
+        elsif to >= stop
+          to + slide
+        else
+          at
+        end
+      moved_to > moved_from ? {moved_from, moved_to} : nil
+    end
+
+    # The walk both public methods share: parse, rewrite `from`/`to`
+    # through the block, serialise.
+    #
+    # The tolerance rule lives here, in one place, so neither caller can
+    # forget it -- text that is not JSON, JSON that is not an array, an
+    # element that is not an object, an object without both offsets:
+    # every one of those comes back **unchanged** rather than raising or
+    # being overwritten. A block returning nil drops that one run, which
+    # is `#remap`'s deletion case and something `#shift` never asks for.
+    private def self.map_spans(json : String, & : Int32, Int32 -> {Int32, Int32}?) : String
       parsed = begin
         JSON.parse(json)
       rescue JSON::ParseException
@@ -77,20 +221,29 @@ module Burl
       spans = parsed.as_a?
       return json unless spans
 
-      moved = spans.map do |element|
+      moved = [] of JSON::Any
+      spans.each do |element|
         object = element.as_h?
-        next element unless object
+        unless object
+          moved << element
+          next
+        end
         from = object["from"]?.try(&.as_i?)
         to = object["to"]?.try(&.as_i?)
-        next element unless from && to
+        unless from && to
+          moved << element
+          next
+        end
+        mapped = yield from, to
+        next unless mapped
         # `#dup` rather than mutating what `JSON.parse` handed back, and
         # a Hash because Crystal's preserves insertion order -- the
         # rewritten column comes out with its keys in the order they went
         # in, which keeps a diff of a `.burl`'s SQL export readable.
         shifted = object.dup
-        shifted["from"] = JSON::Any.new((from + delta(from, insertions, at_boundary: true)).to_i64)
-        shifted["to"] = JSON::Any.new((to + delta(to, insertions, at_boundary: false)).to_i64)
-        JSON::Any.new(shifted)
+        shifted["from"] = JSON::Any.new(mapped[0].to_i64)
+        shifted["to"] = JSON::Any.new(mapped[1].to_i64)
+        moved << JSON::Any.new(shifted)
       end
       moved.to_json
     end

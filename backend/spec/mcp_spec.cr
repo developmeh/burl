@@ -657,6 +657,29 @@ describe Burl::MCP::Tools do
       end
     end
 
+    it "keeps a richtext note's spans indexing text that is still there" do
+      # Ticket #299. `richtext` is in `Note::FORMATS` and both
+      # `burl_note_create` and `burl_note_set_format` accept it, so this
+      # is reachable from this side alone -- and the usual way a note
+      # gets spans in the first place is the owner's app, which is
+      # exactly the two-writer situation ADR-0015 is about.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
+        notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
+
+        tools.call("burl_note_set_body", args(%({"id":#{note.id},"body":"beta"})))
+
+        # "beta" is the whole body now, so the run has to be 0..4. The
+        # old behaviour left 6..10 pointing six characters past the end.
+        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+        # ...and an append only ever adds at the end, so the same run
+        # stays exactly where it is. Asserted rather than assumed: the
+        # tool is safe here by construction, and nothing said so.
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"gamma"})))
+        notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
+      end
+    end
+
     it "places a moved note after a named sibling" do
       with_tools do |tools, notes|
         parent = notes.create(nil, "Parent")
