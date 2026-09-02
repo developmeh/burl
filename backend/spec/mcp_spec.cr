@@ -338,6 +338,44 @@ describe Burl::MCP::Protocol do
         end
       end
     end
+
+    it "says the word task in the instructions, where a client reads it first" do
+      # #294, and the same rule as "offers no way to drain a copy or
+      # resolve a conflict" below: asserted rather than merely written
+      # down, so that dropping it has to be somebody's decision.
+      #
+      # Four assistants in one wave were each told to record progress in
+      # a todotxt note, and every one of them reached for
+      # `burl_note_append` and put a second done-marked line beside the
+      # open line that already said the same thing. The task surface is
+      # four of the twenty-four tools and every one of their descriptions
+      # is good; what was missing is that the preamble a client reads
+      # *before* it sees a single tool had never used the word "task", so
+      # the tool whose name matched the verb was the one they found.
+      instructions = Burl::MCP::Protocol::INSTRUCTIONS
+      instructions.should contain("task")
+      instructions.should contain("burl_task_complete")
+      # Both grammars by their constants rather than by spelling, for the
+      # reason `DEFINITIONS` interpolates them: "notes hold tasks" is only
+      # actionable if a client can tell *which* notes, and a format
+      # renamed under this file must not leave the preamble naming one
+      # that no longer exists. Markdown checkboxes (#273) are the half
+      # nothing else in the preamble hints at.
+      instructions.should contain(Burl::Tasks::FORMAT)
+      instructions.should contain(Burl::Tasks::MARKDOWN_FORMAT)
+      instructions.should contain("checkbox")
+    end
+
+    it "names no tool in the instructions that is not in the table" do
+      # The other direction, and the cheaper half: prose naming a tool is
+      # prose that goes stale silently when the tool is renamed, and a
+      # client sent after `burl_task_finish` gets a `-32602` it cannot
+      # act on. Nothing else compares the two.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name).to_set
+      mentioned = Burl::MCP::Protocol::INSTRUCTIONS.scan(/burl_[a-z_]+/).map { |match| match[0] }.to_set
+      mentioned.should_not be_empty
+      (mentioned - names).should be_empty
+    end
   end
 
   describe "the two error channels" do
