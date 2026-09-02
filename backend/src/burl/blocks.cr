@@ -424,6 +424,15 @@ module Burl
     #
     # Writes only what differs, which is what keeps an ordinary autosave
     # -- one line changed in a note of any size -- to one `UPDATE`.
+    #
+    # That sentence, and the cost of the cases where it does not hold,
+    # are asserted rather than claimed since ticket #306:
+    # `backend/spec/counted_work_spec.cr` fixes the rows written and the
+    # identities kept for a retype, a first-line deletion and an
+    # insertion at the top, against both this method and `#reconcile`.
+    # The millisecond figures quoted below are still a benchmark's, and
+    # still nobody's gate -- see that spec's header for why a wall-clock
+    # threshold would be the wrong gate on this machine.
     def replace_all(note_id : Int64, body : String) : Array(Block)
       wanted = Blocks.split(body)
       current = of(note_id)
@@ -501,6 +510,13 @@ module Burl
     # Here nothing is guessed, because the buffer carried the answer: the
     # new line arrives with `nil` and every other line arrives with the id
     # it has always had. One `INSERT`, no `UPDATE`s, no lost identity.
+    #
+    # Both halves of that paragraph are gated (#306). On a hundred-line
+    # note the insertion at the top is 101 rows and 101 new block objects
+    # through `#replace_all` against 1 row and 1 object here, and a
+    # re-minted identity is a re-minted *object* because `stable_id` is
+    # inside the bytes `Merkle` hashes -- which is why this route can
+    # return to a previous state for free and that one never can.
     #
     # ## What it writes
     #

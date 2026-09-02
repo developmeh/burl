@@ -25,6 +25,23 @@
 # names one block object per line.
 #
 #   cd backend && crystal run db/blocks_perf_bench.cr --release
+#
+# ## The counted half of this page is a gate now (#306)
+#
+# Nothing here fails. It is a program that prints numbers, no check runs
+# it, and every figure quoted above came from a run somebody did once --
+# which is the whole of ticket #306. What that ticket moved is only the
+# *countable* claims: block rows written, identities kept, and objects
+# and `object_edges` rows minted are asserted as exact integers in
+# `backend/spec/counted_work_spec.cr`, where `just check` runs them. The
+# numbers in section 3b are that spec's numbers, and one of them changed
+# on the way -- see the note there about #295's "1 of 6".
+#
+# What stays here is the clock, and it stays because it answers a
+# question no count can: is this fast enough for a person. A millisecond
+# threshold was deliberately *not* added -- several `nix flake check`
+# runs share this machine by design, and #233 is the scar about a check
+# that passed and failed the identical tree under load.
 
 require "../src/burl"
 

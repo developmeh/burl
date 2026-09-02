@@ -17,6 +17,21 @@
 #      what decides whether the store's growth matters at all.
 #
 #   cd backend && crystal run db/merkle_perf_bench.cr --release
+#
+# ## What of this is gated, and what is not (#306)
+#
+# The O(depth) claim in (1) is countable and is asserted as one now:
+# `backend/spec/counted_work_spec.cr` -> "the ascent" fixes the number of
+# `objects` rows an edit at depth 1..4 mints, which is one note object
+# per level plus one root. What is *not* countable, and stays here, is
+# `#transactional`'s single commit -- worth 2 ms against 120 ms on a deep
+# note and worth exactly zero rows, being a statement about fsyncs. So is
+# every number in (2) and (3).
+#
+# No millisecond threshold was added, deliberately: several
+# `nix flake check` runs share this machine by design, and #233 is the
+# scar about a check that passed and failed the identical tree under
+# load.
 
 require "../src/burl"
 
