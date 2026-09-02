@@ -64,6 +64,27 @@ module Burl
       # rasterises about 95 glyphs and anything else draws as tofu.
       EXTERNAL_CHANGE = "changed by another program - reloaded"
 
+      # ...and what it says when that reload has been failing for a
+      # while (#311).
+      #
+      # The pair above and this one are one story told at two speeds, and
+      # the wording is deliberately built on the same first half so it
+      # reads as one: `changed by another program - reloaded` is the
+      # ordinary outcome, and this is what stands in its place while the
+      # app can see that the file moved and cannot yet read it. Every
+      # `burl-mcp` write costs a frame or two of exactly this state and
+      # must show nothing at all; `App::TORN_READ_FRAMES_BEFORE_NOTICE`
+      # argues where the line between "a save" and "something is wrong"
+      # is drawn and why it is drawn there.
+      #
+      # Present tense, and it says what the app is doing about it: the
+      # message has to be true for as long as it is up, and unlike
+      # `EXTERNAL_CHANGE` -- which narrates something finished -- this one
+      # is a state that persists until it stops. Also not an error: a
+      # retry every 16 ms against a millisecond-long window is the design
+      # working, and the person's file is not damaged.
+      UNREADABLE = "changed by another program - cannot read it yet"
+
       # Mode chips. `NAV` is the tree, `SRC` the body editor; `MOVE`
       # replaces `NAV` while a tree drag is in progress. `FIND` is
       # declared but unused: find-as-you-type is a separate item, and

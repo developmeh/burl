@@ -918,6 +918,16 @@ module Burl
         # different database has an unrelated counter.
         @db_data_version = 0_i64
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
+        # #311: how many consecutive frames the database has come back
+        # unreadable, which frame the last of those was (so that a frame
+        # in which two separate reads fail still counts once -- see
+        # `#note_torn_read!`), and whether a reload got part-way through
+        # before one did. All three are reset by `#reset_to!` for the same
+        # reason `@db_data_version` is: they describe a file this app has
+        # stopped looking at.
+        @torn_read_frames = 0
+        @torn_read_frame = -1
+        @reload_incomplete = false
         @saving = false
         @save_announced_frame = 0
         @footer_file_text = ""
@@ -1108,6 +1118,15 @@ module Burl
         # undo stack that was just created.
         @db_data_version = db.data_version
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
+        # ...and for the same reason, #311's two: a run of unreadable
+        # frames and a half-applied reload are both facts about the file
+        # being left behind. Carrying `@reload_incomplete` across would be
+        # the worse of the two -- it would make the first frame on the new
+        # database re-run a reload the new tree has no business being
+        # given.
+        @torn_read_frames = 0
+        @torn_read_frame = -1
+        @reload_incomplete = false
         record_recent_database!
       end
 
@@ -1680,6 +1699,22 @@ module Burl
       # assistant is not a permanently-lit status line.
       EXTERNAL_CHANGE_FRAMES = 150
 
+      # How many consecutive unreadable frames before the footer says so
+      # (#311). Two seconds at 60fps.
+      #
+      # The number is chosen against what the failure it is reporting
+      # actually looks like. A save's window is milliseconds -- ADR-0011's
+      # checkpoint, truncate and append, measured at 1.7 ms for a
+      # steady-state save in ADR-0017 -- so a real one costs a frame or
+      # two and must stay invisible: a status line that flickered on every
+      # `burl-mcp` write would be narrating burl working exactly as
+      # designed. Two seconds of *continuous* failure is not that. It is a
+      # file being rewritten over and over underneath the app, or one that
+      # has stopped being a database, and either way the person is looking
+      # at contents that are no longer what is on disk and deserves to be
+      # told rather than left to find out.
+      TORN_READ_FRAMES_BEFORE_NOTICE = 120
+
       # Once a frame: has another connection committed since we last
       # looked, and if so, does this app's view of the database still
       # match it?
@@ -1690,11 +1725,70 @@ module Burl
       # the `COUNT(*)` already here. `#reload_from_disk!` reads every row
       # and answers "has anything changed *that we are showing*", which
       # is only worth asking once the first says maybe.
+      #
+      # ## Why this reads a file that is sometimes not a database (#311)
+      #
+      # `Database#save`'s comment lists who is exposed to ADR-0011's
+      # checkpoint-truncate-append window -- "an outside observer --
+      # `rsync`, a Drive client, `cp` -- holds neither the `flock` nor any
+      # SQLite lock". **This method is an outside observer too**, and that
+      # list did not say so until #311; the comment was written thinking
+      # about backup tools, and the one observer the project actually
+      # ships is a second burl process.
+      #
+      # SQLite's own locking cannot cover it. `flock_exclusive` is taken
+      # in exactly one place in this codebase -- `Database#save`'s
+      # `#with_exclusive_file` -- so writers serialise against writers,
+      # and readers take nothing and normally need nothing, because WAL
+      # hands a reader a consistent snapshot. What breaks that here is
+      # that the truncate and the append happen *behind SQLite's back*:
+      # plain file operations on a file SQLite has open, which it never
+      # sees and therefore cannot serialise against. Hence
+      # `database disk image is malformed` rather than
+      # `database is locked`.
+      #
+      # Measured, live, before this rescue existed: seven `burl-mcp` saves
+      # landing while burl-ui had the same `.burl` open killed the window
+      # twice. That is the ~19% ADR-0017 measured for a racing `cp`,
+      # arriving at a different victim, and it is high rather than rare
+      # because this poll is not sampling occasionally -- at 60fps it is
+      # ~120 header reads a second, and every note switch widens that to
+      # `#reload_from_disk!`'s full every-row read.
+      #
+      # ## Why the version is consumed *after* the reload and not before
+      #
+      # It used to be the line above the reload, and the obvious rescue on
+      # top of that would have been worse than the crash. Swallowing the
+      # error having already recorded the version as seen makes the app
+      # never retry it: it sits showing stale content until some later,
+      # unrelated write happens to bump the counter again. "Fails to
+      # reload" becomes permanent instead of momentary, and silent instead
+      # of loud.
+      #
+      # So the failed poll leaves `@db_data_version` where it was and the
+      # next frame tries the whole thing again -- 16 ms later, against a
+      # window that lasts milliseconds. `@db.data_version` can raise for
+      # the same reason and sits above anything being consumed, which is
+      # why one rescue covers both.
+      #
+      # `SQLite3::Exception` specifically, never a bare `rescue`: a nil
+      # dereference inside the reload is a bug in burl, and
+      # `Burl::Cli.run` already argues at length why a bug that prints one
+      # tidy line is a bug nobody reports.
       private def detect_external_change! : Nil
         version = @db.data_version
-        return if version == @db_data_version
+        if version == @db_data_version && !@reload_incomplete
+          @torn_read_frames = 0
+          return
+        end
+
+        changed = reload_from_disk!
+        # Both only once the read came back whole. `@reload_incomplete`
+        # is cleared inside `#reload_from_disk!`, at the end of the run
+        # that finished.
         @db_data_version = version
-        return unless reload_from_disk!
+        @torn_read_frames = 0
+        return unless changed
 
         # Only once the reload found a real difference. An undo stack
         # whose closures predate somebody else's edit does not fail
@@ -1704,6 +1798,28 @@ module Burl
         # noise.
         @ctl.clear_history!
         @external_change_frame = @frame
+      rescue SQLite3::Exception
+        # The other writer is mid-save and the file is briefly not a
+        # polyglot (ADR-0011 accepts that; ADR-0017's title concedes it).
+        # Nothing is consumed, so the next frame retries.
+        note_torn_read!
+      end
+
+      # One frame in which the database could not be read, counted once
+      # however many of the frame's reads failed in it (#311).
+      #
+      # Both rescues call this, and without the frame guard they would
+      # sometimes both fire in one frame -- this method swallows its own
+      # exception rather than re-raising, so a failure here does not stop
+      # `#refresh_from_database!` going on to try the five reads below it
+      # and failing again. Counting that as two unreadable frames would
+      # put the footer's notice up in half the time on exactly the frames
+      # where the most had gone wrong, which is a threshold that means
+      # something different depending on how the file broke.
+      private def note_torn_read! : Nil
+        return if @torn_read_frame == @frame
+        @torn_read_frame = @frame
+        @torn_read_frames += 1
       end
 
       # Adopt whatever is in the database now, keeping the user where
@@ -1740,7 +1856,44 @@ module Burl
         # landed on a different pooled connection, our own write seen
         # from the wrong side -- costs one comparison and stops here,
         # rather than clearing an undo stack the user still wants.
-        return false if fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+        #
+        # `@reload_incomplete` is what suspends it, and only for one run
+        # (#311). See the paragraph below for why an unfinished reload has
+        # to bypass a guard whose whole job is to stop unnecessary ones.
+        if !@reload_incomplete && fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+          return false
+        end
+
+        # ## Everything past here mutates, and any of it can raise
+        #
+        # This method reads the database in five more places after the
+        # first thing it changes -- `#flush_body!` writes, then
+        # `@notes.all` again, then the caret-preserving body reload, then
+        # the find/task/dictionary refreshes -- and every one of those
+        # reads can meet ADR-0011's window and raise
+        # (`#detect_external_change!` argues the mechanism). So a torn
+        # read does not only fail this reload; it can fail it *half done*,
+        # with the tree replaced and the open task panel still listing
+        # rows that no longer exist.
+        #
+        # Leaving the version unconsumed is not enough on its own to
+        # recover from that, and this is the part that is easy to miss:
+        # the retry would come back next frame, find `fresh` now equal to
+        # the tree it already replaced, take the guard above and return
+        # `false`. The reload would be reported as "nothing differed" --
+        # so the undo history that is now unsafe never gets cleared, the
+        # panels stay stale, and the footer never says a word. The crash
+        # would have been traded for a quieter wrong answer, which is
+        # exactly what #311 says not to do.
+        #
+        # Hence a flag rather than a comparison: a run that does not reach
+        # the bottom leaves it set, and the next attempt ignores the guard
+        # and re-applies the whole thing. It costs a `true` from a reload
+        # that may have changed nothing visible the second time round --
+        # an undo stack cleared once too often -- and that is the right
+        # side to be wrong on, for the same reason the guard exists at
+        # all.
+        @reload_incomplete = true
 
         # The human's in-progress typing outranks the other writer, and
         # goes in first so the reload below reads a database that already
@@ -1814,6 +1967,9 @@ module Burl
         # and an open list offering to forget a word that has already
         # gone is the panel disagreeing with the file it is a view of.
         refresh_dictionary! if @mode == Mode::Dictionary
+        # The last statement, deliberately: everything above it has run,
+        # so there is nothing left for a retry to finish (#311).
+        @reload_incomplete = false
         true
       end
 
@@ -2735,28 +2891,70 @@ module Burl
       # above it could become callable on its own (see
       # `#recompute_layout!`); nothing here is called from anywhere
       # else, and the pair is still exactly what "one frame" means.
-      private def update_after_layout : Nil
-        # The footer's file details, refreshed here with the rest of the
-        # per-frame numbers rather than cached and invalidated. Both are
-        # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
-        # through crystal-db's prepared-statement cache -- and a cache
-        # would need invalidating from every one of the dozen places that
-        # can add or delete a note, which is precisely the "the one call
-        # site nobody remembered" shape of bug this codebase keeps
-        # finding by hand. If a database ever gets big enough for the
-        # count to matter, `Notes#count` is the one place to fix it.
-        #
-        # The size itself is `#refresh_db_file_size`, which `#reset_to!`
-        # calls too -- a database swap changes the answer and cannot wait
-        # for this line to come round again.
-        #
-        # Deliberately on *this* side of the layout split (ticket #11
-        # landed it here; ticket #17 made the split underneath it). It
-        # is per-*frame* data, not layout, and `#recompute_layout!` runs
-        # once per scripted step as well as once per frame -- putting a
-        # `COUNT(*)` there would newly run one per script step, a change
-        # neither ticket asked for. `#reset_to!`'s own direct call is
-        # what keeps `db_on_disk?` honest between frames.
+      # Everything one frame asks the `.burl`, in the order it has to ask
+      # it, behind one `rescue` (#311).
+      #
+      # ## The eight lines
+      #
+      # The footer's file details are refreshed here with the rest of the
+      # per-frame numbers rather than cached and invalidated. Both are
+      # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
+      # through crystal-db's prepared-statement cache -- and a cache would
+      # need invalidating from every one of the dozen places that can add
+      # or delete a note, which is precisely the "the one call site nobody
+      # remembered" shape of bug this codebase keeps finding by hand. If a
+      # database ever gets big enough for the count to matter,
+      # `Notes#count` is the one place to fix it.
+      #
+      # The size itself is `#refresh_db_file_size`, which `#reset_to!`
+      # calls too -- a database swap changes the answer and cannot wait
+      # for this line to come round again.
+      #
+      # Deliberately on the far side of the layout split (ticket #11
+      # landed these here; ticket #17 made the split above them). They are
+      # per-*frame* data, not layout, and `#recompute_layout!` runs once
+      # per scripted step as well as once per frame -- putting a
+      # `COUNT(*)` there would newly run one per script step, a change
+      # neither ticket asked for. `#reset_to!`'s own direct call is what
+      # keeps `db_on_disk?` honest between frames.
+      #
+      # ## Why they are a method, and why it rescues
+      #
+      # They were eight statements inline in `#update_after_layout` until
+      # #311, and the ticket is what makes the grouping worth a name: they
+      # are not merely "the start of the frame", they are **every database
+      # read a frame makes before it dispatches input**, and that is a
+      # property with a consequence. ADR-0011's save leaves the `.burl`
+      # briefly unreadable to anyone holding no lock, this app holds none
+      # and reads eight times a frame, and any one of those raising
+      # `SQLite3::Exception` used to reach `main` and take the window.
+      #
+      # #311 named `#detect_external_change!` as the fault site and it is
+      # the *likeliest* one -- a note switch makes it read every row --
+      # but a rescue there alone is provably not enough, which was
+      # measured rather than reasoned about. With that method guarded and
+      # nothing else, a running burl still died with the identical
+      # `database disk image is malformed`, from `@notes.count` two lines
+      # above it: the first read of the frame, run unconditionally, every
+      # frame, on a file that was briefly not a database. Guarding the
+      # method the ticket named and stopping there would have moved the
+      # crash rather than fixed it.
+      #
+      # So the unit is the block, and the answer for all eight is the same
+      # one `#detect_external_change!` argues at length: consume nothing,
+      # keep last frame's numbers, come back in 16 ms. Every value these
+      # lines write is a fresh per-frame snapshot that the next frame
+      # recomputes from scratch, so a skipped frame costs a note count one
+      # frame stale and nothing else. The one line here that *writes* is
+      # `#sync_body_to_selection!`'s flush, and it is safe to lose the same
+      # way: `#flush_body!` calls `@body_autosaver.saved` only after the
+      # write returns, so a flush that raises leaves the buffer dirty and
+      # the next tick writes it again.
+      #
+      # `SQLite3::Exception` and never a bare `rescue`, for the reason
+      # `Burl::Cli.run` gives about its own: a nil dereference in here is a
+      # bug in burl and has to stay loud.
+      private def refresh_from_database! : Nil
         refresh_db_file_size
         @note_count = @notes.count
         # ...and how many conflicts a past drain left queued (#230),
@@ -2778,6 +2976,11 @@ module Burl
         # replace the tree's items and re-reveal the selection, and the
         # sync below reads `@tree.selected_row`. This order means one
         # frame sees one consistent tree.
+        #
+        # It has a rescue of its own as well as this one, and that is not
+        # redundant: the version it must not consume on failure is state
+        # that outlives the frame, so the method has to be safe on its own
+        # terms rather than by grace of its caller.
         detect_external_change!
 
         # Once per frame, before any input is dispatched: whatever the
@@ -2798,6 +3001,19 @@ module Burl
         # column's two other lists.
         refresh_links_out
         refresh_attachments
+      rescue SQLite3::Exception
+        # Somebody else is mid-save. `#detect_external_change!` swallows
+        # its own, so reaching here means one of the other seven lines --
+        # and `#note_torn_read!` is what keeps a frame in which both went
+        # wrong from counting twice.
+        note_torn_read!
+      end
+
+      private def update_after_layout : Nil
+        # Everything this frame asks the database, in one place and under
+        # one rescue (#311). Its own comment carries the ordering, which
+        # is load-bearing, and the argument for the rescue.
+        refresh_from_database!
 
         case @mode
         when Mode::Rename

@@ -162,9 +162,36 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
-        drag_status_text || link_status_text || external_change_text || Footer.file_details(
+        drag_status_text || unreadable_text || link_status_text ||
+          external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts)
+      end
+
+      # `changed by another program - cannot read it yet`, once
+      # `#detect_external_change!` has failed for long enough that it is
+      # no longer describing a save (#311).
+      #
+      # Second in the chain, behind the drag and ahead of both the link
+      # status and the external-change notice, and the split is the one
+      # the comments on those two already draw. A drag is a gesture the
+      # user's hand is in *right now* and the footer is narrating it live,
+      # so it keeps the zone. Everything below is an after-the-fact notice
+      # about something that already finished -- and "I cannot read the
+      # file" is neither of those: it is a thing that is true of the
+      # screen the user is looking at while they are looking at it, which
+      # outranks a report about two seconds ago.
+      #
+      # No expiry, unlike its two neighbours, and that is the same
+      # distinction `Footer` draws for the conflict count: those narrate
+      # an event and time out because the event recedes, this describes a
+      # state and is only true while it lasts. `@torn_read_frames` goes
+      # back to zero on the first poll that comes back whole, which is
+      # what takes it down -- usually a frame or two later, and if it does
+      # not, the message is still true.
+      private def unreadable_text : String?
+        return nil if @torn_read_frames < TORN_READ_FRAMES_BEFORE_NOTICE
+        Footer::UNREADABLE
       end
 
       # --- ticket #42: `linked 3 notes to "Ideas"` ----------------------
