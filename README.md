@@ -317,6 +317,17 @@ header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so
 checking them from Linux is the whole point.
 
+`burl-coverage` (Linux only) runs the four display-free suites under
+`kcov` and **fails below a per-suite floor** — a percentage nothing
+gates on is decoration, and this repo has found that same mistake three
+times already (#205, #290, #194). `ui/` is deliberately not in it: its
+specs need the Xvfb-and-GL path #233's flakiness lives on, and it is
+tested by 241 render scenarios as well as its examples, which kcov
+cannot see. Read the number last, not first — it says which lines ran,
+not that anything asserted about them, and
+`nix/coverage/flake-module.nix` measures how much a Crystal percentage
+can hide.
+
 Three traps worth knowing before you spend an afternoon on one. All three
 are what the recipes above exist to enforce; the reasoning behind each is
 in `justfile` next to the code that acts on it.

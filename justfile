@@ -208,6 +208,19 @@ check:
         printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
         continue
       fi
+      # burl-coverage (#305) re-runs four suites this loop has already
+      # counted -- todotxt, backend, raylib-widgets, pglite-embed --
+      # under kcov, so its log carries their example lines a second
+      # time. Falling through to the generic branch below picked up
+      # whichever suite ran last and added its 68 examples to the
+      # total, quietly moving the tree's headline number from 2297 to
+      # 2365. Its verdict is the thing to report here; its examples are
+      # already in the sum, once.
+      if [ "$name" = "burl-coverage" ]; then
+        verdict="$(printf '%s\n' "$body" | grep -oE 'burl-coverage: (all four suites at or above their floors|below floor)' | tail -1)"
+        printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
+        continue
+      fi
       examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
       scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
       if [ -n "$examples" ]; then
