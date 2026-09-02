@@ -410,6 +410,17 @@ module Burl
       # second offset that the plain path, the editor and the hit test
       # would all have to learn -- a bigger change than the table it
       # would serve, and one no other block type would use.
+      #
+      # Cyclomatic complexity 57 against the tree's limit of 30 (#304),
+      # and the highest in the project. Unlike the other three
+      # exemptions this one is not a dispatch table: it is column
+      # measurement, three width strategies, and the wrap/overflow
+      # decision above, all of which read the *same* `natural` and
+      # `minimum` arrays. Splitting it would mean passing those two plus
+      # `columns`, `avail` and `indent` across a seam, and the seam is
+      # the thing that has to stay in agreement -- so the exemption is
+      # here rather than a refactor being pretended at.
+      # ameba:disable Metrics/CyclomaticComplexity
       private def append_table(lines : Array(StyledLine), table : Markdown::Node, indent : Int32) : Nil
         size = @settings.font_size
         rows = table.children.select { |row| Markdown.table_row?(row) }

@@ -25,6 +25,16 @@ module Burl
       # last frame -- `ui.cr` writes this from the records captured on
       # the frame that was actually photographed, so the manifest and
       # the PNG describe the same frame rather than two adjacent ones.
+      #
+      # Cyclomatic complexity 37 against the tree's limit of 30 (#304).
+      # Every branch in here is one field's "emit this if the state
+      # exists", in one flat `JSON.build`; the count is the number of
+      # things the manifest describes and goes up by one each time it
+      # learns to describe another. Splitting it would put half the
+      # scene graph's shape in a second method for no reader's benefit
+      # -- the value of this method is that the whole document is
+      # visible in one place.
+      # ameba:disable Metrics/CyclomaticComplexity
       def write_manifest(path : String) : Nil
         colour = ->(c : Raylib::Color) { [c.r.to_i, c.g.to_i, c.b.to_i] }
         File.write(path, JSON.build(indent: "  ") do |j|

@@ -3176,6 +3176,12 @@ module Burl
         end
       end
 
+      # Cyclomatic complexity 46 against the tree's limit of 30 (#304),
+      # for the same reason `#update_edit_body` is exempt and with the
+      # same argument: this is the other half of the per-frame input
+      # router, and which handler is polled first is the behaviour
+      # #115, #210, #217 and #231 all turned on.
+      # ameba:disable Metrics/CyclomaticComplexity
       private def update_tree : Nil
         # #213: a focused table cell owns this frame's keyboard, and
         # this line is where that is *decided* rather than left to
