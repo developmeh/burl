@@ -530,8 +530,8 @@ module Burl
         #     `[[Getting` sitting on top of the next cell's text.
         natural = Array.new(columns, 0)
         minimum = Array.new(columns, 0)
-        cells.each do |row_cells|
-          row_cells.each_with_index do |spans, k|
+        cells.each do |row|
+          row.each_with_index do |spans, k|
             next if k >= columns
             width = spans.sum { |span| span_width(span) }
             natural[k] = width if width > natural[k]

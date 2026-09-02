@@ -1149,9 +1149,9 @@ module Burl
             existing = todo.pairs
             clash = pairs.find { |key, _| existing.has_key?(key) }
             if clash
-              key, _ = clash
+              clash_key, _ = clash
               raise ToolFailure.new(
-                "The line already carries #{key}:#{existing[key]} — burl_task_complete appends " \
+                "The line already carries #{clash_key}:#{existing[clash_key]} — burl_task_complete appends " \
                 "key:value pairs and never replaces one. burl_task_edit sets an existing " \
                 "pair's value; burl_note_set_body rewrites the line outright.")
             end
@@ -1346,9 +1346,10 @@ module Burl
         if pairs
           clash = pairs.find { |key, _| todo.pairs.has_key?(key) }
           if clash
-            key, value = clash
+            clash_key, clash_value = clash
             raise ToolFailure.new(
-              "text already carries #{key}:#{todo.pairs[key]} and kv sets #{key}:#{value} — " \
+              "text already carries #{clash_key}:#{todo.pairs[clash_key]} and kv sets " \
+              "#{clash_key}:#{clash_value} — " \
               "one call carries one value per key; put the pair in text or in kv, not both")
           end
           pairs.each { |key, value| todo = todo.with_pair(key, value) }

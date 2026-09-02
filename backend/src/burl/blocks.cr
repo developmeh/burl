@@ -558,7 +558,7 @@ module Burl
         retexted << {block, lines[i][1]} if block && block.text != lines[i][1]
       end
 
-      if doomed.empty? && retexted.empty? && kept.none?(&.nil?)
+      if doomed.empty? && retexted.empty? && kept.none?(Nil)
         return kept.map { |block| block.not_nil!.stable_id }
       end
 
