@@ -2239,7 +2239,7 @@ module Burl
       # would look like and this one has none.
       private def task_note(id : Int64) : Note
         note = fetch(id)
-        return note if note.format == Tasks::FORMAT || note.format == Tasks::MARKDOWN_FORMAT
+        return note if Tasks.reads?(note.format)
         raise ToolFailure.new(
           "Note #{id} has format #{note.format.inspect}, so it holds no tasks. Only " \
           "#{Tasks::FORMAT} notes and #{Tasks::MARKDOWN_FORMAT} notes do — " \
@@ -2264,82 +2264,19 @@ module Burl
 
       # One task, address first.
       #
-      # The fields of the task itself are flattened rather than nested
-      # under a `todo` key: an assistant reading this wants `done` and
-      # `due` beside the id and the line, and a wrapper object would be
-      # structure with no information in it.
+      # The body of this, and the argument for every field in it, moved
+      # to `Tasks::Task#to_json` with #308 — when `burl-backend tasks`
+      # became a second front-end that has to write the *identical*
+      # object. Read it there. What is left here is the name this file's
+      # other methods call it by.
       #
-      # `source` says which grammar the row was parsed from, and one
-      # shape serves both: a task with no todo.txt reading carries the
-      # todotxt-only fields as nulls and empty arrays rather than
-      # omitting them, because a key that comes and goes reads as schema
-      # drift to a client and as absence-of-information to a model, and
-      # this is the former saying the latter.
-      #
-      # Which markdown tasks have one is `Tasks::Task#adopted?` (#292):
-      # a checkbox line burl has written carries a complete todo.txt
-      # line behind its `- [ ] `, and these fields are read off it — the
-      # same fields, spelled the same way, that `burl_task_list`'s
-      # `project`/`context`/`due_before` filters now match on. A line
-      # burl has never written is prose with a box on it, and reports
-      # nulls: the two must agree, or a filter would select a row whose
-      # own payload says it carries nothing to have matched.
-      #
-      # `raw` is the exact line in the body, and it is worth its bytes —
-      # for todotxt `TodoLine#to_line` round-trips byte-identically, and
-      # for markdown it *is* the checkbox line — so a caller can confirm
-      # it is looking at the line it thinks it is before writing over
-      # it.
-      #
-      # `pairs` is every `key:value` pair the line carries, `due`
-      # included — the pair burl models keeps its own field beside it,
-      # but the object is the answer to "what does this line carry", and
-      # an object that silently dropped `due` would send a caller
-      # restating the sentence without it. One value per key, the first
-      # when a line carries a key twice: `TodoLine#pairs`' rule, and
-      # every todo.txt reader's. An unadopted markdown task reports an
-      # empty object, on the same terms as its other todotxt-only
-      # fields.
+      # The move is the point rather than tidying: two copies of "what a
+      # task is" would let the protocol surface and the shell surface
+      # part company over whether an unadopted markdown item has a `due`,
+      # and nothing would notice until a caller of one read the other's
+      # documentation.
       private def write_task(json : JSON::Builder, task : Tasks::Task) : Nil
-        json.object do
-          json.field "note_id", task.note_id
-          json.field "note_title", task.note_title
-          json.field "line", task.line
-          json.field "source", task.source
-          json.field "raw", task.raw
-          json.field "text", task.text
-          json.field "done", task.done
-          # Why the fields below say what they say, in one boolean
-          # (#292). Always true for a todotxt task, whose whole line is
-          # a todo.txt line by the note's format; for a markdown item it
-          # is "burl has written this line", read off the creation date
-          # that line carries. Reported rather than left to be inferred
-          # from a null `creation_date`, because a caller inferring one
-          # from the other would be re-deriving burl's rule at the far
-          # end of the wire.
-          json.field "adopted", task.adopted?
-          if task.adopted?
-            todo = task.sentinel_todo
-            json.field "priority", todo.priority.try(&.to_s)
-            json.field "completion_date", todo.completion_date
-            json.field "creation_date", todo.creation_date
-            json.field "due", todo.due
-            json.field "pairs", todo.pairs
-            # Without their sigils, which is how `Tasks`' filters take
-            # them back: a value read out of here round-trips through
-            # `burl_task_list`'s `project`/`context` unchanged.
-            json.field "projects", todo.projects
-            json.field "contexts", todo.contexts
-          else
-            json.field "priority", nil
-            json.field "completion_date", nil
-            json.field "creation_date", nil
-            json.field "due", nil
-            json.field "pairs", {} of String => String
-            json.field "projects", [] of String
-            json.field "contexts", [] of String
-          end
-        end
+        task.to_json(json)
       end
 
       private def check_format(format : String) : Nil

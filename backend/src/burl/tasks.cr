@@ -1,4 +1,5 @@
 require "db"
+require "json"
 require "todotxt"
 require "./blocks"
 require "./markdown_tasks"
@@ -111,6 +112,24 @@ module Burl
     # note format was scanned" are one fact.
     FORMAT          = "todotxt"
     MARKDOWN_FORMAT = "markdown"
+
+    # Does a note of this format hold tasks at all?
+    #
+    # The question every *front-end* has to ask and this class's own
+    # readers deliberately do not: `#all` filters the scan by format in
+    # SQL, and `#of` returns an empty array for a `plain` body because
+    # for a renderer "no tasks" and "no tasks here to have" draw the
+    # same. For a caller answering somebody — a model, or a shell script
+    # — they do not: an empty list is believed, and the note the person
+    # meant had the wrong format all along.
+    #
+    # Here rather than in either front-end because both were about to
+    # spell the same disjunction out (#308; `MCP::Tools#task_note` had
+    # it first), and the set of formats that hold tasks is this class's
+    # fact rather than a thing two callers each know.
+    def self.reads?(format : String) : Bool
+      format == FORMAT || format == MARKDOWN_FORMAT
+    end
 
     # One task, and where it lives.
     #
@@ -303,6 +322,103 @@ module Burl
       def due_date : Time?
         return nil unless adopted?
         Todotxt.parse_date(sentinel_todo.due)
+      end
+
+      # This task on the wire: address first, then the task itself.
+      #
+      # ## One spelling, two front-ends (#308)
+      #
+      # This is here rather than in either front-end because there are
+      # two of them now. `burl-mcp`'s `burl_task_list` wrote these
+      # fields, in this order, with these names, and owned the whole
+      # argument below; `burl-backend tasks` answers the same question
+      # for a shell and had a copy of the same builder in front of it.
+      # Two copies of "what a task is" is the drift #308 was filed to
+      # prevent — the two surfaces may differ in framing (a JSON-RPC
+      # envelope, a line of NDJSON) and must not differ over whether an
+      # unadopted markdown item has a `due`.
+      #
+      # A `JSON::Builder` rather than a `Hash` or `JSON::Serializable`,
+      # because both callers are already streaming into a builder they
+      # own — MCP into a `{count, truncated, tasks}` object, the CLI
+      # straight to stdout — and neither wants an intermediate
+      # allocation per row. This signature is also what `Object#to_json`
+      # dispatches to, so `task.to_json` comes free with it.
+      #
+      # ## The shape
+      #
+      # The fields of the task itself are flattened rather than nested
+      # under a `todo` key: a caller reading this wants `done` and `due`
+      # beside the id and the line, and a wrapper object would be
+      # structure with no information in it.
+      #
+      # `source` says which grammar the row was parsed from, and one
+      # shape serves both: a task with no todo.txt reading carries the
+      # todotxt-only fields as nulls and empty arrays rather than
+      # omitting them, because a key that comes and goes reads as schema
+      # drift to a client and as absence-of-information to a model, and
+      # this is the former saying the latter.
+      #
+      # Which markdown tasks have one is `#adopted?` (#292): a checkbox
+      # line burl has written carries a complete todo.txt line behind
+      # its `- [ ] `, and these fields are read off it — the same
+      # fields, spelled the same way, that `Tasks`'
+      # `project`/`context`/`due_before` filters match on. A line burl
+      # has never written is prose with a box on it, and reports nulls:
+      # the two must agree, or a filter would select a row whose own
+      # payload says it carries nothing to have matched. `adopted` is
+      # reported outright rather than left to be inferred from a null
+      # `creation_date`, because a caller inferring one from the other
+      # would be re-deriving that ruling at the far end of the wire.
+      #
+      # `raw` is the exact line in the body, and it is worth its bytes —
+      # for todotxt `TodoLine#to_line` round-trips byte-identically, and
+      # for markdown it *is* the checkbox line — so a caller can confirm
+      # it is looking at the line it thinks it is before writing over
+      # it.
+      #
+      # `pairs` is every `key:value` pair the line carries, `due`
+      # included — the pair burl models keeps its own field beside it,
+      # but the object is the answer to "what does this line carry", and
+      # an object that silently dropped `due` would send a caller
+      # restating the sentence without it. One value per key, the first
+      # when a line carries a key twice: `TodoLine#pairs`' rule, and
+      # every todo.txt reader's. An unadopted markdown task reports an
+      # empty object, on the same terms as its other todotxt-only
+      # fields.
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "note_id", note_id
+          json.field "note_title", note_title
+          json.field "line", line
+          json.field "source", source
+          json.field "raw", raw
+          json.field "text", text
+          json.field "done", done
+          json.field "adopted", adopted?
+          if adopted?
+            parsed = sentinel_todo
+            json.field "priority", parsed.priority.try(&.to_s)
+            json.field "completion_date", parsed.completion_date
+            json.field "creation_date", parsed.creation_date
+            json.field "due", parsed.due
+            json.field "pairs", parsed.pairs
+            # Without their sigils, which is how `Tasks`' filters take
+            # them back: a value read out of here round-trips through
+            # `burl_task_list`'s (and `burl-backend tasks`')
+            # `project`/`context` unchanged.
+            json.field "projects", parsed.projects
+            json.field "contexts", parsed.contexts
+          else
+            json.field "priority", nil
+            json.field "completion_date", nil
+            json.field "creation_date", nil
+            json.field "due", nil
+            json.field "pairs", {} of String => String
+            json.field "projects", [] of String
+            json.field "contexts", [] of String
+          end
+        end
       end
 
       private def markdown! : MarkdownTasks::Item
