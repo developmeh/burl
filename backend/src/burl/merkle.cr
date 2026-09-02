@@ -466,6 +466,47 @@ module Burl
       Blocks.join(note.blocks.map { |hash| block_object(hash).text })
     end
 
+    # `#note_object` for a caller that has to tell **"that version is
+    # gone"** from every other way this can fail -- ticket #297, where a
+    # merge base arrives from outside as 64 hex characters and the
+    # answer to a missing one has to be a refusal a client can act on
+    # rather than an exception.
+    #
+    # Nil means only one thing: `#gc!` collected it, because nothing
+    # pinned the root it hung under and `Database#compact!` ran. Bytes
+    # that are present but are a *block* or a *root* object still raise,
+    # and that distinction is the point of the method: a hash naming the
+    # wrong kind of object is a caller sending the wrong string, not a
+    # version that expired, and telling somebody to re-read and retry
+    # would be the wrong advice.
+    def note_object?(hash : String) : NoteObject?
+      text = object(hash) || return nil
+      Merkle.parse_note(hash, text)
+    end
+
+    # `note`'s blocks, in ordinal order, or nil when any one of them has
+    # been collected.
+    #
+    # All-or-nothing rather than "the ones still there", and that is the
+    # whole contract: a partial base is a base that silently spells a
+    # different note, and a merge computed against one would drop the
+    # lines it could not see. #297's refusal is built on this returning
+    # nil rather than a short list.
+    #
+    # A note object and its blocks are stored together and freed
+    # together -- `object_edges` names the parent-child link and `#gc!`
+    # deletes by reachability in one statement -- so in practice this is
+    # nil only alongside `#note_object?` being nil. It is checked anyway,
+    # because "in practice" is not a guarantee a merge base can rest on.
+    def block_objects?(note : NoteObject) : Array(BlockObject)?
+      objects = Array(BlockObject).new(note.blocks.size)
+      note.blocks.each do |hash|
+        text = object(hash) || return nil
+        objects << Merkle.parse_block(hash, text)
+      end
+      objects
+    end
+
     def root_children(hash : String) : Array(String)
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_root(text)

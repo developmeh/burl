@@ -340,11 +340,66 @@ module Burl
       # note unhashed. Inside, `#deferring_hash` discharges the hash as
       # it unwinds. Links are not in the note's hash, so nothing about
       # the ordering changes.
+      #
+      # ## The fourth obligation (#299)
+      #
+      # `rich_spans` is character offsets into the very text this
+      # replaces, so a whole-body write that left the column alone left a
+      # richtext note styled over words that are not there any more.
+      # Read *before* the write, because the offsets that have to be
+      # re-mapped are offsets into the body as it stands now, and one
+      # query for both columns because a note that has never been styled
+      # must pay nothing beyond it -- see `#remap_rich_spans!`.
+      spans = rich_spans_before(id)
       @blocks.deferring_hash(id) do
         @blocks.replace_all(id, body)
         sync_links!(id, body)
+        # *Inside* the window, for the reason `#bind_link_ids!` spells
+        # out at the same point: `rich_spans` is covered by
+        # `Merkle.serialize_note`, so it is hashed state changing after
+        # the blocks and before the `touch!`. Closing the window earlier
+        # would record the note without its re-mapped spans.
+        remap_rich_spans!(id, spans, body)
       end
       @merkle.touch!(id)
+    end
+
+    # The `{rich_spans, body}` a span re-map needs, or nil when this note
+    # has no spans and the whole pass can be skipped.
+    #
+    # That early nil is the entire performance argument for #299: a
+    # plain, markdown, todo.txt or code note -- every note that has never
+    # been styled -- pays one indexed lookup of a NULL column and nothing
+    # else, which is the same trade `App#sync_rich_spans!` makes with its
+    # `@rich_spans.empty?` return. One query rather than "ask for the
+    # spans, then ask for the body" because SQLite reads the row either
+    # way, and two statements would only add a round trip for the case
+    # that does the work.
+    private def rich_spans_before(id : Int64) : {String, String}?
+      row = @db.query_one?("SELECT rich_spans, body FROM notes WHERE id = :id", id) do |rs|
+        {rs.read(String?), rs.read(String)}
+      end
+      return nil unless row
+      spans, body = row
+      return nil if spans.nil? || spans.blank?
+      {spans, body}
+    end
+
+    # Writes `before`'s spans back, re-mapped for a body that now spells
+    # `after`. A no-op when `#rich_spans_before` found nothing to do.
+    #
+    # `Burl::RichSpans.remap` owns the arithmetic and the argument for
+    # it; what belongs here is only that the write happens on the same
+    # path as the text, with no state between them a caller could hold
+    # wrong. `Notes#set_rich_spans` is deliberately not what this calls:
+    # that method is the UI's setter and ends in a `touch!` of its own,
+    # and this one runs inside a deferral whose caller does the hashing.
+    private def remap_rich_spans!(id : Int64, before : {String, String}?, after : String) : Nil
+      return unless before
+      spans, body = before
+      return if body == after
+      @db.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+        RichSpans.remap(spans, body, after), id
     end
 
     # `#set_body` for a caller that already knows which block each of its
@@ -399,6 +454,164 @@ module Burl
       end
       @merkle.touch!(id)
       merged
+    end
+
+    # `#set_body` for a whole-body writer that also remembers **which
+    # version it read** -- ticket #297, and the MCP server is the caller
+    # it was written for.
+    #
+    # ## What was wrong with `#set_body` alone
+    #
+    # `#set_body` -> `Blocks#replace_all` has no base and no merge, so a
+    # write computed from a stale read is last-writer-wins: the value
+    # written is complete, valid and durable, and whatever landed between
+    # the read and the write is simply gone. `Database`'s
+    # `wal_autocheckpoint=0` and its `flock` do not help and were never
+    # meant to -- they stop two writers' *saves* truncating each other's
+    # committed pages, which is physical corruption, and a lost update is
+    # not that. SQLite serialises transactions; it has no opinion about
+    # whether the input was current.
+    #
+    # ## Why this is `#merge_buffer` rather than a compare-and-swap
+    #
+    # A refusal on a moved hash is a second concurrency scheme over one
+    # file, and it is the weaker one: a caller that edited a different
+    # part of the note gets told to try again rather than succeeding.
+    # `Blocks#merge_buffer` already resolves three ways, and its own
+    # comment already names `#replace_all` -- "the path every whole-body
+    # writer takes, **including the MCP server**" -- as the foreign
+    # writer it matches back up. The protection was never missing; it was
+    # one-directional. The editor absorbed this side's writes and this
+    # side absorbed nothing. So the conflict behaviour needed no
+    # designing either: both lines survive, already specced.
+    #
+    # ## The one thing that had to be decided: which block each line is
+    #
+    # `#merge_buffer` wants `{stable_id?, text}` per line, and a
+    # whole-body writer has no ids to give -- that asymmetry is the whole
+    # reason `#set_body` exists beside `#set_body_lines`. So the ids come
+    # from `base` **by index**, which is `#replace_all`'s own identity
+    # rule and not a new one: the line at an index is the block at that
+    # index. The only thing that changes is which side the index is taken
+    # against. `#replace_all` indexes into the *current* rows, which is
+    # exactly how it overwrites a concurrent write; this indexes into the
+    # base the caller actually read, which is what turns the same rule
+    # into a merge.
+    #
+    # It is deliberately not a longest-common-subsequence or any other
+    # cross-version match: ADR-0016 part 3 rejects those by name, on the
+    # grounds that a wrong guess still produces plausible blocks and
+    # fails silently. Index alignment cannot guess -- where the answer is
+    # not certain it hands `#merge_buffer` a line that has moved, and a
+    # moved line is resolved by the same three-way rules as any other.
+    def merge_body(id : Int64, body : String,
+                   base : Array(Blocks::Block)) : Blocks::BufferMerge
+      lines = Blocks.split(body).map_with_index do |text, i|
+        {base[i]?.try(&.stable_id).as(String?), text}
+      end
+      # Read before the write, for `#set_body`'s reason: these are
+      # offsets into the body as it stands now (#299). The re-map is
+      # against the *merged* body rather than the caller's, because when
+      # the merge diverged the caller's body is precisely what the note
+      # does not spell.
+      spans = rich_spans_before(id)
+      merged = @blocks.deferring_hash(id) do
+        result = @blocks.merge_buffer(id, lines, base)
+        sync_links!(id, result.body)
+        remap_rich_spans!(id, spans, result.body)
+        result
+      end
+      @merkle.touch!(id)
+      merged
+    end
+
+    # Raised by `#blocks_at` when a base hash names something that is not
+    # this note's own past -- another note's version, or an object of the
+    # wrong kind. Distinct from the nil `#blocks_at` returns for a
+    # version the collector has taken, because the two want opposite
+    # advice: one is a caller sending the wrong string, the other is a
+    # caller whose read has simply expired.
+    class BaseMismatch < Exception
+    end
+
+    # The blocks note `id` had when its content hashed to `base_hash`,
+    # ready to hand to `#merge_body` -- or **nil when the object store no
+    # longer holds that version**.
+    #
+    # ## The base is a hash, not a block set
+    #
+    # `Merkle.serialize_block` hashes a block's *identity and* its text,
+    # and a note object names its block hashes in ordinal order, so a
+    # note's whole line structure is recoverable from 64 hex characters.
+    # `merkle.cr`'s `NOTE_TAG` comment says block identity was put inside
+    # the tree precisely "so a merge could say *this block* changed", and
+    # this is that merge asking for it. What it buys is that the client
+    # holds the base and holds it as a string: no server-side session
+    # state, nothing to expire, nothing to lock.
+    #
+    # ## Nil is a refusal, not a fallback
+    #
+    # `Merkle#gc!` frees objects nothing pins, so a base can genuinely
+    # stop existing -- and a caller whose base is gone must be told,
+    # never quietly given `#replace_all` instead. A guarantee that holds
+    # *usually* is worse than no guarantee at all, because callers stop
+    # checking. The caller's move is to re-read the note and re-apply its
+    # change to the body that comes back.
+    #
+    # ## The ordinals are borrowed, and that is the one soft edge
+    #
+    # A block object carries `stable_id`, `text` and `rich_spans`; it
+    # does not carry `ordinal`, because an ordinal is a local sort key
+    # and ADR-0016 keeps every local key out of the hash. `#merge_buffer`
+    # reads base ordinals for exactly one purpose -- its `successor` map,
+    # which matches a re-minted id back to the block it replaced by
+    # noticing they sit at the same ordinal -- so they are taken from the
+    # live rows **by position**.
+    #
+    # That is the assumption the successor map already rests on:
+    # `#replace_all` edits a line by re-minting its id *in the same
+    # slot*, keeping the row and its ordinal, so an in-place foreign edit
+    # sits at the same index it did at base. Where lines were inserted or
+    # removed the position no longer names the same slot, no successor is
+    # found, and the map falls to its own miss case -- the foreign block
+    # survives beside the caller's line instead of composing with it.
+    # Coarser, never lossy; nothing the caller wrote is dropped by a
+    # missed match.
+    #
+    # Base blocks past the end of the live rows get `""`, which no real
+    # ordinal can be, so they match nothing rather than matching by
+    # accident.
+    def blocks_at(id : Int64, base_hash : String) : Array(Blocks::Block)?
+      row = find(id) || raise BaseMismatch.new("no note with id #{id}")
+      object =
+        begin
+          @merkle.note_object?(base_hash)
+        rescue ex : Merkle::Error
+          raise BaseMismatch.new(
+            "#{base_hash} is in the object store but is not a note object (#{ex.message})")
+        end
+      return nil unless object
+      unless object.stable_id == row.stable_id
+        raise BaseMismatch.new(
+          "#{base_hash} is a version of a different note (#{object.stable_id}), " \
+          "not of note #{id} (#{row.stable_id})")
+      end
+      objects = @merkle.block_objects?(object) || return nil
+
+      current = @blocks.of(id)
+      objects.map_with_index do |block, i|
+        # A rowid of 0 because these rows do not exist any more and
+        # nothing downstream reads one: `#merge_buffer` uses a base
+        # block's `stable_id`, `ordinal` and `text` and nothing else.
+        # Handing out a plausible-looking rowid would be the worse lie.
+        Blocks::Block.new(
+          id: 0_i64,
+          note_id: id,
+          ordinal: current[i]?.try(&.ordinal) || "",
+          text: block.text,
+          rich_spans: block.rich_spans,
+          stable_id: block.stable_id)
+      end
     end
 
     # Switches how `body` is interpreted. No Crystal-side validation of

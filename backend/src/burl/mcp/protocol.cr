@@ -204,6 +204,17 @@ module Burl
       # refuses loudly on; what it does add is the one hazard neither of
       # them mentions and nothing detects -- a `line` that is still a
       # valid index onto a *different* task.
+      #
+      # The `base` sentence is #297's, and it clears the same bar. The
+      # same wave again: five actors were appending to one note, a
+      # cleanup needed one line removed, and the only tool for that was
+      # `burl_note_set_body`. Two of them independently worked out that a
+      # whole-body write would clobber the others' concurrent appends and
+      # both declined, so the cleanup did not happen. That is the good
+      # outcome and it happened only because both of them reasoned about
+      # it -- nothing in the tool, the schema or the server said a word.
+      # Now the tool can merge, and this is where an assistant learns
+      # that before it picks between two tools.
       INSTRUCTIONS = <<-TEXT
         These tools read and write a burl note database (a `.burl` file): a
         tree of notes where every note is both a folder and a document.
@@ -213,7 +224,10 @@ module Burl
         The person who owns this database may have burl open on it at the
         same time; their app picks up your writes within a frame. Prefer
         small, targeted edits over rewriting a whole body, and read a note
-        before replacing its text.
+        before replacing its text. When you do replace one, pass the hash
+        `burl_note_read` gave you as `burl_note_set_body`'s `base`: the
+        write is then merged with whatever landed in between instead of
+        overwriting it.
 
         Every non-blank line of a `todotxt` note is a task, as is every
         checkbox item of a `markdown` note. Tick one with
