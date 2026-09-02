@@ -298,6 +298,40 @@ module Todotxt
         Todotxt.rewrite_token(text, pattern, "#{key}:#{value}"), pattern))
     end
 
+    # This line with *value* as its creation date, or with the creation
+    # date removed when *value* is `nil`.
+    #
+    # ```
+    # Todotxt.parse_line("Buy milk @errands").with_creation_date("2026-09-02").to_line
+    # # => "2026-09-02 Buy milk @errands"
+    # ```
+    #
+    # A structural field rather than a token of the sentence, so unlike
+    # `#with_due` this is a `copy_with` and not a rewrite of `text` —
+    # `#to_line` already knows the slot the format gives it, after a
+    # leading priority and after a completion date, whichever the line
+    # has:
+    #
+    # ```
+    # Todotxt.parse_line("(A) Call Mom").with_creation_date("2026-09-02").to_line
+    # # => "(A) 2026-09-02 Call Mom"
+    # ```
+    #
+    # The value goes in **verbatim**, as `#with_due`'s does and for the
+    # same reason: `.parse_line` accepts `2026-13-45` because files
+    # contain it, and a setter that refused what the reader takes would
+    # leave this library unable to write a line it can read.
+    #
+    # **Nothing here decides that a line should have one.** The format
+    # makes the creation date optional (see `CONFORMANCE.md`, "Where the
+    # spec contradicts itself"), `#completed` adds nothing a line did
+    # not already carry, and this is a setter a caller reaches for
+    # because it knows something — burl stamps one when *it* creates a
+    # task, and that is burl's policy rather than the format's rule.
+    def with_creation_date(value : String?) : TodoLine
+      copy_with(creation_date: value)
+    end
+
     # This line with `due:value`, or with its due token removed when
     # *value* is `nil`.
     #

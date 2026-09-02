@@ -469,20 +469,37 @@ module Burl
         # other todo.txt tool does. See those methods.
         today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
         task = Todotxt.parse_line(source)
-        toggled = (task.done ? task.reopened : task.completed(on: today)).to_line
+        # ADR-0031's rule 1 -- **a line burl completes carries both
+        # dates** -- and the one place its rule 3 has to be obeyed
+        # exactly (#289).
+        #
+        # The date goes on *before* the transition, and before the write
+        # below, because the write is what destroys the only evidence of
+        # it. `Blocks#replace_all` re-mints a block's `stable_id` on
+        # every text change, and ticking a box changes the text -- so
+        # completing a task is the exact act that would make the uuid
+        # say "created today" about a task from three weeks ago. It is
+        # read here, at the last moment it still means anything.
+        #
+        # **Completion only, and reopening deliberately stamps
+        # nothing.** The temptation is symmetry, and symmetry is wrong
+        # here: a line burl completed already carries its creation date,
+        # so `#reopened` gives back the line that was there byte for
+        # byte and the cycle is an identity with no help. What a stamp
+        # on reopen would do instead is invent a date for a *legacy*
+        # line -- `x 2026-08-01 Buy milk` unticks to `2026-08-23 Buy
+        # milk`, a task now claiming to have been created three weeks
+        # after it was finished. Rule 1 asks for a date on a line that
+        # is completed; nothing asks for one on a line that is not.
+        toggled = if task.done
+                    task.reopened
+                  else
+                    TaskDates.stamp(task, todo_creation_date(row, today)).completed(on: today)
+                  end.to_line
         return if toggled == source
 
-        # `TextEditor` has no line-replace, so this is the idiom
-        # `#replace_word!` and `#insert_link_at_caret!` already use:
-        # park every cursor at the end of the run, delete backwards over
-        # it, insert. Exactly `source.size` deletions from column
-        # `source.size`, so the loop stops at column zero and can never
-        # eat the newline above -- which would join this task onto the
-        # one before it.
         before = body_text
-        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
-        source.size.times { @body_editor.delete_backward }
-        @body_editor.insert_text(toggled)
+        replace_body_row!(row, source, toggled)
         after = body_text
         # A todotxt note has no rich spans of its own, but one switched
         # here from `richtext` keeps them (`#set_selected_format!`), and
@@ -491,6 +508,181 @@ module Burl
         sync_rich_spans!(before, after)
         @body_autosaver.edited
         flush_body!
+      end
+
+      # The creation date to give the task on buffer row *row*, falling
+      # back to *today* (ADR-0031 rules 2 and 3, #289).
+      #
+      # The block id is the whole signal, and a *text* comparison is not
+      # a substitute for it: `Blocks#replace_all` matches `current[i]`
+      # against `wanted[i]` **by index**, so inserting one line at the
+      # top of a forty-line note makes all forty indices mismatch while
+      # every task on them is the same task. `TextEditor#line_id` is the
+      # identity that survived the insert, and its `nil` is the answer
+      # to rule 2 -- a line burl has never stored was never seen before,
+      # so there is nothing to infer and the clock is exactly right.
+      #
+      # **`TODAY_OVERRIDE` wins over the inference**, which looks like
+      # the harness reaching into the feature and is the same fact one
+      # step along. The render harness seeds a fresh `.burl` per
+      # scenario (`harness.sh`), so every block id in it is a `UUID.v7`
+      # minted seconds ago and the date this would infer *is* the wall
+      # clock, read through a uuid instead of from `Time.local`. Without
+      # this line a committed `.rules` asserting a backfill would expire
+      # at midnight -- exactly what `TODAY_OVERRIDE` exists to prevent,
+      # and its own comment already says a real date in an expectation
+      # file cannot stand. The cost is stated rather than hidden: under
+      # the override the harness cannot see the inference at all, so the
+      # thing that proves it is `backend/spec/task_dates_spec.cr`, which
+      # is where a pure function of an id belongs anyway.
+      private def todo_creation_date(row : Int32, today : String) : String
+        return today if TODAY_OVERRIDE
+        TaskDates.minted_on?(@body_editor.line_id(row)) || today
+      end
+
+      # Replace buffer row *row*, whose current text is *source*, with
+      # *replacement*.
+      #
+      # `TextEditor` has no line-replace, so this is the idiom
+      # `#replace_word!` and `#insert_link_at_caret!` already use: park
+      # every cursor at the end of the run, delete backwards over it,
+      # insert. Exactly `source.size` deletions from column
+      # `source.size`, so the loop stops at column zero and can never
+      # eat the newline above -- which would join this task onto the one
+      # before it.
+      #
+      # A method since #289 gave it a second caller. It is deliberately
+      # not a `TextEditor` primitive: every use of this idiom in burl
+      # parks the carets somewhere the user is not, and each one is
+      # gated on a modal or read-only state first for that reason
+      # (`#toggle_todo!` and `#stamp_new_todos!` on `!editing_body?`,
+      # `#commit_table_cell!` on the cell having the keyboard).
+      # `move_to` collapses every cursor to one, clears the selection,
+      # and pushes no undo snapshot, so there is no way back to the
+      # carets it dissolved -- which is exactly why this must not become
+      # something callable while somebody is typing.
+      private def replace_body_row!(row : Int32, source : String, replacement : String) : Nil
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
+        source.size.times { @body_editor.delete_backward }
+        @body_editor.insert_text(replacement)
+      end
+
+      # How many leading characters *a* and *b* share -- the column at
+      # which one line became the other.
+      private def common_prefix_size(a : String, b : String) : Int32
+        limit = a.size < b.size ? a.size : b.size
+        i = 0
+        while i < limit && a[i] == b[i]
+          i += 1
+        end
+        i
+      end
+
+      # Give every task this editing session *created* a creation date,
+      # on the way out of the editor (ADR-0031 rule 2, #289).
+      #
+      # ## The gesture is leaving, and it had to be
+      #
+      # Not "as you type", and that is a constraint of today's
+      # `TextEditor` rather than a preference. Writing eleven characters
+      # into a row the user is not on means `#replace_body_row!` above,
+      # and its comment says what that costs: `move_to` collapses every
+      # cursor to one and clears the selection, `insert_text` applies at
+      # *every* cursor rather than the named one, and undo cannot put
+      # the carets back because `move_to` pushes no snapshot. A person
+      # holding three carets in a note would lose two of them to a
+      # background stamp, silently, mid-sentence. The primitive that
+      # would make a live stamp safe -- a public line-write that
+      # re-columns the carets around it, the way `#indent_lines` already
+      # does internally -- is a real answer and is not this ticket's.
+      #
+      # Leaving is also the honest moment on its own terms. A half-typed
+      # line is not yet a task anybody wrote; it becomes one when the
+      # person stops writing it.
+      #
+      # ## `return if editing_body?` is the gate, and the mode moves
+      # first
+      #
+      # The same line `#toggle_todo!` carries, for the same reason and
+      # with one extra consequence. `#build_actions`' "no back door"
+      # rule is that a named action must not do what the gesture behind
+      # it cannot -- and here the gate is load-bearing beyond that,
+      # because the paragraph above is a *safety* property and not a
+      # policy one. So `#leave_body_editor!` sets `@mode` before calling
+      # this rather than after: the gate is only true if the mode has
+      # already left, and a gate that is decoration is worse than none.
+      #
+      # ## What it will not touch
+      #
+      #   * **A line burl has already stored** -- `#line_id` is not nil.
+      #     ADR-0031's rule 3 says a legacy line takes its date from the
+      #     block's uuid "when it is edited", and *this* is not the
+      #     place that can honour it. Whether a row's text changed this
+      #     session is a comparison against `@body_base`, and
+      #     `@body_base` moves forward on every autosave flush -- so
+      #     whether a legacy line got backfilled would depend on
+      #     whether the 1.5s debounce happened to fire while the user
+      #     was typing, which is a coin toss and not a rule. The
+      #     backfill lives in `#toggle_todo!` instead, where the gesture
+      #     is discrete, acts on one named line, and is the one write
+      #     that destroys the uuid it needs to read.
+      #   * **A blank row**, which is not a task in any grammar.
+      #   * **A line the stamp would change the meaning of** --
+      #     `TaskDates.stamp` decides that, not this loop.
+      #
+      # A paste of forty lines into the editor *is* stamped, all forty
+      # with today. That is the boundary rule 4 draws in the right
+      # place rather than a hole in it: the whole-body replaces the ADR
+      # excludes -- import, `burl_note_set_body`, a checkout -- reach
+      # `Notes#set_body` and never come through a buffer at all, so no
+      # call site here can see them. What is left is a person who put
+      # forty task lines into a note just now, which is the thing rule 2
+      # describes.
+      private def stamp_new_todos! : Nil
+        return unless @body_format == "todotxt"
+        return if editing_body?
+        return unless @body_note_id
+
+        today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
+        before = body_text
+        # Where the caret was, and how far the stamp pushed it along its
+        # own line. `#replace_body_row!` parks the carets to do its
+        # work, so without this, leaving a note and coming straight back
+        # into it would drop the caret at the end of whichever line was
+        # stamped last -- a gesture that is supposed to be "save and
+        # step out" would quietly move the place you were.
+        caret = @body_editor.cursor
+        shift = 0
+        touched = false
+        # Downwards, and the rows do not move under the walk: a creation
+        # date carries no newline, so every replacement leaves the line
+        # count and every other row's index exactly where it was.
+        @body_editor.line_count.times do |row|
+          next unless @body_editor.line_id(row).nil?
+          source = @body_editor.line(row)
+          next if source.blank?
+          stamped = TaskDates.stamp(Todotxt.parse_line(source), today).to_line
+          next if stamped == source
+          replace_body_row!(row, source, stamped)
+          # Only when the date went in *ahead* of the caret. The common
+          # prefix is where the two lines part company, which is where
+          # `#to_line` put the date -- after the indent, after a leading
+          # priority -- so a caret out in the sentence moves with its
+          # words and one sitting in the indent stays put rather than
+          # being pushed into the middle of a date.
+          if row == caret.row && caret.col >= common_prefix_size(source, stamped)
+            shift = stamped.size - source.size
+          end
+          touched = true
+        end
+        return unless touched
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(caret.row, caret.col + shift))
+
+        # Both for `#toggle_todo!`'s reasons one method up: a richtext
+        # note switched to todotxt keeps its spans, and every line that
+        # grew moved the offsets after it.
+        sync_rich_spans!(before, body_text)
+        @body_autosaver.edited
       end
     end
   end

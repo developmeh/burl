@@ -43,6 +43,7 @@ way it is plain text parsing, no display and no network needed.
 | [0028](0028-clay-lays-out-every-surface-and-the-goldens-are-re-recorded.md) | Clay lays out every surface, and the goldens are re-recorded on purpose | **Accepted** — overrides #193's recommendation, amends 0018 (#206) |
 | [0029](0029-a-texture-is-the-first-thing-burl-has-to-give-back.md) | A texture is the first thing burl has to give back | **Accepted** — inherits 0019's resource rules, which outlived 0019 itself (#87) |
 | [0030](0030-links-mint-identity-content-mints-notes.md) | Links mint identity; content mints notes | **Accepted** — resolves Q13 of the memory-store round; nothing built yet |
+| [0031](0031-burl-retains-a-creation-date-on-every-task-it-writes.md) | burl retains a creation date on every task it writes | **Accepted** — burl policy on top of a format that makes it optional (#287, #288); implemented by #289 |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

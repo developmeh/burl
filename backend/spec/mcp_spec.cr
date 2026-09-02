@@ -1623,6 +1623,11 @@ describe Burl::MCP::Tools do
 
     it "creates a task with kv pairs as the note's last line" do
       with_tasks do |tools, notes, id|
+        # `Time.local`, spelled out rather than asked of
+        # `Burl::TaskDates.today`: a spec that took its expected date
+        # from the code under test would pass whatever that code
+        # decided, "no date at all" included.
+        today = Time.local.to_s("%Y-%m-%d")
         result = JSON.parse(tools.call("burl_task_create",
           args(%({"note_id":#{id},"text":"Book flights +Travel","kv":"estimate:2h"}))))
         created = result["line"].as_i
@@ -1630,8 +1635,11 @@ describe Burl::MCP::Tools do
 
         # One line added, byte for byte, and nothing else moved -- so
         # every line address the listing has already published survives.
+        # The date in front of it is ADR-0031's: burl stamps a creation
+        # date on every task it writes, in the format's own slot, and
+        # the caller's sentence is still written verbatim after it.
         body = notes.find(id).not_nil!.body
-        body.should eq(TASKS_BODY + "\nBook flights +Travel estimate:2h")
+        body.should eq(TASKS_BODY + "\n#{today} Book flights +Travel estimate:2h")
         Burl::Blocks.split(body).size.should eq(7)
 
         # The pair round-trips: the listing reports the new task at the
@@ -1643,6 +1651,51 @@ describe Burl::MCP::Tools do
         travel.first["pairs"]["estimate"].as_s.should eq("2h")
         tools.call("burl_task_complete", args(%({"note_id":#{id},"line":#{created}})))
         listed(tools, %({"done":true})).map(&.["line"].as_i).should contain(created)
+      end
+    end
+
+    # ADR-0031. The tool's own header calls this the single exception to
+    # "invents nothing", so the boundaries of the exception are what
+    # these assert -- not that a date appears, which the example above
+    # already covers.
+    it "keeps a creation date the caller wrote, and adds none it cannot read back" do
+      with_tasks do |tools, notes, id|
+        today = Time.local.to_s("%Y-%m-%d")
+        line = ->(n : Int32) { Burl::Blocks.split(notes.find(id).not_nil!.body)[n] }
+
+        # The caller's date wins over burl's clock: a task keeps the day
+        # it was created on, and a line arriving with one has already
+        # answered the question.
+        created = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"2026-01-05 Renew the passport"}))))["line"].as_i
+        line.call(created).should eq("2026-01-05 Renew the passport")
+        # ...and the reported task agrees with the line, rather than the
+        # date being something only the body knows about.
+        listed(tools, %({"note_id":#{id}})).find { |t| t["line"].as_i == created }
+          .not_nil!["creation_date"].as_s.should eq("2026-01-05")
+
+        # A completed task with no completion date is a shape the format
+        # permits, and its first date slot is the completion one -- so a
+        # creation date written into it would come back as a completion
+        # date and mean something the caller did not say. No stamp
+        # rather than a corrupted line.
+        marked = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"x Buy milk"}))))["line"].as_i
+        line.call(marked).should eq("x Buy milk")
+
+        # Nor one finished before today: a creation date after the
+        # completion date is nonsense on the face of it, and burl has no
+        # way to know the real one. `TaskDates.stamp` refuses.
+        old = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"x 2026-01-09 Post the letter"}))))["line"].as_i
+        line.call(old).should eq("x 2026-01-09 Post the letter")
+
+        # A task completed today does have an unambiguous slot and gets
+        # both dates -- ADR-0031's rule 1, the shape a caller recording
+        # something it just finished actually writes.
+        dated = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"x #{today} Send the invoice"}))))["line"].as_i
+        line.call(dated).should eq("x #{today} #{today} Send the invoice")
       end
     end
 

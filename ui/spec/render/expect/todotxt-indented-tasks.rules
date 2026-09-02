@@ -16,6 +16,15 @@
 # continuation row under its own first row rather than back at the
 # margin.
 #
+# The two creation dates are #289's, and where they sit is this file's
+# own claim one field further along: **after** the indent and after the
+# priority, never at the head of the line. `Layout#indent` is kept
+# verbatim and `#to_line` writes it back first, so a stamp cannot drag a
+# nested task to the margin. Tasks 1 and 3 have none -- task 1 kept its
+# block id through the paste, and task 3 is completed on 2026-08-01 and
+# cannot have been created on the 23rd. `todotxt-pairs-view.rules`
+# argues both of those at length.
+#
 # `todo_labels none` for `todotxt-view`'s reason and not as filler:
 # this is `Mode::Tree`, the TODO section is about the line the caret is
 # on, and a control naming a task the user cannot see it is pointing at
@@ -25,5 +34,5 @@ selected 5
 mode Tree
 row 5 title Second root note
 format todotxt
-body_text Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone
+body_text Plan the release +burl\n    (A) 2026-08-23 Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        2026-08-23 Ask Paul which version this lands in @phone
 todo_labels none

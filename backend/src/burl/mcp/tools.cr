@@ -1111,8 +1111,30 @@ module Burl
       # written is the line the parser reads back, and `#to_line`'s
       # byte-identical round trip guarantees the note gains exactly the
       # line that was asked for and nothing else. That is also why there
-      # is no `body`-style insertion position and no creation date added:
-      # the tool appends one line, verbatim, and invents nothing.
+      # is no `body`-style insertion position: the tool appends one line
+      # where it says it will and moves nothing already there.
+      #
+      # ## The one field it supplies itself: the creation date
+      #
+      # ADR-0031, and it is the single exception to "invents nothing" —
+      # which is why it took an ADR rather than a line of code. Every
+      # other part of the line comes from the caller; this one comes
+      # from burl, because the caller cannot know it any better and
+      # **nothing downstream can recover it later**. A block's
+      # `stable_id` is a `UUID.v7` and looks like it holds the answer,
+      # but `Blocks#replace_all` re-mints it on every text change, so it
+      # dates the last *edit* — and ticking a box is a text change, so
+      # completing a task is the exact act that destroys the timestamp a
+      # backfill would want. The date has to go in at creation or it
+      # does not exist.
+      #
+      # `TaskDates.stamp` leaves a `text` that already carries a date
+      # alone, so a caller writing a dated line still gets that line
+      # verbatim, and it declines the stamp where the result would not
+      # read back as a creation date (see there). It runs **after** the
+      # `kv` clash check, so which calls are refused is still decided
+      # against the caller's own text and nothing about this can change
+      # that.
       #
       # ## Where the line goes
       #
@@ -1172,6 +1194,7 @@ module Burl
           end
           pairs.each { |key, value| todo = todo.with_pair(key, value) }
         end
+        todo = TaskDates.stamp(todo, TaskDates.today)
         line = todo.to_line
 
         lines = Blocks.split(note.body)
@@ -2491,9 +2514,11 @@ module Burl
                        "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
                        "task, both by the format's own rule. Pass kv to append key:value pairs " \
                        "(e.g. \"estimate:3h\") to the new line's end; a key text already " \
-                       "carries is refused, since one call carries one value per key. No " \
-                       "creation date is added; write one into text if the file's convention " \
-                       "wants it. #{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
+                       "carries is refused, since one call carries one value per key. Today's " \
+                       "date is stamped as the task's creation date unless text already " \
+                       "carries one -- burl keeps a creation date on every task it writes, " \
+                       "since nothing can recover it afterwards. " \
+                       "#{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
                        "notes are refused -- a checkbox item has no slot for these fields, and " \
                        "a task appended to prose is just prose.",
           input_schema: <<-JSON

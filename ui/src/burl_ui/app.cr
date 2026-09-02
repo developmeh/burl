@@ -2011,10 +2011,7 @@ module Burl
         # sentence keeps the sentence.
         commit_table_cell! if table_cell_focused?
 
-        if @mode == Mode::EditBody
-          flush_body!
-          @mode = Mode::Tree
-        end
+        leave_body_editor! if @mode == Mode::EditBody
         # Read *after* the flush, not before: `flush_body!` re-snapshots
         # the tree's items, so a row captured earlier would be a copy
         # from the superseded array. `#reload_body_from_tree!` is where

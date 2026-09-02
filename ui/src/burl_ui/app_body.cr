@@ -602,6 +602,39 @@ module Burl
         @mode == Mode::EditBody || @mode == Mode::SpellMenu
       end
 
+      # The caret goes back to the tree, and the note is saved now
+      # (#289).
+      #
+      # One method rather than the two lines it replaces, because a
+      # third one had to go between them and the *order* of all three is
+      # what makes it correct:
+      #
+      #   1. **The mode leaves first.** Everything the stamp is allowed
+      #      to do rests on the user no longer being in the buffer --
+      #      `#stamp_new_todos!` parks the carets to rewrite a row, and
+      #      that is safe only once nobody is typing. Its
+      #      `return if editing_body?` is a real gate rather than a
+      #      comment about one, and it is only real if the mode has
+      #      already moved.
+      #   2. **The stamp**, which edits the buffer.
+      #   3. **The flush**, which must see the edited buffer. Leaving
+      #      the editor is what makes the note durable at all -- the
+      #      1.5s debounce is a backstop while you type, not the thing
+      #      that makes leaving safe -- so a stamp after the flush would
+      #      be a write with nothing to carry it to disk.
+      #
+      # Moving `@mode` above `#flush_body!` changes nothing else at any
+      # of these call sites. The only thing `#flush_body!` asks the mode
+      # is whether a spell menu is open over the buffer it may have to
+      # rebuild, and every caller here is in `Mode::EditBody` -- the
+      # global `escape` action, which is the one that can arrive from
+      # `SpellMenu`, closes the menu on its own path.
+      private def leave_body_editor! : Nil
+        @mode = Mode::Tree
+        stamp_new_todos!
+        flush_body!
+      end
+
       private def in_body_pane?(px : Int32, py : Int32) : Bool
         # `py < footer_y` for the same reason the other two halves are
         # here: the footer runs the full width of the window, so without
@@ -1382,8 +1415,7 @@ module Burl
             @body_editor.collapse_to_primary
             return
           end
-          flush_body!
-          @mode = Mode::Tree
+          leave_body_editor!
           return
         end
 
@@ -1480,8 +1512,7 @@ module Burl
           # entirely in getting there. `PressRoute` asks the pane
           # rectangles, and `press_route_spec.cr` puts a press on the
           # footer and reads the answer.
-          flush_body!
-          @mode = Mode::Tree
+          leave_body_editor!
           handle_right_click(mx, my)
           return
         in PressRoute::Gesture::ClickContextControls
@@ -1517,8 +1548,7 @@ module Burl
           # "hidden mode" feel this is removing. The CONTEXT column is in
           # for the same reason as the tree pane: a click there means
           # something (open an attachment, press `+ add file`).
-          flush_body!
-          @mode = Mode::Tree
+          leave_body_editor!
           handle_click(mx, my)
           return
         in PressRoute::Gesture::Leave
@@ -1528,8 +1558,7 @@ module Burl
           # is a decision the comment above argues; leaving it on a
           # *right*-click that then does nothing at all never was, which
           # is the asymmetry #217 fixed.
-          flush_body!
-          @mode = Mode::Tree
+          leave_body_editor!
           return
         end
 
