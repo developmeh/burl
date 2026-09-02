@@ -1,0 +1,40 @@
+# Ticket #296: the todo.txt fixture with its one finished task hidden.
+#
+# `todotxt-view` is the before frame -- same note, same selection, same
+# mode -- and the whole difference between the two images is that
+# `[x] Buy milk @errands` is gone and everything under it has moved up
+# a row. That is also exactly what a *shorter note* looks like, which is
+# why three of the four assertions below are here.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+
+# The filter, which is the one thing on this frame no pixel states. The
+# rows went; this says the filter is why.
+completed_tasks hidden
+
+# The counts are **not** filtered, and that is a decision rather than an
+# oversight. `1 done` is what tells the reader there is something off
+# screen and roughly how much of it -- a filter whose own count agreed
+# with the filtered view would make a hidden task an invisible one, and
+# there would be nothing on this frame to suggest the button had ever
+# been pressed.
+#
+# Identical to `todotxt-view`'s line, byte for byte, which is the claim.
+task_counts 3 open - 1 done
+
+# Nothing was written. This is the sentence the ticket opens with -- a
+# view filter, not an edit -- and it is the assertion that separates
+# hiding a task from deleting one. Byte-identical to `todotxt-view`'s
+# `body_text`, `x 2026-08-01 Buy milk @errands` still sitting second in
+# the file.
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# Seven wrapped rows instead of eight, `todotxt-view` next door
+# asserting the eight. `[x] Buy milk @errands` is the one task in this
+# fixture short enough not to wrap, so exactly one row went -- which
+# makes this the pixel-side half of the same claim and, paired with the
+# unchanged `task_counts` and `body_text` above, the difference between
+# "rows disappeared" and "rows disappeared because of the filter".
+body_lines 7

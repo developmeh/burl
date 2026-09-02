@@ -333,6 +333,29 @@ module Burl
                      "- "
                    end
           number += 1
+          # #296's filter, the markdown half. `Task#done` dispatches to
+          # `MarkdownTasks::Item#checked` for a GFM item and to
+          # `TodoLine#done` for a todo.txt line, which is what lets one
+          # toggle in the CONTEXT column serve both grammars; this is
+          # that same predicate read where the drawing happens, because
+          # this producer walks cmark's tree and has no line numbers to
+          # match a `Burl::Task` against.
+          #
+          # **After `number += 1`, deliberately.** An ordered list keeps
+          # the numbers the source gives it, so hiding `2.` leaves `1.`
+          # and `3.` rather than renumbering the survivors -- the same
+          # decision `#todotxt_lines` makes about its toggle index, and
+          # for a weaker version of the same reason: a number that moved
+          # when a filter was applied would be the view disagreeing with
+          # the file about what the file says.
+          #
+          # A checked item takes its whole subtree with it, nested lists
+          # included. That is the honest reading of an indented list
+          # under a finished item -- it is part of that item -- and it
+          # is also the only one available here, since the sub-list is a
+          # child of the node being skipped.
+          next if hide_completed_tasks? && item.tasklist_item? &&
+                  item.tasklist_item_checked?
           content_indent = indent + measure_text(marker, size)
           first_line = lines.size
           item.children.each do |child|

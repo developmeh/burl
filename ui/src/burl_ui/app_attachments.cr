@@ -452,6 +452,14 @@ module Burl
         # dropdowns is open, which is why it is asked before the row
         # grids below: an open list is over them.
         return if handle_todo_click(px, py)
+        # #296's show/hide-completed button (`app_context_pane.cr`),
+        # which is *not* in that band: it is the last row of the TASKS
+        # section, under whichever of the three above is drawn. Asked
+        # here with them rather than with the row grids below because it
+        # is a button and they are lists, and because the three link
+        # sections cannot claim it -- each of those bands its clicks by
+        # its own row count and stops.
+        return if handle_tasks_filter_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return

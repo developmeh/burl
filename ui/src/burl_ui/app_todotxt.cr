@@ -190,7 +190,29 @@ module Burl
         # change here, because `Todotxt.parse` indexes into the text it
         # is given and nothing downstream needs an offset back into the
         # body.
+        # #296's filter, and the *only* correct place to apply it: after
+        # `each_with_index` has handed out the number, never before.
+        #
+        # `index` is what `App.todo_toggle_action` bakes into the span's
+        # action name, and `#todo_row_at` resolves that number by
+        # walking the non-blank lines of the **buffer** -- which knows
+        # nothing about this filter and must not have to. So the index a
+        # visible task carries has to keep counting the tasks that are
+        # *not* on screen. Filtering the array first (or renumbering
+        # after) makes every task below a hidden one tick its
+        # predecessor, which is a silent corruption of somebody's note
+        # that looks, on screen, exactly like the box they clicked
+        # working.
+        #
+        # `tasks-hidden-task-ticked` is that claim pinned: it hides the
+        # done task and then clicks at `(406, 54)`, the same pixel
+        # `todotxt-task-unticked` clicks to un-tick `Buy milk`, and
+        # asserts through `body_text` that the line which changed is the
+        # *third* task instead. Renumber here and that scenario un-ticks
+        # `Buy milk` and passes every pixel rule in the file.
+        hide = hide_completed_tasks?
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
+          next if hide && todo.done
           append_wrapped(lines, todo_spans(todo, size, index), todo_indent_px(todo, size))
         end
         lines
@@ -469,6 +491,20 @@ module Burl
         # other todo.txt tool does. See those methods.
         today = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
         task = Todotxt.parse_line(source)
+        # The third guard, and the same rule as the two at the top of
+        # this method (#296). A task the filter is hiding has no box on
+        # screen, so no click can reach it and no *named action* may
+        # either -- `todo-toggle:1` scripted at a note hiding its
+        # completed tasks would otherwise re-open a line the person at
+        # the keyboard cannot see, which is exactly the back door
+        # `#build_actions` forbids.
+        #
+        # Here rather than beside the format guard because it needs the
+        # parse: `#todo_row_at` answers *which* buffer row, and only
+        # `Todotxt.parse_line` answers whether that row is done. The
+        # filter hides done tasks and nothing else, so this is the whole
+        # of the test.
+        return if task.done && hide_completed_tasks?
         # ADR-0031's rule 1 -- **a line burl completes carries both
         # dates** -- and the one place its rule 3 has to be obeyed
         # exactly (#289).

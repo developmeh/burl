@@ -506,8 +506,16 @@ module Burl
       #     keep serving the old thumbnail until the note changed, which
       #     is what `body_memo.cr`'s "anything a memoised value reads
       #     and this key does not name is a bug" is written about.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
-                             Int32?, String?, Int32?, Int32}
+      #   - **the show/hide-completed filter** (#296), for that same
+      #     sentence a third time. `#todotxt_lines` and `#append_list`
+      #     both read `#hide_completed_tasks?` and drop rows by it, and
+      #     it moves when a button in the CONTEXT column is clicked --
+      #     with the buffer, the note id and every other field here
+      #     unchanged. Without it the filter would appear to do nothing
+      #     until the next keystroke, which is the failure this key is
+      #     a list of.
+      alias StructuredKey ={String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
+                             Int32?, String?, Int32?, Int32, Bool}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1449,7 +1457,8 @@ module Burl
         in_context_controls = left_pressed &&
                               (in_reflow_controls?(mx, my) ||
                               in_extension_controls?(mx, my) ||
-                              in_todo_controls?(mx, my))
+                              in_todo_controls?(mx, my) ||
+                              in_tasks_filter_controls?(mx, my))
         case PressRoute.body_gesture(mx, my,
               left_pressed: left_pressed, right_pressed: right_pressed,
               panes: @panes, in_body_pane: in_body_pane?(mx, my),
@@ -1530,7 +1539,18 @@ module Burl
           # dropdowns act on the draw -- which never happens for a frame
           # whose update changed the mode.
           #
-          # The three predicates are pure geometry and not a second
+          # #296's show/hide-completed button is the fourth, and it is
+          # here for the mirror image of that argument rather than for
+          # it. That button acts on the *reading* view, so leaving
+          # `EditBody` does not take its subject away -- what leaving
+          # does is move it, by up to five rows, because the TODO
+          # section above it goes. A press routed after the mode change
+          # would be hit-tested against a geometry it was never drawn
+          # at, which is how a click on the blank space under the counts
+          # ends up toggling a filter. Same fix, opposite reason: the
+          # press is answered where it was aimed.
+          #
+          # The four predicates are pure geometry and not a second
           # dispatch: what happens to the click is still `#handle_click`
           # -> `#handle_context_click` -> `@actions[name]`, the identical
           # path a scripted step takes.
@@ -2643,10 +2663,18 @@ module Burl
         # the buffer moving. Clamped rather than raw, so that two
         # out-of-range values in a hand-edited `settings.json` cannot
         # miss the memo while drawing the identical frame.
+        # #296's filter is the last entry, and it is here under the same
+        # rule as #213's three and #261's one: `#todotxt_lines` and
+        # `#append_list` both read it, so a key that did not name it
+        # would keep serving the unfiltered layout until something
+        # *else* changed -- the classic memo bug, visible as a button
+        # that does nothing until you type. `@body_note_id` above is not
+        # a substitute: the filter is per note, but the set it is held
+        # in changes while the id does not.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
-               @settings.image_scale_percent_clamped}
+               @settings.image_scale_percent_clamped, hide_completed_tasks?}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has

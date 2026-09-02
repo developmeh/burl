@@ -132,6 +132,29 @@ module Burl
         "#{open} open#{SEPARATOR}#{done} done"
       end
 
+      # The label on #296's filter button, under that count row.
+      #
+      # **It names the verb, not the state.** `hidden` is what the note
+      # is doing *now*, and the button says what a click would do about
+      # it -- so a note showing its finished tasks offers `Hide done`
+      # and a note hiding them offers `Show done`. The alternative, a
+      # label naming the current state, reads as a checkbox with no box:
+      # `Hide done` on a note that is already hiding them is either a
+      # statement or an instruction depending on which the reader
+      # assumed, and there is nothing on screen to settle it.
+      #
+      # `done` rather than `completed`, because the row directly above
+      # it says `3 open - 1 done` and the same set of tasks should not
+      # have two names two rows apart. It is also what fits: this column
+      # is 170px wide and the button is drawn at 12px chrome, which
+      # `Show completed` would overrun.
+      #
+      # ASCII, like everything else in this file, for the reason at the
+      # top of it.
+      def self.filter_label(hidden : Bool) : String
+        hidden ? "Show done" : "Hide done"
+      end
+
       def self.chip_label(tag : Tag?) : String
         tag ? tag.label : ALL_LABEL
       end

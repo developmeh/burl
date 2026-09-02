@@ -665,6 +665,21 @@ module Burl
           # a read-only aggregate is for.
           "tasks-open" => ->{ open_selected_task! },
 
+          # --- #296's reading-view filter -------------------------------
+          #
+          # The CONTEXT column's own toggle, and the *only* entry in this
+          # table whose whole effect is on what is drawn: it writes
+          # nothing, saves nothing, and touches neither the buffer nor
+          # `settings.json`. See `App#toggle_completed_tasks!`.
+          #
+          # Its name is deliberately outside the `tasks-*` block just
+          # above rather than a `tasks-hide-done` beside them: those
+          # belong to #180's panel in the outline column, `tasks-filter-
+          # next` there already means a *tag* filter, and one prefix over
+          # two surfaces is a name collision waiting for whoever greps
+          # for one and finds the other.
+          TASKS_FILTER_ACTION => ->{ toggle_completed_tasks! },
+
           # --- #252's personal dictionary panel --------------------------
           #
           # The door (the File menu's `Dictionary (n)` row), the two

@@ -182,6 +182,32 @@ describe Burl::UI::TaskList do
     end
   end
 
+  describe ".filter_label" do
+    # #296's button, and the one decision in it a golden cannot state:
+    # which of the two words goes on which state. The button is drawn
+    # from this method, so getting the pair backwards would produce a
+    # perfectly legible frame in which every label lied.
+    it "names the verb, not the state" do
+      # Showing them now, so the button offers to hide them.
+      Burl::UI::TaskList.filter_label(false).should eq("Hide done")
+      # Hiding them now, so the button offers them back.
+      Burl::UI::TaskList.filter_label(true).should eq("Show done")
+    end
+
+    it "says done, the same word the count row two rows up says" do
+      # Not "completed". The row above reads `3 open - 1 done`, and one
+      # set of tasks with two names two rows apart is a column that
+      # reads as being about two things.
+      Burl::UI::TaskList.context_counts(3, 1).should contain("done")
+      Burl::UI::TaskList.filter_label(false).should contain("done")
+    end
+
+    it "stays ASCII" do
+      Burl::UI::TaskList.filter_label(true).each_char { |c| c.ascii?.should be_true }
+      Burl::UI::TaskList.filter_label(false).each_char { |c| c.ascii?.should be_true }
+    end
+  end
+
   describe "ASCII only" do
     it "spells the separator without a middle dot" do
       # Still ASCII as a matter of style: `Fonts::CODEPOINTS` now bakes
