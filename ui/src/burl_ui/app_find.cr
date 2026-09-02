@@ -443,7 +443,10 @@ module Burl
         return if py >= footer_y
         if py >= find_chips_y && py < find_chips_y + FIND_CHIP_H
           Find.scopes.each_with_index do |scope, i|
-            x, y, w, h = find_chip_bounds(i)
+            # Only the horizontal half of the chip is tested here: the
+            # `py` guard above already answered the vertical one, and
+            # every chip shares that one row's band.
+            x, _, w, _ = find_chip_bounds(i)
             next unless px >= x && px < x + w
             set_find_scope!(scope)
             return

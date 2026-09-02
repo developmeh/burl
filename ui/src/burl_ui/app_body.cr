@@ -1470,6 +1470,17 @@ module Burl
         end
       end
 
+      # Cyclomatic complexity 48 against the tree's limit of 30 (#304).
+      # This is a raylib per-frame input handler: a chain of
+      # `Key.pressed?` tests whose *order* is the semantics -- Escape
+      # unwinds the outermost open layer first, and #231/#232 were both
+      # bugs in that ordering rather than in any one branch. A metric
+      # counting branch points cannot see an ordering, and
+      # `press_route.cr` is what extracting from here actually looks
+      # like: it was done for testability, it is the right seam, and
+      # `PressRoute.body_gesture` still scores 13. The count moves; it
+      # does not go away.
+      # ameba:disable Metrics/CyclomaticComplexity
       private def update_edit_body : Nil
         if Raylib::KeyboardKey::Escape.pressed?
           # The pairs editor (#285) is the outermost layer when it is

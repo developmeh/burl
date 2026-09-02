@@ -746,7 +746,14 @@ module Todotxt
       return "#{text} #{replacement}"
     end
     whole = match[0]
-    start = text.index(whole).not_nil!
+    # `match.begin(0)` rather than `text.index(whole)`: the position is a
+    # fact the match already carries, so asking the string to find the
+    # substring again is both a second scan and a second chance to be
+    # wrong. It happens to agree here -- a match whose text starts with
+    # the anchor's separator cannot occur earlier without the pattern
+    # having matched there first -- but that is a proof somebody has to
+    # redo every time this line is read, and it buys nothing.
+    start = match.begin(0)
     finish = start + whole.size
     # The whitespace the anchor consumed, empty only when the token was
     # at the very start of the sentence.

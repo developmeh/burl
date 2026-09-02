@@ -232,7 +232,7 @@ module Burl
         # right-click that is one pixel from confirming, is the one place
         # in this app where a stale index would actually destroy
         # something.
-        if (armed = @armed_attachment)
+        if armed = @armed_attachment
           disarm_attachment! if id != @armed_note_id || armed >= @attachments.size
         end
       end

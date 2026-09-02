@@ -37,6 +37,7 @@
         ./nix/diagrams/flake-module.nix
         ./nix/adr/flake-module.nix
         ./nix/format/flake-module.nix
+        ./nix/lint/flake-module.nix
         ./nix/hermes-memory/flake-module.nix
       ];
 

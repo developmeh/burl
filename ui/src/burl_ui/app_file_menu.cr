@@ -756,8 +756,8 @@ module Burl
           @settings.forget_recent!(path)
           begin
             @settings.save
-          rescue save_ex : File::Error
-            STDERR.puts "burl: could not update recent list: #{save_ex.message}"
+          rescue error : File::Error
+            STDERR.puts "burl: could not update recent list: #{error.message}"
           end
           open_recent_menu!
         end
@@ -1208,7 +1208,7 @@ module Burl
       # `#file_browser_name_field_bounds` below, which the caret has to
       # agree with to the pixel.
       def file_browser_name_bounds : Tuple(Int32, Int32, Int32, Int32)
-        x, y, w, _ = file_browser_bounds
+        x, _, w, _ = file_browser_bounds
         _, hint_top, _, _ = file_browser_hint_bounds
         {x + FILE_BROWSER_PAD, hint_top - FILE_BROWSER_NAME_H,
          w - 2 * FILE_BROWSER_PAD, FILE_BROWSER_NAME_H}

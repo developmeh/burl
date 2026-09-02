@@ -210,6 +210,14 @@ check:
       fi
       examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
       scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
+      # ameba (#304) counts files and findings, not examples, so it gets
+      # its own pattern rather than being folded into the total above --
+      # "0 failures" out of 127 inspected is a different fact from a spec
+      # run's, and adding 127 to an example count would be a lie that
+      # looks like progress. Without this it would fall through to "its
+      # log reports no counts", which is the one thing a gate whose whole
+      # point is a zero must not say.
+      linted="$(printf '%s\n' "$body" | grep -oE '[0-9]+ inspected, [0-9]+ failures?' | tail -1)"
       if [ -n "$examples" ]; then
         printf '  %-22s  %s\n' "$name" "$examples"
         n="${examples%% *}"
@@ -218,6 +226,8 @@ check:
         total_failures=$(( total_failures + ${f:-0} ))
       elif [ -n "$scenarios" ]; then
         printf '  %-22s  %s\n' "$name" "$scenarios"
+      elif [ -n "$linted" ]; then
+        printf '  %-22s  %s\n' "$name" "$linted"
       else
         printf '  %-22s  built here; its log reports no counts\n' "$name"
       fi

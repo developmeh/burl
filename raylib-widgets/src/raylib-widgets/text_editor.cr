@@ -907,7 +907,7 @@ module RaylibWidgets
       return if needle.empty?
       doc = text
       taken = @cursors.compact_map { |c| range_of(c).try { |r| offset_of(r[0]) } }
-      start = @cursors.map { |c| offset_of(range_of(c).try(&.[1]) || c.cursor) }.max
+      start = @cursors.max_of { |c| offset_of(range_of(c).try(&.[1]) || c.cursor) }
       found = next_free_occurrence(doc, needle, start, taken) do |at|
         yield pos_of(at), pos_of(at + needle.size)
       end

@@ -317,6 +317,18 @@ header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so
 checking them from Linux is the whole point.
 
+Two of them are about the source rather than about behaviour, and they
+are the two that fail on things no spec would notice. `burl-format`
+(#303) is `crystal tool format --check`. `burl-lint` (#304) is `ameba`,
+and it **fails on a single finding** rather than reporting a count —
+which is only possible because the backlog is zero, and it is zero
+because every rule that had to be turned off to get there carries the
+argument for itself in [`.ameba.yml`](.ameba.yml). Four methods carry an
+inline `# ameba:disable Metrics/CyclomaticComplexity` with the reason at
+the site. If you are adding a rule or an exemption, that file is where
+the reasoning goes; a bare list of disabled rules is one nobody can
+re-litigate.
+
 Three traps worth knowing before you spend an afternoon on one. All three
 are what the recipes above exist to enforce; the reasoning behind each is
 in `justfile` next to the code that acts on it.

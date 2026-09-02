@@ -31,7 +31,7 @@ db = Burl::Database.create(path)
 notes = Burl::Notes.new(db.db)
 
 # A small world with links, formats and structure.
-home = notes.create(nil, "Home", body: "Start at [[Projects]] or [[Journal]].")
+notes.create(nil, "Home", body: "Start at [[Projects]] or [[Journal]].")
 projects = notes.create(nil, "Projects", body: "Active: [[Burl history]]\nParked: [[Old idea]]")
 burlh = notes.create(projects.id, "Burl history", body: "retention landed\nrevert landed\nx test it @play")
 notes.create(projects.id, "Old idea", body: "a thing that seemed clever in June")
