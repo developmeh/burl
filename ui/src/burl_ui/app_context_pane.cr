@@ -1,7 +1,9 @@
 require "raylib-cr"
 require "raylib-widgets/context_memo"
+require "raylib-widgets/body_memo"
 require "./app"
 require "./footer"
+require "./task_list"
 
 module Burl
   module UI
@@ -241,6 +243,33 @@ module Burl
       @links_out_memo = RaylibWidgets::ContextMemo(Array(Note), ContextLinksKey).new
       @links_out_rows_memo = RaylibWidgets::ContextMemo(Array(String), LinksOutRowsKey).new
 
+      # #293's TASKS counts, memoised on the *buffer* rather than on the
+      # database, which is why it is a `BodyMemo` and its two neighbours
+      # above are not.
+      #
+      # `ContextLinksKey` names `@db_data_version`, and that is right for
+      # a question SQLite answers: a backlink appears when something is
+      # committed. A task count is a fact about the text in front of the
+      # reader, which is the editor's buffer and not the row -- type
+      # `x ` in front of a line and the count is wrong until the
+      # autosaver gets round to it, which is a lie the column would tell
+      # for up to a second every time. `BodyMemo` keys on the buffer's
+      # line objects by identity (see `body_memo.cr`), so the answer
+      # moves on the keystroke and costs a pointer compare per line on
+      # every frame that did not.
+      #
+      # `K` is `{note_id, format}`: the parse dispatches on the format
+      # (`Tasks.of_body`), and the id is what the counted tasks are
+      # addressed by. Nothing else is read.
+      @task_counts_memo = RaylibWidgets::BodyMemo({Int32, Int32}, {Int64?, String?}).new
+
+      # The TASKS count row as it was drawn, for `#write_manifest` --
+      # `""` on every frame the section is absent. A string rather than
+      # the pair it came from, on `@drawn_backlinks`' contract: what the
+      # manifest reports is what went into the glyphs, truncation and
+      # all.
+      @drawn_task_counts = ""
+
       CONTEXT_PANE_W = 170
 
       # Chrome, so a fixed size rather than `@settings.font_size` -- the
@@ -348,6 +377,119 @@ module Burl
       # follows both.
       def context_links_out_top : Int32
         context_attachments_top + context_attachments_height
+      end
+
+      # --- #293: the TASKS counts ----------------------------------------
+      #
+      # ## Scope: the note, which is what puts it in `Mode::Tree`
+      #
+      # This column already has a section about tasks, and it is about a
+      # different thing. #178's TODO section drives *the line the caret
+      # is on* -- its priority, its due date, its tags -- so it is drawn
+      # only while the body is being edited, and `todotxt-view.rules`
+      # asserts its absence in `Mode::Tree` with the reason: a control
+      # naming a task the reader cannot see it is pointing at is one
+      # click from rewriting that task.
+      #
+      # A count is a fact about the whole note. It names no task, offers
+      # no verb, and there is nothing here to click by mistake -- so the
+      # argument that gates TODO on the mode does not reach it, and this
+      # draws wherever the column does. That makes it the first section
+      # in the column that is about the note's *contents* rather than
+      # about what points at the note or what the note points at, and
+      # the distinction is the whole of why the two sections are two.
+      #
+      # ## Counted by `Burl::Tasks`, never here
+      #
+      # `Tasks.of_body` is the one answer to "what is a task in this
+      # file", and it reads both grammars: todo.txt lines, and (since
+      # #273) GFM `- [ ]` items in a markdown note, with `Task#done`
+      # dispatching to whichever. So a markdown checklist gets counts
+      # from this section with no code of its own, and -- the part that
+      # matters more -- a count that disagreed with #180's tasks panel
+      # is not reachable, because both ask the same reader. Counting `x `
+      # prefixes here would be a second definition of a task, and the
+      # first thing it would get wrong is `x` as an ordinary first word.
+      #
+      # The format guard is not decoration: `.of_body` dispatches
+      # markdown and parses **everything else as todo.txt**, so handing
+      # it a `plain` note would answer with one task per prose line.
+
+      # The selected note's `{open, done}` task counts.
+      #
+      # Off the editor's buffer rather than off `notes.body`, which is
+      # what makes it true mid-edit -- see `@task_counts_memo` for why
+      # that decides the memo shape too. `""` for the title because
+      # nothing here reads one: `Task#note_title` exists for the
+      # aggregate panel, which draws a header per note.
+      def task_counts : {Int32, Int32}
+        @task_counts_memo.get(@body_editor, {@body_note_id, @body_format}) do |lines|
+          id = @body_note_id
+          format = @body_format
+          if id && format &&
+             (format == Burl::Tasks::FORMAT || format == Burl::Tasks::MARKDOWN_FORMAT)
+            tasks = Burl::Tasks.of_body(id, "", lines.join('\n'), format)
+            {tasks.count { |task| !task.done }, tasks.count(&.done)}
+          else
+            {0, 0}
+          end
+        end
+      end
+
+      # A note with no tasks draws no section at all, rather than
+      # `TASKS (0)` over `0 open - 0 done`.
+      #
+      # ATTACHMENTS draws its `(none)` because attaching a file is
+      # something you might be about to do to any note, so "nothing
+      # attached" is an answer worth having. A task count on a prose
+      # note is not an answer, it is the same zero on every note in the
+      # file -- and this column is short enough that a permanent empty
+      # section costs the sections under it real pixels.
+      def tasks_section_visible? : Bool
+        open, done = task_counts
+        open + done > 0
+      end
+
+      # Last in the column, under whichever of REFLOW / EXTENSION / TODO
+      # is showing, and that ordering is load-bearing rather than
+      # aesthetic.
+      #
+      # Those three share one slot and each computes it independently,
+      # precisely because no two of them can be visible at once. This
+      # section *can* be visible at the same time as any of them -- a
+      # todo.txt note being edited has both a caret on a line and tasks
+      # in the file -- so it is either above them or below them, and
+      # above them would move a slot twenty-odd call sites in
+      # `app_todo_context.cr` compute, on every frame where the note has
+      # tasks, which is every frame the TODO section is drawn at all.
+      # Below them, nothing that exists moves and this section is the
+      # only thing that appears.
+      #
+      # It also keeps the property those three were placed for from the
+      # other end: this one comes and goes with the note's *content*,
+      # which changes far more often than the mode does, and a section
+      # that resizes on a keystroke must have nothing under it.
+      #
+      # `CONTEXT_SECTION_GAP` because each of the three ends flush --
+      # "no trailing gap: nothing follows it" is what their own comments
+      # say, and something follows one of them now.
+      def context_tasks_top : Int32
+        slot = context_links_out_top + context_section_height(links_out_rows.size)
+        if reflow_section_visible?
+          slot + context_reflow_height + CONTEXT_SECTION_GAP
+        elsif extension_section_visible?
+          slot + context_extension_height + CONTEXT_SECTION_GAP
+        elsif todo_section_visible?
+          slot + context_todo_height + CONTEXT_SECTION_GAP
+        else
+          slot
+        end
+      end
+
+      # Its heading and its one count row. No trailing gap: nothing
+      # follows it, and now nothing can.
+      def context_tasks_height : Int32
+        ROW_HEIGHT * 2
       end
 
       # Everything the two link queries depend on, read out of live
@@ -557,6 +699,11 @@ module Burl
         @drawn_backlinks.clear
         @drawn_links_out.clear
         @drawn_attachments.clear
+        # Cleared here rather than in `#draw_tasks_section`, which the
+        # early return below can skip entirely: a manifest still holding
+        # last frame's counts for a frame with no note selected is
+        # exactly the disagreement this recording exists to prevent.
+        @drawn_task_counts = ""
         x = @context_pane_x
         # The column's own edge, drawn like the tree/body divider and
         # stopping where that one does: the footer is one bar across the
@@ -612,6 +759,39 @@ module Burl
         # and its own file says at length why that makes it mode-gated
         # like REFLOW rather than selection-gated like EXTENSION.
         draw_todo_section(x) if todo_section_visible?
+        # #293's TASKS counts, under whichever of those three is
+        # showing and drawn in `Mode::Tree` as well -- the one section
+        # here that is about what is *in* the note. Its own gate is
+        # inside it, unlike the three above, because the predicate reads
+        # a memo this call is the only reader of.
+        draw_tasks_section(x)
+      end
+
+      # The TASKS section: `TASKS (7)` over `3 open - 4 done`, and
+      # nothing else. No rows, no hit test, no verbs.
+      #
+      # Counts only, deliberately. #180's panel (Ctrl/Cmd+T) is where
+      # tasks are *listed*, and it draws a task the same way the body
+      # pane does through one shared method; a second list here would be
+      # a second answer to the same question, in 158 pixels of column,
+      # with no room for the tags that make a task legible.
+      #
+      # Both rows or neither (`context_tasks_height`, not `ROW_HEIGHT`,
+      # in the fit test). A heading alone would be a section that says
+      # only that the note has tasks -- which is the one thing the
+      # column can already be read for -- and every other section here
+      # guards its label and its rows separately because each of its
+      # rows carries its own fact.
+      private def draw_tasks_section(x : Int32) : Nil
+        return unless tasks_section_visible?
+        top = context_tasks_top
+        return if top + context_tasks_height > content_h
+
+        open, done = task_counts
+        draw_context_row(x, top, TaskList.context_header(open + done),
+          CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        @drawn_task_counts = draw_context_row(x, top + ROW_HEIGHT,
+          TaskList.context_counts(open, done), CONTEXT_TEXT)
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:

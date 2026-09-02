@@ -48,3 +48,10 @@ tasks_tags +burl, +family, @desk,, @errands, @phone
 # `Second root note` sits in the collapsed outline.
 selected 1
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The CONTEXT column's own count, beside the panel that lists the same
+# tasks (#293). Both read `Burl::Tasks`, so this is the frame where the
+# two surfaces can be compared: `tasks_count 4` above is every task in
+# the *file*, and `3 open - 1 done` is the selected note's share of it,
+# which is all four here because one note has them all.
+task_counts 3 open - 1 done

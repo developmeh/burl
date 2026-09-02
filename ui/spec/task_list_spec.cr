@@ -156,6 +156,32 @@ describe Burl::UI::TaskList do
     end
   end
 
+  describe ".context_header and .context_counts" do
+    # #293's two strings, and the pair of decisions in them that a
+    # render golden can photograph and cannot state.
+    it "writes the CONTEXT column's heading with the column's own (n)" do
+      # Not `#header`'s ` - `. That one titles a panel; this one sits
+      # under `BACKLINKS (2)` and `ATTACHMENTS (2)`, which is the whole
+      # reason there are two methods rather than one.
+      Burl::UI::TaskList.context_header(7).should eq("TASKS (7)")
+      Burl::UI::TaskList.header(7).should eq("TASKS - 7")
+    end
+
+    it "writes both counts, including a zero half" do
+      Burl::UI::TaskList.context_counts(3, 4).should eq("3 open - 4 done")
+      # The two ends of a checklist's life. Dropping the zero half would
+      # make each of these a differently shaped row, for no gain in a
+      # column with room for both numbers.
+      Burl::UI::TaskList.context_counts(0, 4).should eq("0 open - 4 done")
+      Burl::UI::TaskList.context_counts(4, 0).should eq("4 open - 0 done")
+    end
+
+    it "stays ASCII" do
+      Burl::UI::TaskList.context_header(12).each_char { |c| c.ascii?.should be_true }
+      Burl::UI::TaskList.context_counts(3, 4).each_char { |c| c.ascii?.should be_true }
+    end
+  end
+
   describe "ASCII only" do
     it "spells the separator without a middle dot" do
       # Still ASCII as a matter of style: `Fonts::CODEPOINTS` now bakes

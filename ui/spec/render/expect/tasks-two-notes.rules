@@ -27,3 +27,11 @@ row 4 title [ ] (B) Review the render goldens +burl
 tasks_filter all
 tasks_tags +burl, +family, @desk,, @errands, @phone
 selected 1
+
+# The CONTEXT column is beside the *selected* note, which is the one
+# this scenario switched to todo.txt -- one open task and no done ones,
+# read from a body that was written as a sentence (#293). Both halves
+# are drawn including the zero: `1 open - 0 done` and `1 open` would
+# otherwise be two shapes of the same row, and "nothing done yet" is an
+# answer as much as a number is.
+task_counts 1 open - 0 done

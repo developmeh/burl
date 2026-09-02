@@ -35,3 +35,11 @@ todo_context @phone
 todo_pairs (none)
 todo_tag_panel
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The TASKS counts, drawn *underneath* the TODO section this scenario is
+# about (#293) -- the two are visible at once here, which is the whole
+# reason TASKS is last in the column rather than above the slot REFLOW,
+# EXTENSION and TODO share. Same note as `todotxt-view`, same numbers,
+# and the mode is the only thing that differs between the two frames:
+# the count does not care which one it is in, and that is the claim.
+task_counts 3 open - 1 done
