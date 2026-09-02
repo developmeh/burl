@@ -425,7 +425,24 @@ describe "a reader polling while the other writer saves (#311)" do
   # be asking a much easier question than the one that broke.
   note_count = 60
   generations = 40
-  poll_cap = 20_000
+  # **The backstop was firing as a limit, and #313 is what found it.**
+  # At 20,000 it ended the child before the writer reached generation 40
+  # and the example failed on `highest.should eq(generations)` with 28 --
+  # twice, identically, inside `nix flake check`, while passing every time
+  # outside it. That is the ratio and not a race: the child polls flat out
+  # and the writer's saves are what it is counting, so "polls per save"
+  # rises with anything that slows the *writer* down, which a loaded
+  # machine and a sandbox both do. This tree runs several
+  # `nix flake check`s at once by design, so the busy case is the normal
+  # one and 20,000 was a cap sized against the quiet one.
+  #
+  # Raised rather than removed, because a backstop is still wanted -- a
+  # parent that died leaves this child polling forever otherwise -- and
+  # 500,000 keeps that job while leaving the ratio room it needs. For
+  # scale, the live measurement in this group's comment took 43.9 million
+  # polls across 1400 saves, so this is a backstop by three orders of
+  # magnitude rather than a budget.
+  poll_cap = 500_000
 
   # This one has to fork, and for a different reason from the WAL race at
   # the bottom of the file.
@@ -805,6 +822,120 @@ describe "a .burl that is not already in WAL" do
           leftovers.should be_empty
         end
       end
+    end
+  end
+end
+
+# --- ticket #313: the writer on the other side of the lock -------------
+#
+# #311's group above asks what a *reader* gets while a peer saves. This
+# one asks the mirror question and gets a different answer, which is why
+# it is a group of its own rather than another example up there.
+#
+# A reader takes no lock and needs none: WAL hands it a snapshot, and the
+# one thing that can spoil that is ADR-0011's tail rewrite happening
+# behind SQLite's back -- so the failure is `database disk image is
+# malformed` and nobody has reproduced it from `#save` yet. A **writer**
+# is the case SQLite's locking is entirely about, so the failure is the
+# one it is designed to report: `database is locked`, and it reproduces
+# on demand.
+#
+# It also reproduces in the running app, which is where #313 came from.
+# burl-ui open on a `.burl` with three `burl-mcp` peers appending to it
+# died **three seconds** after they started, `SQLite3::Exception` at
+# `main`, from the body autosave at the end of the frame -- and the same
+# build with `App#write_to_database!`'s rescue survived 65 seconds and
+# 28,298 refused peer writes, then wrote its own buffer to disk once the
+# peers stopped.
+#
+# Two properties hold that fix up, and this is where they are pinned,
+# because both are about `Burl::Database` rather than about the app:
+#
+#   * a refused write **raises** rather than quietly writing nothing --
+#     if it ever returned normally, "try again next frame" would be
+#     covering for a lost edit rather than for a late one;
+#   * and the handle that met one **still works afterwards** -- if a
+#     refusal poisoned the connection, retrying would be pointless and
+#     the app would need to reopen the file instead.
+#
+# The exception class is asserted rather than assumed, since it is the
+# class `App#write_to_database!` names: a rescue for `SQLite3::Exception`
+# is only a fix while this is one.
+
+# A peer holding the database's write lock and nothing else, the way
+# another burl process holds it between its `BEGIN` and its `COMMIT`.
+#
+# A raw handle rather than a second `Burl::Database`, for
+# `force_rollback_journal`'s reason one axis over: what has to be
+# arranged here is a lock *held across* the block, and every `Burl::Notes`
+# mutator finishes its transaction before it returns. `busy_timeout=0` on
+# this side keeps the arranging instant -- it is the *other* handle's
+# five-second wait that this spec is about.
+def holding_the_write_lock(path : String, &)
+  handle = uninitialized LibSQLite3::SQLite3
+  code = LibSQLite3.open_v2(path, pointerof(handle),
+    SQLite3::Flag::READWRITE, nil)
+  raise SQLite3::Exception.new(handle) unless code.zero?
+  begin
+    LibSQLite3.exec(handle,
+      "PRAGMA busy_timeout=0;BEGIN IMMEDIATE;", nil, nil, nil)
+    yield
+  ensure
+    LibSQLite3.exec(handle, "COMMIT;", nil, nil, nil)
+    LibSQLite3.close(handle)
+  end
+end
+
+describe "a writer refused by the other writer (#313)" do
+  it "raises rather than silently not writing, and recovers afterwards" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "One", body: "one")
+      db.save
+
+      refused = nil.as(Exception?)
+      elapsed = Time::Span.zero
+      holding_the_write_lock(db.path) do
+        started = Time.instant
+        begin
+          notes.rename(note.id, "blocked")
+        rescue ex : SQLite3::Exception
+          refused = ex
+        end
+        elapsed = Time.instant - started
+      end
+
+      # **It raises, and it raises this.** `App#write_to_database!` and
+      # `App#save_now!` both rescue `SQLite3::Exception` by name -- never
+      # a bare `rescue`, which would swallow burl's own bugs -- so this
+      # example is what keeps that name the right one.
+      refused.should be_a(SQLite3::Exception)
+      refused.try(&.message).should eq("database is locked")
+
+      # **And nothing was written.** The refusal is not a partial write
+      # dressed up as an error: the row is exactly as it was, which is
+      # what makes "leave it for the retry" a complete answer.
+      notes.find(note.id).try(&.title).should eq("One")
+
+      # It spent the busy timeout getting there, which is worth pinning
+      # because it is the shape of failure the *app* pays for in frame
+      # time. This is the slow half of `database is locked`: a peer
+      # holding the lock, SQLite's busy handler waiting out
+      # `BUSY_TIMEOUT_MS`, and the frame stalled for all of it. The
+      # common half is the fast one -- a write from inside a read
+      # snapshot the peer has already committed past, which SQLite
+      # refuses immediately without calling the busy handler at all, and
+      # which is what three hammering peers produce hundreds of times a
+      # second. Both are this message and both are now caught.
+      elapsed.should be >= (Burl::Database::BUSY_TIMEOUT_MS - 500).milliseconds
+
+      # **The same handle still works.** No reopen, no new `Notes`, no
+      # pool trick -- the next attempt simply succeeds, which is the
+      # whole of what the app's backoff is waiting for.
+      notes.rename(note.id, "recovered")
+      notes.find(note.id).try(&.title).should eq("recovered")
+      db.save
+      db.db.scalar("PRAGMA integrity_check").should eq("ok")
     end
   end
 end

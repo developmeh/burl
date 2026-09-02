@@ -238,6 +238,34 @@ module Burl
         %(attached "#{filename}" to "#{title}")
       end
 
+      # `could not save - another program is writing`,
+      # `could not resolve - another program is writing` (#313).
+      #
+      # The acknowledgement for a write the person asked for and did not
+      # get, because another connection had the file: a Ctrl+S, or an
+      # answer to a merge conflict. It rides the same `@link_status`
+      # expiry as the two above for their reason -- it narrates a gesture
+      # that just happened, and there is exactly one such zone -- and it
+      # joins `app_attachments.cr`'s `could not attach "x": ...` as the
+      # second thing in this app that fails a gesture out loud rather
+      # than silently.
+      #
+      # A verb rather than two strings, because the two callers differ in
+      # nothing else and a copy of the second half is what would rot: the
+      # cause is one cause and the sentence about it should be one
+      # sentence. Deliberately *not* offered to the two autosaves --
+      # `App::WRITE_RETRY_FRAMES_MIN` argues why a message they flickered
+      # sixty times a second would be worse than the silence they get.
+      #
+      # "another program is writing" rather than `database is locked`,
+      # which is what SQLite calls it: the person did not ask for a
+      # database and cannot act on a lock, and what is actually true --
+      # somebody else has the file right now, try again -- is the shorter
+      # sentence anyway.
+      def self.write_refused(verb : String) : String
+        "could not #{verb}#{SEPARATOR}another program is writing"
+      end
+
       # The four states of mockup rev 2's "Footer states" strip, in the
       # order they have to be tested rather than the order they are drawn
       # in:

@@ -547,6 +547,14 @@ module Burl
       getter? saving : Bool
       @save_announced_frame : Int32
 
+      # How many consecutive frames the `.burl` has refused a write, and
+      # the frame before which `#write_to_database!` will not try another
+      # (#313). The counter is not a display value the way
+      # `@torn_read_frames` is -- nothing reads it but the backoff, for
+      # the reason `WRITE_RETRY_FRAMES_MIN` gives at length.
+      @write_refusals : Int32
+      @write_retry_frame : Int32
+
       @accel_down : Proc(Bool)
       @shift_down : Proc(Bool)
       # Alt, the third modifier, added for Alt+Up/Alt+Down (reorder
@@ -930,6 +938,11 @@ module Burl
         @reload_incomplete = false
         @saving = false
         @save_announced_frame = 0
+        # #313's pair, the write side of the two above and reset by
+        # `#reset_to!` for the identical reason: a run of refusals is a
+        # fact about a file, and the new one has not refused anything.
+        @write_refusals = 0
+        @write_retry_frame = 0
         @footer_file_text = ""
         @footer_save_text = ""
         @footer_chip = Footer::NAV
@@ -1127,6 +1140,12 @@ module Burl
         @torn_read_frames = 0
         @torn_read_frame = -1
         @reload_incomplete = false
+        # ...and #313's write-side pair, on exactly those terms: a
+        # backoff carried across a swap would make the new database's
+        # first frames refuse to write it on the strength of the old
+        # one's contention.
+        @write_refusals = 0
+        @write_retry_frame = 0
         record_recent_database!
       end
 
@@ -1306,6 +1325,35 @@ module Burl
         @db.save
         @tail_autosaver.saved
         @saving = false
+        @write_refusals = 0
+      rescue SQLite3::Exception
+        # The other side has the file, exactly as it can have it in
+        # `#write_to_database!` -- but this one the person asked for and
+        # is waiting on, so it says so (#313). `@tail_autosaver` is left
+        # dirty and the frame's own save comes round again on its
+        # backoff; a Ctrl+S is not what sets that, deliberately, so a
+        # second press is always allowed to try immediately.
+        #
+        # `#flush_body!` above is inside the same rescue on purpose: it
+        # is a write, it can be refused by the same lock, and "Ctrl+S did
+        # nothing" is the same sentence whichever half of the save was
+        # turned away.
+        refuse_write!("save")
+      end
+
+      # `could not save - another program is writing`, in the footer's
+      # transient acknowledgement zone (#313).
+      #
+      # The zone is the one a dropped attachment and a copied reference
+      # already use -- `@link_status`, which `app_footer.cr` describes as
+      # "a gesture the user just made" -- and a refused Ctrl+S or a
+      # refused conflict answer is precisely that: a deliberate act that
+      # produced nothing, on a screen where nothing else changed to show
+      # it. `App::WRITE_RETRY_FRAMES_MIN` argues at length why the two
+      # autosaves get no such message and this does.
+      private def refuse_write!(verb : String) : Nil
+        @link_status = Footer.write_refused(verb)
+        @link_status_frame = @frame
       end
 
       # Write this session to `path` and then *continue in it* -- the
@@ -1714,6 +1762,48 @@ module Burl
       # at contents that are no longer what is on disk and deserves to be
       # told rather than left to find out.
       TORN_READ_FRAMES_BEFORE_NOTICE = 120
+
+      # ...and, on the write side, how long the frame waits before trying
+      # a refused write again -- the first wait and the longest one
+      # (#313). `#write_retry_frames` argues both numbers;
+      # `#write_to_database!` argues why a writer wants a backoff where
+      # #311's reader deliberately did not.
+      WRITE_RETRY_FRAMES_MIN =   4
+      WRITE_RETRY_FRAMES_MAX = 120
+
+      # ## And why there is no footer state to go with them
+      #
+      # The pair above look symmetrical and are not, and the asymmetry is
+      # the whole answer to "should a writer that cannot save say so".
+      #
+      # #311's `Footer::UNREADABLE` earned its own string because a
+      # failed *read* is otherwise silent: the app knows the file moved,
+      # cannot say what it now holds, and goes on drawing the contents it
+      # last managed to read. Nothing on screen contradicts that, so
+      # without a message the person is looking at a lie and has no way
+      # to know.
+      #
+      # A failed *write* has no such silence to break. The save indicator
+      # is already lit and already saying the true thing -- `unsaved -
+      # autosave in 0s`, because the edits really are not on disk and a
+      # save really is overdue -- and it says it in the vocabulary
+      # `Footer.save_state` has had since the mockup. A second string
+      # beside it would have to distinguish "not saved yet" from "cannot
+      # save", and the person's answer to both is the same: keep working,
+      # or press Ctrl+S. There is nothing burl could offer that `unsaved`
+      # does not already cover.
+      #
+      # It would also be *worse* than nothing at this rate. #311's
+      # threshold exists because "a status line that flickered on every
+      # `burl-mcp` write would be narrating burl working exactly as
+      # designed", and a refused write is far commoner than a torn read:
+      # three writers on one `.burl` refuse each other constantly, and
+      # every one of those refusals ends in a save a moment later.
+      #
+      # What does get a word is the write a *person* asked for and did
+      # not get -- `#save_now!` and `App#resolve_current!`, both of which
+      # would otherwise be a keystroke that silently did nothing. See
+      # `Footer.write_refused`.
 
       # Once a frame: has another connection committed since we last
       # looked, and if so, does this app's view of the database still
@@ -3063,32 +3153,157 @@ module Burl
         # (app_body.cr).
         update_body_link_cursor
 
-        dt = frame_seconds
-        flush_body! if @body_autosaver.tick(dt)
+        # Everything this frame writes to the database, in one place and
+        # under one rescue and one backoff (#313) -- the twin of the
+        # `#refresh_from_database!` line at the top of this method.
+        write_to_database!(frame_seconds)
+      end
+
+      # Everything one frame *writes* to the `.burl`, behind one rescue
+      # and one backoff (#313).
+      #
+      # `#refresh_from_database!` is this method's twin and its argument
+      # carries over unchanged: these are not merely "the end of the
+      # frame", they are **every database write a frame makes on its
+      # own** -- with nobody's hand on the keyboard, off two timers --
+      # and any one of them raising `SQLite3::Exception` used to reach
+      # `main` and take the window.
+      #
+      # ## This is not #311's torn read, and the difference picks the
+      # ## remedy
+      #
+      # #311 was `database disk image is malformed`: a *reader* meeting
+      # ADR-0011's checkpoint-truncate-append window, a file that is
+      # briefly not a database, and an exposure nobody could reproduce
+      # afterwards -- 43.9 million polls across 1400 real saves found not
+      # one. This is `database is locked`: ordinary SQLite contention, a
+      # *writer* that could not have the file this instant, and it
+      # reproduces in seconds. Measured on this tree with burl-ui open on
+      # a `.burl` and three `burl-mcp` writers appending to it, the
+      # unguarded build died **three seconds** after the writers started
+      # -- `frame 220`, `save in flight: no`, `body unsaved: yes`, so the
+      # first thing it killed was `#flush_body!` below and not the tail
+      # save #313 named.
+      #
+      # A refusal comes back in milliseconds rather than after
+      # `Database::BUSY_TIMEOUT_MS`, which says the step that fails is one
+      # SQLite does not run the busy handler for. So it is cheap to meet
+      # and cheap to meet *again*, and that is the trap: the naive answer
+      # -- consume nothing, the autosaver is still dirty, the next frame
+      # tries again -- is a sixty-attempts-a-second retry loop aimed at a
+      # peer that is trying to finish the very save it is competing with.
+      # Every attempt takes `Database`'s `flock`, and
+      # `#save_or_compact!`'s runs a WAL checkpoint behind it. Retrying
+      # that hard is not patience, it is contention with extra steps.
+      #
+      # Hence a backoff, which is exactly what #311's reader did not want
+      # and this writer does. A reader that skips a frame shows a number
+      # 16 ms stale; a writer that skips a frame has left the user's
+      # words in memory. Opposite costs, opposite urgencies -- so #313
+      # says not to force the two into one mechanism, and this does not.
+      #
+      # ## Why both writes share one gate
+      #
+      # They are refused by the same thing. `database is locked` is a
+      # fact about the *file*, not about the statement: if the body flush
+      # cannot have it this frame, neither can the save. A second timer
+      # would only be two clocks discovering one answer at two moments.
+      # It also keeps an ordering that already mattered -- the flush is
+      # what makes the tail autosaver dirty, so "flushed, then could not
+      # save" is the ordinary case and both halves want the same wait.
+      #
+      # ## What a skipped write costs, and what it does not
+      #
+      # Nothing is consumed on failure, the same discipline
+      # `#detect_external_change!` argues for the version counter.
+      # `#flush_body!` calls `@body_autosaver.saved` only after the write
+      # returns, so a refused flush leaves the buffer dirty and the next
+      # attempt writes it again; `@tail_autosaver.saved` sits below the
+      # save for the same reason. Both *ticks* stay outside the gate,
+      # because they are the clocks the footer draws: `unsaved - autosave
+      # in 5s` counts down in real seconds, and stopping it while burl
+      # waited would make the countdown lie about a save that is still
+      # coming.
+      #
+      # The footer needs nothing new here, and that is a decision rather
+      # than an omission -- `WRITE_RETRY_FRAMES_MIN` argues it.
+      #
+      # `SQLite3::Exception` and never a bare `rescue`, for the reason
+      # `Burl::Cli.run` gives about its own: a nil dereference in here is
+      # a bug in burl and has to stay loud.
+      private def write_to_database!(dt : Float64) : Nil
+        # Both ticks first, ahead of the gate, for the reason above. The
+        # tail one keeps the `unless saving?` it always had: while an
+        # announced save is outstanding the autosaver is still dirty and
+        # still reporting due on every tick, and re-announcing it every
+        # frame would push the write out forever.
+        body_due = @body_autosaver.tick(dt)
+        tail_due = saving? ? false : @tail_autosaver.tick(dt)
+        return if @frame < @write_retry_frame
+
+        flush_body! if body_due
         # Announce, then write -- see the `saving?` getter for why the
         # write is deliberately not done on the frame that finds it due.
         # `db_on_disk?` gates the announcement rather than the write:
         # there is nothing to write for a never-written in-memory
         # database, and a `writing 0 B...` flashing over the top of the
         # `unsaved -- never written` the footer is otherwise showing
-        # would be the app narrating a save that cannot happen. The tick
-        # still runs (it is the left operand, and it is what keeps the
-        # autosave clock honest); only the announcement is skipped, so
-        # the database stays dirty -- which is exactly what it is.
-        # The `elsif` matters: while an announced save is outstanding the
-        # autosaver is still dirty and still reporting due on every tick,
-        # and re-announcing it every frame would push the write out
-        # forever.
+        # would be the app narrating a save that cannot happen.
         if saving?
           if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
             save_or_compact!
             @tail_autosaver.saved
             @saving = false
+            @write_refusals = 0
           end
-        elsif @tail_autosaver.tick(dt) && db_on_disk?
+        elsif tail_due && db_on_disk?
           @saving = true
           @save_announced_frame = @frame
         end
+      rescue SQLite3::Exception
+        note_write_refused!
+      end
+
+      # One frame in which the `.burl` would not take a write, and how
+      # long to wait before trying again (#313).
+      #
+      # `@saving = false` is the first thing it does and it is not
+      # bookkeeping: while that flag is up the footer reads
+      # `writing 4.2 MB...`, and nothing is being written. Down, the same
+      # footer falls back to `unsaved - autosave in 0s` -- which is the
+      # true sentence, in the vocabulary the save indicator already has,
+      # for a database with edits that are not on disk and an app that
+      # means to put them there. The announcement goes back up before the
+      # retry, so `writing...` keeps its contract of being on screen for
+      # a presented frame before each real attempt.
+      private def note_write_refused! : Nil
+        @saving = false
+        @write_refusals += 1
+        @write_retry_frame = @frame + write_retry_frames(@write_refusals)
+      end
+
+      # `4, 8, 16, ... 120` frames, doubling per consecutive refusal.
+      #
+      # Bounded at both ends on purpose. The floor is small because the
+      # ordinary refusal is a peer holding the lock for the few
+      # milliseconds `backend/db/save_perf_bench.cr` measures a save at,
+      # so the first retry should be almost immediate -- 4 frames is
+      # ~66 ms, long enough that the two are no longer stepping on each
+      # other and short enough to be invisible.
+      #
+      # The ceiling is `TORN_READ_FRAMES_BEFORE_NOTICE`'s two seconds,
+      # deliberately the same number: #311 chose it as the point where a
+      # peer's save stops being a plausible explanation, and that
+      # judgement is about the file rather than about which side of it
+      # you are on. Waiting longer than that would also be slower than
+      # simply forgetting -- the tail autosaver's own debounce is five
+      # seconds, so a backoff past it would have the app deciding a save
+      # was due less often than it decides one is due.
+      private def write_retry_frames(refusals : Int32) : Int32
+        # `1 << n` overflows an Int32 at 31 refusals and this counter has
+        # no bound, so the shift is capped rather than the product.
+        shift = {refusals - 1, 8}.min
+        {WRITE_RETRY_FRAMES_MIN << shift, WRITE_RETRY_FRAMES_MAX}.min
       end
 
       # One typed character into the rename field. Public and routed
