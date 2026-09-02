@@ -1,0 +1,28 @@
+# Ticket #285: the pairs editor, open on the line todo.sh wrote.
+#
+# The REMOVE section lists the same three tokens the PAIRS row does --
+# `todo_pairs_on_line` feeds both -- so `due:` and the `pri:A` that is
+# this line's priority are not offered for removal here either; they
+# have the DUE row and the PRIORITY row. Three chips over two rows,
+# because `t:2026-09-05` does not fit beside the other two in a 150px
+# panel, and nothing is dropped.
+#
+# The field is empty and `text_field` names it: a caret at 0 in
+# `EditBody`, where before this ticket the manifest reported `-1`
+# because the body pane is not a field. That is the assertion that the
+# keyboard moved -- the golden shows a grey box with `key:value` in it
+# and cannot say who gets the next keystroke.
+#
+# Nothing is written: opening an editor is not using one.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+todo_pairs rec:1m id:7 (3)
+todo_tag_panel
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | SET
+field_text none
+field_caret 0
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05

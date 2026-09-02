@@ -1,0 +1,22 @@
+# `type:est:2h` then `todo-pairs-commit`: a key the line did not have.
+#
+# **Appended to the end of the sentence**, which `body_text` proves and
+# which is the only place it can go -- `#with_pair` appends for a key
+# the line lacks, exactly as `#with_project_added` does for a tag, and
+# for the same reason: the tokens already there are indices into a
+# sentence somebody wrote.
+#
+# The panel is a view of the line: the new pair is a fourth REMOVE chip
+# the moment it is written. The row above it counts four now and still
+# shows the two that fit. The field is empty again and the panel is
+# still open, so the next pair costs a token and an Enter, not a click
+# to reopen.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_pairs rec:1m id:7 (4)
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 est:2h | SET
+field_text none
+field_caret 0
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05 est:2h

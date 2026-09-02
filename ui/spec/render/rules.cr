@@ -261,6 +261,7 @@ class Manifest
   # The open tag editor's two sections, as one line:
   # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
   getter todo_tag_panel : String
+  getter todo_pairs_panel : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -393,6 +394,7 @@ class Manifest
     @todo_context = todo_tags.try(&.["context"].as_s) || ""
     @todo_pairs = todo_tags.try(&.["pairs"]?.try(&.as_s)) || ""
     @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
+    @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -1784,21 +1786,31 @@ class Rules
         check "todo_labels: expected #{expected_todo.inspect}, got #{@manifest.todo_labels.inspect}" do
           @manifest.todo_labels == expected_todo
         end
-      when "todo_project", "todo_context", "todo_pairs", "todo_tag_panel"
+      when "todo_project", "todo_context", "todo_pairs", "todo_tag_panel",
+           "todo_pairs_panel"
         # The TODO section's two tag rows and its editor (ticket #183),
-        # and its PAIRS row (#284), each the rest of the line unquoted,
-        # like `hint` and `footer_file` -- a tag is `\S+` and may
-        # contain a comma (`@desk,` is in the demo fixture), so the
-        # comma split the sections above use would cut one in half.
+        # its PAIRS row (#284) and that row's editor (#285), each the
+        # rest of the line unquoted, like `hint` and `footer_file` -- a
+        # tag is `\S+` and may contain a comma (`@desk,` is in the demo
+        # fixture), so the comma split the sections above use would cut
+        # one in half.
         #
         #   todo_project +family +urgent
         #   todo_context @phone (3)
         #   todo_pairs rec:1m id:7
         #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+        #   todo_pairs_panel REMOVE rec:1m id:7 | SET | not one key:value token
         #
         # The bare keyword with nothing after it asserts the empty
         # string, which is what the rows say when the section is not
-        # drawn and what the panel says when it is shut.
+        # drawn and what either panel says when it is shut.
+        #
+        # `todo_pairs_panel`'s third part is the refusal the editor is
+        # drawing, and the assertion that a bad token was *refused* --
+        # kept in the field with a message under it, rather than
+        # written or silently dropped -- is one the body text alone
+        # cannot make, since "unchanged" is also what a commit that did
+        # nothing looks like. The field's own text is `field_text`.
         #
         # These are the assertions a golden cannot make. `+family
         # +urgent` and `+family` differ by seven grey glyphs in a 100px
@@ -1811,8 +1823,9 @@ class Rules
         got_tag = case parts[0]
                   when "todo_project" then @manifest.todo_project
                   when "todo_context" then @manifest.todo_context
-                  when "todo_pairs"   then @manifest.todo_pairs
-                  else                     @manifest.todo_tag_panel
+                  when "todo_pairs"       then @manifest.todo_pairs
+                  when "todo_pairs_panel" then @manifest.todo_pairs_panel
+                  else                         @manifest.todo_tag_panel
                   end
         check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do
           got_tag == want_tag

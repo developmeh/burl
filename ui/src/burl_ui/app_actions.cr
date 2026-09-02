@@ -234,6 +234,15 @@ module Burl
           "nav-back"    => ->{ navigate_back! },
 
           "escape" => ->{
+            # #285: the pairs editor is a layer of its own inside
+            # `EditBody`, and Escape unwinds one layer at a time -- the
+            # key's own branch in `#update_edit_body` says the same of
+            # extra carets. Closing it and staying in the editor is the
+            # whole answer; the note is not left.
+            if @mode == Mode::EditBody && todo_pairs_panel_open?
+              close_todo_pairs_panel!
+              return
+            end
             # `SpellMenu` alongside `EditBody`: this action is the global
             # "back to the tree", and leaving the editor is leaving the
             # editor whether or not a suggestion menu happens to be open
@@ -522,6 +531,21 @@ module Burl
           "todo-due-week-prev"  => ->{ move_todo_due_focus(-7) },
           "todo-due-month-next" => ->{ move_todo_due_month(1) },
           "todo-due-month-prev" => ->{ move_todo_due_month(-1) },
+          # --- #285's pairs editor ----------------------------------------
+          #
+          # The PAIRS row's panel: open/closed, the commit of what the
+          # field holds, and the first chip's removal by name -- the
+          # same three shapes the tag panel has, for the same reasons.
+          # Typing into the field is `type:`, which reaches it through
+          # `#type_char` like the find query and the hex field, and
+          # editing it is the `field-*` verbs above, because the field
+          # is `#focused_field`'s answer while the panel is open. Enter
+          # is bound to the commit and Escape to closing, both in
+          # `#update_edit_body`; neither chord is reachable from here,
+          # which is why the verbs exist.
+          "todo-pairs-toggle" => ->{ toggle_todo_pairs_panel! },
+          "todo-pairs-commit" => ->{ commit_todo_pair! },
+          "todo-pairs-remove" => ->{ remove_todo_first_pair! },
 
           # --- #166's theme editor ---------------------------------------
           #

@@ -2612,6 +2612,47 @@ todotxt-pairs-view	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # or none, never `rec:1..`.
 todo-pairs-row	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste
 
+# --- ticket #285: the PAIRS row's editor ------------------------------
+#
+# The third floating control of #178's family, over the same pasted
+# note and the same last line as `todo-pairs-row`. Half of it is the
+# tag panel again -- the line's three listed pairs as chips under
+# REMOVE -- and the other half is what a tag panel cannot have: a text
+# field under SET, because a pair's value is free text and there is no
+# pool of `rec:` values to offer. The field is `RaylibWidgets::LineEdit`
+# rather than raygui's box for the reason every hand-built field in
+# this app is (#166, #178: raygui reads the keyboard inside its own
+# draw and a scripted step never reaches it), which is what makes
+# `type:est:2h` a step here, through the same `#type_char` router the
+# find query and the hex field use.
+#
+# The assertions are `todo_pairs_panel`, `text_field` and `body_text`;
+# a golden can say a box appeared, not which key it wrote.
+#
+# Open: three chips, an empty field showing its placeholder, nothing
+# written.
+todo-pairs-panel-open	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle
+# A new key, typed and committed: appended to the end of the sentence,
+# which is `#with_pair`'s contract for a key the line does not have and
+# the only place a new token can honestly go. The field clears and the
+# panel stays open, so the next pair is a token and an Enter away.
+todo-pairs-added	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:est:2h,todo-pairs-commit
+# The other half of `#with_pair`: a key the line already has is
+# replaced *in place* -- `rec:1m` becomes `rec:2w` where it stood,
+# between `due:` and `id:`, rather than being removed and re-added at
+# the end.
+todo-pairs-changed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec:2w,todo-pairs-commit
+# `todo-pairs-remove`: the first chip, by name, on the tag panel's
+# `todo-context-tag-remove` terms. `rec:1m` leaves the sentence and its
+# separator goes with it -- `body_text` is what says the line was not
+# left with two spaces where a token used to be.
+todo-pairs-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-pairs-remove
+# A refusal. `rec 1m` is two tokens and no pair; the commit writes
+# nothing, keeps the text for correcting, and draws the message under
+# the field. `field_text` and `field_caret` say the text is still there
+# with the caret at its end; `body_text` says nothing was written.
+todo-pairs-refused	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec 1m,todo-pairs-commit
+
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
 #
