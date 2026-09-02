@@ -4,6 +4,11 @@ require "./spec_helper"
 # and how the one write this module owns -- flipping a checkbox cell --
 # behaves. The addressing/filtering contract layered on top belongs to
 # `tasks_spec.cr`'s markdown block; the MCP tool shapes to `mcp_spec.cr`.
+#
+# Since #292 it is also the cut half: where a task line stops being
+# markdown and starts being a todo.txt line. The todo.txt *reading* of
+# that half is `tasks_spec.cr`'s, because this module does not depend on
+# `Todotxt` and the split is what keeps that true.
 
 describe Burl::MarkdownTasks do
   describe ".scan" do
@@ -99,6 +104,123 @@ describe Burl::MarkdownTasks do
           lines.map_with_index { |text, index| index == item.line ? flipped.not_nil! : text }))
         rescanned.find { |found| found.line == item.line }.not_nil!.checked.should eq(!item.checked)
       end
+    end
+  end
+
+  # #292's sentinel: the cut between what markdown owns and what
+  # todo.txt reads. Nothing here parses todo.txt -- the point of the
+  # split living in this module is that this module still does not know
+  # what a `+project` is.
+  describe ".split_sentinel" do
+    it "cuts after the checkbox and the whitespace behind it" do
+      Burl::MarkdownTasks.split_sentinel("- [ ] Call Mom").should eq({"- [ ] ", "Call Mom"})
+      Burl::MarkdownTasks.split_sentinel("- [x] x 2026-09-03 Call Mom")
+        .should eq({"- [x] ", "x 2026-09-03 Call Mom"})
+    end
+
+    it "puts every character of the line on one side or the other" do
+      # The cut is not a parse: it normalises nothing, so a caller that
+      # rebuilds `sentinel + rest` gets the bytes it started with.
+      # Markers, indents, wide gaps, tabs and trailing whitespace are
+      # each a way that could stop being true one at a time.
+      [
+        "- [ ] plain",
+        "  - [x] indented",
+        "-   [ ] wide marker gap",
+        "10. [X] ordered and shouted",
+        "2) [ ] parenthesised",
+        "* [ ] star",
+        "+ [ ] plus",
+        "- [ ]\tafter a tab",
+        "- [ ]   three spaces",
+        "- [ ] trailing spaces   ",
+        "- [ ] ",
+      ].each do |line|
+        parts = Burl::MarkdownTasks.split_sentinel(line)
+        parts.should_not be_nil
+        parts = parts.not_nil!
+        (parts[0] + parts[1]).should eq(line)
+      end
+    end
+
+    it "hands all of the gap to the sentinel, so the rest starts at a real character" do
+      # Either split round-trips -- `Todotxt` keeps a leading run as
+      # `Layout#indent` -- and this one is chosen so the todo.txt half
+      # is a line a caller can compare and re-emit without knowing it
+      # came out of markdown.
+      Burl::MarkdownTasks.split_sentinel("- [ ]   three spaces")
+        .should eq({"- [ ]   ", "three spaces"})
+      Burl::MarkdownTasks.split_sentinel("  - [x] indented")
+        .should eq({"  - [x] ", "indented"})
+      Burl::MarkdownTasks.split_sentinel("- [ ] ").should eq({"- [ ] ", ""})
+    end
+
+    it "refuses a line with no gap after the cell, because cmark refuses it too" do
+      # Measured, and the measurement is what lets `SENTINEL` require
+      # the whitespace rather than tolerate its absence: neither of
+      # these is a tasklist item, so neither has a sentinel to report,
+      # and a sentinel not ending in whitespace would splice a todo.txt
+      # line straight onto the `]` for anything that rebuilds a line.
+      Burl::MarkdownTasks.scan("- [ ]").should be_empty
+      Burl::MarkdownTasks.scan("- [ ]x").should be_empty
+      Burl::MarkdownTasks.split_sentinel("- [ ]").should be_nil
+      Burl::MarkdownTasks.split_sentinel("- [ ]x").should be_nil
+    end
+
+    it "refuses the lines set_checked refuses, and no others" do
+      # The two locators share `MARKER_SOURCE` so that this holds: a
+      # line one of them will rewrite is a line the other can cut. The
+      # quoted case is the one that matters -- `.scan` never addresses
+      # it, and neither pattern may start pretending it does.
+      ["just prose", "- a bullet with [ ] inside", "> - [ ] quoted", ""].each do |line|
+        Burl::MarkdownTasks.set_checked(line, true).should be_nil
+        Burl::MarkdownTasks.split_sentinel(line).should be_nil
+      end
+    end
+  end
+
+  describe "Item#sentinel" do
+    it "reports the sentinel and the todo.txt line for every item scan finds" do
+      body = "intro\n\n- [ ] (A) 2026-09-02 Call Mom @phone +family due:2026-09-10\n" \
+             "  - [x] x 2026-09-03 2026-09-02 nested\n\n10. [X] ordered  "
+      items = Burl::MarkdownTasks.scan(body)
+      items.map(&.sentinel).should eq(["- [ ] ", "  - [x] ", "10. [X] "])
+      items.map(&.after_sentinel).should eq([
+        "(A) 2026-09-02 Call Mom @phone +family due:2026-09-10",
+        "x 2026-09-03 2026-09-02 nested",
+        "ordered  ",
+      ])
+      # The invariant, over the items rather than over hand-written
+      # lines: nothing scan produces loses a byte to the cut.
+      items.each { |item| (item.sentinel + item.after_sentinel).should eq(item.raw) }
+    end
+
+    it "is never the raising branch for an item scan produced" do
+      # `Item#sentinel` raises rather than guesses, on `#todo!`'s
+      # convention. The reason it is safe to raise is that cmark will
+      # not flag an item whose cell has no gap after it, so this loop
+      # over every shape the module claims to read is the assertion
+      # that the raising branch is unreachable from `.scan`.
+      body = "- [ ] dash\n* [x] star\n+ [ ] plus\n\n1. [ ] numbered\n2) [x] parenthesised\n" \
+             "\n-   [ ] wide\n\n- [ ] outer\n  - [x] inner\n    - [ ] innermost\n" \
+             "\n- [ ]\ttabbed\n\n- [ ] "
+      items = Burl::MarkdownTasks.scan(body)
+      items.size.should eq(11)
+      items.each do |item|
+        item.sentinel.should_not be_empty
+        item.sentinel.should eq(item.raw[0, item.sentinel.size])
+      end
+    end
+
+    it "does not read a code block or a quote, whatever todo.txt it carries" do
+      # #292 changes what a task line *says*, never what a task is. Both
+      # of these carry a perfectly good todo.txt line and neither is a
+      # task, which is #273's ruling standing rather than being
+      # re-litigated.
+      body = "```\n- [ ] (A) fenced +project due:2026-09-10\n```\n\n" \
+             "> - [ ] (B) quoted +project\n\n- [ ] real +project"
+      items = Burl::MarkdownTasks.scan(body)
+      items.map(&.after_sentinel).should eq(["real +project"])
     end
   end
 end

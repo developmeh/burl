@@ -324,6 +324,15 @@ describe Burl::Tasks do
       # line carries +Family, @phone and a due date, and the whole point
       # is that in markdown they are ordinary prose. A filter that found
       # them would mint projects out of sentences.
+      #
+      # #292 does **not** change this, which is why the spec still reads
+      # the way it did. `Task#sentinel_todo` can now parse that same
+      # line and does find `+Family` in it -- the block below asserts so
+      # -- and these filters keep answering nothing until #292's open
+      # question has an answer: does the sentinel reinterpret checkbox
+      # lines written before the rule existed? This spec failing is what
+      # a change of that decision looks like, and it should be a
+      # decision rather than a side effect.
       body = "- [ ] Call Mom +Family @phone due:2026-01-01"
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", project: "Family").should be_empty
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", context: "phone").should be_empty
@@ -334,6 +343,97 @@ describe Burl::Tasks do
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: false).map(&.line).should eq([0])
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown", done: true).should be_empty
       Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first.due_date.should be_nil
+    end
+  end
+
+  # #292's sentinel, read: `- [ ] ` in front, a complete todo.txt line
+  # behind it. `markdown_tasks_spec.cr` owns where the cut falls; this
+  # block owns what the half behind it says, and the identity that ties
+  # the two grammars together.
+  describe "#sentinel_todo" do
+    it "reads the whole todo.txt vocabulary out of a markdown task line" do
+      body = "- [ ] (A) 2026-09-02 Call Mom @phone +family due:2026-09-10 est:2h"
+      task = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first
+      todo = task.sentinel_todo
+
+      todo.priority.should eq('A')
+      todo.creation_date.should eq("2026-09-02")
+      todo.completion_date.should be_nil
+      todo.projects.should eq(["family"])
+      todo.contexts.should eq(["phone"])
+      todo.due.should eq("2026-09-10")
+      todo.pairs.should eq({"due" => "2026-09-10", "est" => "2h"})
+      todo.text.should eq("Call Mom @phone +family due:2026-09-10 est:2h")
+      # The parse is derived from the line and stored nowhere: the
+      # record's own `todo` field is still nil, which is what keeps
+      # `#source`, `#done` and the MCP shapes on the pre-#292 answer.
+      task.todo.should be_nil
+      task.source.should eq("markdown")
+    end
+
+    it "reads the x marker out of the line, whatever the box says" do
+      # #292's flush is text to checkbox with no guard on the `x`, and
+      # this is the reading it flushes from. Both disagreements are
+      # here on purpose: an unticked box over a done line is what a
+      # completion written into the text looks like before the flush,
+      # and a ticked box over an open line is the legacy note the open
+      # question is about.
+      body = "- [ ] x 2026-09-03 2026-09-02 Call Mom\n- [x] Call Dad"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks[0].sentinel_todo.done.should be_true
+      tasks[0].sentinel_todo.completion_date.should eq("2026-09-03")
+      tasks[0].sentinel_todo.creation_date.should eq("2026-09-02")
+      tasks[1].sentinel_todo.done.should be_false
+
+      # `#done` is still cmark's box, in both directions, because the
+      # flush is not written yet.
+      tasks.map(&.done).should eq([false, true])
+    end
+
+    it "parses `x marks the spot` as done, because the parser is the only opinion" do
+      # #284's rule, and #292 restates it: the view says what the parser
+      # read. The odd reading is visible rather than special-cased, and
+      # nothing here touches the text to hide it.
+      body = "- [ ] x marks the spot"
+      task = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown").first
+
+      task.sentinel_todo.done.should be_true
+      task.sentinel_todo.text.should eq("marks the spot")
+      task.raw.should eq(body)
+    end
+
+    it "round-trips: sentinel + to_line is the line, in either grammar" do
+      # The contract, and the reason the pair of accessors answers for
+      # todotxt too: strip every sentinel and what is left is a valid
+      # todo.txt file, line for line. A todotxt task's sentinel is
+      # empty, so the identity is one statement rather than two.
+      md = "intro\n\n- [ ] (A) 2026-09-02 Call Mom @phone +family\n" \
+           "  - [x] x 2026-09-03 nested +family\n\n10. [X] shouted  \n\n- [ ] "
+      txt = "x 2026-08-10 (A) Pay rent +Home\n\n  (B) 2026-08-01 indented  \nplain"
+
+      [
+        Burl::Tasks.of_body(1_i64, "Plan", md, "markdown"),
+        Burl::Tasks.of_body(2_i64, "Chores", txt, "todotxt"),
+      ].each do |tasks|
+        tasks.should_not be_empty
+        tasks.each do |task|
+          (task.sentinel + task.sentinel_todo.to_line).should eq(task.raw)
+        end
+      end
+
+      Burl::Tasks.of_body(2_i64, "Chores", txt, "todotxt").map(&.sentinel)
+        .should eq(["", "", ""])
+      Burl::Tasks.of_body(1_i64, "Plan", md, "markdown").map(&.sentinel)
+        .should eq(["- [ ] ", "  - [x] ", "10. [X] ", "- [ ] "])
+    end
+
+    it "is the todotxt task's own line, not a re-parse of it" do
+      # For a todotxt task the accessor is `#todo!` under another name,
+      # so a caller writing grammar-agnostic code gets the identical
+      # object rather than a second parse that could differ.
+      task = Burl::Tasks.of_body(1_i64, "Chores", "x 2026-08-10 Pay rent +Home", "todotxt").first
+      task.sentinel_todo.should eq(task.todo!)
     end
   end
 end
