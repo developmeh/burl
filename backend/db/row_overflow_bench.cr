@@ -46,7 +46,7 @@
 
 require "../src/burl"
 
-BLOCKS  = 20
+BLOCKS  =   20
 SAMPLES = 3000
 SIZES   = (ARGV.empty? ? [1_000, 45_000, 200_000, 1_000_000] : ARGV.map(&.to_i))
 

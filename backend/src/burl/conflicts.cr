@@ -67,9 +67,9 @@ module Burl
       # a display string.
       def to_column : String
         case self
-        in Mine    then "mine"
-        in Theirs  then "theirs"
-        in Edited  then "edited"
+        in Mine   then "mine"
+        in Theirs then "theirs"
+        in Edited then "edited"
         end
       end
     end
@@ -172,7 +172,7 @@ module Burl
     # is nothing for a person to have edited, and a bad call is refused
     # loudly rather than silently doing nothing.
     def self.resolve!(db : Database, id : Int64, resolution : Resolution,
-                       edited_text : String? = nil) : Nil
+                      edited_text : String? = nil) : Nil
       row = pending(db).find { |p| p.id == id }
       raise Error.new("no unresolved conflict #{id}") unless row
 
@@ -180,8 +180,8 @@ module Burl
         raise Error.new("Edited resolution for conflict #{id} needs edited_text") unless edited_text
         if row.scalar?
           raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
-                           "it differs by field (title/icon/format/parent), not by a " \
-                           "single span of text; resolve with Mine or Theirs instead")
+                          "it differs by field (title/icon/format/parent), not by a " \
+                          "single span of text; resolve with Mine or Theirs instead")
         end
       end
 

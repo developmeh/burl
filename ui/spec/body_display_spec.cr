@@ -85,7 +85,7 @@ describe Burl::UI::BodyDisplay do
       # property the draw loop depends on: no character is drawn twice
       # and none is dropped.
       (Burl::UI::BodyDisplay.visible(line, runs, 0, at + 5) +
-       Burl::UI::BodyDisplay.visible(line, runs, at + 5, line.size))
+        Burl::UI::BodyDisplay.visible(line, runs, at + 5, line.size))
         .should eq "[[Storage engine]]"
     end
   end

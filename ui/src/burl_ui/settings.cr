@@ -39,8 +39,8 @@ module Burl
       # rebuilds the lean ZIP tail, ADR-0011), so a 1s interval on a large
       # database would spend the session saving. The ceiling is ten
       # minutes, past which "autosave" stops being a claim worth making.
-      DEFAULT_AUTOSAVE_INTERVAL_SECONDS = 30
-      MIN_AUTOSAVE_INTERVAL_SECONDS     =  5
+      DEFAULT_AUTOSAVE_INTERVAL_SECONDS =  30
+      MIN_AUTOSAVE_INTERVAL_SECONDS     =   5
       MAX_AUTOSAVE_INTERVAL_SECONDS     = 600
 
       # Whether quitting runs `Database#save` (WAL checkpoint + lean-tail
@@ -160,7 +160,7 @@ module Burl
       # that both ends are findable by a person holding the button down,
       # which is what makes `Button#enabled` at the clamps mean
       # something rather than being theatre.
-      MIN_FILL_COLUMNS = 20
+      MIN_FILL_COLUMNS =  20
       MAX_FILL_COLUMNS = 200
 
       # The size at which an attachment stops being embedded in the

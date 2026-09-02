@@ -456,20 +456,20 @@ module Burl
       # #173's rule against that is the one above it: one slot, because
       # each is a sentence burl says on a scheme author's behalf.
       SLOT_ROLES = [
-        "background",  # base00
-        nil,           # base01
-        nil,           # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
-        "muted",       # base03
-        nil,           # base04
-        "text",        # base05
-        nil,           # base06
-        nil,           # base07
-        "link",        # base08
-        "code_string", # base09
-        "strong",      # base0A
-        "code",        # base0B
-        "emphasis",    # base0C
-        "heading",     # base0D
+        "background",   # base00
+        nil,            # base01
+        nil,            # base02 -- the selection band is App::HIGHLIGHT, not this (#171)
+        "muted",        # base03
+        nil,            # base04
+        "text",         # base05
+        nil,            # base06
+        nil,            # base07
+        "link",         # base08
+        "code_string",  # base09
+        "strong",       # base0A
+        "code",         # base0B
+        "emphasis",     # base0C
+        "heading",      # base0D
         "code_keyword", # base0E
         "marker",       # base0F
         "qualifier",    # burl00 -- not base16's; see the getter (#173)

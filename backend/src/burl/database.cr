@@ -541,7 +541,7 @@ module Burl
     # `garbage_bytes` never counted it and these bounds are the only
     # thing standing between a `.burl` and monotonic growth.
     HISTORY_KEEP_COUNT    = 200
-    HISTORY_KEEP_MAX_DAYS = 90
+    HISTORY_KEEP_MAX_DAYS =  90
 
     # Checkpoint tiering (ADR-0026's proposed fourth kind, ticket #195):
     # how long a `kind = 'checkpoint'` root stays dense before being
@@ -775,7 +775,7 @@ module Burl
     end
 
     def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution,
-                           edited_text : String? = nil) : Nil
+                          edited_text : String? = nil) : Nil
       Conflicts.resolve!(self, id, resolution, edited_text)
     end
 

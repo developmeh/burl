@@ -47,10 +47,10 @@
 
 require "../src/burl"
 
-LINES        = 1000
-LINE_WIDTH   = 44
-SAMPLES      = 40
-WARMUP       = 5
+LINES      = 1000
+LINE_WIDTH =   44
+SAMPLES    =   40
+WARMUP     =    5
 
 # ------------------------------------------------------------ ablations
 #

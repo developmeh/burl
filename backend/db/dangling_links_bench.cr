@@ -52,13 +52,13 @@
 
 require "../src/burl"
 
-NOTE_COUNT = 1000    # enough distinct targets for the 1000-link row
-LINK_COUNT =  171    # the ticket's figure
-BODY_BYTES = 60_000  # the ticket's figure
-CTRL_LINKS =    5    # the control: a note with a handful of links
-CTRL_BYTES = 2_000
-SAMPLES    =  100
-REPEATS    =    5
+NOTE_COUNT =   1000 # enough distinct targets for the 1000-link row
+LINK_COUNT =    171 # the ticket's figure
+BODY_BYTES = 60_000 # the ticket's figure
+CTRL_LINKS =      5 # the control: a note with a handful of links
+CTRL_BYTES =  2_000
+SAMPLES    =    100
+REPEATS    =      5
 
 # Mean ms per iteration over `samples`.
 def once(samples : Int32, &) : Float64
@@ -107,16 +107,16 @@ end
 host = notes.create(nil, "Host", "")
 puts "#{NOTE_COUNT} notes seeded, plus the host note."
 
-bound_links   = Array.new(LINK_COUNT) { |i| "[[#{targets[i].title}::#{targets[i].stable_id}]]" }
+bound_links = Array.new(LINK_COUNT) { |i| "[[#{targets[i].title}::#{targets[i].stable_id}]]" }
 unbound_links = Array.new(LINK_COUNT) { |i| "[[#{targets[i].title}]]" }
 # A quarter naming nothing: dangling links are the whole point of the
 # method, and a miss takes a different path through SQLite than a hit.
 dangling_links = Array.new(LINK_COUNT) { |i| i % 4 == 0 ? "[[No Such Note #{i}]]" : "[[#{targets[i].title}]]" }
 
-bound_body    = body_with(bound_links, BODY_BYTES)
-unbound_body  = body_with(unbound_links, BODY_BYTES)
+bound_body = body_with(bound_links, BODY_BYTES)
+unbound_body = body_with(unbound_links, BODY_BYTES)
 dangling_body = body_with(dangling_links, BODY_BYTES)
-ctrl_body     = body_with(Array.new(CTRL_LINKS) { |i| "[[#{targets[i].title}]]" }, CTRL_BYTES)
+ctrl_body = body_with(Array.new(CTRL_LINKS) { |i| "[[#{targets[i].title}]]" }, CTRL_BYTES)
 
 [{"bound", bound_body}, {"unbound", unbound_body}, {"dangling mix", dangling_body}, {"control", ctrl_body}].each do |(n, b)|
   puts "  #{n.ljust(13)} #{b.bytesize} bytes, #{Burl::WikiLinks.distinct(b).size} distinct links"
@@ -132,7 +132,7 @@ puts "the ticket describes. `notes_title_nocase_idx` is declared"
 puts "`(title COLLATE NOCASE)` precisely so the NOCASE comparison in"
 puts "`#resolve_title` can use it; an index on plain `title` could not."
 puts
-show_plans = ->do
+show_plans = -> do
   db.db.query("EXPLAIN QUERY PLAN SELECT id FROM notes WHERE stable_id = 'x'") do |rs|
     rs.each { rs.read(Int32); rs.read(Int32); rs.read(Int32); puts "    stable_id: #{rs.read(String)}" }
   end
@@ -245,9 +245,9 @@ end
 null_note = targets[NOTE_COUNT // 2]
 [{"bound", bound_body}, {"unbound", unbound_body}, {"dangling mix", dangling_body}].each do |(name, body)|
   refs = Burl::WikiLinks.distinct(body)
-  arm_n1 = ->{ refs.each { |ref| notes.resolve_ref(ref) }; nil }
-  arm_ba = ->do
-    ids    = refs.compact_map(&.id)
+  arm_n1 = -> { refs.each { |ref| notes.resolve_ref(ref) }; nil }
+  arm_ba = -> do
+    ids = refs.compact_map(&.id)
     titles = refs.reject(&.bound?).map(&.target)
     unless ids.empty?
       q = "SELECT stable_id FROM notes WHERE stable_id IN (#{Array.new(ids.size, "?").join(",")})"
@@ -267,7 +267,7 @@ null_note = targets[NOTE_COUNT // 2]
 end
 
 # The null arm: identical work in both arms, so its delta is pure harness.
-nul = ->{ notes.find(null_note.id); nil }
+nul = -> { notes.find(null_note.id); nil }
 na, nb = paired(SAMPLES, nul, nul)
 puts "  NULL ARM (Notes#find on an untouched note, both arms identical):"
 med_na = report("arm A", na)
@@ -284,8 +284,8 @@ puts "halves. What matters is the base it degrades from."
 puts
 [5, 50, 171, 500, 1000].each do |n|
   links = Array.new(n) { |i| "[[#{targets[i % NOTE_COUNT].title}]]" }
-  body  = body_with(links, BODY_BYTES)
-  refs  = Burl::WikiLinks.distinct(body)
+  body = body_with(links, BODY_BYTES)
+  refs = Burl::WikiLinks.distinct(body)
   ex, _ = best(30) { Burl::WikiLinks.distinct(body) }
   n1, _ = best(30) { refs.each { |ref| notes.resolve_ref(ref) } }
   ba, _ = best(30) do
@@ -397,6 +397,7 @@ puts "argues link counts grow; note counts grow with them, and only one"
 puts "of the two arms cares."
 puts
 TITLES = Array.new(171) { |i| "Target Note #{i}" }
+
 def plan_of(db, sql, args) : String
   out = [] of String
   db.query("EXPLAIN QUERY PLAN #{sql}", args: args) do |rs|
@@ -404,13 +405,14 @@ def plan_of(db, sql, args) : String
   end
   out.join(" | ")
 end
+
 placeholders = Array.new(TITLES.size, "?").join(",")
 spellings = {
-  "per-link (as shipped)"        => {"SELECT id FROM notes WHERE title = ? COLLATE NOCASE ORDER BY id LIMIT 1", ["Target Note 0"] of DB::Any},
-  "IN, postfix COLLATE"          => {"SELECT title FROM notes WHERE title IN (#{placeholders}) COLLATE NOCASE", TITLES.map(&.as(DB::Any))},
-  "IN, COLLATE on the column"    => {"SELECT title FROM notes WHERE title COLLATE NOCASE IN (#{placeholders})", TITLES.map(&.as(DB::Any))},
-  "IN, no COLLATE (BINARY)"      => {"SELECT title FROM notes WHERE title IN (#{placeholders})", TITLES.map(&.as(DB::Any))},
-  "stable_id IN (bound half)"    => {"SELECT stable_id FROM notes WHERE stable_id IN (?,?,?)", ["a", "b", "c"] of DB::Any},
+  "per-link (as shipped)"     => {"SELECT id FROM notes WHERE title = ? COLLATE NOCASE ORDER BY id LIMIT 1", ["Target Note 0"] of DB::Any},
+  "IN, postfix COLLATE"       => {"SELECT title FROM notes WHERE title IN (#{placeholders}) COLLATE NOCASE", TITLES.map(&.as(DB::Any))},
+  "IN, COLLATE on the column" => {"SELECT title FROM notes WHERE title COLLATE NOCASE IN (#{placeholders})", TITLES.map(&.as(DB::Any))},
+  "IN, no COLLATE (BINARY)"   => {"SELECT title FROM notes WHERE title IN (#{placeholders})", TITLES.map(&.as(DB::Any))},
+  "stable_id IN (bound half)" => {"SELECT stable_id FROM notes WHERE stable_id IN (?,?,?)", ["a", "b", "c"] of DB::Any},
 }
 
 # Bulk rows straight into `notes`, bypassing `Notes#create`: this section
@@ -441,8 +443,8 @@ end
 
   refs = TITLES.map { |t| Burl::WikiLinks.distinct("[[#{t}]]").first }
   in_col = "SELECT title FROM notes WHERE title COLLATE NOCASE IN (#{placeholders})"
-  arm_loop  = ->{ refs.each { |r| notes.resolve_ref(r) }; nil }
-  arm_batch = ->{ db.db.query(in_col, args: TITLES.map(&.as(DB::Any))) { |rs| rs.each { rs.read(String) } }; nil }
+  arm_loop = -> { refs.each { |r| notes.resolve_ref(r) }; nil }
+  arm_batch = -> { db.db.query(in_col, args: TITLES.map(&.as(DB::Any))) { |rs| rs.each { rs.read(String) } }; nil }
   a, b = paired(40, arm_loop, arm_batch)
   _, med_a, _ = stats(a)
   _, med_b, _ = stats(b)

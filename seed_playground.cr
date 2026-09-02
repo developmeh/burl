@@ -44,8 +44,8 @@ checkpoint = db.merkle.retain!("checkpoint: the good state")
 
 # Now wreck things, so there is something worth undoing.
 doomed = notes.create(nil, "Scratch that survives nothing", body: "typed in anger\ndeleted in haste")
-notes.delete(doomed.id)                         # retention fires by itself here
-notes.delete(todo.id)                           # ...and here: the todo list is gone
+notes.delete(doomed.id) # retention fires by itself here
+notes.delete(todo.id)   # ...and here: the todo list is gone
 notes.set_body(burlh.id, "everything is broken now")
 notes.rename(projects.id, "Projekts (oops)")
 

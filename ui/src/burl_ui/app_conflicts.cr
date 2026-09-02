@@ -36,12 +36,12 @@ module Burl
     # answers, and the honest surface for a queue of those is the next
     # one, with a count so the size of the job is never hidden.
     class App
-      CONFLICT_MAX_W   = 520
-      CONFLICT_MAX_H   = 330
-      CONFLICT_MARGIN  =  16
-      CONFLICT_PAD     =  10
-      CONFLICT_TITLE_H =  26
-      CONFLICT_BORDER  = Raylib::DARKGRAY
+      CONFLICT_MAX_W      = 520
+      CONFLICT_MAX_H      = 330
+      CONFLICT_MARGIN     =  16
+      CONFLICT_PAD        =  10
+      CONFLICT_TITLE_H    =  26
+      CONFLICT_BORDER     = Raylib::DARKGRAY
       CONFLICT_BUTTON_H   = 28
       CONFLICT_BUTTON_GAP =  8
       # Lines of each side shown before the text is cut off. Three,
@@ -311,8 +311,7 @@ module Burl
 
         text_w = w - 2 * CONFLICT_PAD
         row = y + CONFLICT_TITLE_H + 6
-        subject = conflict.scalar? ? "#{conflict.note_title || "(untitled)"} - note fields" \
-                                   : "#{conflict.note_title || "(untitled)"} - one block"
+        subject = conflict.scalar? ? "#{conflict.note_title || "(untitled)"} - note fields" : "#{conflict.note_title || "(untitled)"} - one block"
         draw_text(Footer.truncate(subject, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += ROW_HEIGHT

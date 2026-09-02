@@ -68,9 +68,9 @@ module Burl
       # The chip row, and the air above and below each block. Small: the
       # three chips are one control, not three buttons.
       FIND_CHIP_H   = 20
-      FIND_CHIP_PAD = 6
-      FIND_CHIP_GAP = 4
-      FIND_GAP      = 6
+      FIND_CHIP_PAD =  6
+      FIND_CHIP_GAP =  4
+      FIND_GAP      =  6
       # Left inset for everything in the panel, matching the tree rows'
       # own `TEXT_X` so the results sit in the same column the outline
       # they replaced did.
@@ -90,11 +90,11 @@ module Burl
       # long "one line" is.
       FIND_QUERY_MAX_CHARS = RENAME_MAX_CHARS
 
-      FIND_LABEL     = Raylib::GRAY
-      FIND_BORDER    = Raylib::DARKGRAY
-      FIND_CARET     = Raylib::BLACK
-      FIND_CHIP_OFF  = Raylib::GRAY
-      FIND_CHIP_ON   = Raylib::BLACK
+      FIND_LABEL    = Raylib::GRAY
+      FIND_BORDER   = Raylib::DARKGRAY
+      FIND_CARET    = Raylib::BLACK
+      FIND_CHIP_OFF = Raylib::GRAY
+      FIND_CHIP_ON  = Raylib::BLACK
 
       # `esc ↩` in the mockup's header. ASCII, for the reason
       # `Burl::UI::Footer`'s own comment gives at length: the atlas holds

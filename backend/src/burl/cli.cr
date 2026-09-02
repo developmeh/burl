@@ -135,6 +135,8 @@ module Burl
       # Deliberately *not* a bare `rescue Exception`: a nil dereference
       # inside the merge is a bug in burl, and a bug that prints one tidy
       # line is a bug nobody reports.
+
+
     rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
@@ -227,14 +229,14 @@ module Burl
       else
         report.blocks.each do |block|
           stdout.puts "  #{block.kind.ljust(8)}  #{one_line(block.note_title)} / " \
-                   "#{short(block.block_stable_id)}  #{one_line(block.preview)}"
+                      "#{short(block.block_stable_id)}  #{one_line(block.preview)}"
         end
       end
       stdout.puts
 
       stdout.puts "#{report.notes.size} note change(s), " \
-               "#{report.blocks.size} block change(s), " \
-               "#{report.conflict_count} conflict(s)"
+                  "#{report.blocks.size} block change(s), " \
+                  "#{report.conflict_count} conflict(s)"
       # Said outright rather than left to be inferred. The whole hazard of
       # a preview verb is that its output reads exactly like the real
       # one's, and the last line is the one a person scrolls back to.
@@ -276,7 +278,7 @@ module Burl
           OK
         else
           stdout.puts "#{result.conflict_count} conflict(s) queued — " \
-                   "burl-backend conflicts #{path}"
+                      "burl-backend conflicts #{path}"
           CONFLICTS
         end
       end
@@ -323,7 +325,7 @@ module Burl
           subject = row.scalar? ? "note fields" : "block #{short(row.block_stable_id)}"
           title = one_line(row.note_title || "(deleted)")
           stdout.puts "conflict #{row.id}  note #{title.inspect} " \
-                   "(#{short(row.note_stable_id)})  #{subject}"
+                      "(#{short(row.note_stable_id)})  #{subject}"
           render_side(stdout, "base", row.base_text, "absent (new on both sides)")
           render_side(stdout, "mine", row.mine_text, "absent (deleted here; theirs edited it)")
           render_side(stdout, "theirs", row.theirs_text, "absent")
@@ -409,7 +411,7 @@ module Burl
       row_id = id.to_i64?
       unless row_id
         stderr.puts "burl-backend: #{id.inspect} is not a conflict id — " \
-                 "see burl-backend conflicts #{path}"
+                    "see burl-backend conflicts #{path}"
         return REFUSED
       end
       resolution = Conflicts::Resolution.parse?(side)

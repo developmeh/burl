@@ -108,8 +108,8 @@ module Burl
       # the same budget the settings dropdowns are measured against and
       # this one is six pixels inside it -- worth checking again if any
       # row below grows.
-      THEME_PANEL_X = 40
-      THEME_PANEL_Y = 24
+      THEME_PANEL_X =  40
+      THEME_PANEL_Y =  24
       THEME_PANEL_W = 300
       THEME_PANEL_H = 250
       # The border is 1px and the swatch grid is measured against the
@@ -143,7 +143,7 @@ module Burl
       # eight, at 246.
       THEME_SWATCH_W   = 29
       THEME_SWATCH_H   = 20
-      THEME_SWATCH_GAP = 2
+      THEME_SWATCH_GAP =  2
 
       # How many swatches each row holds. The ramp is base16's eight;
       # the second row is base16's eight accents plus `burl00`, and
@@ -206,14 +206,14 @@ module Burl
       # exact budget still reads as two things rather than one.
       THEME_HINT_GAP = 10
 
-      THEME_FIELD_W  =  96
-      THEME_FIELD_H  =  22
+      THEME_FIELD_W = 96
+      THEME_FIELD_H = 22
       # `#rrggbb` is the whole grammar, so seven characters is the whole
       # field. A named constant since #188 only because `LineEdit` takes
       # it as `max_chars` in `App#initialize`, a long way from the two
       # places that used to spell it inline.
-      THEME_HEX_MAX_CHARS = 7
-      THEME_BUTTON_W =  86
+      THEME_HEX_MAX_CHARS =  7
+      THEME_BUTTON_W      = 86
       # 240 of square, plus raygui's `HUEBAR_PADDING` (8) and
       # `HUEBAR_WIDTH` (16) and the 2px its selector overflows by = 266,
       # inside 284. Read out of `GuiLoadStyleDefault` in raygui.h rather

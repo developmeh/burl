@@ -112,7 +112,7 @@ module Burl
         old_title = row.item.title
         return if old_title == new_title
         @notes.rename(id, new_title)
-        push_edit(Edit.new(->{ @notes.rename(id, new_title) }, ->{ @notes.rename(id, old_title) }))
+        push_edit(Edit.new(-> { @notes.rename(id, new_title) }, -> { @notes.rename(id, old_title) }))
       end
 
       # Tab: classic outliner indent -- the selected row becomes the last
@@ -189,8 +189,7 @@ module Burl
         # "insert after the last". Same negative-index care as above.
         beyond_index = target + direction
         beyond = (beyond_index < 0 || beyond_index >= siblings.size) ? nil : siblings[beyond_index]
-        key = direction < 0 ? @notes.sort_key_between(beyond.try(&.sort_key), neighbour.sort_key)
-                            : @notes.sort_key_between(neighbour.sort_key, beyond.try(&.sort_key))
+        key = direction < 0 ? @notes.sort_key_between(beyond.try(&.sort_key), neighbour.sort_key) : @notes.sort_key_between(neighbour.sort_key, beyond.try(&.sort_key))
         move_selected_to(row.item.parent_id, key)
       end
 
@@ -258,7 +257,7 @@ module Burl
         id = note.id
         @notes.delete(id)
         push_edit(Edit.new(
-          ->{ @notes.delete(id) },
+          -> { @notes.delete(id) },
           # `restore` returns `Note`, not `Nil` -- explicit trailing `nil`
           # keeps the proc literal's inferred type matching `Edit`'s
           # `Proc(Nil)` field. Skipping this compiles fine (Crystal
@@ -277,7 +276,7 @@ module Burl
 
       private def perform_create(parent_id : Int64?, sort_key : String, title : String) : Note
         note = @notes.create(parent_id, title, sort_key: sort_key)
-        push_edit(Edit.new(->{ @notes.restore(note); nil }, ->{ @notes.delete(note.id) }))
+        push_edit(Edit.new(-> { @notes.restore(note); nil }, -> { @notes.delete(note.id) }))
         note
       end
 
@@ -287,8 +286,8 @@ module Burl
         id = note.id
         @notes.move(id, new_parent_id, new_sort_key)
         push_edit(Edit.new(
-          ->{ @notes.move(id, new_parent_id, new_sort_key) },
-          ->{ @notes.move(id, old_parent_id, old_sort_key) },
+          -> { @notes.move(id, new_parent_id, new_sort_key) },
+          -> { @notes.move(id, old_parent_id, old_sort_key) },
         ))
       end
 

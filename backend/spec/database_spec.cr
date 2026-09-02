@@ -293,7 +293,7 @@ describe Burl::Database do
         notes.create(nil, "Root", body: "ancient checkpoint")
         notes.merkle.roots("checkpoint").size.should eq(1)
         db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
-                    "WHERE kind = 'checkpoint'")
+                   "WHERE kind = 'checkpoint'")
 
         db.compact!
 
@@ -316,9 +316,9 @@ describe Burl::Database do
         # collapse -- proving the override reached `Merkle`, not just
         # that `#compact!` runs the cascade with its own defaults.
         db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T00:00:00.000Z' " \
-                    "WHERE name = :name", rows[0])
+                   "WHERE name = :name", rows[0])
         db.db.exec("UPDATE merkle_roots SET created_at = '2024-03-01T12:00:00.000Z' " \
-                    "WHERE name = :name", rows[1])
+                   "WHERE name = :name", rows[1])
 
         db.compact!(checkpoint_dense_hours: 0)
 

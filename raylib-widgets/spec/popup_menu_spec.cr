@@ -80,9 +80,9 @@ describe RaylibWidgets::PopupMenu do
   it "index_at skips a heading rather than reporting its index" do
     m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
     m.open_at(50, 60, [Entry.new("Delete", "delete"), Entry.heading("Format:"), Entry.new("plain", "plain")])
-    m.index_at(75, 65).should eq(0)   # the verb above it
-    m.index_at(75, 85).should be_nil  # the header's own row
-    m.index_at(75, 105).should eq(2)  # the entry below it, still index 2
+    m.index_at(75, 65).should eq(0)  # the verb above it
+    m.index_at(75, 85).should be_nil # the header's own row
+    m.index_at(75, 105).should eq(2) # the entry below it, still index 2
   end
 
   it "clicking a heading dismisses without producing an action" do

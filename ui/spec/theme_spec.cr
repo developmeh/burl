@@ -167,22 +167,22 @@ describe Burl::UI::Theme do
   # copy those bytes exist in, which is the point of having it.
   it "maps burl's own scheme back onto the exact ten colours #163 named" do
     t = Theme::BURL
-    slot(t, MAPPING[:background]).should eq(Theme::RGB.new(245, 245, 245))   # RAYWHITE
-    slot(t, MAPPING[:text]).should eq(Theme::RGB.new(80, 80, 80))           # DARKGRAY
-    slot(t, MAPPING[:heading]).should eq(Theme::RGB.new(0, 0, 0))           # BLACK
-    slot(t, MAPPING[:strong]).should eq(Theme::RGB.new(190, 33, 55))        # MAROON
-    slot(t, MAPPING[:emphasis]).should eq(Theme::RGB.new(112, 31, 126))     # DARKPURPLE
-    slot(t, MAPPING[:marker]).should eq(Theme::RGB.new(0, 82, 172))         # DARKBLUE
-    slot(t, MAPPING[:link]).should eq(Theme::RGB.new(0, 121, 241))          # BLUE
-    slot(t, MAPPING[:code]).should eq(Theme::RGB.new(0, 117, 44))           # DARKGREEN
-    slot(t, MAPPING[:code_keyword]).should eq(Theme::RGB.new(0, 82, 172))   # DARKBLUE
-    slot(t, MAPPING[:code_string]).should eq(Theme::RGB.new(190, 33, 55))   # MAROON
-    slot(t, MAPPING[:muted]).should eq(Theme::RGB.new(130, 130, 130))       # GRAY
+    slot(t, MAPPING[:background]).should eq(Theme::RGB.new(245, 245, 245)) # RAYWHITE
+    slot(t, MAPPING[:text]).should eq(Theme::RGB.new(80, 80, 80))          # DARKGRAY
+    slot(t, MAPPING[:heading]).should eq(Theme::RGB.new(0, 0, 0))          # BLACK
+    slot(t, MAPPING[:strong]).should eq(Theme::RGB.new(190, 33, 55))       # MAROON
+    slot(t, MAPPING[:emphasis]).should eq(Theme::RGB.new(112, 31, 126))    # DARKPURPLE
+    slot(t, MAPPING[:marker]).should eq(Theme::RGB.new(0, 82, 172))        # DARKBLUE
+    slot(t, MAPPING[:link]).should eq(Theme::RGB.new(0, 121, 241))         # BLUE
+    slot(t, MAPPING[:code]).should eq(Theme::RGB.new(0, 117, 44))          # DARKGREEN
+    slot(t, MAPPING[:code_keyword]).should eq(Theme::RGB.new(0, 82, 172))  # DARKBLUE
+    slot(t, MAPPING[:code_string]).should eq(Theme::RGB.new(190, 33, 55))  # MAROON
+    slot(t, MAPPING[:muted]).should eq(Theme::RGB.new(130, 130, 130))      # GRAY
     # The eleventh slot to be filled and the twelfth role, added by
     # #173. Still one of burl's ten pigments -- `DARKBLUE`, which the
     # scheme already held twice -- so "the exact ten colours" is still
     # the right sentence for this example's name.
-    slot(t, MAPPING[:qualifier]).should eq(Theme::RGB.new(0, 82, 172))      # DARKBLUE
+    slot(t, MAPPING[:qualifier]).should eq(Theme::RGB.new(0, 82, 172)) # DARKBLUE
   end
 
   # #163's whole argument, now testable rather than promised. The pairs
@@ -442,8 +442,8 @@ describe Burl::UI::Theme do
   # about nothing.
   it "reports a slot's contrast against the page, and nothing for a slot nothing draws" do
     t = Theme::BURL
-    t.slot_contrast(0).should be_nil  # base00 is the page
-    t.slot_contrast(1).should be_nil  # nothing reads base01
+    t.slot_contrast(0).should be_nil # base00 is the page
+    t.slot_contrast(1).should be_nil # nothing reads base01
     t.slot_contrast(2).should be_nil
     t.slot_contrast(4).should be_nil
     t.slot_contrast(6).should be_nil

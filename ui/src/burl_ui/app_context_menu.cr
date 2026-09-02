@@ -144,8 +144,7 @@ module Burl
       # -- Crystal applies an instance variable's default from whichever
       # reopened body declares it, which is what `@context_menu_x` did
       # before it and what keeps this file self-contained.
-      @context_menu : RaylibWidgets::PopupMenu =
-        RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_MENU_WIDTH)
+      @context_menu : RaylibWidgets::PopupMenu = RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_MENU_WIDTH)
 
       # Right-click on a tree row: select it, then open the menu at the
       # pointer. Selecting first is deliberate and matches every other

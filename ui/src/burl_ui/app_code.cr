@@ -66,8 +66,8 @@ module Burl
       # button that grew with it would run out of column.
       EXTENSION_FONT_SIZE = CONTEXT_SECTION_FONT_SIZE
       EXTENSION_BTN_H     = ROW_HEIGHT - 6
-      EXTENSION_BTN_W     =         46
-      EXTENSION_GAP       =          6
+      EXTENSION_BTN_W     = 46
+      EXTENSION_GAP       =  6
 
       # Two rows of three rather than one row of six, and the arithmetic
       # is the reason: the column is `CONTEXT_PANE_W` (170) wide with
@@ -114,10 +114,9 @@ module Burl
 
       # Row one, `.cr` `.py` `.sql`. Built from `EXTENSION_CHOICES` so
       # the list above is the only place the set is written down.
-      @extension_row_one : RaylibWidgets::ButtonRow =
-        RaylibWidgets::ButtonRow.new(
-          Burl::UI::App.extension_buttons(EXTENSION_CHOICES[0, EXTENSION_PER_ROW]),
-          gap: EXTENSION_GAP, height: EXTENSION_BTN_H)
+      @extension_row_one : RaylibWidgets::ButtonRow = RaylibWidgets::ButtonRow.new(
+        Burl::UI::App.extension_buttons(EXTENSION_CHOICES[0, EXTENSION_PER_ROW]),
+        gap: EXTENSION_GAP, height: EXTENSION_BTN_H)
 
       # Row two, the rest plus `none`. The clear button is appended here
       # rather than living in `EXTENSION_CHOICES`, because that list is
@@ -125,12 +124,11 @@ module Burl
       # list (the buttons, the action table, `#extension_button_current?`)
       # would otherwise need a special case for the entry that is not a
       # string the tokenizer has ever heard of.
-      @extension_row_two : RaylibWidgets::ButtonRow =
-        RaylibWidgets::ButtonRow.new(
-          Burl::UI::App.extension_buttons(EXTENSION_CHOICES[EXTENSION_PER_ROW..]) +
-          [RaylibWidgets::Button.new(EXTENSION_NONE_LABEL, EXTENSION_NONE_ACTION,
-            width: EXTENSION_BTN_W)],
-          gap: EXTENSION_GAP, height: EXTENSION_BTN_H)
+      @extension_row_two : RaylibWidgets::ButtonRow = RaylibWidgets::ButtonRow.new(
+        Burl::UI::App.extension_buttons(EXTENSION_CHOICES[EXTENSION_PER_ROW..]) +
+        [RaylibWidgets::Button.new(EXTENSION_NONE_LABEL, EXTENSION_NONE_ACTION,
+          width: EXTENSION_BTN_W)],
+        gap: EXTENSION_GAP, height: EXTENSION_BTN_H)
 
       # The action name for "give the selected note this extension". One
       # function rather than two spellings, for the reason

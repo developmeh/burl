@@ -24,12 +24,12 @@
 
 require "../src/burl"
 
-NOTE_COUNT           =  500
-SMALL_ATTACHMENT_COUNT =  200 # tier 1: sqlar, embedded whole-file blobs
-SMALL_ATTACHMENT_BYTES =   50_000 # ~50 KB each -> ~10 MB total
-LARGE_ATTACHMENT_COUNT =   10 # tier 2: files/file_chunks, chunked
+NOTE_COUNT             =       500
+SMALL_ATTACHMENT_COUNT =       200 # tier 1: sqlar, embedded whole-file blobs
+SMALL_ATTACHMENT_BYTES =    50_000 # ~50 KB each -> ~10 MB total
+LARGE_ATTACHMENT_COUNT =        10 # tier 2: files/file_chunks, chunked
 LARGE_ATTACHMENT_BYTES = 3_000_000 # ~3 MB each -> ~30 MB total
-CHUNK_SIZE            = 256_000
+CHUNK_SIZE             =   256_000
 
 path = File.join(Dir.tempdir, "burl-save-perf-#{Random.rand(1_000_000)}.burl")
 db = Burl::Database.create(path)

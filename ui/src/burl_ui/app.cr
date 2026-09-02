@@ -236,8 +236,8 @@ module Burl
       # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
       # per-frame recompute in `#update`), so those are instance
       # variables, not constants here.
-      PANEL_X  = 4
-      PANEL_Y  = 8
+      PANEL_X  =  4
+      PANEL_Y  =  8
       TEXT_X   = 10
       TEXT_TOP = 10
 
@@ -265,9 +265,9 @@ module Burl
       # A menu that grew an entry and silently started opening 22px too
       # low would be a genuinely confusing bug; this way the arithmetic
       # is the widget's own.
-      FILE_MENU_X      = 0
-      FILE_MENU_ROW_H  = ROW_HEIGHT
-      FILE_MENU_WIDTH  = 160
+      FILE_MENU_X     = 0
+      FILE_MENU_ROW_H = ROW_HEIGHT
+      FILE_MENU_WIDTH = 160
 
       # Pixels the pointer must move from its mouse-down point before a
       # press on a tree row becomes a drag rather than a click -- without
@@ -343,6 +343,7 @@ module Burl
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
+
       # The rename row's field (#188). These two used to be stored state
       # -- a `String` and a `Bool` -- and are now reads of one
       # `LineEdit`, which is the whole point of the change: "all of the
@@ -431,8 +432,7 @@ module Burl
       # The 48 columns here are only ever read before the first
       # `#recompute_layout!`, which is the first line of the first
       # frame; they are the same placeholder the column count was.
-      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth =
-        RaylibWidgets::TextEditor::WrapWidth.columns(48)
+      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth = RaylibWidgets::TextEditor::WrapWidth.columns(48)
 
       getter visible_rows : Int32 = 0
       # The CONTEXT column (`app_context_pane.cr`): a fixed width off the
@@ -2944,24 +2944,24 @@ module Burl
         # otherwise -- the same second question `#type_char`'s arm asks.
         when Mode::EditBody
           todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
-        when Mode::Find then find_paste!
-        when Mode::Rename   then rename_paste!
-        # #188. The hex field had no paste at all before it -- the
-        # editor's Ctrl guard existed only to stop a Ctrl+V typing a
-        # `v` into it -- and transcribing a scheme is exactly the
-        # gesture a paste is for. `#theme_paste!` filters what lands,
-        # which is the same thing `#theme_type_char` does to a keystroke.
+        when Mode::Find   then find_paste!
+        when Mode::Rename then rename_paste!
+          # #188. The hex field had no paste at all before it -- the
+          # editor's Ctrl guard existed only to stop a Ctrl+V typing a
+          # `v` into it -- and transcribing a scheme is exactly the
+          # gesture a paste is for. `#theme_paste!` filters what lands,
+          # which is the same thing `#theme_type_char` does to a keystroke.
         when Mode::ThemeEditor then theme_paste!
-        # ADR-0027 (#215): the Resolution pane is the one editable buffer
-        # of the three -- `.try` rather than `.not_nil!`, matching every
-        # other `@merge_editor` read in `app_merge_editor.cr`, because a
-        # scripted `"paste"` step reaching this table entry with the mode
-        # somehow stale is a no-op instead of a crash.
+          # ADR-0027 (#215): the Resolution pane is the one editable buffer
+          # of the three -- `.try` rather than `.not_nil!`, matching every
+          # other `@merge_editor` read in `app_merge_editor.cr`, because a
+          # scripted `"paste"` step reaching this table entry with the mode
+          # somehow stale is a no-op instead of a crash.
         when Mode::MergeEditor then @merge_editor.try &.resolution.paste
-        # #248's filename field. A path is exactly what somebody has on
-        # the clipboard when they reach a Save As, which is why this arm
-        # is worth having at all -- `#browse_paste!` keeps the
-        # characters and drops the separators.
+          # #248's filename field. A path is exactly what somebody has on
+          # the clipboard when they reach a Save As, which is why this arm
+          # is worth having at all -- `#browse_paste!` keeps the
+          # characters and drops the separators.
         when Mode::FileBrowser then browse_paste!
         end
       end

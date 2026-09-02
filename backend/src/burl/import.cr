@@ -730,8 +730,7 @@ module Burl
               SQL
           end
         return Prepared.new(source, base,
-          detail || (source.copy_id ? "the copy has not changed since it was published"
-                                    : "that file holds no tree this database is missing"))
+          detail || (source.copy_id ? "the copy has not changed since it was published" : "that file holds no tree this database is missing"))
       end
 
       Prepared.new(source, base, nil)

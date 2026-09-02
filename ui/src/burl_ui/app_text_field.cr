@@ -84,29 +84,29 @@ module Burl
         when Mode::Find        then @find_field
         when Mode::Rename      then @rename_field
         when Mode::ThemeEditor then @theme_hex_field
-        # The fifth (#285): the todo PAIRS editor's field, which is the
-        # first field to open *inside* a mode that already has a text
-        # surface. `EditBody`'s body pane keeps its own richer bindings
-        # (the paragraph above is why), and while the pairs panel is
-        # open the field has the keyboard and the body does not --
-        # `#update_edit_body` returns before its own key block on the
-        # same predicate, so the two cannot both answer a key.
+          # The fifth (#285): the todo PAIRS editor's field, which is the
+          # first field to open *inside* a mode that already has a text
+          # surface. `EditBody`'s body pane keeps its own richer bindings
+          # (the paragraph above is why), and while the pairs panel is
+          # open the field has the keyboard and the body does not --
+          # `#update_edit_body` returns before its own key block on the
+          # same predicate, so the two cannot both answer a key.
         when Mode::EditBody
           todo_pairs_panel_open? ? @todo_pairs_field : nil
-        # The fourth caller (#248), and the one this seam was named for.
-        # Conditional where the other three are not, because
-        # `Mode::FileBrowser` is not one panel's worth of mode: three of
-        # its eight purposes pick a file that already exists and have no
-        # name to be told, so this is a mode that sometimes has a field
-        # and sometimes does not.
-        #
-        # `nil` for those three is the right answer rather than a
-        # convenient one. It is what stops `#update_text_field_keys`
-        # claiming Backspace in a panel where Backspace means nothing,
-        # and what makes the manifest's `text_field` report a caret of
-        # `-1` on an "Open database" frame -- the same "it was not
-        # there" convention every other field-shaped key in that object
-        # keeps.
+          # The fourth caller (#248), and the one this seam was named for.
+          # Conditional where the other three are not, because
+          # `Mode::FileBrowser` is not one panel's worth of mode: three of
+          # its eight purposes pick a file that already exists and have no
+          # name to be told, so this is a mode that sometimes has a field
+          # and sometimes does not.
+          #
+          # `nil` for those three is the right answer rather than a
+          # convenient one. It is what stops `#update_text_field_keys`
+          # claiming Backspace in a panel where Backspace means nothing,
+          # and what makes the manifest's `text_field` report a caret of
+          # `-1` on an "Open database" frame -- the same "it was not
+          # there" convention every other field-shaped key in that object
+          # keeps.
         when Mode::FileBrowser
           @browse_purpose.destination? ? @browse_name_field : nil
         end
@@ -245,8 +245,8 @@ module Burl
         case @mode
         when Mode::Find        then refresh_find_results!
         when Mode::ThemeEditor then apply_theme_hex!
-        # The pairs editor's refusal is about the text that was refused
-        # (#285), and this is an edit to that text.
+          # The pairs editor's refusal is about the text that was refused
+          # (#285), and this is an edit to that text.
         when Mode::EditBody then @todo_pairs_error = nil
         end
       end
