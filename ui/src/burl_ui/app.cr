@@ -1861,6 +1861,29 @@ module Burl
       # the same reason and sits above anything being consumed, which is
       # why one rescue covers both.
       #
+      # ## The failure this rescue could never have caught (#319)
+      #
+      # Everything above is about a read that *raises*, and #319 is a
+      # read that does not. A refused write leaves a statement active on
+      # the pooled connection, an active statement holds that
+      # connection's implicit read transaction open, and from the next
+      # read onward the connection answers every query -- this poll
+      # included -- out of one frozen snapshot. `#data_version` returns
+      # the same integer for the rest of the session, `#reload_from_disk!`
+      # is never called because nothing looks changed, `@torn_read_frames`
+      # stays at zero so `Footer::UNREADABLE` never lights, and the app
+      # goes on drawing content it believes is current. Live: 2h15m of
+      # it, two writes out of date, `body unsaved: no`.
+      #
+      # **No rescue here was ever going to see that, and no footer string
+      # could have been decided on.** A pinned connection is internally
+      # consistent -- every read agrees with every other -- so the app
+      # holds no observation that distinguishes "nothing has changed"
+      # from "I stopped being able to notice". That is why the remedy is
+      # in `Database#data_version` and `WriteTransaction.open` rather
+      # than here: the condition has to be made impossible, because it
+      # cannot be made visible.
+      #
       # `SQLite3::Exception` specifically, never a bare `rescue`: a nil
       # dereference inside the reload is a bug in burl, and
       # `Burl::Cli.run` already argues at length why a bug that prints one
