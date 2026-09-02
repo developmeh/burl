@@ -204,7 +204,14 @@ module Burl
         # write does. Creating a task and editing one are body writes the
         # same way: a task is a line of a note, and both tools end in the
         # same `#set_body` call.
+        #
+        # Deleting one is a body write too, and the only task tool that
+        # goes through `Notes#set_body_lines` rather than `#set_body` —
+        # a difference in which block rows move, argued in
+        # `#task_delete`'s header, and no difference at all to what the
+        # file owes afterwards.
         "burl_task_complete", "burl_task_create", "burl_task_edit",
+        "burl_task_delete",
       }
 
       def call(name : String, arguments : JSON::Any) : String
@@ -234,6 +241,7 @@ module Burl
           when "burl_task_complete"     then task_complete(arguments)
           when "burl_task_create"       then task_create(arguments)
           when "burl_task_edit"         then task_edit(arguments)
+          when "burl_task_delete"       then task_delete(arguments)
           when "burl_merge_report"      then merge_report(arguments)
           when "burl_conflict_list"     then conflict_list(arguments)
           when "burl_database_create"   then database_create(arguments)
@@ -818,7 +826,8 @@ module Burl
 
       # --- tasks ---
       #
-      # Four tools over one idea (ticket #181): an assistant holding this
+      # Five tools over one idea (ticket #181, and #295 for the fifth):
+      # an assistant holding this
       # database can be *asked* what it is meant to be doing, instead of
       # fetching todotxt notes and parsing them itself, badly, every
       # time. `Burl::Tasks` (#179) is the reader and `Todotxt` (#175) is
@@ -832,9 +841,18 @@ module Burl
       # ## A task is `{note_id, line}`, and `line` is a line of the body
       #
       # Every listed task carries that pair because a task nothing can
-      # address is a task nothing can act on — `burl_task_complete` and
-      # `burl_task_edit` take exactly what `burl_task_list` reports, and
-      # that is the entire contract.
+      # address is a task nothing can act on — `burl_task_complete`,
+      # `burl_task_edit` and `burl_task_delete` take exactly what
+      # `burl_task_list` reports, and that is the entire contract.
+      #
+      # `burl_task_delete` is the one tool here that *invalidates* an
+      # address rather than only using one: removing a line renumbers
+      # every line below it, where completing and editing leave the
+      # numbering alone and appending only ever adds past the end. Its
+      # description says so, because a caller that holds a listing and
+      # deletes twice from it would otherwise delete the wrong second
+      # line — quietly, since the stale index almost always still names
+      # *a* task.
       #
       # `line` is an index into `Blocks.split(body)`: every line of the
       # note, blank ones counted. It is emphatically *not* a position in
@@ -1280,8 +1298,14 @@ module Burl
           text = arg_s(args, "text")
           if text.blank?
             raise ToolFailure.new(
+              # #295: this used to end "reopen it or delete the task
+              # instead" while nothing here could delete a task, so a
+              # caller that followed the advice went looking for a tool
+              # that did not exist. The advice is true now rather than
+              # dropped, and the tool it names is the one this message
+              # was always written against.
               "text is empty — a task needs at least its words; to clear a line's " \
-              "sentence, reopen it or delete the task instead")
+              "sentence, reopen it, or remove the line with burl_task_delete")
           end
           if text.includes?('\n')
             raise ToolFailure.new(
@@ -1334,6 +1358,158 @@ module Burl
                 note_id: task.note_id, note_title: task.note_title,
                 line: task.line, todo: todo))
             end
+          end
+        end
+      end
+
+      # One task line taken out of the note, and every other line left
+      # exactly where it was (ticket #295).
+      #
+      # ## Why a verb, when `burl_note_set_body` already removes lines
+      #
+      # Because that is a read-modify-write over the whole body, and
+      # ADR-0015's whole premise is that this database has a second
+      # writer: the owner typing in burl, and any other assistant on the
+      # same file. Handing back "the body minus one line" writes over
+      # everything that arrived between the read and the write, and the
+      # caller cannot see what it destroyed. That is not a theoretical
+      # hazard here — #295 was filed after a four-agent wave left a
+      # todotxt note wrong and *both* actors who reached for
+      # `burl_note_set_body` declined to use it, correctly, leaving the
+      # note wrong instead. `#note_append`'s description already says
+      # "safer than burl_note_set_body when somebody may be editing the
+      # same note"; this is the same sentence for removal.
+      #
+      # ## `Notes#set_body_lines`, not `#set_body` — the identity choice
+      #
+      # Every other task tool ends in `Notes#set_body`, and this one
+      # deliberately does not. `#set_body` goes through
+      # `Blocks#replace_all`, which walks the two arrays *by index* and
+      # re-mints `stable_id` wherever the text at a slot changed —
+      # "a changed line becomes a different block in the same slot",
+      # which is exactly right for an edit in place. It is wrong for a
+      # removal: deleting line 3 of a ten-line note shifts every line
+      # below it up one slot, so `#replace_all` sees six changed slots
+      # and one surplus row, and re-mints the identity of six lines
+      # nobody touched. `stable_id` is what a block *is* to a peer and
+      # to the merkle tree (ADR-0016), so that is one deletion presented
+      # to every other device as seven deletions and six re-creations —
+      # and it is the tail of the note, so the further up you delete the
+      # worse it gets.
+      #
+      # `Blocks#reconcile` is addressed by identity instead of by index:
+      # given one `{stable_id, text}` per surviving line it keeps those
+      # rows, deletes the block nothing named, and touches the hash once.
+      # `Notes#set_body_lines` is its wrapper, and going through the
+      # wrapper rather than `blocks.reconcile` directly is the rule
+      # `#set_body_lines`' own header states — a body write owes three
+      # things (the rows, the links derived from them, the hash over
+      # them) and the way that goes wrong is a caller remembering two.
+      #
+      # This also makes the delete *indistinguishable from the app's*,
+      # which is the property `#task_complete` claims for ticking a box.
+      # burl's body editor removes a line through `body_blocks.cr` into
+      # `merge_body_lines` → `#reconcile`; a person deleting this same
+      # line in burl leaves the surviving blocks alone. Reaching for
+      # `#set_body` here would have made an assistant's delete louder on
+      # the wire than a human's for no reason a user could see.
+      #
+      # The pairing is by index but *guarded by text*: a row is only
+      # allowed to carry its identity onto a line it already spells.
+      # `notes.body` is materialised from these rows so the two agree by
+      # construction, and where they somehow do not, `nil` mints a fresh
+      # id rather than moving somebody's block identity onto a line it
+      # never held.
+      #
+      # ## The payload is the undo, and says how far it goes
+      #
+      # `burl_note_delete` returns its rows because the payload is the
+      # only undo on this side, and a destructive task tool that
+      # returned nothing would be the one task operation with no way
+      # back. So `removed` is the whole task and `before` is the line's
+      # exact bytes — `#task_complete`'s field, for its reason: a caller
+      # putting the line back wants the bytes rather than a
+      # reconstruction of them.
+      #
+      # What it honestly cannot give back is the *position*.
+      # `burl_task_create` appends, so replaying `before` through it
+      # puts the line at the end, and the block comes back under a new
+      # `stable_id` either way. Restoring a line where it was is
+      # `burl_note_set_body`'s job, with all the racing that implies.
+      # Saying so in the description is worth more than implying an undo
+      # that only half exists — the same call `#attachment_delete` makes
+      # about bytes it will not pretend to hand back.
+      #
+      # ## todo.txt only, and this one is not the usual reason
+      #
+      # `#task_create` and `#task_edit` refuse markdown because a
+      # checkbox item has no slot for a priority or a `due:` pair. This
+      # refuses it for something worse: **a markdown task is not one
+      # line.** `MarkdownTasks::Item` says so in its own comment — an
+      # item can wrap onto continuation lines, and can carry nested
+      # items under it — and `burl_task_list` addresses only the line
+      # holding the checkbox. Removing that line would leave the rest of
+      # the item behind as orphaned prose and re-parent whatever was
+      # nested under it, silently. Deciding where an item ends is
+      # cmark's job and `MarkdownTasks` refuses to reimplement it (its
+      # one regex "locates the cell to rewrite, it never decides what is
+      # a task"), so this tool refuses the format rather than guessing
+      # at a block boundary while deleting.
+      private def task_delete(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+
+        # `#task_note` rather than `#todotxt_note`, so a markdown note
+        # gets the refusal below — which is about spans, not fields —
+        # instead of one about todo.txt slots that would not be true.
+        note = task_note(note_id)
+        unless note.format == Tasks::FORMAT
+          raise ToolFailure.new(
+            "Note #{note_id} has format #{note.format.inspect}, and burl_task_delete takes " \
+            "#{Tasks::FORMAT} notes only. A #{Tasks::MARKDOWN_FORMAT} task is not one line: " \
+            "an item can wrap onto continuation lines and carry nested items under it, and " \
+            "burl_task_list addresses only the line holding its checkbox — so removing that " \
+            "line would leave the rest of the item behind. Remove a markdown item with " \
+            "burl_note_set_body, where the caller can see what belongs to it.")
+        end
+
+        # Refused before anything is read for the write: the address has
+        # to name a task, not a blank line and not prose, and the
+        # message that says so is the one every other task tool gives.
+        task = task_at(note, line)
+
+        lines = Blocks.split(note.body)
+        before = lines[line]
+        blocks = @notes.blocks.of(note_id)
+
+        kept = Array({String?, String}).new(lines.size)
+        lines.each_with_index do |text, index|
+          next if index == line
+          block = blocks[index]?
+          stable = block.stable_id if block && block.text == text
+          kept << {stable, text}
+        end
+        # The note's only line, deleted. An empty body is one empty line
+        # — `Blocks.split("")` is `[""]`, and that is what
+        # `#set_body("")` would write — so the note keeps one block
+        # rather than none. A note with no blocks at all is a shape
+        # nothing else in this codebase produces, and `#reconcile` would
+        # happily make one.
+        kept << {nil, ""} if kept.empty?
+
+        @notes.set_body_lines(note_id, kept)
+
+        JSON.build do |json|
+          json.object do
+            json.field("removed") { write_task(json, task) }
+            json.field "before", before
+            # How many lines the note has now, which is what bounds a
+            # valid `line` for the next call. Every address at or below
+            # the deleted one has moved up by one and a listing held
+            # from before this call is stale — the description is where
+            # that is said, since a number cannot say it.
+            json.field "lines", kept.size
           end
         end
       end
@@ -2421,7 +2597,8 @@ module Burl
           name: "burl_task_list",
           title: "List tasks",
           description: "List tasks, each with the note id and line index that address it -- " \
-                       "burl_task_complete and burl_task_edit take exactly that pair -- and a " \
+                       "burl_task_complete, burl_task_edit and burl_task_delete take exactly " \
+                       "that pair -- and a " \
                        "source saying which grammar it was read with. Tasks live in two note " \
                        "formats: every non-blank line of a #{Tasks::FORMAT} note, and every GFM " \
                        "checkbox item (- [ ] / - [x], nested ones included) of a " \
@@ -2535,6 +2712,36 @@ module Burl
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
                "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
                "reopen":{"type":"boolean","description":"true reopens a completed task, clearing the x marker and its completion date"}},
+             "required":["note_id","line"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_delete",
+          title: "Delete a task",
+          description: "Remove one todo.txt task line from a note -- that line and nothing " \
+                       "else -- addressed by the note_id and line burl_task_list reports; " \
+                       "#{Tasks::FORMAT} notes only. Use this rather than rewriting the body " \
+                       "with burl_note_set_body: this touches one line, so it cannot destroy " \
+                       "an edit somebody else made to the note between your read and your " \
+                       "write. LINE NUMBERS SHIFT: the note loses a line, so every line below " \
+                       "the deleted one moves up by one and any line index you are still " \
+                       "holding from an earlier burl_task_list is stale -- a stale index " \
+                       "usually still names a task, just the wrong one, so call " \
+                       "burl_task_list again before the next delete. The result carries the " \
+                       "removed task and, in before, the deleted line's exact bytes: that is " \
+                       "the only record of it, so keep it if there is any chance you want it " \
+                       "back. Putting it back is not automatic -- burl_task_create appends to " \
+                       "the end of the note rather than restoring a position, and only " \
+                       "burl_note_set_body can place a line where it was. lines is how many " \
+                       "lines the note has after the delete. #{Tasks::MARKDOWN_FORMAT} notes " \
+                       "are refused: a checkbox item can wrap over several lines and carry " \
+                       "nested items, burl_task_list addresses only its checkbox line, and " \
+                       "deleting that line alone would leave the rest of the item behind.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"}},
              "required":["note_id","line"]}
             JSON
         ),
