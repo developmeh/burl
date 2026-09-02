@@ -90,6 +90,70 @@ module Todotxt
     trailing : String = "",
     priority_at : Placement = Placement::Leading
 
+  # What a reader takes out of a line, where the format's grammar and
+  # what people actually write disagree.
+  #
+  # One field, because there is one such place so far.
+  # `https://example.com` is a `key:value` pair by the letter of the
+  # format — `https` and `//example.com`, both halves non-empty, neither
+  # holding a colon or whitespace, exactly one colon between — and
+  # nobody writing a URL in the middle of a task means it as metadata.
+  # A value opening with `//` is a URI *authority*, so this library does
+  # not report it as a pair, and a caller who wants the letter of the
+  # rule asks for it:
+  #
+  # ```
+  # Todotxt.parse_line("Read https://example.com about it").pairs # => {}
+  #
+  # Todotxt.parse_line("Read https://example.com about it", Todotxt::Reading.strict).pairs
+  # # => {"https" => "//example.com"}
+  # ```
+  #
+  # The rule is about the `//`, not about schemes. There is deliberately
+  # no list of them — a list would have to hold an opinion about which
+  # schemes exist, would leave `ftp://` and `file://` reading as pairs
+  # until somebody remembered them, and would put a security question
+  # (what may be *launched*) inside a semantic one (what is metadata).
+  # The cost is one honest false positive, `3://4`, which nobody writes
+  # and which RFC 3986 calls scheme-shaped anyway; `CONFORMANCE.md`
+  # records it rather than hiding it.
+  #
+  # ## Why this is an argument and not a setting
+  #
+  # Two shapes a configuration object reaches for on its own, both of
+  # which would be worse than the deviation they configure:
+  #
+  # - **A global that anything can flip.** The default is one answer, so
+  #   that `.parse_line(s).pairs` means the same thing everywhere it is
+  #   called. Opting out is a value passed at a call site, where whoever
+  #   reads that call can see that this one caller wants the letter.
+  # - **Something that travels with a *file*.** No `todo.cfg`, no
+  #   environment variable, nothing stored beside the `.txt`. A line
+  #   would then mean one thing on the machine that wrote it and another
+  #   on the machine that read it, undetectably — which is exactly the
+  #   failure that ruled out escaping or quoting the token instead of
+  #   this.
+  #
+  # It rides on `TodoLine` for one reason: `TodoLine#with_text` rebuilds
+  # the pair index out of the new sentence, and it has to rebuild it the
+  # way the record was read or an edit would silently change the policy.
+  # It is never written down — `TodoLine#to_line` emits the same bytes
+  # under either reading, which is the property that makes deviating
+  # here safe at all.
+  record Reading, uri_authority_is_a_pair : Bool = false do
+    # The format's letter, with no exception for a URI.
+    #
+    # ```
+    # Todotxt.parse_line("Ship it ftp://files.example.com/a", Todotxt::Reading.strict).due
+    # # => nil
+    # Todotxt.parse_line("Open file:///", Todotxt::Reading.strict).pairs
+    # # => {"file" => "///"}
+    # ```
+    def self.strict : Reading
+      new(uri_authority_is_a_pair: true)
+    end
+  end
+
   # One parsed line.
   #
   # `text` keeps its `+project`, `@context` and `key:value` tokens in
@@ -119,6 +183,11 @@ module Todotxt
   # `completion_date` is meaningful only on a done line, and `#to_line`
   # will not write one without the `x ` marker that makes it readable
   # back.
+  #
+  # `reading` is the policy that produced those indices, carried so that
+  # `#with_text` can rebuild them the same way and `#with_pair` can
+  # refuse to write a token this record would not list. It says nothing
+  # about the bytes: see `Reading`.
   record TodoLine,
     done : Bool,
     priority : Char?,
@@ -129,7 +198,8 @@ module Todotxt
     projects : Array(String),
     contexts : Array(String),
     pairs : Hash(String, String) = {} of String => String,
-    layout : Layout = Layout.new do
+    layout : Layout = Layout.new,
+    reading : Reading = Reading.new do
     # This task, marked done on *on* (a `YYYY-MM-DD` string).
     #
     # ```
@@ -289,11 +359,36 @@ module Todotxt
     # express — empty, or containing whitespace or a colon — since
     # writing one would produce a token `.parse_line` does not read
     # back.
+    #
+    # **And for a value this line's `Reading` would not read back
+    # either**, which under the default is one beginning `//`:
+    #
+    # ```
+    # Todotxt.parse_line("Open the log").with_pair("file", "//host/x") rescue "refused"
+    # # => "refused"
+    # ```
+    #
+    # That is the same rule the paragraph above states, applied to the
+    # other half of the sentence. `.check_pair_token` refuses what the
+    # *format* cannot express; this refuses what *this reader* will not
+    # report — and without it `#with_pair("file", "//x")` would put a
+    # token on the line that `#pairs` does not list, leaving the writer
+    # and the reader disagreeing about a line neither of them is wrong
+    # about. It is a refusal rather than a silent write because the
+    # caller asked for a pair and would otherwise get a sentence. A
+    # caller that means the strict reading has it: the line parsed with
+    # `Reading.strict` writes the token and reports it.
+    #
+    # The removal and in-place arms take the same view of the line —
+    # `.key_pattern` narrows by the same rule — so `#with_pair("file",
+    # nil)` leaves a `file://host/x` in somebody's sentence alone rather
+    # than deleting prose in the name of a pair that was never reported.
     def with_pair(key : String, value : String?) : TodoLine
       Todotxt.check_pair_token(key, "key")
-      pattern = Todotxt.key_pattern(key)
+      pattern = Todotxt.key_pattern(key, reading)
       return with_text(Todotxt.remove_matching(text, pattern)) if value.nil?
       Todotxt.check_pair_token(value, "value")
+      Todotxt.check_pair_value(value, reading)
       with_text(Todotxt.remove_repeats(
         Todotxt.rewrite_token(text, pattern, "#{key}:#{value}"), pattern))
     end
@@ -340,9 +435,12 @@ module Todotxt
     # # => "Turn off the oven due:2026-09-01"
     # ```
     #
-    # `#with_pair("due", value)` under a name. The value need not be a
-    # date — `due:tomorrow` is in files people keep — but must be
-    # something the format can express.
+    # `#with_pair("due", value)` under a name, and so on exactly its
+    # terms one level down. The value need not be a date —
+    # `due:tomorrow` is in files people keep — but must be something the
+    # format can express *and* something this line's `Reading` reads
+    # back, so `due://x` is refused for the same reason `#with_pair`
+    # refuses it: `#due` would be `nil` on the line it had just written.
     def with_due(value : String?) : TodoLine
       with_pair("due", value)
     end
@@ -424,7 +522,9 @@ module Todotxt
     def with_text(new_text : String) : TodoLine
       placement = layout.priority_at
       placement = Placement::AfterDates if placement.key_value? && !new_text.matches?(PRI_KEY)
-      found = Todotxt.pairs(new_text)
+      # `reading`, not the default: an edit must not be the thing that
+      # changes what the record calls a pair.
+      found = Todotxt.pairs(new_text, reading)
       copy_with(
         text: new_text,
         due: found["due"]?,
@@ -464,6 +564,26 @@ module Todotxt
   # gap.
   KEY_VALUE = /(?:\A|\s)([^\s:]+):([^\s:]+)(?=\s|\z)/
 
+  # `Reading`'s one exception, as the two characters it actually is: a
+  # value may not open with the `//` a URI puts in front of its
+  # authority.
+  #
+  # A string spliced into a pattern rather than the rule written out
+  # twice. Three places match a pair's value — `KEY_VALUE_NOT_URI`
+  # below, `.key_pattern`'s narrowing to one key, and `.check_pair_value`
+  # through the first of them — and a rule the reader and the writer
+  # spell separately is a rule they will eventually spell differently.
+  NOT_URI_AUTHORITY = "(?!//)"
+
+  # `KEY_VALUE` under the default `Reading`, which is the pattern almost
+  # everything here scans with.
+  #
+  # A lookahead rather than a character class, so the *rest* of the
+  # value is still `[^\s:]+` and nothing else about the grammar moves:
+  # `mailto:paul@example.com` and `tel:+15551234` carry no `//` and stay
+  # pairs, and `a//b` was never one, having no colon.
+  KEY_VALUE_NOT_URI = /(?:\A|\s)([^\s:]+):#{NOT_URI_AUTHORITY}([^\s:]+)(?=\s|\z)/
+
   # `pri:A`, `todo.sh`'s spelling of a completed task's priority. One
   # uppercase letter, so `pri:urgent` stays an ordinary pair.
   PRI_KEY = /(?:\A|\s)pri:([A-Z])(?=\s|\z)/
@@ -480,7 +600,18 @@ module Todotxt
   # an open line at most creation — and a third leading date is task
   # text. A completed task's priority is accepted in all three
   # `Placement`s.
-  def self.parse_line(line : String) : TodoLine
+  #
+  # *reading* is the only knob, it defaults to the answer this library
+  # gives everybody, and it changes what is *reported* rather than what
+  # is read: `to_line` is byte-identical either way.
+  #
+  # ```
+  # Todotxt.parse_line("Open file:///var/log/syslog now").pairs # => {}
+  # Todotxt.parse_line("Open file:///var/log/syslog now").to_line
+  # # => "Open file:///var/log/syslog now"
+  # ```
+  def self.parse_line(line : String,
+                      reading : Reading = Reading.new) : TodoLine
     body = line.lstrip
     indent = line[0, line.size - body.size]
     rest = body.rstrip
@@ -540,7 +671,7 @@ module Todotxt
       priority_at = Placement::KeyValue
     end
 
-    found = pairs(text)
+    found = pairs(text, reading)
     TodoLine.new(
       done: done,
       priority: priority,
@@ -560,6 +691,7 @@ module Todotxt
         trailing: trailing,
         priority_at: priority_at,
       ),
+      reading: reading,
     )
   end
 
@@ -573,8 +705,9 @@ module Todotxt
   # rebuilding a file from it is not the round trip `TodoLine#to_line`
   # promises. Edit the line you mean and leave the rest of the string
   # alone.
-  def self.parse(source : String) : Array(TodoLine)
-    source.lines.reject(&.blank?).map { |line| parse_line(line) }
+  def self.parse(source : String,
+                 reading : Reading = Reading.new) : Array(TodoLine)
+    source.lines.reject(&.blank?).map { |line| parse_line(line, reading) }
   end
 
   # A `YYYY-MM-DD` field as a `Time`, or `nil` if the value is not one.
@@ -710,20 +843,40 @@ module Todotxt
   #
   # One value per key, as `.tags` reports one project per name. The
   # repeat stays in *text*; only the index collapses it.
-  def self.pairs(text : String) : Hash(String, String)
+  #
+  # A URI is not a pair, so a token the rule drops is not the key's
+  # first value either — it is not a value of that key at all:
+  #
+  # ```
+  # Todotxt.pairs("Mirror due://a due:2026-09-01") # => {"due" => "2026-09-01"}
+  # ```
+  #
+  # See `Reading` for the rule and for the argument that keeps it out of
+  # a config file.
+  def self.pairs(text : String,
+                 reading : Reading = Reading.new) : Hash(String, String)
     found = {} of String => String
-    text.scan(KEY_VALUE) do |match|
+    text.scan(reading.uri_authority_is_a_pair ? KEY_VALUE : KEY_VALUE_NOT_URI) do |match|
       found[match[1]] = match[2] unless found.has_key?(match[1])
     end
     found
   end
 
-  # `KEY_VALUE` narrowed to one key.
+  # `KEY_VALUE` narrowed to one key, under the same *reading* the
+  # scanner uses.
   #
   # `Regex.escape`, because a key is a caller's string and a `.` or `+`
   # in one would otherwise match tokens it does not name.
-  def self.key_pattern(key : String) : Regex
-    /(?:\A|\s)#{Regex.escape(key)}:([^\s:]+)(?=\s|\z)/
+  #
+  # The *reading* is what keeps `TodoLine#with_pair`'s three arms — find,
+  # replace in place, remove — pointed at the same tokens `.pairs`
+  # reports. Without it `#with_pair("file", nil)` would cut
+  # `file://host/x` out of somebody's sentence to remove a pair the
+  # index never claimed the line had.
+  def self.key_pattern(key : String,
+                       reading : Reading = Reading.new) : Regex
+    authority = reading.uri_authority_is_a_pair ? "" : NOT_URI_AUTHORITY
+    /(?:\A|\s)#{Regex.escape(key)}:#{authority}([^\s:]+)(?=\s|\z)/
   end
 
   # Raise unless *token* is something a `key:value` pair may contain:
@@ -736,5 +889,28 @@ module Todotxt
     raise ArgumentError.new(
       "#{which} #{token.inspect} is not a todo.txt key/value #{which}: " \
       "it must be non-empty and contain no whitespace and no colon")
+  end
+
+  # Raise unless *reading* would report `key:value` back off a line, for
+  # a *value* `.check_pair_token` has already found expressible.
+  #
+  # The two checks answer different questions and so are two methods.
+  # `.check_pair_token` asks what the *format* can hold, which is the
+  # same answer everywhere and forever. This asks what *this reader*
+  # takes back out, which is the caller's own choice — and it asks by
+  # running the reader rather than by restating its rule, so a second
+  # entry in `Reading` cannot leave the writer permitting a token the
+  # reader has started ignoring.
+  #
+  # `"k"` is a stand-in key: the rule is about the value, and the caller's
+  # real key has been checked already.
+  def self.check_pair_value(value : String, reading : Reading) : Nil
+    return if pairs("k:#{value}", reading).has_key?("k")
+    raise ArgumentError.new(
+      "value #{value.inspect} is not a value this reading takes back off " \
+      "a line: it opens with the `//` of a URI authority, which .pairs " \
+      "does not report as a pair, so writing it would leave the line " \
+      "carrying a token the record does not list.  Parse with " \
+      "Todotxt::Reading.strict for the format's letter")
   end
 end

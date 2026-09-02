@@ -10,9 +10,14 @@
 #     (DARKGREEN under `Theme::BURL`), beside `@phone` in `qualifier`
 #     and `+family` in `link` -- three coloured token kinds, three
 #     colours, none of them `text`'s grey.
-#   - Line 2 draws `https://example.com` in the same green, because the
-#     shard reports it as the pair `https` = `//example.com` and the view
-#     colours by membership in `todo.pairs`, never by shape.
+#   - Line 2 draws `t:2026-09-05` in that same green and
+#     `https://example.com` in `text`'s grey beside it. The URL was
+#     green until #302, when the shard stopped reporting a value
+#     beginning `//` -- a URI authority -- as a pair. **Nothing in the
+#     view changed to do that**: `#todo_pair_token?` asks `todo.pairs`
+#     by membership and never by shape, so a token the index stopped
+#     holding stops being coloured for free, and the real pair beside it
+#     on the same line is what says the colouring still works at all.
 #   - Line 3 is `[x] pri:A Email the list ...`, muted whole, with **no
 #     `(A)` in front of it**. Before this ticket it read
 #     `[x] (A) pri:A Email the list`.

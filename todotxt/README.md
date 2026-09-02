@@ -65,6 +65,28 @@ That split is the whole design: **round-tripping must preserve even
 non-conforming input verbatim, but a transition must emit conforming
 output.**
 
+## A URL is not a `key:value` pair
+
+By the letter of the format it is: `https://example.com` is the pair
+`https` = `//example.com`. Nobody writing a URL in the middle of a task
+means it as metadata, so a value beginning `//` — a URI authority — is
+not reported as a pair:
+
+```crystal
+Todotxt.parse_line("Read https://example.com about it").pairs
+# => {}
+Todotxt.parse_line("Read https://example.com about it", Todotxt::Reading.strict).pairs
+# => {"https" => "//example.com"}
+```
+
+The rule is the `//` and not the scheme, so there is no list of schemes
+here: `mailto:paul@example.com` and `tel:+15551234` carry no authority
+and stay pairs. `Reading` is the whole of the configuration and it is an
+argument at a call site, never a setting beside the file — the bytes are
+identical under either reading, and a setting that travelled with a file
+would make a line mean two things. `CONFORMANCE.md` records it as the
+deliberate deviation it is, with the one false positive it costs.
+
 ## Conformance
 
 [`CONFORMANCE.md`](CONFORMANCE.md) is the checklist — every rule in the
@@ -90,7 +112,7 @@ line.with_text("a new sentence") # the three indices rebuilt with it
 
 ## Running the specs
 
-    crystal spec             # 88 examples, no display, no link step
+    crystal spec             # 95 examples, no display, no link step
     ./conformance-check.sh   # CONFORMANCE.md cites examples that exist
     ./doc-examples-check.sh  # every `# =>` in a doc comment is real
 
