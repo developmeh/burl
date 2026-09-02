@@ -397,8 +397,31 @@ module Burl
     #
     # ## The window this leaves open, and why it is ordered this way
     #
-    # An outside observer — `rsync`, a Drive client, `cp` — holds neither
-    # the `flock` nor any SQLite lock, and reads the file in its own time.
+    # An outside observer — `rsync`, a Drive client, `cp`, **and a second
+    # burl process** — holds neither the `flock` nor any SQLite lock, and
+    # reads the file in its own time.
+    #
+    # That last one was missing from this list until #311, and it is the
+    # only observer the project actually ships. This paragraph was written
+    # about backup tools, and reads as though the exposure were somebody
+    # else's problem; ADR-0015's whole design is burl and `burl-mcp` on one
+    # file, which puts a reader on the other side of this window by
+    # default. `App#detect_external_change!` polls `#data_version` every
+    # frame and reads every row on a note switch, so it samples this window
+    # constantly rather than occasionally — measured live, two of seven
+    # `burl-mcp` saves killed the editor with
+    # `database disk image is malformed`, which is the same ~19% below,
+    # collected by a different victim.
+    #
+    # SQLite's locking cannot help a reader here, and the reason is worth
+    # having in front of anyone editing this method: the truncate and the
+    # append are plain file operations SQLite never sees, so it has nothing
+    # to serialise them against. Nor is the answer a shared `flock` on the
+    # reader — that would make every save wait on the editor's frame loop,
+    # and `flock` is not reentrant (see above). The reader's answer is to
+    # expect the window and look again, which is what
+    # `App#detect_external_change!` now does.
+    #
     # From the checkpoint below to the last byte of the append, the file
     # on disk is *not* a valid polyglot: the checkpoint pushes fresh pages
     # over the front of the old tail, the truncate removes what is left of

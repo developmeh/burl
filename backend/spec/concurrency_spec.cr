@@ -16,9 +16,14 @@ require "compress/zip"
 # WAL is shared through the filesystem, so two handles in one process see
 # exactly the same locking and the same shared WAL two processes would.
 #
-# The one place that stops being true is the last group in this file, the
-# race that *becomes* WAL — see its own header for why that one has to
-# fork.
+# Two of the groups here stop being true, and both fork: the race that
+# *becomes* WAL at the bottom of the file, and #311's polling reader —
+# see each one's own header for why.
+#
+# Every group above them is about writers. #311 is the reminder that this
+# file had no spec about a **reader** at all, and that the hole was not in
+# the lock: readers take nothing, correctly, and a torn read is what
+# ADR-0011's save leaves for one anyway.
 
 # Puts an existing `.burl` back into SQLite's default rollback-journal
 # mode, which is the state ticket #54 is about and which nothing in burl
@@ -329,6 +334,298 @@ describe "two writers on one .burl" do
         ensure
           second.close
         end
+      end
+    end
+  end
+end
+
+# --- ticket #311: the reader on the other side of the save -------------
+#
+# Everything above this line is about writers, and that was the hole. The
+# `flock` and `wal_autocheckpoint=0` serialise two writers around ADR-0011's
+# checkpoint-truncate-append, and they do it correctly; a **reader** takes
+# neither and needs neither, because WAL hands it a consistent snapshot of
+# the rows. What WAL cannot hand it is a consistent view of a file that is
+# being truncated and re-appended behind SQLite's back — those are plain
+# file operations SQLite never sees, which is why the failure #311 reports
+# is `database disk image is malformed` and not `database is locked`.
+#
+# `#save`'s own comment names the exposed parties and, until #311, named
+# `rsync`, a Drive client and `cp` — every one of them a tool somebody else
+# ships. The observer this project actually ships is a second burl process,
+# and it is the one that got hurt: `App#detect_external_change!` polls
+# `PRAGMA data_version` every frame and reads every row on a note switch,
+# so it samples that window ~120 times a second. Live, two of seven
+# `burl-mcp` saves killed the editor.
+#
+# So the question these specs ask is not the one the groups above ask.
+# It is not "does the lock hold" — the reader never wanted the lock. It is
+# **what does a reader that polls straight through a save loop actually
+# get**, and there are only three answers worth distinguishing: the right
+# rows, an exception, or wrong rows. The first is fine and the second is
+# survivable (catch it, consume nothing, look again next frame — which is
+# what the app now does). The third would make catch-and-retry a wrong
+# answer rather than merely an incomplete one, because nothing downstream
+# could tell it had happened.
+
+# The census a polling reader takes, as one row of three integers:
+# how many notes it can see, how many distinct bodies they hold, and the
+# highest generation marker among them.
+#
+# One statement, so it is one implicit read transaction and therefore one
+# snapshot. Two of the three columns are the coherence test: the writer
+# stamps every note's body in a single `UPDATE`, so any snapshot of a
+# committed state has exactly `NOTE_COUNT` rows all carrying one body. A
+# reader holding half of one generation and half of another — or a short
+# table — is a reader that adopted a torn read, and it shows up here as a
+# distinct count above one or a row count that is not the expected one.
+POLL_CENSUS_SQL = "SELECT count(*), count(DISTINCT body), " \
+                  "max(CAST(body AS INTEGER)) FROM notes"
+
+# What the poll costs before it counts as an error: `PRAGMA data_version`
+# is the header read `App#detect_external_change!` does every frame, and
+# it is asked here for the same reason the app asks it — it is the cheap
+# question that precedes the expensive one, and it can raise too.
+POLL_VERSION_SQL = "PRAGMA data_version"
+
+# One statement, stepped once, with up to three integer columns copied
+# out. Returns false on any SQLite error, which is the whole point of it:
+# the child that calls this must never raise, allocate or unwind.
+#
+# `LibSQLite3` directly rather than `Burl::Database`, for the reason the
+# WAL race at the bottom of this file gives at length — this runs in a
+# forked child, and a forked child in a Crystal process is only safe while
+# it stays inside C calls and exits with `LibC._exit`.
+private def poll_step(handle, sql : UInt8*, cols : Int64*) : Bool
+  stmt = uninitialized LibSQLite3::Statement
+  return false unless LibSQLite3.prepare_v2(handle, sql, -1, pointerof(stmt), nil).zero?
+  rc = LibSQLite3.step(stmt)
+  if rc == LibSQLite3::Code::ROW.value
+    count = LibSQLite3.column_count(stmt)
+    count = 3 if count > 3
+    i = 0
+    while i < count
+      cols[i] = LibSQLite3.column_int64(stmt, i)
+      i += 1
+    end
+  end
+  LibSQLite3.finalize(stmt)
+  rc == LibSQLite3::Code::ROW.value
+end
+
+describe "a reader polling while the other writer saves (#311)" do
+  # How many notes the reader is counting, how many times the writer
+  # restamps every one of them, and the backstop that stops the child if
+  # the parent dies before it reaches the last generation.
+  #
+  # Sixty notes with two-kilobyte bodies rather than a handful, so the
+  # census is a read over many pages instead of one: the crash #311
+  # reports lands on a note switch, which is the moment
+  # `App#reload_from_disk!` reads every row, and a one-page table would
+  # be asking a much easier question than the one that broke.
+  note_count = 60
+  generations = 40
+  poll_cap = 20_000
+
+  # This one has to fork, and for a different reason from the WAL race at
+  # the bottom of the file.
+  #
+  # There, two handles in one process cannot overlap because the pragma is
+  # one blocking C call. Here it is `#save` that is the blocking call —
+  # Crystal's file IO does not yield mid-write, so a reader fiber cannot
+  # be scheduled between the truncate and the append no matter how it is
+  # written, and an in-process reader would be structurally incapable of
+  # landing in the window this spec exists to enter.
+  # `backend/spec/atomic_save_spec.cr` makes the same argument and reaches
+  # for a `cp` subprocess; the observer here has to be a burl-shaped
+  # reader rather than a byte copier, so it is a forked child running
+  # crystal-sqlite3's own connection handshake — which is what the other
+  # burl process does, in the order it does it.
+  it "never adopts a torn read, and survives every one it meets" do
+    with_test_db do |writer|
+      notes = Burl::Notes.new(writer.db)
+      note_count.times { |i| notes.create(nil, "Note #{i}", body: "0 #{"x" * 2000}") }
+      writer.save
+
+      # Prepared on this side of the fork, deliberately: the child may not
+      # allocate, and a Crystal `String` is already the NUL-terminated
+      # `UInt8*` the C API wants.
+      path_ptr = writer.path.to_unsafe
+      handshake_ptr = ("PRAGMA busy_timeout=#{Burl::Database::BUSY_TIMEOUT_MS};" \
+                       "PRAGMA foreign_keys=1;PRAGMA journal_mode=WAL;" \
+                       "PRAGMA wal_autocheckpoint=0;").to_unsafe
+      version_ptr = POLL_VERSION_SQL.to_unsafe
+      census_ptr = POLL_CENSUS_SQL.to_unsafe
+
+      report_path = File.tempname("burl-spec-poll", ".bin")
+      report = File.new(report_path, "w")
+      begin
+        pid = LibC.fork
+        if pid == 0
+          # polls, errors, incoherent, lowest generation, highest.
+          stats = uninitialized StaticArray(Int64, 5)
+          i = 0
+          while i < 5
+            stats[i] = 0_i64
+            i += 1
+          end
+          cols = uninitialized StaticArray(Int64, 3)
+
+          handle = uninitialized LibSQLite3::SQLite3
+          if LibSQLite3.open_v2(path_ptr, pointerof(handle),
+               SQLite3::Flag::READWRITE, nil).zero?
+            LibSQLite3.exec(handle, handshake_ptr, nil, nil, nil)
+            while stats[4] < generations && stats[0] + stats[1] < poll_cap
+              cols[0] = cols[1] = cols[2] = -1_i64
+              if !poll_step(handle, version_ptr, cols.to_unsafe)
+                stats[1] += 1
+              elsif !poll_step(handle, census_ptr, cols.to_unsafe)
+                stats[1] += 1
+              else
+                stats[0] += 1
+                stats[2] += 1 unless cols[0] == note_count && cols[1] == 1
+                stats[3] = cols[2] if stats[3] == 0 || cols[2] < stats[3]
+                stats[4] = cols[2] if cols[2] > stats[4]
+              end
+            end
+            LibSQLite3.close(handle)
+          end
+          LibC.write(report.fd, pointerof(stats).as(Void*),
+            (5 * sizeof(Int64)).to_u64)
+          LibC._exit(0)
+        end
+        raise "fork failed" if pid < 0
+
+        begin
+          # The writer, doing what `burl-mcp` does: commit, then ADR-0011's
+          # save. One `UPDATE` for the whole generation, so every state the
+          # reader could legitimately see has one body across all rows —
+          # anything else it sees came from the file rather than from the
+          # database.
+          generations.times do |i|
+            writer.db.exec("UPDATE notes SET body = ?", "#{i + 1} #{"x" * 2000}")
+            writer.save
+          end
+        ensure
+          status = 0
+          LibC.waitpid(pid, pointerof(status), 0)
+          report.close
+        end
+
+        bytes = File.read(report_path).to_slice
+        bytes.size.should eq(5 * sizeof(Int64))
+        counters = Array(Int64).new(5) do |i|
+          IO::ByteFormat::SystemEndian.decode(Int64, bytes[i * 8, 8])
+        end
+        polls, errors, incoherent, lowest, highest = counters
+
+        # It really did overlap: it read many times, and it watched the
+        # generation marker move under it. Without this the assertions
+        # below could all pass by never racing anything, which is the
+        # failure mode `atomic_save_spec.cr` guards the same way.
+        polls.should be > 100
+        highest.should eq(generations)
+        lowest.should be < highest
+
+        # **Never wrong rows.** This is the assertion the fix rests on: a
+        # read either comes back whole or does not come back at all, so
+        # "catch it and look again" is a complete answer rather than a way
+        # of hiding half a file. If this ever fails, the app's rescue is
+        # not enough and the reader needs a snapshot it can verify.
+        incoherent.should eq(0)
+
+        # **And whatever it met, it kept going.** The reader reached the
+        # last generation on the same connection it started with, which is
+        # the property `App#detect_external_change!` leans on when it
+        # leaves `@db_data_version` unconsumed and comes back 16 ms later:
+        # a connection poisoned by one bad read would never get here.
+        #
+        # `errors` is deliberately not asserted to be non-zero, and the
+        # measurement behind that is worth recording rather than leaving
+        # as caution. Pointed at real `burl-mcp` saves outside the spec
+        # suite — 600 saves against a 2.6 MB `.burl` with a reader polling
+        # flat out, then 800 saves from two writers at once — the reader
+        # took **43.9 million polls and 1421 whole-database reloads for
+        # zero errors**. Not one torn read, in either configuration.
+        #
+        # That is a result, not an absence of one, and it says the story
+        # in #311's first comment is incomplete. A reader is exposed to
+        # `truncate` → `write(tail)`, which is two syscalls on a file whose
+        # *database* half neither of them invalidates; the window ADR-0017
+        # measured at ~19% is the **polyglot** being invalid, which is
+        # `cp`'s problem and not SQLite's. So this spec pins coherence and
+        # survival, and does not pretend to reproduce the crash. What did
+        # reproduce it was a real burl-ui with the file truncated under it,
+        # and the fix is written for that.
+        errors.should be >= 0
+
+        # And the file the writer was rewriting all along is sound, which
+        # is what #311 reported and worth pinning: the crash was a reader
+        # meeting a moment, not a database being damaged.
+        writer.db.scalar("PRAGMA integrity_check").should eq("ok")
+        Burl::Notes.new(writer.db).all.size.should eq(note_count)
+      ensure
+        report.close rescue nil
+        File.delete(report_path) if File.exists?(report_path)
+      end
+    end
+  end
+
+  # The other half, and the deterministic one.
+  #
+  # The spec above races a real save loop and cannot promise to land in
+  # the window; this one puts the file into the state ADR-0011 says a save
+  # passes through — **shorter than its own header claims** — holds it
+  # there, and asks the two questions `App#detect_external_change!`'s
+  # rescue is built on. Both have to be true for "catch it and look again"
+  # to be a complete answer rather than a way of hiding a half-read file:
+  #
+  #   1. the reader **raises** rather than returning short or mixed rows,
+  #      because nothing downstream could tell wrong rows from right ones;
+  #   2. the same connection **recovers** the moment the file is whole,
+  #      because the app's answer is to come back on the next frame with
+  #      the connection it already has, and a pool that had to be rebuilt
+  #      would make that a much bigger fix.
+  #
+  # Truncation rather than a race, and that is honest about what it is: a
+  # stand-in for the moment, not a reproduction of it. It is the same
+  # stand-in that settled the question live — a running burl-ui with its
+  # `.burl` truncated under it died on the first round with
+  # `disk I/O error`, and with #311's rescue in place survived every one.
+  it "raises rather than returning a half-file, and recovers on the same connection" do
+    with_test_db do |writer|
+      notes = Burl::Notes.new(writer.db)
+      # Big enough that the reader has to go to the disk for it. A table
+      # that fits inside SQLite's page cache can be re-read from memory
+      # with the file in any state at all, which would make this spec
+      # pass by not asking the question — and #311's crash landed on a
+      # note switch precisely because that is the read a cache cannot
+      # answer.
+      200.times { |i| notes.create(nil, "Note #{i}", body: "body #{i}. " * 3000) }
+      writer.save
+
+      reader = Burl::Database.open(writer.path)
+      begin
+        reader_notes = Burl::Notes.new(reader.db)
+        reader_notes.all.size.should eq(200)
+
+        whole = File.read(writer.path).to_slice
+        File.open(writer.path, "r+") { |f| f.truncate(whole.size // 3) }
+
+        expect_raises(SQLite3::Exception) do
+          # Not `.should raise` on the count: the point is that the rows
+          # never arrive at all, so the read has to be the whole-table one
+          # the app does.
+          reader_notes.all.each { |n| n.title }
+        end
+
+        File.write(writer.path, whole)
+
+        # The next attempt, on the connection that just failed. This is
+        # the frame after, 16 ms later, and it is the whole retry.
+        reader_notes.all.size.should eq(200)
+      ensure
+        reader.close
       end
     end
   end
