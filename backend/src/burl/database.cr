@@ -11,6 +11,7 @@ require "./html_export"
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
 require "./merkle"
+require "./write_transaction"
 require "./migrate"
 
 module Burl
@@ -184,8 +185,36 @@ module Burl
       database
     end
 
+    # Closing survives a connection that met a refused write (#316).
+    #
+    # `sqlite3_finalize` returns the error code of the statement's *most
+    # recent evaluation*, and crystal-sqlite3 raises whatever it returns.
+    # A statement whose last step was `SQLITE_BUSY` and which was never
+    # re-run therefore reports `database is locked` at close time, hours
+    # after the contention that caused it and with nothing wrong now.
+    # `Database#close` is what every session ends in — `burl-mcp`'s
+    # `ensure`, the UI closing a file — so that arrived as an unhandled
+    # exception out of `main` in four processes out of four, on a file
+    # that was already saved and completely sound.
+    #
+    # **It is a stale code and not a leak.** `sqlite3_finalize` destroys
+    # the statement whatever it returns, which is why swallowing this is
+    # safe rather than merely convenient — the ticket's reading of it
+    # ("the signature of a statement that was never finalised") is the
+    # one thing about #316 that measurement contradicted.
+    #
+    # What is genuinely lost is the rest of the sweep: crystal-db closes
+    # its cached statements before calling `sqlite3_close`, so a raise
+    # partway leaves that connection's handle open until the process
+    # exits. Hence the reset first and the rescue second, in that order:
+    # the reset is what makes the ordinary close ordinary, and the rescue
+    # is only there for a connection the reset could not reach -- a pool
+    # holding more than the one connection burl's query patterns
+    # actually use.
     def close : Nil
+      WriteTransaction.clear_refusals(@db)
       @db.close
+    rescue SQLite3::Exception
     end
 
     # A counter that moves when **another connection** commits, and stays

@@ -1042,3 +1042,116 @@ describe "two peers appending to one note (#315)" do
     end
   end
 end
+
+# A refusal inside a transaction used to poison the connection (#316).
+#
+# The chain, measured rather than reasoned about:
+#
+#   1. crystal-sqlite3's `Statement#perform_exec` raises on a step that
+#      returned `SQLITE_BUSY` **without calling `sqlite3_reset`**. The
+#      statement is cached on the connection and left active.
+#   2. SQLite refuses to `COMMIT` while a statement is active, so the
+#      *next* write transaction on that connection fails --
+#      `cannot commit transaction - SQL statements in progress` -- and so
+#      does the one after that, forever. The ticket watched twenty.
+#   3. `Database#close` raises too, because `sqlite3_finalize` returns
+#      the code of the statement's most recent evaluation.
+#
+# **Step 3 is not a leaked statement**, which is what the ticket
+# suspected: `sqlite3_finalize` destroys the statement whatever it
+# returns. It is a stale code, reported once, hours after the contention
+# that produced it. What *is* lost is the rest of crystal-db's close
+# sweep, which stops at the raise with the connection's handle open --
+# ten forced poisonings leaked two file descriptors each, never
+# recovered.
+#
+# The repair is `sqlite3_reset` over everything the connection holds, at
+# the one moment it is safe: a connection just checked out, with no
+# result set open on it. `Burl::WriteTransaction` does it on the way in,
+# and `Database#close` does it on the way out.
+describe "a connection that met a refused write (#316)" do
+  it "still commits the transactions that follow, on the same connection" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Poison", body: "one")
+
+      # A bare `@db.exec` write -- the shape `Blocks#set_text` and
+      # `Notes#rename` still have, and the one that leaves the statement
+      # behind. `Notes#rename` is used rather than raw SQL so this stays
+      # a statement burl actually issues.
+      refused = nil.as(Exception?)
+      holding_the_write_lock(db.path) do
+        begin
+          notes.rename(note.id, "blocked")
+        rescue ex : SQLite3::Exception
+          refused = ex
+        end
+      end
+      refused.should be_a(SQLite3::Exception)
+
+      # Every one of these failed before the reset, and the first is the
+      # one that matters: the connection is usable *immediately*, not
+      # after some later statement happens to re-run the poisoned SQL.
+      3.times { |i| notes.append_body(note.id, "after #{i}") }
+      notes.find(note.id).not_nil!.body.should eq("one\n\nafter 0\n\nafter 1\n\nafter 2")
+      notes.blocks.consistent?.should be_true
+    end
+  end
+
+  it "closes cleanly afterwards, with no write in between to heal it" do
+    # The narrow case: a refusal, and then nothing at all until the
+    # session ends. Nothing re-runs the poisoned statement, so this is
+    # `Database#close`'s own reset doing the work rather than a write's.
+    path = File.tempname("burl-spec-poison", ".burl")
+    db = Burl::Database.create(path)
+    begin
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Poison", body: "one")
+      holding_the_write_lock(path) do
+        begin
+          notes.rename(note.id, "blocked")
+        rescue SQLite3::Exception
+        end
+      end
+      db.close
+    ensure
+      [path, "#{path}-wal", "#{path}-shm"].each { |p| File.delete(p) if File.exists?(p) }
+    end
+  end
+
+  it "collides on blocks.ordinal through the non-atomic #append, and survives it" do
+    # #315's reported error, reproduced exactly -- through `Blocks#append`,
+    # which still reads `MAX(ordinal)` in autocommit and inserts
+    # afterwards. It is kept for its spec callers and its comment says it
+    # is not concurrency-safe; this is what makes that comment checkable.
+    #
+    # It lives with #316 rather than with #315 because closing the handle
+    # afterwards is half the assertion: a failed `INSERT` leaves the same
+    # un-reset statement a refused one does, and before the reset this
+    # example passed its own expectation and then died in `with_test_db`'s
+    # `ensure`.
+    with_test_db do |first|
+      second = Burl::Database.open(first.path)
+      begin
+        one = Burl::Notes.new(first.db, device_id: "one-machine")
+        two = Burl::Blocks.new(second.db, device_id: "one-machine")
+        note = one.create(nil, "Log", body: "first")
+
+        # Both peers ask the same question and get the same answer, which
+        # is the whole race in one line.
+        peer_max = two.max_ordinal(note.id)
+        one.blocks.append(note.id, "from the app")
+
+        expect_raises(SQLite3::Exception, /UNIQUE constraint failed/) do
+          two.insert(note.id, "from the assistant", after: peer_max)
+        end
+
+        # The handle that met the collision is still a working handle.
+        two.append_paragraph(note.id, "from the assistant")
+        one.find(note.id).not_nil!.body.should contain("from the assistant")
+      ensure
+        second.close
+      end
+    end
+  end
+end
