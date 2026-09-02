@@ -1,6 +1,10 @@
+require "json"
 require "./database"
 require "./import"
 require "./conflicts"
+require "./notes"
+require "./tasks"
+require "./stats"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -67,6 +71,69 @@ module Burl
   # future progress chatter go to stderr — the same split `burl-mcp`
   # keeps for a different reason (there stdout belongs to the protocol,
   # here it belongs to the pipe).
+  #
+  # ## The read verbs, and why they answer in JSON (#308)
+  #
+  # `stats`, `tasks` and `export` are the first verbs here that ask burl
+  # about its *content* rather than about reintegration. Until they
+  # landed, an assistant could ask a `.burl` what was in it — twenty-five
+  # MCP tools over `Notes`, `Tasks` and `Merkle` — and a shell script
+  # could not, which meant every read path in the library had exactly one
+  # caller, and one caller's assumptions are indistinguishable from a
+  # contract until a second one arrives.
+  #
+  # They print **one JSON object per line, and nothing else**: NDJSON,
+  # not a table and not a JSON document. Three reasons, in the order they
+  # decided it.
+  #
+  # * **Every field these verbs report is text somebody typed.** A task's
+  #   `raw` is a whole line of a note; a `body` is a whole note. TSV is
+  #   unambiguous exactly while no value contains a tab or a newline, and
+  #   both of those are things a person types on purpose. The escape
+  #   convention that would fix it is one every consumer has to implement
+  #   identically, and `cut -f2` never will — so the failure mode is not
+  #   a parse error, it is a column silently shifting on somebody's note.
+  #   JSON's escaping is the encoder's, and the encoder is already here.
+  # * **It is what makes "the two front-ends cannot drift" enforceable.**
+  #   `tasks` emits `Tasks::Task#to_json`, the same builder
+  #   `burl_task_list` fills its array with — the same field names, the
+  #   same `adopted` ruling, the same nulls. A TSV surface would need a
+  #   second serialiser per record type, which is the drift #308 was
+  #   filed about, reintroduced by the output format.
+  # * **A line is a record, so the answer streams.** `head -5` is a
+  #   valid prefix, `wc -l` is the count, and `while read` works. One
+  #   top-level array would have to be complete before it parsed at all
+  #   and would need `jq -s`.
+  #
+  # That last one also settles a question the MCP surface had to answer
+  # differently: **these verbs cap nothing.** `burl_task_list` has a
+  # `limit` because a protocol response is one message that has to fit in
+  # a model's context; a pipe has `head`, which costs the caller nothing
+  # and is the caller's to spend. A cap here would be a limit invented
+  # for a consumer that has a better one.
+  #
+  # The cost is `jq`, and it is accepted: `jq` is in nixpkgs and in every
+  # CI image, where a correct TSV reader for arbitrary note text is in
+  # none of them.
+  #
+  # Read verbs always exit `OK`, never `CONFLICTS`, even on a database
+  # with a queue waiting. `copies` set that precedent and its reason is
+  # the same one: a script asking what is in a file is asking a question,
+  # not checking a gate, and a `stats` that exited 2 would abort every
+  # `set -e` run against a database somebody had not finished merging.
+  #
+  # ## Options are `--name=value`, always
+  #
+  # `tasks` takes six filters and `export` takes a depth, which is more
+  # than positional arguments can carry legibly — so those two verbs
+  # parse flags where the reintegration verbs are strictly positional.
+  # Every flag takes a value and none is a bare switch, including the
+  # boolean ones (`--done=true`, `--done=false`). That is one rule
+  # instead of two: with bare switches in the mix, whether
+  # `--done --project=x` is one flag or two depends on which kind
+  # `--done` happens to be, and a reader has to know the table to parse
+  # the line. `Tasks`' `done` is a tri-state anyway — completed, open, or
+  # both — and a bare `--done` could only spell two of the three.
   module CLI
     # Done, and nothing is waiting.
     OK = 0
@@ -82,6 +149,14 @@ module Burl
              burl-backend resolve PATH ID (mine|theirs)
              burl-backend copies PATH
              burl-backend forget PATH COPY_ID
+             burl-backend stats PATH
+             burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
+                                     [--done=true|false] [--due-before=YYYY-MM-DD]
+                                     [--source=todotxt|markdown]
+             burl-backend export PATH NOTE [--depth=N|--depth=all]
+
+      NOTE is a note id or a 32-character stable id.
+      stats, tasks and export write one JSON object per line to stdout.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -121,6 +196,15 @@ module Burl
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
+        # The three read verbs take `rest` whole rather than a checked
+        # slice: their arity is only knowable after the `--flags` have
+        # been lifted out of it, so the count check moves inside.
+      when "stats"
+        stats(rest, stdout, stderr)
+      when "tasks"
+        tasks(rest, stdout, stderr)
+      when "export"
+        export(rest, stdout, stderr)
       else
         usage(stderr)
       end
@@ -137,9 +221,22 @@ module Burl
       # line is a bug nobody reports.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
+    end
+
+    # A refusal this surface decides for itself, rather than one the
+    # engine raises: a flag nobody defined, a date that is not a date, a
+    # note id that names nothing.
+    #
+    # An exception rather than a `nil` return threaded back up, because
+    # the checks happen four calls deep inside an option parser and every
+    # one of them wants to say a different sentence. It joins the rescue
+    # above so that a refusal from either source prints the same one
+    # line, on stderr, with nothing on stdout — which is the property a
+    # caller piping this into `jq` actually depends on.
+    class BadArgument < Exception
     end
 
     private def self.usage(stderr : IO) : Int32
@@ -437,6 +534,342 @@ module Burl
           CONFLICTS
         end
       end
+    end
+
+    # --- reading (#308) ---
+
+    # What this file is made of, as one JSON object.
+    #
+    # One record, so one line — the same rule the other two read verbs
+    # keep, with the record count that happens to be one. `jq
+    # .objects.count`, `jq .reclaim.share`, `jq -e .reclaim.needs_compaction`.
+    #
+    # The measuring is `Burl::Stats`' and none of it is here, which is
+    # what lets a spec assert the numbers without parsing this line (that
+    # is what #306's counted-work assertions want) and what would let a
+    # panel in `ui/` render them without reimplementing them. What *is*
+    # here is the shape, because a shape is a promise to a caller and
+    # this is the only surface that has one.
+    private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, _ = options(argv, %w[])
+      return usage(stderr) unless positional.size == 1
+
+      with_database(positional[0]) do |db|
+        render_stats(Stats.of(db), stdout)
+      end
+    end
+
+    # Written as a pure function of a `Stats` for `.render_report`'s
+    # reason: a spec can hand it one it built by hand, including the
+    # shapes a fixture cannot be manoeuvred into (a file with a quarter
+    # of itself on the freelist, a store with no `root` objects).
+    def self.render_stats(stats : Stats, stdout : IO) : Int32
+      stdout.puts(JSON.build do |json|
+        json.object do
+          json.field "path", stats.path
+          json.field "schema_version", stats.schema_version
+          json.field "file_bytes", stats.file_bytes
+          json.field "database_bytes", stats.database_bytes
+          json.field "page_size", stats.page_size
+          json.field "page_count", stats.page_count
+          json.field "notes", stats.notes
+          json.field "blocks", stats.blocks
+          json.field "objects" do
+            json.object do
+              json.field "count", stats.object_count
+              json.field "bytes", stats.object_bytes
+              json.field "by_kind" do
+                json.object do
+                  stats.objects.each do |kind, group|
+                    json.field kind do
+                      json.object do
+                        json.field "count", group.count
+                        json.field "bytes", group.bytes
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+          json.field "object_edges", stats.object_edges
+          json.field "roots" do
+            json.object do
+              json.field "count", stats.root_count
+              json.field "by_kind" do
+                json.object { stats.roots.each { |kind, count| json.field kind, count } }
+              end
+            end
+          end
+          # The compaction gate's inputs, its verdict, and both of its
+          # thresholds together, because the verdict is not readable
+          # without them: `share` above `min_ratio` with
+          # `needs_compaction` false means the byte floor is what said
+          # no, and a report that printed the verdict alone would have a
+          # reader hunting a bug in `#needs_compaction?`.
+          json.field "reclaim" do
+            json.object do
+              json.field "freelist_bytes", stats.freelist_bytes
+              json.field "garbage_bytes", stats.garbage_bytes
+              json.field "bytes", stats.reclaimable_bytes
+              json.field "share", stats.reclaimable_share
+              json.field "needs_compaction", stats.needs_compaction
+              json.field "min_bytes", stats.compact_min_bytes
+              json.field "min_ratio", stats.compact_min_ratio
+            end
+          end
+        end
+      end)
+      OK
+    end
+
+    # The task list, one JSON object per task.
+    #
+    # Every filter goes straight through to `Burl::Tasks`, which is where
+    # their semantics are documented and argued for — `project` and
+    # `context` are the tag *without* its sigil, matching is exact
+    # including case, `--done=false` selects open tasks rather than
+    # meaning "no filter", and the three vocabulary filters never match a
+    # markdown item burl has not written (`Task#adopted?`, #292).
+    # `--due-before` goes through `Todotxt.parse_date` for the reason
+    # `burl_task_list` does: this file must not become a second place
+    # with an opinion about whether a date token is a date.
+    #
+    # `--source` has no equivalent on the MCP side and that is a finding
+    # rather than an addition: `Tasks#all` has taken a `source` since
+    # #273 and `burl_task_list`'s schema never exposed it, so the
+    # parameter has had exactly one caller — the UI's task panel, which
+    # passes `todotxt` because it cannot yet colour a task that has no
+    # `+tags`. A parameter with one caller is a parameter shaped to that
+    # caller, which is the whole of #308 in one argument.
+    private def self.tasks(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, opts =
+        options(argv, %w[note project context done due-before source])
+      return usage(stderr) unless positional.size == 1
+
+      project = opts["project"]?
+      context = opts["context"]?
+      done = boolean(opts, "done")
+      due_before = date(opts, "due-before")
+      source = task_source(opts)
+      note_id = integer(opts, "note")
+
+      with_database(positional[0]) do |db|
+        found =
+          if note_id
+            # `Tasks#of` would answer this in one round trip and is
+            # deliberately not used, for `burl_task_list`'s reason: it
+            # returns an empty array both for a note with no tasks and
+            # for a note no grammar even reads, and the second of those
+            # is a lie to a script that will believe it. The refusal
+            # below is the same rule `MCP::Tools#task_note` keeps,
+            # asking `Tasks.reads?` rather than spelling the formats
+            # out a second time.
+            note = note_at(Notes.new(db.db), note_id)
+            unless Tasks.reads?(note.format)
+              raise BadArgument.new(
+                "note #{note_id} has format #{note.format.inspect}, so it holds no tasks — " \
+                "only #{Tasks::FORMAT} and #{Tasks::MARKDOWN_FORMAT} notes do")
+            end
+            rows = Tasks.of_body(note.id, note.title, note.body, note.format,
+              project: project, context: context, done: done, due_before: due_before)
+            # `.of_body` takes no `source`: the note's format already
+            # decides it, so a filter here can only ever keep the whole
+            # list or none of it. Applied anyway so that `--source` means
+            # one thing with `--note` and without it.
+            source ? rows.select { |task| task.source == source } : rows
+          else
+            Tasks.new(db.db).all(project: project, context: context,
+              done: done, due_before: due_before, source: source)
+          end
+
+        found.each { |task| stdout.puts(JSON.build { |json| task.to_json(json) }) }
+        OK
+      end
+    end
+
+    # A note, or a note and its descendants, one JSON object each.
+    #
+    # ## Why a body arrives inside an object rather than as text
+    #
+    # `export` is the verb the ticket described as "a note or subtree as
+    # text", and the text is in there — `jq -r .body` is the whole of
+    # getting it out. What it is not is *raw* on stdout, and the subtree
+    # case is why: two bodies concatenated have no boundary in them, so
+    # the moment there is more than one note the raw form is not
+    # parseable at all, and a person would have to invent a separator
+    # that some note eventually contains. One verb with two output
+    # shapes, picked by how many notes matched, is worse than one shape
+    # that always frames the body — and a body is exactly the value the
+    # framing has to survive, since it is the one field in this whole
+    # surface guaranteed to contain newlines.
+    #
+    # ## `NOTE` is an id or a stable id
+    #
+    # `notes.id` is a rowid and local to one database (ADR-0016 part 1) —
+    # two devices both create a note and both get 42 — so a CI job with a
+    # note it wants to watch across a fork, a drain or a rebuilt fixture
+    # has to name it by `stable_id`. Both are accepted and they cannot be
+    # confused: a stable id is 32 hex characters, and the only 32-digit
+    # strings are far past `Int64`, so "parses as an id" is decided
+    # first and answers no for every stable id there is.
+    private def self.export(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, opts = options(argv, %w[depth])
+      return usage(stderr) unless positional.size == 2
+      depth = depth_of(opts)
+
+      with_database(positional[0]) do |db|
+        notes = Notes.new(db.db)
+        note = resolve_note(notes, positional[1])
+        write_note(stdout, note)
+        # Depth 0 is the note alone, and `#subtree` says so itself: its
+        # recursion stops at `depth < 0` and its projection drops the
+        # seed row, so this needs no guard to mean "just this one".
+        notes.subtree(note.id, depth).each { |child| write_note(stdout, child) }
+        OK
+      end
+    end
+
+    # `parent_id` and not a path, so a caller can rebuild the tree
+    # without this verb having to pick a separator that no title
+    # contains. `stable_id` beside `id` for `.export`'s reason — the
+    # first is what survives a copy, the second is what the other verbs
+    # and every MCP tool address a note by.
+    private def self.write_note(stdout : IO, note : Note) : Nil
+      stdout.puts(JSON.build do |json|
+        json.object do
+          json.field "id", note.id
+          json.field "parent_id", note.parent_id
+          json.field "stable_id", note.stable_id
+          json.field "title", note.title
+          json.field "format", note.format
+          json.field "extension", note.extension
+          json.field "body", note.body
+        end
+      end)
+    end
+
+    private def self.resolve_note(notes : Notes, argument : String) : Note
+      if id = argument.to_i64?
+        return note_at(notes, id)
+      end
+      if id = notes.resolve_stable_id(argument)
+        return note_at(notes, id)
+      end
+      raise BadArgument.new(
+        "#{argument.inspect} names no note: expected a note id, or the 32-character " \
+        "stable id burl-backend export reports")
+    end
+
+    private def self.note_at(notes : Notes, id : Int64) : Note
+      notes.find(id) || raise BadArgument.new("no note #{id} in this database")
+    end
+
+    # --- options ---
+
+    # Split `argv` into positional arguments and `--name=value` options,
+    # refusing anything `allowed` does not name.
+    #
+    # Hand-rolled rather than `OptionParser`, which writes its own errors
+    # to `STDOUT` and calls `exit` — both of which this module exists to
+    # not do. `Burl::CLI.run` is a function of an `argv` and two `IO`s so
+    # that a spec can be the shell without there being a shell, and a
+    # parser that reached for the process would take that back.
+    #
+    # An unknown option is a refusal and not a positional argument. That
+    # is the whole reason `allowed` is passed in: a typo'd `--projekt=x`
+    # silently treated as a path is a run that opens the wrong file, and
+    # a typo'd filter silently ignored is a report that is quietly about
+    # every task instead of some of them — which a CI job would publish
+    # without ever suspecting it.
+    private def self.options(argv : Array(String),
+                             allowed : Array(String)) : {Array(String), Hash(String, String)}
+      positional = [] of String
+      found = {} of String => String
+
+      argv.each do |argument|
+        unless argument.starts_with?("--")
+          positional << argument
+          next
+        end
+        name, separator, value = argument[2..].partition('=')
+        if separator.empty?
+          raise BadArgument.new("#{argument} takes a value — write #{argument}=VALUE")
+        end
+        unless allowed.includes?(name)
+          raise BadArgument.new(
+            "unknown option #{argument.inspect}; #{describe(allowed)}")
+        end
+        if found.has_key?(name)
+          raise BadArgument.new("--#{name} given twice, with #{found[name].inspect} " \
+                                "and #{value.inspect}")
+        end
+        found[name] = value
+      end
+
+      {positional, found}
+    end
+
+    private def self.describe(allowed : Array(String)) : String
+      return "this command takes no options" if allowed.empty?
+      "this command takes #{allowed.map { |name| "--#{name}" }.join(", ")}"
+    end
+
+    # `--done=true` / `--done=false`, and nothing else — not `yes`, not
+    # `1`. `Tasks`' `done` is `Bool?` and the third state is *omitting*
+    # the flag, so the two spellings that exist are the two that mean
+    # something.
+    private def self.boolean(opts : Hash(String, String), name : String) : Bool?
+      value = opts[name]?
+      return nil unless value
+      case value
+      when "true"  then true
+      when "false" then false
+      else
+        raise BadArgument.new("--#{name} must be true or false, got #{value.inspect}")
+      end
+    end
+
+    private def self.integer(opts : Hash(String, String), name : String) : Int64?
+      value = opts[name]?
+      return nil unless value
+      value.to_i64? || raise BadArgument.new("--#{name} must be a note id, got #{value.inspect}")
+    end
+
+    private def self.date(opts : Hash(String, String), name : String) : Time?
+      value = opts[name]?
+      return nil unless value
+      Todotxt.parse_date(value) ||
+        raise BadArgument.new("--#{name} must be a YYYY-MM-DD date, got #{value.inspect}")
+    end
+
+    # Validated against `Tasks.reads?` rather than against a list spelled
+    # out here: the legal values *are* the note formats that hold tasks,
+    # and there is no second set to keep in step with the first.
+    private def self.task_source(opts : Hash(String, String)) : String?
+      value = opts["source"]?
+      return nil unless value
+      return value if Tasks.reads?(value)
+      raise BadArgument.new("--source must be #{Tasks::FORMAT} or " \
+                            "#{Tasks::MARKDOWN_FORMAT}, got #{value.inspect}")
+    end
+
+    # `--depth=all` is a word rather than a number a caller has to guess
+    # is big enough. The tree cannot cycle (`Notes#would_cycle?` is what
+    # enforces that before a move), so `Int32::MAX` levels is every
+    # descendant and terminates; making a caller write a magic number for
+    # the commonest case — export this subtree — is how a magic number
+    # ends up copied into every script that ever needed one.
+    private def self.depth_of(opts : Hash(String, String)) : Int32
+      value = opts["depth"]?
+      return 0 unless value
+      return Int32::MAX if value == "all"
+      depth = value.to_i32?
+      unless depth && depth >= 0
+        raise BadArgument.new("--depth must be a whole number of levels or all, " \
+                              "got #{value.inspect}")
+      end
+      depth
     end
 
     # --- shared ---
