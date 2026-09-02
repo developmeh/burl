@@ -98,6 +98,38 @@ private def with_markdown_tasks(&)
   end
 end
 
+# The note that produced #298, rebuilt at the size that produced it.
+#
+# `TASKS_BODY` has three lines, and three lines cannot catch this bug:
+# the *payload* is the bug. `burl_task_list` against note 39 of this
+# repo's own `burl.burl` came back as 72,018 characters on one line —
+# 159 tasks, mean 452 bytes a row — and the calling client refused it
+# outright rather than putting it in front of a model, so the tool that
+# hands out `{note_id, line}` addresses was the one whose answer could
+# not be received.
+#
+# The count and the shape are both taken from that note rather than
+# invented: 159 lines, each carrying a priority, a creation date, a
+# project, a context, a `due:` and a second `key:value` pair around a
+# sentence of prose. A row has to *weigh* what a real row weighs, or an
+# example asserting bytes is only asserting its own fixture.
+BIG_TASKS      = 159
+BIG_TASKS_BODY = String.build do |io|
+  BIG_TASKS.times do |i|
+    io << "(A) " if i % 7 == 0
+    io << "2026-08-01 Reintegration step #{i}: drain the copy that was published before "
+    io << "the fork pins were checked, which is the case that keeps biting "
+    io << "+burl @mcp due:2026-09-#{"%02d" % (i % 28 + 1)} id:#{i}\n"
+  end
+end
+
+private def with_big_task_note(&)
+  with_tools do |tools, notes|
+    note = notes.create(nil, "Backlog", body: BIG_TASKS_BODY, format: Burl::Tasks::FORMAT)
+    yield tools, note.id
+  end
+end
+
 # A published copy that has moved on without home — the state
 # `burl_merge_report` exists to describe.
 #
@@ -1436,6 +1468,99 @@ describe Burl::MCP::Tools do
         # And a tag is named without its sigil, which is what makes a
         # value read out of a listing usable as a filter unchanged.
         listed(tools, %({"project":"+Home"})).should be_empty
+      end
+    end
+
+    it "bounds a listing that would otherwise be too large to receive" do
+      with_big_task_note do |tools, id|
+        # Both numbers are measured, not felt. The uncapped listing is
+        # the payload the client refused in #298; the default is a
+        # fraction of it, which is the entire fix.
+        whole = tools.call("burl_task_list", args(%({"note_id":#{id},"limit":#{BIG_TASKS}})))
+        whole.bytesize.should be > 60_000
+        JSON.parse(whole)["truncated"].should be_false
+        JSON.parse(whole)["tasks"].as_a.size.should eq(BIG_TASKS)
+
+        capped = tools.call("burl_task_list", args(%({"note_id":#{id}})))
+        capped.bytesize.should be < 30_000
+        capped.bytesize.should be < whole.bytesize // 2
+
+        listing = JSON.parse(capped)
+        # The pair that makes a cut honest rather than silent: `count`
+        # is everything the filters matched, `tasks` is what fitted, and
+        # `truncated` says the two disagree. A model reading `count: 159`
+        # over fifty rows knows to narrow or to ask, where one reading
+        # fifty rows and nothing else would believe it had seen the note.
+        listing["count"].should eq(BIG_TASKS)
+        listing["truncated"].should be_true
+        listing["tasks"].as_a.size.should eq(Burl::MCP::Tools::DEFAULT_TASK_LIMIT)
+        # Addresses, not a summary: a truncated listing is still usable
+        # for the thing the tool is for.
+        listing["tasks"].as_a.first["line"].should eq(0)
+        listing["tasks"].as_a.last["line"].should eq(Burl::MCP::Tools::DEFAULT_TASK_LIMIT - 1)
+      end
+    end
+
+    it "counts what the filters matched, not what the listing carried" do
+      with_big_task_note do |tools, id|
+        # One completed line, so `done` is a filter with something to
+        # do here rather than a no-op over a uniform fixture.
+        JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0}))))["changed"]
+          .should be_true
+
+        listing = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"done":false,"limit":10}))))
+        # 158 open, ten of them listed. `count` answering "10" would be
+        # a number a caller cannot use for anything -- it is already the
+        # length of the array beside it.
+        listing["count"].should eq(BIG_TASKS - 1)
+        listing["tasks"].as_a.size.should eq(10)
+        listing["truncated"].should be_true
+
+        # And a filter narrow enough to fit is not reported as cut.
+        fits = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id},"done":true}))))
+        fits["count"].should eq(1)
+        fits["truncated"].should be_false
+      end
+    end
+
+    it "refuses a task limit outside the shared range instead of clamping it" do
+      with_tasks do |tools|
+        # The same range, the same refusal and the same message as the
+        # three tools that had `limit` first (#298): a caller that has
+        # read one of these contracts has read all of them.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_task_list", args(%({"limit":0})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between 1 and 2000/) do
+          tools.call("burl_task_list", args(%({"limit":100000})))
+        end
+      end
+    end
+
+    it "advertises the cap, so a caller can lift it without reading source" do
+      # A parameter the schema does not publish is a parameter no client
+      # will ever send, which would leave the default as the only answer
+      # this tool can give -- the half-fix #298 is most likely to get.
+      list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
+      limit = JSON.parse(list.input_schema)["properties"]["limit"]
+      limit["type"].should eq("integer")
+      limit["description"].as_s.should contain("#{Burl::MCP::Tools::DEFAULT_TASK_LIMIT}")
+      limit["description"].as_s.should contain("#{Burl::MCP::Tools::MAX_CHANGE_LIMIT}")
+      list.description.should contain("truncated")
+      list.description.should contain("count")
+    end
+
+    it "frames a capped task listing as one line, addresses and all" do
+      with_big_task_note do |tools, id|
+        # The transport rule, asked of the payload that was too big to
+        # send: one JSON object, one line, whatever the note's text is.
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":) +
+                  %({"name":"burl_task_list","arguments":{"note_id":#{id}}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+        JSON.parse(response)["result"]["content"][0]["text"].as_s.should_not be_empty
       end
     end
 

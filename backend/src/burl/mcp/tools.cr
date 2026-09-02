@@ -943,6 +943,43 @@ module Burl
       # every correction a two-call dance through `burl_note_set_body`.
       # Each method's comment carries its half of the argument.
 
+      # How many tasks one listing carries (#298).
+      #
+      # ## The shape is the reintegration tools'; the number cannot be
+      #
+      # `limit` here is `burl_merge_report`'s, `burl_conflict_list`'s and
+      # `burl_links_graph`'s: same name, same 1-`MAX_CHANGE_LIMIT` range,
+      # same refusal rather than a clamp, `count` staying the *full*
+      # matched total and `truncated` saying whether the listing was cut.
+      # A fourth spelling of one idea would cost a caller a second
+      # contract to learn for nothing.
+      #
+      # Their **default** of 200 is the one part that does not transfer,
+      # and copying it would have shipped the parameter without fixing
+      # the bug. A `burl_merge_report` row is a stable id, a title and a
+      # kind; a task row is `note_id`, `line`, `note_title`, `source`,
+      # `raw`, `text`, `pairs` and five fields that are emitted whether
+      # or not the line carries them. Measured on the note that produced
+      # #298 — note 39 of this repo's own `burl.burl`, 159 tasks — that
+      # is **72,018 bytes on one line, mean 452 per row, max 522**, and
+      # the client refused it outright rather than putting it in front of
+      # a model. 200 of those rows is ~90KB: *larger* than the payload
+      # that already failed.
+      #
+      # 50 is ~23KB at that measured mean, about a third of what was
+      # refused, which leaves headroom for a row fatter than any on that
+      # note and for a client whose budget is smaller than the one that
+      # complained. It is also more tasks than a person acts on in one
+      # sitting, which is the other thing a default should be: the
+      # answer to "show me the tasks", not to "show me all of them".
+      #
+      # Withholding the rest is not silent — that is the whole point of
+      # keeping `count` the full total beside `truncated`. A caller that
+      # wanted all 159 can say `limit: 159`, or narrow with `done`,
+      # `project` and `context`, which is the same move the tool's own
+      # filters exist for.
+      DEFAULT_TASK_LIMIT = 50
+
       # Tasks, addressed, filtered.
       #
       # The filters go through to `Tasks`, which is where their semantics
@@ -954,11 +991,17 @@ module Burl
       # the model is going to write one anyway, turned into a `Time` by
       # `Todotxt.parse_date` so that this file does not become a second
       # place with an opinion about whether a date token is a date.
+      #
+      # `limit` bounds the *listing* and nothing else: the filters run
+      # first and `count` is what they matched, so a truncated answer
+      # still reports honestly how many tasks the caller's question has.
+      # `DEFAULT_TASK_LIMIT` argues the number.
       private def task_list(args : JSON::Any) : String
         project = arg_s?(args, "project")
         context = arg_s?(args, "context")
         done = arg_b?(args, "done")
         due_before = arg_date?(args, "due_before")
+        limit = change_limit(args, DEFAULT_TASK_LIMIT)
 
         tasks =
           if note_id = arg_i64?(args, "note_id")
@@ -979,9 +1022,13 @@ module Burl
 
         JSON.build do |json|
           json.object do
+            # The full matched total, above a listing that may be
+            # shorter than it — the pair the other capped tools report,
+            # and the only thing that makes the cut honest.
             json.field "count", tasks.size
+            json.field "truncated", tasks.size > limit
             json.field "tasks" do
-              json.array { tasks.each { |task| write_task(json, task) } }
+              json.array { tasks.first(limit).each { |task| write_task(json, task) } }
             end
           end
         end
@@ -1776,6 +1823,13 @@ module Burl
       # That is the property that makes a cap safe here — a model that
       # sees `truncated: true` knows to ask a person rather than to
       # believe it has seen everything.
+      #
+      # `MAX_CHANGE_LIMIT` is the ceiling for every capped listing in
+      # this table, `burl_task_list` included (#298), so that one
+      # explicit `limit` means the same thing everywhere and one
+      # refusal message covers all of them. The *default* is per-tool,
+      # because a default is a guess about a row nobody measured and the
+      # rows are not the same size — see `DEFAULT_TASK_LIMIT`.
       DEFAULT_CHANGE_LIMIT =  200
       MAX_CHANGE_LIMIT     = 2000
 
@@ -1946,8 +2000,15 @@ module Burl
       # asked for 100000 rows has a wrong model of what it is about to
       # receive, and quietly handing back 2000 of them would leave that
       # belief intact.
-      private def change_limit(args : JSON::Any) : Int32
-        limit = arg_i32?(args, "limit") || DEFAULT_CHANGE_LIMIT
+      #
+      # `fallback` is the only thing a caller of this may vary, and it
+      # is what `limit` means when the argument is absent. The range and
+      # the refusal are deliberately *not* varied: four tools spelling
+      # one idea four ways is the drift this file writes comments
+      # against, and a caller that has read one `limit` has read them
+      # all.
+      private def change_limit(args : JSON::Any, fallback : Int32 = DEFAULT_CHANGE_LIMIT) : Int32
+        limit = arg_i32?(args, "limit") || fallback
         if limit < 1 || limit > MAX_CHANGE_LIMIT
           raise ToolFailure.new("limit must be between 1 and #{MAX_CHANGE_LIMIT}, got #{limit}")
         end
@@ -2770,11 +2831,15 @@ module Burl
                        "words -- so those filters return #{Tasks::FORMAT} tasks only; done " \
                        "filters both. line counts every line of the note, blank ones included, " \
                        "so it is not a position in this list; a markdown item that wraps over " \
-                       "several lines is addressed at the line carrying its checkbox.",
+                       "several lines is addressed at the line carrying its checkbox. The " \
+                       "listing is capped: count is always the full number of tasks the filters " \
+                       "matched, tasks holds at most limit of them, and truncated says whether " \
+                       "anything was cut.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
+               "limit":{"type":"integer","description":"Maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. count is always the full total matched and truncated says whether the listing was cut"},
                "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +; matches todotxt tasks only"},
                "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @; matches todotxt tasks only"},
                "done":{"type":"boolean","description":"true keeps completed tasks, false keeps open ones; omit for both"},
