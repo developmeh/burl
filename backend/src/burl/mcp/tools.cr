@@ -1741,17 +1741,45 @@ module Burl
         pairs
       end
 
-      # `Todotxt.check_pair_token` as a refusal, for the `due` argument.
-      # `#with_due` would raise the shard's `ArgumentError` for a value
-      # the format cannot spell, and the protocol layer would still hand
-      # that to the client as a tool error — but one naming a "value"
-      # rather than the argument, and only after the note had been read.
+      # The shard's two refusals as one, for the `due` argument.
+      # `#with_due` would raise the shard's `ArgumentError` for either,
+      # and the protocol layer would still hand that to the client as a
+      # tool error — but one naming a "value" rather than the argument,
+      # and only after the note had been read. Refusing here is what
+      # keeps the message about the caller's `due` and the read
+      # unspent.
+      #
+      # Both halves, because the shard has two and they answer different
+      # questions (#307). `.check_pair_token` asks what the *format* can
+      # spell — one token, no whitespace, no colon. `.check_pair_value`
+      # asks what the *reader* takes back off the line, which since #302
+      # excludes a value opening with the `//` of a URI authority, and
+      # it asks by running the reader rather than by restating the rule,
+      # so a later entry in `Reading` cannot leave this permitting what
+      # `#pairs` has started ignoring. `Reading.new` because that is the
+      # reading `Tasks` parses with; a `due://x` written under it would
+      # leave `#due` `nil` on the line the tool had just written.
+      #
+      # Two arms rather than one message, since "a value is one token"
+      # is the wrong advice for `//x`: that value *is* one token, and
+      # its problem is that it reads as a URL and not as metadata.
       private def check_due(value : String) : Nil
-        Todotxt.check_pair_token(value, "due")
-      rescue ArgumentError
-        raise ToolFailure.new(
-          "due #{value.inspect} cannot be written as a due: pair — a value is one token, " \
-          "with no whitespace and no colon; pass null to remove the pair")
+        begin
+          Todotxt.check_pair_token(value, "due")
+        rescue ArgumentError
+          raise ToolFailure.new(
+            "due #{value.inspect} cannot be written as a due: pair — a value is one token, " \
+            "with no whitespace and no colon; pass null to remove the pair")
+        end
+        begin
+          Todotxt.check_pair_value(value, Todotxt::Reading.new)
+        rescue ArgumentError
+          raise ToolFailure.new(
+            "due #{value.inspect} cannot be written as a due: pair — it opens with the " \
+            "`//` of a URI authority, which burl reads as prose rather than as a pair, so " \
+            "the line would carry a due: token no reader reports; pass null to remove the " \
+            "pair")
+        end
       end
 
       # --- reintegration, read-only ---
@@ -2941,7 +2969,7 @@ module Burl
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
                "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included"},
                "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it"},
-               "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon"},
+               "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
                "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
                "reopen":{"type":"boolean","description":"true reopens a completed task, clearing the x marker and its completion date"}},

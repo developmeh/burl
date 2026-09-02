@@ -289,6 +289,7 @@ default dev shell, and every recipe works without taking that shell:
 
     just check      # refuse on untracked files, flake check, print the counts
     just spec       # the local Crystal loop -- one shard or all three
+    just format     # crystal tool format to a fixed point -- twice if it takes twice
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
@@ -319,7 +320,17 @@ checking them from Linux is the whole point.
 
 Two of them are about the source rather than about behaviour, and they
 are the two that fail on things no spec would notice. `burl-format`
-(#303) is `crystal tool format --check`. `burl-lint` (#304) is `ameba`,
+(#303) is `crystal tool format --check`, and when it fails it says one
+more thing than the formatter does: **run the formatter again** (#310).
+`crystal tool format` is not idempotent on crystal 1.19.1 — a
+multi-paragraph comment directly above a def-level `rescue` settles on a
+layout with two blank lines there, and one pass only ever adds one — so
+a tree you have just formatted can still fail this, which reads exactly
+like a stale `result` or a version mismatch and is neither.
+`just format` runs to that fixed point and refuses if a third pass is
+ever needed; the check itself stays a single `--check` on the committed
+tree, because one that reformatted in order to decide whether
+reformatting was needed could never fail. `burl-lint` (#304) is `ameba`,
 and it **fails on a single finding** rather than reporting a count —
 which is only possible because the backlog is zero, and it is zero
 because every rule that had to be turned off to get there carries the
