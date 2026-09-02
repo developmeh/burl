@@ -1155,3 +1155,152 @@ describe "a connection that met a refused write (#316)" do
     end
   end
 end
+
+# --- ticket #319: the reader a refused write froze ---------------------
+#
+# #316 is one bug above this line and this is the other half of it, and
+# the half that can destroy work. Its group asks whether the *next write*
+# on a poisoned connection succeeds; this one asks what every **read**
+# between the refusal and that next write returns, and the answer before
+# the fix was "whatever was there when the refusal happened, forever".
+#
+# The chain, and every step of it measured on this tree rather than
+# reasoned about:
+#
+#   1. A write is refused. crystal-sqlite3 raises without resetting, so
+#      the statement is left *active* (#316's finding, unchanged).
+#   2. An active statement holds the connection's implicit read
+#      transaction open. The next read on that connection therefore opens
+#      a snapshot that is never closed.
+#   3. From there `PRAGMA data_version` never moves again and every query
+#      answers out of that snapshot. **Nothing raises**, so no rescue
+#      anywhere sees it and `Footer::UNREADABLE` cannot light.
+#
+# It is deterministic rather than a race: holding the peer's lock for
+# longer or shorter only changes *which* snapshot gets pinned. Four peer
+# commits after one refused `#set_body`, before the fix:
+#
+#     peer wrote gen1; reader data_version=3 sees "gen1"
+#     peer wrote gen2; reader data_version=3 sees "gen1"
+#     peer wrote gen3; reader data_version=3 sees "gen1"
+#     peer wrote gen4; reader data_version=3 sees "gen1"
+#
+# Live, this is an editor that displayed a note two writes out of date
+# for 2h15m while reporting `body unsaved: no`, and that would have
+# written that buffer back over the newer one by last-writer-wins the
+# moment its owner touched a key.
+#
+# Two handles in one process is a genuine test of it for this file's
+# standing reason: the WAL and the locks are shared through the
+# filesystem, so a second connection is a second connection whichever
+# process it is in. What that cannot reach is ADR-0011's save, and this
+# defect does not live there.
+describe "a reader whose write was refused (#319)" do
+  it "still sees the other writer's commits, through the transactional path" do
+    with_test_db do |reader|
+      peer = Burl::Database.open(reader.path)
+      begin
+        rn = Burl::Notes.new(reader.db)
+        pn = Burl::Notes.new(peer.db)
+        note = rn.create(nil, "Target", body: "gen0")
+        rn.find(note.id) # the read whose statement the pool caches
+
+        before = reader.data_version
+        holding_the_write_lock(reader.path) do
+          expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
+        end
+
+        # Four generations rather than one: a single peer commit cannot
+        # tell a connection that recovered from one that pinned itself on
+        # the newest snapshot it happened to see.
+        4.times do |generation|
+          pn.set_body(note.id, "gen#{generation + 1}")
+          rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+        end
+        reader.data_version.should_not eq(before)
+      ensure
+        peer.close
+      end
+    end
+  end
+
+  it "still sees them after a bare-exec write, which no transaction wraps" do
+    # `Notes#rename` is an `@db.exec` and not a `WriteTransaction` window
+    # -- the shape #316's own group picked for the same reason, because
+    # it is a statement burl really issues. So the repair on the way out
+    # of a write window cannot reach it, and this is what says the
+    # frame's change signal does not depend on that reach.
+    with_test_db do |reader|
+      peer = Burl::Database.open(reader.path)
+      begin
+        rn = Burl::Notes.new(reader.db)
+        pn = Burl::Notes.new(peer.db)
+        note = rn.create(nil, "Target", body: "gen0")
+        rn.find(note.id)
+
+        holding_the_write_lock(reader.path) do
+          expect_raises(SQLite3::Exception) { rn.rename(note.id, "blocked") }
+        end
+
+        4.times do |generation|
+          pn.set_body(note.id, "gen#{generation + 1}")
+          reader.data_version # the frame's change signal, and the repair
+          rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+        end
+      ensure
+        peer.close
+      end
+    end
+  end
+
+  it "does not hold a read mark that stops the other writer checkpointing" do
+    # The consequence one layer out, and the reason this is worth more
+    # than a stale screen. A pinned reader holds a WAL read mark, so the
+    # peer's `wal_checkpoint(TRUNCATE)` inside ADR-0011's `#save` returns
+    # `busy=1, checkpointed=0` and copies nothing -- while `#save` itself
+    # returns successfully and sizes the file as though it had. Measured
+    # before the fix: twenty peer writes, `#save` reporting ok, and the
+    # `.burl` read on its own holding a five-byte body with all of it
+    # still in an 8 MB WAL. The iron rule ADR-0011 states -- a saved
+    # `.burl` carries everything -- was quietly not true.
+    with_test_db do |reader|
+      peer = Burl::Database.open(reader.path)
+      begin
+        rn = Burl::Notes.new(reader.db)
+        pn = Burl::Notes.new(peer.db)
+        note = rn.create(nil, "Target", body: "gen0")
+        rn.find(note.id)
+
+        holding_the_write_lock(reader.path) do
+          expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
+        end
+        reader.data_version
+        rn.find(note.id)
+
+        pn.set_body(note.id, "committed by the peer")
+        peer.save
+        busy, _, checkpointed = peer.db.query_one(
+          "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+        busy.should eq(0)
+        checkpointed.should eq(0) # nothing left to copy, not nothing copied
+
+        # And the file on its own is what it says it is.
+        alone = "#{reader.path}.alone"
+        File.copy(reader.path, alone)
+        begin
+          check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+          begin
+            check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
+              .should eq("committed by the peer")
+          ensure
+            check.close
+          end
+        ensure
+          File.delete(alone) if File.exists?(alone)
+        end
+      ensure
+        peer.close
+      end
+    end
+  end
+end

@@ -119,6 +119,49 @@ module Burl
   # the 28,298 refusals #313 measured in 65 seconds is not a leak, it is
   # a countdown.
   #
+  # ## And why the repair also runs on the way *out* (ticket #319)
+  #
+  # #316 put the reset at the top of this method — before the next
+  # window's `BEGIN` — and that fixed what #316 was looking at, which was
+  # the *next write*. It leaves the connection poisoned in the meantime,
+  # and the meantime is where a `.burl`'s owner lives: `burl-ui` reads
+  # the database eight times a frame and writes only when something is
+  # dirty, so between a refused save and the next attempted one there
+  # can be hours of nothing but reads.
+  #
+  # Those reads are the injury, and it is worse than the failed commit
+  # #316 chased. **An active statement holds the connection's implicit
+  # read transaction open**, so the first read after a refusal opens a
+  # snapshot that never closes: `PRAGMA data_version` stops moving,
+  # every query keeps answering out of that snapshot, and *nothing
+  # raises*. Measured on this tree, one refused `Notes#set_body` and
+  # then four peer commits:
+  #
+  #     peer wrote gen1; reader data_version=3 sees "gen1"
+  #     peer wrote gen2; reader data_version=3 sees "gen1"
+  #     peer wrote gen3; reader data_version=3 sees "gen1"
+  #     peer wrote gen4; reader data_version=3 sees "gen1"
+  #
+  # It is not a race — the pin lands on whatever the first read after
+  # the refusal happens to see, and holding the lock for longer or
+  # shorter changes nothing. Live, that is #319: an editor that showed
+  # a note two writes out of date for 2h15m while reporting itself in
+  # sync, and would have written that buffer back over the newer one
+  # had its owner touched a key.
+  #
+  # So the window resets on the way out as well as on the way in, on
+  # every path including the ordinary one. `sqlite3_reset` on an idle
+  # statement is a no-op, so the successful case pays a walk over a few
+  # dozen cached pointers and nothing else; the alternative is a second
+  # rule about which exits need it, and the exits that need it are
+  # exactly the ones nobody is thinking about while adding a third.
+  #
+  # The `ensure` does it *before* the `ROLLBACK`, not after, and that
+  # ordering is load-bearing too: `ROLLBACK` is a statement, and SQLite
+  # will not run one while another statement on the connection is
+  # active. The rollback that "cannot run" below could not run for the
+  # same reason the commit could not.
+  #
   # So the poison is undone instead, at the one moment it can be: a
   # connection just checked out is held exclusively and has no result
   # set open on it, so every statement it holds can be reset. That is
@@ -150,9 +193,14 @@ module Burl
       begin
         conn.exec "BEGIN IMMEDIATE"
       rescue ex : SQLite3::Exception
-        # Nothing ran, so nothing has to be undone -- but the connection
-        # has to go back, and the caller has to be told this is the kind
-        # of failure another attempt can win.
+        # Nothing ran, so nothing has to be undone -- but the refused
+        # `BEGIN IMMEDIATE` is itself a statement left active, and a
+        # connection handed back to the pool in that state answers every
+        # later read out of one frozen snapshot (#319). So it is reset
+        # here rather than at the top of the next window: there may not
+        # be a next window for hours, and the reads in between are what
+        # go wrong.
+        reset_statements(conn)
         conn.release
         raise WriteRefused.new(ex)
       end
@@ -173,6 +221,12 @@ module Burl
         end
         result
       ensure
+        # Before the `ROLLBACK` below and before the release above it:
+        # a statement the failed step left active blocks the rollback
+        # for the same reason it blocked the commit, and -- the reason
+        # #319 exists -- it pins every read this connection serves
+        # afterwards to one snapshot, silently.
+        reset_statements(conn)
         unless committed
           begin
             conn.exec "ROLLBACK"
@@ -201,6 +255,26 @@ module Burl
     def self.clear_refusals(db : DB::Database) : Nil
       db.using_connection { |conn| reset_statements(conn) }
     rescue
+    end
+
+    # The same repair, addressed to a connection the caller already
+    # holds (#319).
+    #
+    # `.clear_refusals` takes whichever connection the pool hands over,
+    # which is the right shape for `Database#close` -- it is repairing
+    # the pool on the way out and does not care which handle it gets.
+    # It is the wrong shape for a caller that is about to *read* on a
+    # particular connection, because a repair on connection A does
+    # nothing for the frozen snapshot connection B is serving. Hence a
+    # second entry point rather than a second argument: the difference
+    # is which connection, and the caller is the only one that knows.
+    #
+    # The safety contract is `.reset_statements`' own and is not
+    # weakened by making it reachable: the connection must be one the
+    # caller has checked out (so it is held exclusively) with no result
+    # set open on it. `DB::Database#using_connection` is exactly that.
+    def self.repair(conn : DB::Connection) : Nil
+      reset_statements(conn)
     end
 
     # Resets every prepared statement the connection is holding.

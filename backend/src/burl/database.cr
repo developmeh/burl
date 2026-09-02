@@ -238,8 +238,40 @@ module Burl
     # why this reads straight off `@db` rather than pinning a connection
     # of its own. If that ever stops being true the symptom is a UI that
     # reloads every frame, and `#in_memory`'s pinning is the fix.
+    #
+    # ## Why it repairs the connection before reading it (ticket #319)
+    #
+    # This counter is how burl learns that anything at all has happened
+    # to the file, and there is one state in which it lies: a connection
+    # holding a statement some earlier refused write left *active* never
+    # closes its implicit read transaction, so it keeps answering out of
+    # one frozen snapshot. `PRAGMA data_version` then returns the same
+    # integer for the rest of the session, every query agrees with it,
+    # and **nothing raises** — which is why #311's `Footer::UNREADABLE`
+    # could not fire for #319 and why no rescue anywhere would have
+    # helped. Measured: one refused `Notes#set_body`, then four peer
+    # commits, and the reader reported `data_version=3` and the first
+    # body all four times.
+    #
+    # `WriteTransaction.open` now resets on the way out of every window,
+    # so a refusal *through it* leaves nothing behind. This is here
+    # anyway, and deliberately, because that fix is only as complete as
+    # the list of write sites that go through it — `Notes#rename` and
+    # `Blocks#set_text` are bare `exec`s today and poison a connection
+    # exactly the same way (measured; the pin is identical). Making the
+    # frame's change signal safe on its own terms costs a walk over a
+    # few dozen cached statement pointers once a frame, and does not
+    # depend on anybody having found every write.
+    #
+    # The connection has to be the *same* one, hence `#using_connection`
+    # rather than `WriteTransaction.clear_refusals(@db)`: repairing a
+    # connection the pool picks and then reading on a connection the
+    # pool picks again is two questions with one answer only by luck.
     def data_version : Int64
-      @db.scalar("PRAGMA data_version").as(Int64)
+      @db.using_connection do |conn|
+        WriteTransaction.repair(conn)
+        conn.scalar("PRAGMA data_version").as(Int64)
+      end
     end
 
     # The ADR-0011 iron rule: checkpoint WAL, truncate the file to the
