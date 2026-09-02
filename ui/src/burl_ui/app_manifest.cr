@@ -348,6 +348,31 @@ module Burl
             # `TASKS (7)` is `3 + 4` computed in the same expression, so
             # a field for it could only ever restate this one.
             j.field "task_counts", @drawn_task_counts
+            # #296's reading-view filter, as it stood on the frame that
+            # drew its button: `"hidden"`, `"shown"`, or `""` for a
+            # frame with no button on it (a note with nothing finished,
+            # a note with no tasks, a prose note).
+            #
+            # This is the field with the least competition from the
+            # golden of any in this file. A frame where completed tasks
+            # are hidden is a frame with *fewer rows in the body pane*,
+            # and there is no pixel anywhere that distinguishes that
+            # from a shorter note: a photograph of three tasks cannot
+            # say whether a fourth was filtered out or was never
+            # written. `completed_tasks hidden` beside
+            # `task_counts 3 open - 1 done` and an unchanged `body_text`
+            # is the whole claim of the ticket in three lines -- rows
+            # gone, the filter is why, and the file still says what it
+            # said.
+            #
+            # A state word and **not the button's drawn label**, which
+            # is the one place this field breaks the "record what was
+            # drawn" convention its neighbours keep, deliberately. The
+            # label names the verb (`Show done` sits on a note that is
+            # *hiding* them -- see `TaskList.filter_label`), so an
+            # expectation file written in labels would read backwards on
+            # every line it appeared.
+            j.field "completed_tasks", @drawn_task_filter
             # The TODO section's four row labels, as drawn, or an empty
             # array on every frame where the section is not (ticket
             # #182).

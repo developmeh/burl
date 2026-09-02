@@ -33,3 +33,10 @@ selected 5
 # tasks is the same zero on every prose note in the file, costing the
 # sections above it real pixels in a column with no scrollbar.
 task_counts
+
+# ...and no #296 filter button either, for one step further along the
+# same reasoning. That button is drawn only where something would
+# actually go away; on a note with no tasks at all there is neither a
+# section to put it in nor anything for it to do, and a control whose
+# whole effect is to remove nothing is a control that reads as broken.
+completed_tasks

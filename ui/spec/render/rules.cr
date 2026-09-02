@@ -247,6 +247,13 @@ class Manifest
   # that predates the field -- which is what those frames meant, since
   # nothing counted tasks in this column before #293.
   getter task_counts : String
+  # Whether that section's show/hide-completed filter was hiding this
+  # note's finished tasks (ticket #296) -- `hidden`, `shown`, or empty
+  # on every frame with no such button on it. Empty for any manifest
+  # that predates the field too, which is what those frames meant: burl
+  # showed every task in the file until #296, so there was no filter to
+  # be in either position.
+  getter completed_tasks : String
   # Its TODO section's four row labels, as drawn (ticket #182) --
   # `PRIORITY`, `DUE`, `PROJECT`, `CONTEXT`, each with the `1/3` scope
   # qualifier the line's own tag count gives it. Empty on every frame
@@ -395,7 +402,8 @@ class Manifest
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
-    @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @completed_tasks = j["completed_tasks"]?.try(&.as_s) || ""
+    @todo_labels =j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
     todo_tags = j["todo_tags"]?
     @todo_project = todo_tags.try(&.["project"].as_s) || ""
     @todo_context = todo_tags.try(&.["context"].as_s) || ""
@@ -1063,6 +1071,7 @@ class Rules
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   task_counts 3 open - 1 done
+  #   completed_tasks hidden
   #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
   #   todo_project +family +urgent
   #   todo_context @phone (3)
@@ -1792,6 +1801,38 @@ class Rules
         want_counts = line.split(' ', 2)[1]? || ""
         check "task_counts: expected #{want_counts.inspect}, got #{@manifest.task_counts.inspect}" do
           @manifest.task_counts == want_counts
+        end
+      when "completed_tasks"
+        # #296's reading-view filter, on the frame that drew its button:
+        #
+        #   completed_tasks hidden    <- the done tasks are off screen
+        #   completed_tasks shown     <- the button is there, unpressed
+        #   completed_tasks           <- there is no button on this frame
+        #
+        # One word, so this could have been a `parts[1]` rule; it splits
+        # like `task_counts` above anyway, because the empty form is the
+        # one that needs a spelling and `parts[1]` on a bare keyword is
+        # an `IndexError` rather than `""`.
+        #
+        # **This is the rule the whole ticket rests on**, and it is the
+        # widest gap between a golden and a claim anywhere in this file.
+        # Hiding a note's finished tasks removes rows from the body
+        # pane, and no pixel distinguishes "a task was filtered out"
+        # from "the note is shorter than you thought" -- a photograph of
+        # three tasks says nothing about a fourth. Pair it with
+        # `task_counts` (which is deliberately *not* filtered: the count
+        # is what tells the reader the hidden rows exist) and with
+        # `body_text` (which proves nothing was written), and the three
+        # lines together say the thing #296 is about: the rows went, the
+        # filter is why, and the file still says what it said.
+        #
+        # The word is the state, not the button's label -- see
+        # `TaskList.filter_label`, whose label names the verb and would
+        # read backwards here.
+        want_filter = line.split(' ', 2)[1]? || ""
+        check "completed_tasks: expected #{want_filter.inspect}, " \
+              "got #{@manifest.completed_tasks.inspect}" do
+          @manifest.completed_tasks == want_filter
         end
       when "todo_labels"
         # The CONTEXT column's TODO section, as its four labels were

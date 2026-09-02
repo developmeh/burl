@@ -1,0 +1,49 @@
+# Ticket #296's whole risk, in one frame.
+#
+# The click is `click:406:54` -- the identical pixel
+# `todotxt-task-unticked` uses, and there it resolves to
+# `todo-toggle:1` and un-ticks `x 2026-08-01 Buy milk @errands`. Here
+# `Buy milk` is hidden, so the third row of the body pane is the third
+# *task*, and the click must resolve to `todo-toggle:2`.
+#
+# The two indices are produced by different code that has to agree:
+# `#todotxt_lines` numbers the tasks it draws, and `#todo_row_at` finds
+# the numbered one by walking the non-blank lines of the **buffer**,
+# which knows nothing about any filter. Keeping them in step means
+# handing out the number before the filter runs, never after -- and the
+# obvious-looking alternative, filtering the parsed array and then
+# numbering it, is wrong in a way that draws perfectly.
+mode Tree
+rows 6
+selected 5
+row 5 title Second root note
+completed_tasks hidden
+
+# **The assertion.** The third task took the `x`, both ADR-0031 dates
+# and all; `Buy milk` still carries its own bare `2026-08-01` and
+# nothing else moved.
+#
+# A build that renumbered the visible tasks writes the `x` onto
+# `Buy milk` instead -- which un-ticks it, so the note *gains* an open
+# task, the body pane gains a row, and every pixel rule in this file is
+# still satisfied. This line is the only thing that fails.
+#
+# The dates are `BURL_UI_TODAY` (harness.sh), not a real clock: see
+# `App::TODAY_OVERRIDE`.
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nx 2026-08-23 2026-08-23 Write the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The counts followed the write, which is the second half of "the tick
+# was real": one task moved from open to done. And because this note is
+# hiding its done tasks, the task that was just ticked left the view in
+# the same frame -- which is what a filter *should* do and is worth
+# having a frame of, since it is the one moment the reader watches
+# something they did disappear.
+task_counts 2 open - 2 done
+
+# Four rows, down from `tasks-hidden`'s seven: the task that was just
+# ticked took three of them with it. That is the filter and the write
+# agreeing about the same line, and it is the closest thing to a
+# picture of "the right task was ticked" the pixels can offer -- which
+# is precisely why `body_text` above is what actually decides this
+# scenario.
+body_lines 4

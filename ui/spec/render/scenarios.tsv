@@ -3045,3 +3045,50 @@ body-image-indented	expand-all,down,down,attach:%WIDE%,edit-body,clipboard:- Scr
 # no glyphs. A build without the reservation draws this table two rows
 # tall with the photograph across everything below it.
 body-image-in-table	expand-all,down,down,attach:%IMAGE%,edit-body,clipboard:| Shot | Note |\n| --- | --- |\n| ![Test card](test-card.png) | below |\n,paste,escape
+
+# --- ticket #296: hiding a note's completed tasks ------------------------
+#
+# The CONTEXT column's third TASKS row is a button (#293 gave it the two
+# above it), and clicking it takes every finished task out of the
+# *reading view* and out of nothing else.
+#
+# `click:650:277` is that button, and the pixel is arithmetic rather
+# than a guess: this note has no backlinks, two attachments and one
+# outbound link, so the sections above stack to `context_tasks_top` 222
+# in `Mode::Tree`, the button sits on the section's third row at
+# 222 + 44 + 3, and x 650 is 14px into a 62px button starting at
+# `context_pane_x` (630) + `CONTEXT_PAD`. A click and not the
+# `toggle-completed-tasks` step for `todotxt-task-ticked`'s reason: the
+# named action is reachable either way and only the click passes
+# through the hit test.
+tasks-hidden	expand-all,down,down,down,down,down,click:650:277
+
+# **The scenario the ticket is actually about.**
+#
+# `#toggle_todo!` finds the Nth task by walking the non-blank lines of
+# the buffer, and the buffer has no idea a filter exists. So the number
+# a visible checkbox carries has to keep counting the hidden tasks --
+# and the cheapest way to be wrong here is to renumber the survivors,
+# which looks perfect and ticks the wrong line.
+#
+# `click:406:54` is the *same pixel* `todotxt-task-unticked` uses to
+# un-tick `x 2026-08-01 Buy milk @errands`. With `Buy milk` hidden, the
+# third body row is the third task instead, and the `.rules` asserts
+# through `body_text` that the third task is what got the `x`. A build
+# that renumbers passes every pixel rule in this file and fails that
+# one line.
+tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:650:277,click:406:54
+
+# The other grammar. `Burl::Tasks` reads GFM `- [ ]` items in a markdown
+# note as well as todo.txt lines (#273), #293's counts already say so,
+# and this is the frame that says the *filter* reads both -- the
+# markdown producer walks cmark's tree and drops a checked item there,
+# which is a second piece of code and not the same one under a flag.
+#
+# The body is `tasks-markdown-checkboxes`' body, so the two frames are
+# the same note before and after. `toggle-completed-tasks` by name
+# rather than a click: what this scenario is about is the producer, the
+# button's hit test is `tasks-hidden`'s claim one entry up, and the
+# geometry of this note's column is a different arithmetic problem with
+# nothing to prove at the end of it.
+tasks-hidden-markdown	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks

@@ -1,6 +1,7 @@
 require "raylib-cr"
 require "raylib-widgets/context_memo"
 require "raylib-widgets/body_memo"
+require "raylib-widgets/button"
 require "./app"
 require "./footer"
 require "./task_list"
@@ -270,6 +271,16 @@ module Burl
       # all.
       @drawn_task_counts = ""
 
+      # #296's filter, as it stood on the frame that drew the button --
+      # `"hidden"`, `"shown"`, or `""` on every frame with no button on
+      # it. `@drawn_task_counts` above is the drawn *string*; this one
+      # is deliberately a state word rather than the button's label,
+      # because the label names the verb (`Show done` on a note that is
+      # hiding them) and an expectation file reading `task_filter Show
+      # done` to mean "hidden" would be backwards on every line it
+      # appears.
+      @drawn_task_filter = ""
+
       CONTEXT_PANE_W = 170
 
       # Chrome, so a fixed size rather than `@settings.font_size` -- the
@@ -486,10 +497,175 @@ module Burl
         end
       end
 
-      # Its heading and its one count row. No trailing gap: nothing
-      # follows it, and now nothing can.
+      # Its heading, its count row, and -- when there is anything to
+      # hide -- #296's filter button under them. No trailing gap:
+      # nothing follows it, and now nothing can.
       def context_tasks_height : Int32
-        ROW_HEIGHT * 2
+        ROW_HEIGHT * (tasks_filter_visible? ? 3 : 2)
+      end
+
+      # --- #296: show or hide the note's completed tasks -----------------
+      #
+      # ## A view filter, and nothing else
+      #
+      # Nothing here writes, deletes, or reorders a byte. A hidden task
+      # is still in the buffer, still in the note, still exported, still
+      # read by `burl-mcp`, and -- the part that makes hiding safe
+      # rather than lossy -- **still counted by the row directly above
+      # this button**. That count is what stops a hidden task from being
+      # an invisible one: `3 open - 1 done` over `Show done` says
+      # exactly what is off screen and how to get it back, on the same
+      # two rows.
+      #
+      # It is therefore the first control in this column that changes
+      # only what is drawn. BACKLINKS and LINKS OUT navigate,
+      # ATTACHMENTS opens and removes, REFLOW and EXTENSION and TODO all
+      # rewrite the buffer. This one is a lens.
+      #
+      # ## Session state, per note, and neither of the other two places
+      #
+      # `@hidden_completed_notes` is a set of note ids that lives as
+      # long as the process. Not `settings.cr`, because a `hide_done`
+      # key there would be one global answer to a question that is asked
+      # per note -- the release checklist wants its forty finished items
+      # out of the way and the three-item shopping list does not. And
+      # not a column on `notes`, because that is a fact about a *view*
+      # written into the *document*: the owner's standing rule is that
+      # nothing may be kept about a line that is not materialisable from
+      # the text itself, and "Paul had this collapsed on Tuesday" is the
+      # clearest possible violation of it. A view preference that
+      # survives a restart is a real feature with a real cost, and it is
+      # a separate decision from this one.
+      #
+      # Defaulting to *showing* is the same rule from the other end: the
+      # view says what the file says until somebody asks otherwise, and
+      # a filter that starts on hides content nobody asked to hide.
+
+      # `TASKS_FILTER_BTN_W` fits `Show done` and `Hide done` at
+      # `CONTEXT_SECTION_FONT_SIZE` with room either side, measured
+      # rather than guessed and then rounded up; the two labels are one
+      # pixel apart, so a single fixed width keeps the rectangle still
+      # while the word in it changes. Height matches REFLOW's and
+      # EXTENSION's buttons, which is the same `ROW_HEIGHT - 6` band.
+      TASKS_FILTER_BTN_W = 62
+      TASKS_FILTER_BTN_H = ROW_HEIGHT - 6
+      # The action name, spelled here and registered in
+      # `#build_actions`. Deliberately not in the `tasks-*` family --
+      # those belong to #180's panel in the *other* column, and a
+      # `tasks-filter-next` already exists there filtering by tag. Two
+      # different filters over two different surfaces sharing a prefix
+      # is a name collision waiting for whoever greps for one and finds
+      # the other.
+      TASKS_FILTER_ACTION = "toggle-completed-tasks"
+
+      @tasks_filter_button = RaylibWidgets::Button.new(
+        "", TASKS_FILTER_ACTION,
+        width: TASKS_FILTER_BTN_W, height: TASKS_FILTER_BTN_H)
+
+      # The notes whose completed tasks are hidden right now. Empty at
+      # startup and never written anywhere -- see the header above.
+      @hidden_completed_notes = Set(Int64).new
+
+      # Is the selected note hiding its completed tasks?
+      #
+      # Read by the two body producers (`#todotxt_lines`,
+      # `#append_list`) and -- the part that is not optional -- by
+      # `#structured_body_lines`' memo key. A filter the memo does not
+      # name is a filter that takes effect on the next unrelated
+      # keystroke, which is the exact bug `BodyMemo`'s own rule about
+      # unnamed reads exists to make hard.
+      def hide_completed_tasks? : Bool
+        (id = @body_note_id) ? @hidden_completed_notes.includes?(id) : false
+      end
+
+      # Is there a filter button on this frame?
+      #
+      # Only when something would actually go away. A note with four
+      # open tasks and none finished gets the heading and the counts and
+      # no button, because a control whose whole effect is to remove
+      # nothing is a control that appears broken -- and this column
+      # cannot spare a row to say so.
+      #
+      # Drawn in `Mode::Tree` **and** in `EditBody`, unlike REFLOW /
+      # EXTENSION / TODO, and the reason is not symmetry with #293's
+      # counts beside it. It is `PressRoute`: a press in this column
+      # while the body is being edited is a `LeaveAndClick`, which
+      # leaves `EditBody` *first* and routes the click afterwards -- so
+      # a button that existed in only one of the two modes would be
+      # hit-tested at a geometry it was never drawn at, because leaving
+      # `EditBody` takes the TODO section above it away and moves this
+      # section up by five rows. `#in_tasks_filter_controls?` is the
+      # other half of that answer and `app_body.cr`'s
+      # `in_context_controls` is where it is asked. The cost is a button
+      # that does nothing visible until `Escape`, which its own label
+      # still reports honestly; the alternative is a click that lands on
+      # a control the user was not pointing at.
+      def tasks_filter_visible? : Bool
+        return false unless tasks_section_visible?
+        task_counts[1] > 0
+      end
+
+      # Lays the button out. Called from the draw *and* from the hit
+      # test, so the rectangle a click resolves against and the
+      # rectangle the glyphs went into are one computation -- the call
+      # `#place_reflow_buttons!` makes, for the reason its own comment
+      # gives about `#run_script` replaying clicks before any frame is
+      # drawn.
+      private def place_tasks_filter_button! : Nil
+        pad = (ROW_HEIGHT - TASKS_FILTER_BTN_H) // 2
+        @tasks_filter_button.place(@context_pane_x + CONTEXT_PAD,
+          context_tasks_top + ROW_HEIGHT * 2 + pad)
+      end
+
+      # The band the button occupies, for `#update_edit_body`'s
+      # click-away arm -- pure geometry, deliberately not a second
+      # dispatch. See `#in_reflow_controls?`, which this mirrors.
+      def in_tasks_filter_controls?(px : Int32, py : Int32) : Bool
+        return false unless tasks_filter_visible?
+        place_tasks_filter_button!
+        @tasks_filter_button.hit?(px, py)
+      end
+
+      # A left-click on the filter button: true when it landed, false
+      # for anything else so the caller carries on routing.
+      #
+      # Dispatched through `@actions` by name like every other button in
+      # this column, and the `raise` is `#handle_reflow_click`'s: a
+      # button naming an action the table does not have is a build error
+      # waiting to be a silent no-op.
+      #
+      # Named `#handle_tasks_filter_click` and not `#handle_tasks_click`
+      # because that one is taken -- by #180's panel, in the other
+      # column, doing something else entirely.
+      def handle_tasks_filter_click(px : Int32, py : Int32) : Bool
+        return false unless in_tasks_filter_controls?(px, py)
+        action = @tasks_filter_button.click(px, py)
+        return false unless action
+        unless act = @actions[action]?
+          raise "burl: tasks filter button #{action.inspect} has no matching action"
+        end
+        act.call
+        true
+      end
+
+      # Flip the selected note's filter. The verb behind
+      # `TASKS_FILTER_ACTION`.
+      #
+      # Gated on the button being there, which is `#build_actions`' "no
+      # back door" rule and not defensive padding: a named action must
+      # not be able to do what the gesture behind it cannot. Here that
+      # gate is cheap and the thing it refuses is small -- setting a
+      # filter on a note with nothing to filter -- but the *shape* is
+      # what matters, because the same table is what a scripted step
+      # reaches.
+      def toggle_completed_tasks! : Nil
+        return unless tasks_filter_visible?
+        return unless id = @body_note_id
+        if @hidden_completed_notes.includes?(id)
+          @hidden_completed_notes.delete(id)
+        else
+          @hidden_completed_notes << id
+        end
       end
 
       # Everything the two link queries depend on, read out of live
@@ -704,6 +880,7 @@ module Burl
         # last frame's counts for a frame with no note selected is
         # exactly the disagreement this recording exists to prevent.
         @drawn_task_counts = ""
+        @drawn_task_filter = ""
         x = @context_pane_x
         # The column's own edge, drawn like the tree/body divider and
         # stopping where that one does: the footer is one bar across the
@@ -792,6 +969,42 @@ module Burl
           CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         @drawn_task_counts = draw_context_row(x, top + ROW_HEIGHT,
           TaskList.context_counts(open, done), CONTEXT_TEXT)
+        draw_tasks_filter_button if tasks_filter_visible?
+      end
+
+      # #296's one button, under the counts.
+      #
+      # A filled rectangle and a centred label, exactly as
+      # `#draw_reflow_row` and `#draw_extension_row` draw theirs, and
+      # reusing their colours rather than minting a third pair: this is
+      # the same kind of thing they are -- a small chrome control in the
+      # CONTEXT column -- and a button here in its own grey would say it
+      # was a different kind of thing. `REFLOW_BUTTON_BG` is named for
+      # the section that first needed it and not for the section that
+      # owns it, which is a naming debt worth less than a fourth
+      # `LIGHTGRAY` constant.
+      #
+      # Never `draw_rectangle_lines`: HANDOFF.md records that primitive
+      # rasterising ~122 pixels differently between hardware GL and
+      # llvmpipe, which would make this golden meaningful only on the
+      # renderer it was recorded with.
+      #
+      # The label is drawn from `TaskList.filter_label`, not from
+      # `Button#label` -- the widget's label is immutable by design and
+      # this one changes with the state, which is the case its own file
+      # calls out ("an empty `label` simply means the owner is drawing
+      # something other than text into the bounds").
+      private def draw_tasks_filter_button : Nil
+        place_tasks_filter_button!
+        b = @tasks_filter_button.bounds
+        return if b.y + b.h > content_h
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+        label = TaskList.filter_label(hide_completed_tasks?)
+        label_w = measure_text(label, CONTEXT_SECTION_FONT_SIZE)
+        draw_text(label, b.x + (b.w - label_w) // 2,
+          b.y + (b.h - CONTEXT_SECTION_FONT_SIZE) // 2,
+          CONTEXT_SECTION_FONT_SIZE, REFLOW_BUTTON_TEXT)
+        @drawn_task_filter = hide_completed_tasks? ? "hidden" : "shown"
       end
 
       # The LINKS OUT rows, in the order they are drawn and hit-tested:

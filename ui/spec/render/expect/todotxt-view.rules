@@ -57,3 +57,21 @@ todo_pairs
 # lines, of which `x 2026-08-01 Buy milk @errands` is the done one. A
 # golden can only say two rows of grey glyphs appeared under LINKS OUT.
 task_counts 3 open - 1 done
+
+# ...and #296's filter is *off*, on the frame that is this app's
+# ordinary reading view of a task list. That is the ticket's own
+# default stated where it can fail: a filter that started on would hide
+# content nobody asked to hide, and burl's rule is that the view says
+# what the file says unless it has been told otherwise.
+#
+# `shown` rather than the empty word is also the claim that the button
+# is *there* -- it is drawn only for a note with something to hide, and
+# this note has one finished task.
+completed_tasks shown
+
+# Eight wrapped rows, which is this fixture drawn whole. `tasks-hidden`
+# is the same note with #296's filter on and asserts seven -- one row
+# for `[x] Buy milk @errands`, the only task here short enough not to
+# wrap. The number is here so that pair is a subtraction rather than
+# two unrelated counts.
+body_lines 8
