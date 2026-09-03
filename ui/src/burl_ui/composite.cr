@@ -1,3 +1,4 @@
+require "raylib-cr/rlgl"
 require "./app"
 
 module Burl
@@ -37,17 +38,33 @@ module Burl
     # The poll therefore keeps running every frame; only the *draw* is
     # gated.
     #
-    # ## Off unless asked for
+    # ## On by default since #326, and the goldens are why it took two
     #
-    # `BURL_UI_COMPOSITE=1`. Default off, deliberately, for as long as
-    # this is a prototype:
+    # #324 shipped this off, on the argument that "the committed render
+    # goldens photograph a numbered frame, gating the draw changes what
+    # frame N contains, and a golden that goes red for that reason tells
+    # you nothing about compositing". That argument was reasonable and
+    # it was **wrong about this code**, which is worth recording because
+    # it sent #326 looking in the wrong place for a day.
     #
-    # - The 77+ committed render goldens photograph a numbered frame.
-    #   Gating the draw changes what "frame N" contains, and a golden
-    #   that goes red for that reason tells you nothing about
-    #   compositing.
-    # - A/B measurement wants one binary and one variable, not two
-    #   builds.
+    # Three of the 245 scenarios failed with compositing on, and none of
+    # them reuses a single frame: `#repaint_hint?` is true for the whole
+    # of each, so every frame is drawn. Forcing `BURL_UI_COMPOSITE_FLOOR=0`,
+    # which redraws unconditionally, reproduces all three failures with
+    # the identical pixel counts. Nothing about *when* to draw was ever
+    # implicated. It was `#present` alpha-blending the finished frame
+    # over the framebuffer's previous contents (see there), plus one
+    # corner pixel per box from `draw_rectangle_lines`, which
+    # `App#draw_thin_outline` now owns.
+    #
+    # What the goldens do assert, and this is the part worth keeping:
+    # **137 of the 245 scenarios reuse half their frames** and match
+    # their goldens exactly. The reuse path has real coverage, so the
+    # tempting shortcut -- have the harness force compositing off -- would
+    # have thrown away the only automated check this class has.
+    #
+    # `BURL_UI_COMPOSITE=0` turns it off; A/B measurement wants one
+    # binary and one variable, not two builds.
     #
     # ## The honest limitation
     #
@@ -310,6 +327,49 @@ module Burl
       # takes a **negative height** to flip it back. Getting this wrong
       # produces a vertically mirrored window, which is at least a
       # failure that reports itself.
+      #
+      # ## Blending off, and this was a real bug (#326)
+      #
+      # A full-screen present of a finished, opaque frame is a *copy*.
+      # It was an alpha blend, because `BLEND_ALPHA` is raylib's default
+      # and `DrawTexturePro` inherits it, and that let the framebuffer's
+      # **previous contents show through the new frame**.
+      #
+      # The path is not obvious, which is why it survived #324. raylib's
+      # `RL_BLEND_ALPHA` is a plain `glBlendFunc(GL_SRC_ALPHA,
+      # GL_ONE_MINUS_SRC_ALPHA)`, and `glBlendFunc` applies to the alpha
+      # channel as well as to the colour ones. So every anti-aliased
+      # glyph edge drawn into the texture leaves that texel's alpha at
+      # `a² + (1-a)` rather than at 1 -- 0.75 at a half-covered edge --
+      # even though the texture was cleared opaque and the glyph looks
+      # right. Presenting *that* with blending on gives
+      # `0.75·frame + 0.25·whatever_was_in_this_buffer`, and on a
+      # double-buffered context "whatever was in this buffer" is the
+      # frame from two frames ago.
+      #
+      # Measured on the render suite, which is where it was caught.
+      # `footer-writing` photographs frame 2, i.e. the first present
+      # into that buffer, where the residue is at its largest: 5297
+      # pixels past the harness's 1% fuzz, up to 24/255 apart, spread
+      # over every piece of text in the frame. The `theme-editor-*`
+      # scenarios photograph frame 4 -- one more present into the same
+      # buffer, so a quarter of the error -- and showed 13,449 pixels
+      # each at exactly one LSB, under the fuzz and invisible.
+      # **That difference in frame number is the whole reason the three
+      # failures looked like three different bugs.**
+      #
+      # It is not only a golden problem: on a real window this is text
+      # edges ghosting the frame before last, every frame, forever. The
+      # fix is four lines and the frame-wide difference goes to zero --
+      # `footer-writing` matches its golden byte for byte with
+      # compositing on.
+      #
+      # `rlDisableColorBlend` rather than a `BlendMode`, and a
+      # `draw_render_batch_active` either side of it, because rlgl
+      # batches: the GL state change only reaches the driver at a flush,
+      # so without the first flush this would retroactively un-blend
+      # whatever `app.draw` had queued, and without the second the blit
+      # itself would be drawn after blending came back on.
       private def present(target : Raylib::RenderTexture2D) : Nil
         tex = target.texture
         source = Raylib::Rectangle.new(
@@ -318,10 +378,14 @@ module Burl
         dest = Raylib::Rectangle.new(
           x: 0.0_f32, y: 0.0_f32,
           width: tex.width.to_f32, height: tex.height.to_f32)
+        RLGL.draw_render_batch_active
+        RLGL.disable_color_blend
         Raylib.draw_texture_pro(
           tex, source, dest,
           Raylib::Vector2.new(x: 0.0_f32, y: 0.0_f32),
           0.0_f32, Raylib::WHITE)
+        RLGL.draw_render_batch_active
+        RLGL.enable_color_blend
       end
 
       private def input_active?(app : App) : Bool

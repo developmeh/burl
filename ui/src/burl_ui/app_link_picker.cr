@@ -475,7 +475,7 @@ module Burl
         # the text it covers. `Palette.background` rather than white so it stays
         # the app's own paper colour.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle_lines(x, y, w, h, LINK_PICKER_BORDER)
+        draw_thin_outline(x, y, w, h, LINK_PICKER_BORDER)
 
         each_visible_list_row(rows, @link_picker_scroll, y + LINK_PICKER_PAD,
           visible, @link_picker_selected) do |row, i, row_y|

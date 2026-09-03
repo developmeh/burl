@@ -327,32 +327,52 @@ module Burl
       # A `settings.json` key is reachable however the app was started,
       # which an environment variable is not. That is the whole lesson
       # and it applies to the next flag as much as this one.
-      # **False, and this is the half of #326 that did not land.**
+      # **True, and both halves of #326 have now landed.**
       #
-      # The reachability half did: this key exists, `settings.json` is
-      # readable however the app was launched, and a macOS `.app`
-      # started from the Dock can now turn compositing on -- which it
-      # could not when the only gate was `BURL_UI_COMPOSITE`, because a
-      # bundle inherits launchd's environment and `Info.plist` carries
-      # no `LSEnvironment`. That was the reported bug: ~11% CPU on a
-      # large file with no way to change it.
+      # The reachability half came first: this key exists, `settings.json`
+      # is readable however the app was launched, and a macOS `.app`
+      # started from the Dock can turn compositing on -- which it could
+      # not when the only gate was `BURL_UI_COMPOSITE`, because a bundle
+      # inherits launchd's environment and `Info.plist` carries no
+      # `LSEnvironment`. That was the reported bug: ~11% CPU on a large
+      # file with no way to change it. Measured at 10.3% -> 0.8% of one
+      # core on a 370 KB note at 1600x1000.
       #
-      # Defaulting it *on* was tried in the same change and reverted.
-      # With compositing on, three of the 245 render scenarios fail --
-      # `footer-writing` by ~110 pixels, `theme-editor-open` and
-      # `theme-editor-narrow-tree` by one each -- and the cause was not
-      # found. Two things it is **not**, both eliminated by measurement:
-      # not the wall clock (`Composite` measures `App#elapsed`, the
-      # pinned per-frame delta, precisely so the harness can hold it
-      # still), and not the `App#update` gate (removed in this same
-      # change; the three failures are identical without it). What is
-      # left is that a skipped *draw* changes what frame N contains,
-      # and that is the question to answer before this becomes `true`.
+      # The default stayed `false` because three of the 245 render
+      # scenarios failed with it on and the cause was recorded as not
+      # found. **It was two causes, and the suspect this comment used to
+      # name was innocent.** That suspect was the skipped draw -- "what
+      # is left is that a skipped *draw* changes what frame N contains".
+      # All three of those scenarios reuse **no frame at all**:
+      # `App#repaint_hint?` is true throughout each of them, so every
+      # frame is drawn. Running with `BURL_UI_COMPOSITE_FLOOR=0`, which
+      # redraws unconditionally, reproduces all three failures with the
+      # identical pixel counts.
       #
-      # Turning it on by hand is measured at 10.3% -> 0.8% of one core
-      # on a 370 KB note. The saving is real; the golden story is not
-      # finished.
-      DEFAULT_COMPOSITE_FRAMES = false
+      # What it actually was:
+      #
+      # - `Composite#present` alpha-blended the finished frame over the
+      #   framebuffer's previous contents, because raylib's default
+      #   blend applies `GL_ONE_MINUS_SRC_ALPHA` to the *alpha* channel
+      #   too and so leaves every anti-aliased glyph edge in the render
+      #   texture at alpha < 1. That is `footer-writing`'s ~5000 pixels,
+      #   and it is a real defect on a real window rather than a golden
+      #   artifact -- text edges ghosting the frame before last, every
+      #   frame. Fixed in `composite.cr`.
+      # - `Raylib.draw_rectangle_lines` is four `RL_LINES` segments on
+      #   pixel centres, and OpenGL's endpoint rule resolves the corner
+      #   differently depending on the framebuffer's y orientation --
+      #   which Mesa gives opposite values for a window and for an FBO.
+      #   That is one pixel on each of eleven scenarios, and burl draws
+      #   its own outlines now (`App#draw_thin_outline`).
+      #
+      # The two together are why the failures looked unrelated. The
+      # first shrinks with each present into the same buffer, so what a
+      # scenario sees depends on which frame it photographs:
+      # `footer-writing` at frame 2 saw ~5000 pixels past the fuzz, and
+      # the `theme-editor-*` pair at frame 4 saw a quarter of that,
+      # which fell under it and left only the corner.
+      DEFAULT_COMPOSITE_FRAMES = true
 
       # 15 is measured, not chosen: on a 370 KB note in a 1600x1000
       # window, an idle window costs 10.3% of a core at 60fps and 0.8%

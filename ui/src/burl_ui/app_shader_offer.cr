@@ -549,7 +549,7 @@ module Burl
 
         buttons.each do |button|
           Raylib.draw_rectangle(button.x, button.y, button.w, button.h, SHADER_OFFER_BTN_BG)
-          Raylib.draw_rectangle_lines(button.x, button.y, button.w, button.h, SHADER_OFFER_LINE)
+          draw_thin_outline(button.x, button.y, button.w, button.h, SHADER_OFFER_LINE)
           label_w = measure_text(button.label, SHADER_OFFER_FONT_SIZE)
           draw_text(button.label,
             button.x + (button.w - label_w) // 2,

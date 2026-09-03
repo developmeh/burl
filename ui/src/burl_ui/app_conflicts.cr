@@ -358,7 +358,7 @@ module Burl
         return unless conflict = current_conflict
         x, y, w, h = conflict_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle_lines(x, y, w, h, CONFLICT_BORDER)
+        draw_thin_outline(x, y, w, h, CONFLICT_BORDER)
 
         title = "Merge conflict #{@conflict_index + 1} of #{@conflicts.size}"
         draw_text(title, x + CONFLICT_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
