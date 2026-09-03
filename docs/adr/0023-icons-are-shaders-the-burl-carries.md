@@ -10,6 +10,10 @@ icon UI, which finally writes `notes.icon`), **#124** (a `.burl` must
 not run its shaders just because it has them) and **#125** (the bench
 before any of it becomes a default).
 
+*That paragraph is dated and is history. All six of those units landed,
+and five more with them; the current status is the last paragraph of
+this section.*
+
 **Amended — 2026-09-02: every schema number below is wrong, and the
 mechanism that made them wrong is the reason it does not matter.** This
 document says "schema v7" in four places. The step is `#to_v13` and
@@ -27,6 +31,70 @@ meant.
 The prototype this leans on (`shader-frame-effects`, `fe5b3af`) is a
 whole-frame post-process and answers none of the per-icon questions; it
 is prior art for *how raylib compiles a shader*, not for this feature.
+
+**Accepted — 2026-09-03, and it ships dormant. Everything below is
+built and none of it is reachable.**
+
+Eleven units landed, not six: the six above, plus **#128** (the settings
+panel says what a file's shaders may do), **#129** (a shader arriving
+under a live session), **#130** (the icon picker's context-menu row),
+**#132**/**#134** (the tree's left gutter, which is what gives a slot a
+cell to live in) and **#133** (`burl-mcp` writing the `shaders` table).
+The `shaders` table is created by `#to_v13` and ships with them, so a
+`.burl` written by this build carries it whether or not anything ever
+puts a row in it.
+
+**"Nothing is built" stood at the top of this section while five of
+those units were in the tree, and `checks.burl-adr-status` was green the
+whole time.** That is not a fault in the check: it asks whether
+`docs/adr/README.md`'s Status column agrees with this file, and the two
+agreed. Both were wrong together, which is the one failure a
+two-place consistency check cannot see, and it is worth knowing that
+green there means *consistent* rather than *true*.
+
+Dormant means three things, and they are asserted rather than described
+— `ui/src/burl_ui/shader_feature.cr` holds the switch and names the
+seams, and each of the two spec files that cover them ends with an
+"ADR-0023 is dormant" block that takes the defaults and nothing else:
+
+- **No shader runs.** `ShaderInventory.by_name` answers "nothing",
+  above the `BURL_UI_SHADER_SOURCES` branch rather than below it. No
+  sources means no digest, which is what §5's gate refuses on, so
+  `App#icon_shader` is nil and the app's single
+  `Raylib.begin_shader_mode` is unreachable.
+- **Nothing asks to be trusted.** The same nil digest is what §5's
+  offer refuses on, so the strip never latches, `#shader_offer_h` stays
+  0, and every pane is laid out exactly as it is without this branch.
+  The trust boundary is *built* — resolved path plus a digest over the
+  sources, with the length-prefix argument in §5 — and it has no
+  question to ask.
+- **No surface offers one.** The icon picker lists neither the file's
+  shaders nor `IconShaders::LIBRARY`, and the settings panel has no
+  ninth row. The library is the one that needed saying: it is compiled
+  into the binary, so it would have gone on offering to install itself
+  into any `.burl` at all.
+
+The reason is the owner's, recorded as given: not for now, and no trust
+window. Dormant rather than deleted because the decision is about the
+surface and not about the work — §2's uniform contract, §5's boundary
+and #125's per-row batch-flush measurement are what would have to be
+rediscovered rather than retyped.
+
+**Two things to re-check before turning it on**, both of which arrived
+after this document was written:
+
+- **#324 idles the window and reuses a composited frame**, and §2's
+  diamond spins on `Raylib.get_time`. `Composite` is `BURL_UI_COMPOSITE=1`
+  and reports the window permanently active when unset, so nothing is
+  broken today — but an animated icon and a composited window are a
+  design question rather than a merge. `App#repaint_hint?` is the only
+  seam an "something is moving" answer could use, and a hint that is
+  true every frame an animation runs is compositing switched off for the
+  duration.
+- **An animated icon cannot be photographed off the frame clock.** The
+  render harness compares pixels across 245 scenarios; wall-clock time
+  makes every scenario carrying one non-deterministic. `TODAY_OVERRIDE`
+  is the precedent — the clock has to be something the harness can pin.
 
 ## Context
 

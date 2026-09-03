@@ -6,6 +6,9 @@
 shaders in the `.burl` and drew exactly one of them, in one place, bound
 to one column.
 
+*That sentence is dated and is history: §1 landed. The current status is
+the last paragraph of this section, and it is still Proposed.*
+
 Filed as seven landable units: **#140** (the region namespace becomes
 public — everything waits on it), **#141** (the binding table, schema v8,
 and the layered uniform contract), **#142** (decorate mode: click a
@@ -45,6 +48,35 @@ The title now understates the document: after §7 and §8 a decoration
 binds to a named region, *or* to a run of text, *or* to a position
 inside prose. The filename is left alone because other documents link to
 it.
+
+**Proposed — 2026-09-03, still, and §1 has landed anyway.**
+
+`#140` is in the tree: `regions.cr`'s `PROMISED` list, `app_regions.cr`,
+and the manifest field the render harness already reads. It landed as a
+plain refactor and it is judged as one. Naming the rectangles a frame
+draws into is worth doing whether or not anything is ever bound to
+those names — the render rules were already asking "did ink land outside
+a declared region", and a namespace they can appeal to by name is the
+thing that question was missing.
+
+**Nothing else here is accepted, and §1 landing must not be read as the
+document landing.** The binding table (#141), decorate mode (#142), the
+editor (#143), trust gaining an author (#144), themes (#145) and the
+bench (#146) are all unbuilt, and the *decision* they implement — that
+decoration is a binding from a region name to a shader — has not been
+made. ADR-0023, which this extends, ships **dormant** as of the same
+day: the layer this document builds on is switched off, so a decision
+about how to layer on it would be a decision about nothing.
+
+The direction has also moved since this was written, and moved away from
+the title. What the owner asked for is *character* rather than colour --
+grain, ink pooling, an edge that is not perfectly straight -- and stamps
+bound to places rather than a scheme applied to a window. Whether that
+is this document's binding table with different content, or a different
+model entirely, is open. So is whether a stamp animates once on
+placement or perpetually; those are different products rather than
+different settings, and the perpetual one has the render harness's
+determinism problem written all over it (see ADR-0023's Status).
 
 ## Context
 
