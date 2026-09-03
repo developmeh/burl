@@ -262,7 +262,31 @@ module Burl
           else                               raise UnknownTool.new("Unknown tool: #{name}")
           end
 
-        @db.save if MUTATING.includes?(name)
+        if MUTATING.includes?(name)
+          begin
+            @db.save
+          rescue Database::CheckpointBusy
+            # #320's raise, and the one place it must *not* become a
+            # tool failure. By the time this runs the tool's rows are
+            # committed -- `#save` is the lean-tail refresh that follows
+            # them, not the write. Telling the model its call failed
+            # would invite it to make the same call again, and the
+            # second `burl_note_append` is a second paragraph: a report
+            # of a write that did happen, answered by doing it twice.
+            #
+            # The condition itself is somebody else holding a read mark
+            # on the file, and under ADR-0015 that somebody is very
+            # often the owner's own burl-ui -- which saves on its own
+            # tick, from a process that is not blocked. So the honest
+            # answer here is the quiet one: the rows are durable, the
+            # `.burl` is not yet self-contained, `#unflushed?` says so,
+            # and the next save on either side settles it.
+            #
+            # Narrow on purpose. `WriteRefused` below is the opposite
+            # case -- there the write itself did not land -- and it
+            # still tells the model to retry.
+          end
+        end
         text
       rescue WriteRefused
         raise ToolFailure.new(RETRY_ADVICE)

@@ -1412,3 +1412,105 @@ describe "a refused write, on every mutator (#317)" do
     end
   end
 end
+
+# ADR-0011's iron rule, asked under the one condition that used to break
+# it silently (ticket #320).
+#
+# `#rebuild_lean_tail` ran `PRAGMA wal_checkpoint(TRUNCATE)` and threw
+# away the `(busy, log, checkpointed)` row it returns. A checkpoint
+# blocked by a reader's WAL read mark comes back `busy=1, checkpointed=0`
+# having copied nothing, after which the rest of the sequence sized and
+# rewrote the file as though it had drained -- and `#save` returned
+# success. Measured before the fix: a reader holding one `BEGIN`/`SELECT`
+# snapshot, twenty writes, `busy=1 log=313 checkpointed=0`, `save: ok`,
+# a 1.3 MB WAL, and the `.burl` read entirely on its own still answering
+# `"gen0"` where the database said `"gen20"`.
+#
+# **Nothing in this file could have caught it, and that is the finding
+# rather than the bug.** Every group above is about two *writers*, each
+# of which finishes its transaction before it saves; a writer never holds
+# a read mark across another's checkpoint. The polyglot assertions --
+# here, in `atomic_save_spec.cr`, in `database_spec.cr` -- have only ever
+# run against a drained WAL, so they proved the tail was coherent and
+# never that it was complete.
+describe "a save that cannot drain the WAL (#320)" do
+  it "raises rather than reporting a save it did not make" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+
+        # `SQLite3::Exception` as well as the specific class, because
+        # that is how every recovery path in the app catches it:
+        # `App#write_to_database!` into #313's frame backoff, Ctrl+S into
+        # the footer. Neither needed a line changed, and neither would
+        # have seen a sibling type.
+        error = expect_raises(Burl::Database::CheckpointBusy) { db.save }
+        error.should be_a(SQLite3::Exception)
+
+        # And the standing question still answers, which is what makes
+        # the raise a report rather than the only signal.
+        db.unflushed?.should be_true
+      end
+    end
+  end
+
+  it "leaves the file it could not update exactly as it found it" do
+    # The half that matters more than the raise. The sequence below the
+    # checkpoint truncates to `page_count * page_size` -- a size counting
+    # pages that are still in the WAL -- and staples a fresh tail over
+    # the top, so running it after a blocked checkpoint *replaces* a
+    # valid, merely-stale polyglot with one whose ZIP tail and SQLite
+    # header both claim content the file does not hold. Doing nothing is
+    # strictly better, and doing nothing is what raising before
+    # `page_count` achieves.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+      before = File.read(db.path).to_slice
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+        expect_raises(Burl::Database::CheckpointBusy) { db.save }
+      end
+
+      File.read(db.path).to_slice.should eq(before)
+    end
+  end
+
+  it "drains, and tells the truth about it, once the reader lets go" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+        expect_raises(Burl::Database::CheckpointBusy) { db.save }
+      end
+
+      db.save
+      db.unflushed?.should be_false
+
+      # The rule itself: the `.burl` on its own, with no `-wal` beside
+      # it, is everything.
+      alone = "#{db.path}.alone"
+      File.copy(db.path, alone)
+      begin
+        check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+        begin
+          check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
+            .should eq("gen20")
+        ensure
+          check.close
+        end
+      ensure
+        File.delete(alone) if File.exists?(alone)
+      end
+    end
+  end
+end

@@ -219,9 +219,17 @@ module Burl
       # Deliberately *not* a bare `rescue Exception`: a nil dereference
       # inside the merge is a bug in burl, and a bug that prints one tidy
       # line is a bug nobody reports.
+      #
+      # `Database::CheckpointBusy` joins them for the same reason
+      # (ticket #320): a save that could not drain the WAL because
+      # another process is holding a read mark on the file is a fact
+      # about the world rather than a bug in burl, and its message
+      # already says what happened and that nothing was written. A
+      # backtrace would say neither, and it is reachable from every
+      # verb here that ends in a save.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | BadArgument
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
