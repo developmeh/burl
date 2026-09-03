@@ -1,0 +1,40 @@
+# Ticket #321: the todo.txt fixture in the editor, with two tasks
+# indented under a blank line, and neither of them drawn as source code.
+#
+# `todotxt-edit-shows-source` is the plain version of this frame and
+# `todotxt-indented-tasks` is the indented version of the *reading*
+# view. What neither could show is the third combination -- indented
+# *and* editing -- which is where `BodyTokens.for_lines` was walking a
+# todo.txt buffer as markdown, calling four spaces an indented code
+# block, and colouring `with` as a keyword out of `SHARED`'s generic
+# English set.
+#
+# **`body_links` is the assertion, not the golden.** A wikilink is the
+# one thing on this frame whose treatment the manifest records, and an
+# indented code block tiles its line, so `#with_link_tokens` was
+# dropping the overlapping link entirely: on the old code this frame
+# recorded no links at all. One line here therefore fails on the bug
+# without depending on a pixel, which the green ink cannot -- there is
+# no rule in this DSL for what colour a token came out.
+#
+# Two rows because `[[Getting started]]` is drawn as its markup, and the
+# 210px pane wraps that row; the link is recorded once per row it
+# crosses, which the DSL's own note about `body_links` calls out.
+#
+# `body_text` carries the blank line, and the blank line is load-bearing
+# rather than tidy: CommonMark will not let an indented code block
+# interrupt a paragraph, so without it the lexer declines the indent and
+# this frame is green nowhere even before the fix. It is also why the
+# two scenarios above pass either way -- see scenarios.tsv.
+#
+# No completion date anywhere in that body, and that is deliberate too:
+# this scenario never leaves `EditBody`, so nothing flushes, nothing is
+# stamped, and the frame does not carry a date that would have to be
+# maintained.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+body_text Plan the release +burl\n\n    (A) Draft the notes with Paul @desk\n    Ask Paul about [[Getting started]] @phone
+body_links Getting started,Getting started
