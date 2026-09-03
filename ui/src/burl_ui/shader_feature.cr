@@ -73,12 +73,17 @@ module Burl
     #   that one does not fit however it is placed.
     # - Seven settings goldens and the icon picker's rows move.
     # - `#324`'s repaint gate freezes anything that animates without
-    #   input. `IconShaders::DIAMOND` spins on `Raylib.get_time`, and
-    #   `BURL_UI_COMPOSITE=1` makes it stop. `App#repaint_hint?` is the
-    #   only seam an "something is moving" answer could use, and a hint
-    #   that is true every frame an animation runs is compositing
-    #   switched off for the duration -- so an animated icon and a
-    #   composited window are a design question, not a merge.
+    #   input, and since #326 that gate is **on by default** rather
+    #   than behind `BURL_UI_COMPOSITE=1`. When this was written the
+    #   collision was theoretical for anyone who had not opted in; it
+    #   is now the ordinary case, and `IconShaders::DIAMOND` -- which
+    #   spins on `Raylib.get_time` -- will redraw at
+    #   `Composite::FLOOR_SECONDS`, i.e. twice a second, for everybody.
+    #   `App#repaint_hint?` is still the only seam an "something is
+    #   moving" answer could use, and a hint true on every frame of an
+    #   animation is compositing switched off for its duration. This is
+    #   the item on this list that got *harder* while shaders were
+    #   dormant, and it has to be answered before `ENABLED` flips.
     # - An animated icon read off the frame clock cannot be
     #   photographed. The render harness compares pixels across 245
     #   scenarios; wall-clock time makes every scenario carrying one

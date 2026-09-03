@@ -33,7 +33,18 @@ module Burl
       #   (it is only true while there are unsaved edits, which is
       #   already a period of heavy input) and wrong to miss, because
       #   "unsaved" is the one piece of state a person actively watches.
+      # - **A save being announced.** `#update`'s autosave performs an
+      #   announce-then-write dance on purpose: `@saving` goes up, a
+      #   frame is presented showing it, and only then does the
+      #   blocking write happen -- so a save nobody asked for is on
+      #   screen before the app stalls for it. A composited frame that
+      #   does not redraw defeats that exactly: the announcement is
+      #   computed, never presented, and the user sees the stall with
+      #   no explanation. `footer-writing` is the render scenario that
+      #   caught it, photographing frame 2 of that dance, and it is a
+      #   real bug rather than a harness artifact.
       def repaint_hint? : Bool
+        return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
         return true if @body_autosaver.dirty?
         return true if @tail_autosaver.dirty?

@@ -338,7 +338,7 @@ module Burl
 
         x, y, w, h = merge_editor_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle_lines(x, y, w, h, MERGE_BORDER)
+        draw_thin_outline(x, y, w, h, MERGE_BORDER)
 
         title = "Editing merge conflict -- #{conflict.note_title || "(untitled)"}"
         draw_text(Footer.truncate(title, w - 2 * MERGE_PAD) { |s| measure_text(s, MENU_FONT_SIZE) },

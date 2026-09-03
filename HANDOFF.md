@@ -128,6 +128,43 @@ entries it was written in.
   `checks.burl-ui-render`'s — the existing divider line already worked
   around the same class of issue by asserting a 2px-wide region rather
   than an exact line position, not by relying on pixel-identical goldens.
+- **The renderer was never the only axis that primitive was unstable
+  on — the *framebuffer* is the other one (#326).** raylib 6.0 draws
+  `DrawRectangleLines` as four `RL_LINES` segments on pixel centres
+  (`rshapes.c`; its own four-`DrawRectangle` implementation is
+  commented out above it, annotated "it has issues"), and OpenGL's
+  endpoint rule resolves the shared corner by which way each edge runs
+  in *device* space. Mesa gives a window's framebuffer and an
+  off-screen FBO opposite y orientations, so #324's compositor — which
+  draws the frame into an FBO — moved exactly one corner pixel on
+  eleven of the 245 scenarios. Nothing about the frame had changed.
+  Those eleven goldens had a **gap at the top-right corner of a panel
+  border** and now do not; `App#draw_thin_outline`
+  (`ui/src/burl_ui/app_draw.cr`) owns every 1px outline in the UI, so
+  the answer no longer depends on where it is drawn. Bare
+  `Raylib.draw_rectangle_lines` should not come back.
+- **A `RenderTexture2D` presented with `DrawTexturePro` must have
+  blending *off* (#326).** `BLEND_ALPHA` is raylib's default and
+  `glBlendFunc` applies `GL_ONE_MINUS_SRC_ALPHA` to the alpha channel
+  as well as the colour ones, so every anti-aliased glyph edge drawn
+  into a render texture ends at alpha < 1 even though the texture was
+  cleared opaque. Presenting that with blending on mixes in whatever
+  the framebuffer held, which on a double-buffered context is the frame
+  from *two* frames ago. Measured before the fix: `footer-writing`
+  (frame 2, the first present into that buffer) 5297 pixels past the
+  harness's 1% fuzz and up to 24/255 apart; the `theme-editor-*` pair
+  (frame 4, one more present, a quarter of the error) 13,449 pixels
+  each at one LSB, under the fuzz and invisible. **That is why three
+  golden failures with one cause looked like three unrelated bugs.**
+- **Compositing on and off are not byte-identical, and the goldens hold
+  for both anyway (#326).** 226 of the 245 scenarios match to the byte;
+  the other 19 differ by exactly 1/255 on anti-aliased text and on the
+  theme editor's diagonal swatch strike-through, and **zero** of those
+  pixels reach the harness's 1% fuzz. So `BURL_UI_COMPOSITE=0` remains
+  a green configuration against goldens recorded with it on. Do not
+  "fix" this by having the harness force compositing off: **137 of the
+  245 scenarios reuse half their frames**, so that would throw away the
+  only automated coverage `Composite`'s reuse path has.
 - **`nix shell nixpkgs#xdotool -c xdotool ...` and `nix shell
   nixpkgs#xtrace -c xtrace ...` both work with no sudo needed on this
   host.** This superseded an earlier, narrower finding ("no xdotool, no

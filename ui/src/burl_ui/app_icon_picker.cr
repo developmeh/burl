@@ -525,7 +525,7 @@ module Burl
         # stays the app's own paper colour, the same as the link picker's
         # box and the settings panel's.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle_lines(x, y, w, h, ICON_PICKER_BORDER)
+        draw_thin_outline(x, y, w, h, ICON_PICKER_BORDER)
 
         # The title strip: what this panel is, and which note it is about.
         # The note's title rather than "the selected note", because the

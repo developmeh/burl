@@ -789,7 +789,7 @@ module Burl
         # nothing paints a box around it.
         box_h = settings_form_h + settings_menu_h
         Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
-        Raylib.draw_rectangle_lines(px, py, pw, box_h, Raylib::DARKGRAY)
+        draw_thin_outline(px, py, pw, box_h, Raylib::DARKGRAY)
 
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed (`GuiSetFont` in raygui 4.0

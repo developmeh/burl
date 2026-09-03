@@ -1642,7 +1642,7 @@ module Burl
         # is that this is the app's own paper with the app's own font on
         # it, rather than a second toolkit's idea of a window.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        Raylib.draw_rectangle_lines(x, y, w, h, FILE_BROWSER_BORDER)
+        draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
 
         # The title bar: the purpose's own name, and a rule under it.
         # `MENU_FONT_SIZE`, like every other piece of chrome in this app
@@ -1767,7 +1767,7 @@ module Burl
           ny + (FILE_BROWSER_NAME_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
           FILE_BROWSER_LABEL)
         Raylib.draw_rectangle(fx, fy, fw, fh, RENAME_FIELD_BG)
-        Raylib.draw_rectangle_lines(fx, fy, fw, fh, FIND_BORDER)
+        draw_thin_outline(fx, fy, fw, fh, FIND_BORDER)
         draw_line_edit(@browse_name_field, fx + 4,
           fy + (fh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
       end

@@ -524,7 +524,7 @@ module Burl
       # now and `#draw_line_edit` (app_draw.cr) draws all three of them.
       private def draw_find_field : Nil
         y = find_field_y
-        Raylib.draw_rectangle_lines(PANEL_X, y, @panel_w, FIND_FIELD_H, FIND_BORDER)
+        draw_thin_outline(PANEL_X, y, @panel_w, FIND_FIELD_H, FIND_BORDER)
         text_y = y + (FIND_FIELD_H - @settings.font_size) // 2
         draw_line_edit(@find_field, FIND_TEXT_X, text_y, @settings.font_size)
         return unless @find_field.empty?

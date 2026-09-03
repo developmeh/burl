@@ -713,7 +713,7 @@ module Burl
       private def draw_theme_editor : Nil
         px, py, pw, ph = theme_panel_bounds
         Raylib.draw_rectangle(px, py, pw, ph, Palette.background)
-        Raylib.draw_rectangle_lines(px, py, pw, ph, Raylib::DARKGRAY)
+        draw_thin_outline(px, py, pw, ph, Raylib::DARKGRAY)
 
         # raygui sizes its own control text from a global style property
         # rather than from the font it was handed, so the two buttons
@@ -808,10 +808,10 @@ module Burl
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
           Raylib.draw_line(x, y + h, x + w, y, Raylib::GRAY) unless Theme::SLOT_ROLES[i]
           if i == @theme_slot
-            Raylib.draw_rectangle_lines(x - 1, y - 1, w + 2, h + 2, Raylib::BLACK)
-            Raylib.draw_rectangle_lines(x, y, w, h, Raylib::BLACK)
+            draw_thin_outline(x - 1, y - 1, w + 2, h + 2, Raylib::BLACK)
+            draw_thin_outline(x, y, w, h, Raylib::BLACK)
           else
-            Raylib.draw_rectangle_lines(x, y, w, h, Raylib::GRAY)
+            draw_thin_outline(x, y, w, h, Raylib::GRAY)
           end
         end
       end
@@ -825,7 +825,7 @@ module Burl
         x = THEME_PANEL_X + THEME_PAD
         y = THEME_PANEL_Y + THEME_ROW_FIELD
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
-        Raylib.draw_rectangle_lines(x, y, THEME_FIELD_W, THEME_FIELD_H, FIND_BORDER)
+        draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, FIND_BORDER)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
         draw_line_edit(@theme_hex_field, x + 4, text_y, MENU_FONT_SIZE)
       end

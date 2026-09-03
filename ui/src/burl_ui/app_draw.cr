@@ -23,6 +23,50 @@ module Burl
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
     class App
+      # A 1px outline, built out of four filled rectangles rather than
+      # out of `Raylib.draw_rectangle_lines` (#326).
+      #
+      # **Not a style preference: `draw_rectangle_lines` does not
+      # rasterise the same way twice.** raylib 6.0 draws it as four
+      # `RL_LINES` segments whose vertices sit on pixel *centres*
+      # (`rshapes.c`'s `xOffset = 0.5f/mat.m0`), which is precisely the
+      # case OpenGL's diamond-exit rule leaves ambiguous at the ends —
+      # a segment lights its first pixel and drops its last, so which
+      # corner of a box survives depends on which way each edge runs in
+      # *device* space. raylib's own commented-out previous
+      # implementation, four `DrawRectangle` calls, is the geometry
+      # reproduced here, and its replacement is annotated "it has
+      # issues".
+      #
+      # HANDOFF.md has recorded half of this for a long time: the same
+      # primitive rasterised ~122 pixels differently between hardware
+      # GL and llvmpipe, and `app_code.cr`, `app_context_pane.cr` and
+      # `app_todo_context.cr` each say in their own words that a ring is
+      # `draw_rectangle_lines` and therefore not available to a golden.
+      # The half that was missing is that **the framebuffer is the other
+      # axis**. Mesa gives a window's framebuffer and an off-screen FBO
+      # opposite y orientations, so every edge runs the other way in one
+      # of them, and #324's compositor — which draws the frame into an
+      # FBO — moved the corner pixel of eleven of the 245 render
+      # scenarios' boxes. Nothing about the frame had changed; the
+      # rasteriser had been asked the ambiguous question from the other
+      # side.
+      #
+      # Four filled rectangles have no ambiguous question in them. The
+      # extent is identical to what the line path covers, so this is a
+      # corner pixel per box and nothing else, and it is the same corner
+      # pixel on every renderer and into every target.
+      private def draw_thin_outline(x : Int32, y : Int32, w : Int32, h : Int32,
+                                    color : Raylib::Color) : Nil
+        return if w <= 0 || h <= 0
+        Raylib.draw_rectangle(x, y, w, 1, color)
+        return if h == 1
+        Raylib.draw_rectangle(x, y + h - 1, w, 1, color)
+        return if h == 2
+        Raylib.draw_rectangle(x, y + 1, 1, h - 2, color)
+        Raylib.draw_rectangle(x + w - 1, y + 1, 1, h - 2, color)
+      end
+
       # The rectangle an icon is drawn into (ADR-0023 §4, tickets #120,
       # #132 and #134).
       #
@@ -377,7 +421,7 @@ module Burl
           dragging_this_row = @drag_item_id == row.item.id
           if i == selected
             if dragging_this_row
-              Raylib.draw_rectangle_lines(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Raylib::GRAY)
+              draw_thin_outline(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Raylib::GRAY)
             else
               Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
             end
@@ -731,7 +775,7 @@ module Burl
           if idx = @tree.visible_rows.index { |r| r.item.id == parent_id }
             if idx >= scroll_offset && idx < scroll_offset + @visible_rows
               y = (idx - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
-              Raylib.draw_rectangle_lines(PANEL_X, y, @panel_w, ROW_HEIGHT, DRAG_LINE)
+              draw_thin_outline(PANEL_X, y, @panel_w, ROW_HEIGHT, DRAG_LINE)
             end
           end
         end
@@ -777,7 +821,7 @@ module Burl
       private def draw_rename_field(y : Int32) : Nil
         w = @tree_pane_width - TEXT_X - 10
         Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
-        Raylib.draw_rectangle_lines(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+        draw_thin_outline(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
         # Ticket #140. The field's own box, which is the one it fills and
         # outlines above -- not the text inside it, and not the row it
         # replaces. A rename field is up for a few seconds at a time, so
@@ -866,7 +910,7 @@ module Burl
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Palette.background)
-        Raylib.draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
+        draw_thin_outline(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
         draw_popup_entries(menu)
       end
 
