@@ -1278,7 +1278,8 @@ module Burl
         end
       end
 
-      # A new task, appended as the last line of a todotxt note.
+      # A new task, appended as the last line of a todotxt note — or
+      # placed under a parent, since #300.
       #
       # ## Why creation is a task tool at all
       #
@@ -1292,9 +1293,7 @@ module Burl
       # not say. Going through `Todotxt.parse_line` here means the line
       # written is the line the parser reads back, and `#to_line`'s
       # byte-identical round trip guarantees the note gains exactly the
-      # line that was asked for and nothing else. That is also why there
-      # is no `body`-style insertion position: the tool appends one line
-      # where it says it will and moves nothing already there.
+      # line that was asked for and nothing else.
       #
       # ## The one field it supplies itself: the creation date
       #
@@ -1320,15 +1319,59 @@ module Burl
       #
       # ## Where the line goes
       #
-      # Last, without reflowing anything. A note ending in a newline has
-      # a final empty element in `Blocks.split`'s result — the phantom
-      # after the terminator — and the new task takes that slot, which
-      # adds a line while moving or deleting no byte already there. A
-      # note that does not end in a newline gets one, and every blank
-      # line in between is left exactly where it was: `Task#line`
-      # addresses stay valid across the insert, which is the property any
-      # other choice (a sort_key, a position argument) would have to
-      # re-establish by hand.
+      # With no `parent_line`: last, without reflowing anything. A note
+      # ending in a newline has a final empty element in `Blocks.split`'s
+      # result — the phantom after the terminator — and the new task
+      # takes that slot, which adds a line while moving or deleting no
+      # byte already there. A note that does not end in a newline gets
+      # one, and every blank line in between is left exactly where it
+      # was: `Task#line` addresses stay valid across the append, which is
+      # the property any other choice would have to re-establish by hand.
+      #
+      # ## `parent_line` places a child, and it is the *only* way to
+      #
+      # #300's third gap, and the concrete case for the insert AGENT-295
+      # surfaced without filing: **nothing in the task surface put a line
+      # at an index**, so a child could only be created at the bottom of
+      # the note, where its indentation makes it a child of whatever
+      # happens to precede it. `burl_note_set_body` could do it and is
+      # the wrong tool for the reason #297 spells out — it hands back a
+      # whole body and writes over anything that landed in between.
+      #
+      # The argument is `parent_line` rather than a raw index because
+      # #291 decided what nesting *means* first. A caller that names a
+      # position has to compute two things burl already knows and can
+      # get wrong in silence: where the parent's existing subtree ends,
+      # and how deep "one level in" is in this file. Naming the parent
+      # asks the question the caller actually has.
+      #
+      #   * **Where.** After the last line of the parent's subtree —
+      #     every task below it that `Tasks::Task#depth` puts deeper —
+      #     so a new child lands under its siblings rather than in
+      #     front of them, and no existing subtree is split in half.
+      #   * **How deep.** The parent's own indent plus one unit, where
+      #     the unit is **read off the file**: the parent's first
+      #     existing child's indent, verbatim, when it has one; else the
+      #     shortest indent any task in the note uses; else four spaces
+      #     (`TaskNesting::TAB_STOP`, which is also the editor's default
+      #     Tab). A note indented with tabs therefore gains tabs, and a
+      #     note indented with two spaces gains two — burl does not
+      #     impose a house style on somebody's file, it copies the one
+      #     already there.
+      #
+      # **Leading whitespace in `text` is refused when `parent_line` is
+      # given**, and that refusal is the whole design in one line: the
+      # indent and the parent are two spellings of one fact, and a call
+      # carrying both is a call that can disagree with itself. Without
+      # `parent_line`, `text`'s own leading whitespace is written
+      # verbatim — that round trip is what #300 measured — and the new
+      # last line is then a child of whatever sits above it, which is
+      # exactly the accident `parent_line` exists to replace.
+      #
+      # **Line numbers below the insert shift**, which the append form
+      # never did. `burl_task_delete` carries the same warning for the
+      # same reason: an index from an earlier listing usually still
+      # names *a* task, just the wrong one.
       #
       # `text` is the line's sentence, written as given — a leading
       # `(A)` is a priority and a leading `x ` is the completion marker,
@@ -1362,6 +1405,14 @@ module Burl
             "would create two lines without the caller choosing what either says")
         end
         pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
+        parent_line = arg_i32?(args, "parent_line")
+        if parent_line && text != text.lstrip
+          raise ToolFailure.new(
+            "text begins with whitespace and parent_line is #{parent_line} — the indent and " \
+            "the parent are two spellings of one fact, and burl reads the indentation as the " \
+            "nesting (see depth in burl_task_list). Pass parent_line and let burl indent the " \
+            "line, or drop parent_line and indent text yourself")
+        end
 
         note = todotxt_note(note_id)
 
@@ -1378,21 +1429,101 @@ module Burl
           pairs.each { |key, value| todo = todo.with_pair(key, value) }
         end
         todo = TaskDates.stamp(todo, TaskDates.today)
-        line = todo.to_line
 
         lines = Blocks.split(note.body)
-        if lines.size == 1 && lines[0].empty?
-          lines = [line]
-        elsif lines.last.empty?
-          lines[lines.size - 1] = line
-        else
-          lines << line
-        end
-        index = lines.size - 1
-        @notes.set_body(note_id, Blocks.join(lines))
+        index =
+          if parent = parent_line
+            at, indent = child_placement(note, parent)
+            todo = todo.copy_with(layout: todo.layout.copy_with(indent: indent))
+            lines.insert(at, todo.to_line)
+            at
+          else
+            line = todo.to_line
+            if lines.size == 1 && lines[0].empty?
+              lines = [line]
+            elsif lines.last.empty?
+              lines[lines.size - 1] = line
+            else
+              lines << line
+            end
+            lines.size - 1
+          end
 
-        JSON.build { |json| write_task(json, Tasks::Task.new(
+        body = Blocks.join(lines)
+        @notes.set_body(note_id, body)
+
+        # Re-read rather than reconstructed, for the reason
+        # `#task_complete`'s markdown half gives and one more of its own:
+        # the reply carries #291's `depth`, `parent_line` and roll-up,
+        # and those are facts about the *note*, not about the line — a
+        # hand-built `Task` would report a root with no children however
+        # deep the new line actually sits. One parse of a body already in
+        # memory, against a wrong answer in every reply.
+        created = Tasks.of_body(note.id, note.title, body, note.format)
+          .find { |found| found.line == index }
+        JSON.build { |json| write_task(json, created || Tasks::Task.new(
           note_id: note.id, note_title: note.title, line: index, todo: todo)) }
+      end
+
+      # Where a new child of the task on `parent` goes, and what it is
+      # indented with: `{line index to insert at, indent string}` (#300).
+      #
+      # ## The index
+      #
+      # One past the last line of the parent's subtree — that task's own
+      # line when nothing is nested under it, otherwise the furthest-
+      # along line still inside it — so a new child lands after its
+      # siblings rather than in front of them, and no existing subtree
+      # is split.
+      #
+      # Read off `Task#depth` rather than by measuring indents again,
+      # which is the point of #291 having landed first: one rule, one
+      # implementation, and a listing's `depth` and this insert cannot
+      # come to different conclusions about the same file. The subtree
+      # is contiguous by construction — a task is a child of the nearest
+      # shallower task above it — so the first task back at or above the
+      # parent's own depth is where it stops.
+      #
+      # ## The indent
+      #
+      # Read off the note rather than chosen here, in three answers
+      # ordered "what has this file already decided" before "what would
+      # burl do":
+      #
+      #   1. The parent's **first existing child's** indent, verbatim.
+      #      A file that indents with a tab keeps its tab and one that
+      #      indents by two spaces keeps two — burl copies the style
+      #      that is there instead of imposing one.
+      #   2. Failing that, the parent's own indent plus the **shortest
+      #      indent any task in the note uses**, which is what a
+      #      first-level indent is by definition.
+      #   3. Failing that, four spaces: `TaskNesting::TAB_STOP`, where a
+      #      tab lands and what the editor's own Tab inserts
+      #      (`Settings::DEFAULT_TAB_SIZE`). Only reachable in a note
+      #      with no indentation anywhere, where there is nothing to
+      #      copy.
+      private def child_placement(note : Note, parent : Int32) : {Int32, String}
+        tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
+        # Not `tasks.find`: `#task_at` is the one place that refuses a
+        # line carrying no task, with the message that says why.
+        parent_task = task_at(note, parent)
+
+        last = parent_task.line
+        tasks.each do |found|
+          next if found.line <= parent_task.line
+          break if found.depth <= parent_task.depth
+          last = found.line
+        end
+
+        indent =
+          if child = tasks.find { |found| found.parent_line == parent_task.line }
+            child.todo!.layout.indent
+          else
+            unit = tasks.map(&.todo!.layout.indent).reject(&.empty?).min_by?(&.size)
+            parent_task.todo!.layout.indent + (unit || " " * TaskNesting::TAB_STOP)
+          end
+
+        {last + 1, indent}
       end
 
       # One task, edited field by field, without the caller having to
@@ -1409,6 +1540,20 @@ module Burl
       # task restates the tokens it wants to keep — `burl_task_list`'s
       # `raw` shows the sentence as it is — or passes `due`/`kv` in the
       # same call, which land after the text swap and so survive it.
+      #
+      # **The line's indentation is not part of `text`, and this edit
+      # never moves it.** `Layout#indent` is captured separately and
+      # written back by `#to_line`, so a task keeps the place in the
+      # tree #291 reads out of that indent whatever its sentence becomes
+      # — which is why `nesting` is carried into the reply below rather
+      # than defaulted. Leading whitespace in `text` is refused for the
+      # same reason it is refused beside `parent_line` next door: it is
+      # a second spelling of the indent, and `to_line` would put it
+      # *after* the creation date ADR-0031 stamps on every line burl
+      # writes, i.e. in the middle of the sentence, where nothing reads
+      # it as an indent and nothing says so. Nothing in this surface
+      # re-indents an existing task; that is a move, not an edit, and it
+      # is deliberately not smuggled in here.
       #
       # `priority` and `due` draw the one distinction `#arg_s?` folds
       # away, and for the same reason `burl_note_set_format` does
@@ -1499,6 +1644,13 @@ module Burl
             raise ToolFailure.new(
               "text must be one line — a task is one line of the note, and a newline " \
               "in it would create two lines without the caller choosing what either says")
+          end
+          if text != text.lstrip
+            raise ToolFailure.new(
+              "text begins with whitespace, and a task's indentation is not part of its " \
+              "sentence — burl reads the indent as nesting (see depth in burl_task_list) " \
+              "and keeps this line's own indent across the edit, so leading whitespace " \
+              "here would land after the creation date, inside the sentence. Drop it")
           end
         end
         if arg_given?(args, "priority") && (priority = arg_s?(args, "priority"))
@@ -2884,12 +3036,29 @@ module Burl
                        "a box on it -- adopted false, pairs empty, every #{Tasks::FORMAT} field " \
                        "null -- because +project, @context and due: are #{Tasks::FORMAT} " \
                        "vocabulary and in markdown prose they are ordinary words. " \
+                       "INDENTATION IS STRUCTURE: a task indented under another is its " \
+                       "subtask, and burl preserves leading whitespace byte for byte -- so " \
+                       "never strip or normalise it. depth is how many tasks this one is " \
+                       "nested under and parent_line is the line of the task it sits under " \
+                       "(null at the top level), addressed exactly as line is. children and " \
+                       "open_children count the tasks nested directly under this one and how " \
+                       "many of those are not done, which is what makes a parent with " \
+                       "unfinished subtasks visible: burl reports that and never refuses to " \
+                       "complete such a task. Read the structure from these fields rather " \
+                       "than by measuring raw: raw carries the literal indent and text does " \
+                       "not, and the rule for what an indent means differs per grammar -- " \
+                       "#{Tasks::FORMAT} counts indent columns with tabs at every fourth, " \
+                       "#{Tasks::MARKDOWN_FORMAT} uses the list nesting the markdown parser " \
+                       "found. " \
                        "Filters combine, and matching is exact including case: project and " \
                        "context name the tag without its + or @ sigil, and done true keeps " \
                        "completed tasks while done false keeps open ones. The project, context " \
                        "and due_before filters therefore match #{Tasks::FORMAT} tasks and " \
                        "adopted #{Tasks::MARKDOWN_FORMAT} ones, never an unadopted item; done " \
-                       "filters every task. line counts every line of the note, blank ones included, " \
+                       "filters every task. Filters never change the nesting fields: they are " \
+                       "read from the whole note, so parent_line can name a task a filter " \
+                       "dropped and open_children can count one. " \
+                       "line counts every line of the note, blank ones included, " \
                        "so it is not a position in this list; a markdown item that wraps over " \
                        "several lines is addressed at the line carrying its checkbox. The " \
                        "listing is capped: count is always the full number of tasks the filters " \
@@ -2946,10 +3115,25 @@ module Burl
         Definition.new(
           name: "burl_task_create",
           title: "Create a task",
-          description: "Append one todo.txt task as the last line of a note whose format is " \
-                       "#{Tasks::FORMAT} -- the note grows by exactly one line and nothing else " \
-                       "moves, so every line index burl_task_list has already reported stays " \
-                       "valid. text is the task's sentence, written to the line verbatim: a " \
+          description: "Add one todo.txt task to a note whose format is #{Tasks::FORMAT}. " \
+                       "Without parent_line it is appended as the last line -- the note grows " \
+                       "by exactly one line and nothing else moves, so every line index " \
+                       "burl_task_list has already reported stays valid. " \
+                       "Pass parent_line to place the task as a SUBTASK of the task on that " \
+                       "line instead: burl indents the new line one level in (copying the " \
+                       "indent style the note already uses) and inserts it after that task's " \
+                       "existing subtasks, which is the only way to nest a task through this " \
+                       "surface. Indentation is how burl records nesting -- see depth in " \
+                       "burl_task_list -- and it is preserved byte for byte, spaces or tabs. " \
+                       "So text must NOT begin with whitespace when parent_line is given " \
+                       "(the indent and the parent would be two spellings of one fact, and " \
+                       "the call is refused); without parent_line, leading whitespace in text " \
+                       "is written verbatim and makes the new last line a child of whatever " \
+                       "task precedes it. WITH parent_line, LINE NUMBERS SHIFT: every line " \
+                       "below the insert moves down by one, so any index held from an earlier " \
+                       "burl_task_list is stale and usually still names a task, just the " \
+                       "wrong one -- list again before addressing a line. " \
+                       "text is the task's sentence, written to the line verbatim: a " \
                        "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
                        "task, both by the format's own rule. Pass kv to append key:value pairs " \
                        "(e.g. \"estimate:3h\") to the new line's end; a key text already " \
@@ -2964,7 +3148,8 @@ module Burl
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"The #{Tasks::FORMAT} note to append the task to, as burl_task_list reports it"},
-               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags and key:value pairs are part of it"},
+               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags and key:value pairs are part of it. No leading whitespace when parent_line is given; burl does the indenting"},
+               "parent_line":{"type":"integer","description":"Make the new task a subtask of the task on this line of the same note, as burl_task_list reports it: indented one level in and inserted after that task's existing subtasks. Omit to append at the end. Line numbers below the insert shift by one"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and none may already be in text"}},
              "required":["note_id","text"]}
             JSON
@@ -2977,7 +3162,11 @@ module Burl
                        "is optional and absent means untouched: text replaces the task's whole " \
                        "sentence (todo.txt keeps +tags and key:value tokens inside it, so " \
                        "restate the ones you want to keep, or pass due/kv in the same call -- " \
-                       "they land after the text swap); priority is a single letter A-Z, or " \
+                       "they land after the text swap). The line's leading whitespace is NOT " \
+                       "part of text: burl reads it as nesting (see depth in burl_task_list) " \
+                       "and keeps it across the edit, so text beginning with whitespace is " \
+                       "refused and nothing here re-indents a task. priority is a single " \
+                       "letter A-Z, or " \
                        "null to clear it; due replaces the line's due: token in place " \
                        "(appending one if there is none) and null removes it; kv sets each " \
                        "named key:value pair -- rewritten in place where the line already " \
@@ -2993,7 +3182,7 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included"},
+               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included. No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
                "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it"},
                "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
@@ -3017,9 +3206,13 @@ module Burl
                        "burl_task_list again before the next delete. The result carries the " \
                        "removed task and, in before, the deleted line's exact bytes: that is " \
                        "the only record of it, so keep it if there is any chance you want it " \
-                       "back. Putting it back is not automatic -- burl_task_create appends to " \
-                       "the end of the note rather than restoring a position, and only " \
-                       "burl_note_set_body can place a line where it was. lines is how many " \
+                       "back. Putting it back is not automatic -- burl_task_create appends at " \
+                       "the end, or places a child under a parent_line, rather than restoring " \
+                       "an arbitrary position, and only burl_note_set_body can put a line " \
+                       "exactly where it was. Deleting a task does NOT delete the tasks " \
+                       "indented under it: their lines stay, keep their indentation, and " \
+                       "become subtasks of the nearest less-indented task still above them. " \
+                       "lines is how many " \
                        "lines the note has after the delete. #{Tasks::MARKDOWN_FORMAT} notes " \
                        "are refused: a checkbox item can wrap over several lines and carry " \
                        "nested items, burl_task_list addresses only its checkbox line, and " \

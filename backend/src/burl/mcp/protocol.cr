@@ -235,6 +235,13 @@ module Burl
         it is done. A task's `{note_id, line}` address goes stale the
         moment a line is inserted above it, silently.
 
+        A task indented under another is its subtask, in both grammars.
+        Keep leading whitespace exactly as you found it — it is the only
+        record of that nesting, and normalising it silently reparents
+        somebody's list. `burl_task_list` reports the structure as
+        `depth` and `parent_line`, and `burl_task_create` takes a
+        `parent_line` to place a child under its parent.
+
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
         back — that returned payload is the only undo on this side.
