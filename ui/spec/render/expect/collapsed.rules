@@ -63,7 +63,15 @@ attachments none
 # so the same icon came out at two sizes in one column.
 #
 # `x` is 27 on both: TEXT_X (10) plus the widest marker (17), with no
-# indent at depth 0. `w` is 18 on both: the icon cell is a square of the
-# font size, reserved whether or not the note wears anything.
-row 0 slot_bbox 27 10 18 18
-row 1 slot_bbox 27 32 18 18
+# indent at depth 0.
+#
+# **`w` is 0 on both, and that is ticket #328.** The cell used to be a
+# font-size square on every row, worn or not, so a file with no icons in
+# it -- which is every file until somebody opens the picker -- paid 18px
+# of indent for a feature it was not using. Since #328 the square is
+# reserved by the icon and not for it, so on these two rows there is no
+# icon cell and `x + w` is where the title starts: 27, the chevron
+# cell's own edge. `icon-mixed-tree.rules` is the same claim from the
+# other side, where two rows do wear one and get their 18 back.
+row 0 slot_bbox 27 10 0 18
+row 1 slot_bbox 27 32 0 18

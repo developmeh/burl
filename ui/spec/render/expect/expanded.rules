@@ -33,20 +33,27 @@ row 5 depth 0
 #     empty chevron cell, and an icon cell that is the same size as
 #     everyone else's, which is what #134 asked for.
 #
-# Read as a column, the `w` is 18 four times and the `x` takes exactly
-# two values, 27 at depth 0 and 36 at depth 1 -- where before the gutter
-# it took four widths (14, 9, 13, 9) and four x's. That collapse *is* the
-# fix: nothing in this rectangle depends any more on which marker the row
-# spells.
+# Read as a column, the `x` takes exactly two values, 27 at depth 0 and
+# 36 at depth 1 -- where before the gutter it took four values, one per
+# marker spelling, and the `w` beside it took four widths (14, 9, 13,
+# 9). That collapse *is* the fix: nothing in this rectangle depends any
+# more on which marker the row spells.
+#
+# **The `w` is 0 four times, and that is ticket #328.** Every note in
+# this fixture wears no icon -- see the `icon none` block below, which
+# has said so since #123 -- and since #328 a note with no icon has no
+# icon cell rather than an empty one. The `w` still does not depend on
+# the marker, which is what #134 asked for; it depends on the icon,
+# which is the only thing it was ever reserving space for.
 #
 # Every one of these numbers was read off a real manifest. The indent is
 # still a proportional-font string, so its width is not a round number
 # and doubling one level's does not reproduce two -- 27, 36, 45 are 9
 # apart here only because that is what two spaces happen to measure.
-row 0 slot_bbox 27 10 18 18
-row 1 slot_bbox 36 32 18 18
-row 2 slot_bbox 36 54 18 18
-row 3 slot_bbox 45 76 18 18
+row 0 slot_bbox 27 10 0 18
+row 1 slot_bbox 36 32 0 18
+row 2 slot_bbox 36 54 0 18
+row 3 slot_bbox 45 76 0 18
 
 # What each note wears in `notes.icon` (ADR-0023 §4, ticket #123) -- the
 # column that had a reader, a hash contract and no writer anywhere until

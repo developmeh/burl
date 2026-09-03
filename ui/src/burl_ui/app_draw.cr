@@ -434,11 +434,18 @@ module Burl
           # #120 made that split while changing **zero pixels**, which is
           # what let 111 untouched goldens prove it was sound. That was a
           # constraint on that ticket and not a permanent one, and the
-          # gutter is where it is deliberately spent: every title in
-          # every scenario moves right by the icon cell's width, the
-          # chevron gets a cell that no longer varies with which chevron
-          # it is, and leaves stop starting 4px left of their sibling
-          # parents. See `#icon_pen_x` for the widths and why.
+          # gutter is where it is deliberately spent: the chevron gets a
+          # cell that no longer varies with which chevron it is, and
+          # leaves stop starting 4px left of their sibling parents. See
+          # `#icon_pen_x` for the widths and why.
+          #
+          # The icon cell was spent the same way and #328 took it back:
+          # it is `font_size` wide on a row wearing an icon and zero on
+          # a row that is not, so the default note -- which is every
+          # note in every file until somebody opens the picker -- pays
+          # the chevron cell and nothing else. `#icon_cell_w` carries
+          # the argument, including why the question is asked per row
+          # rather than per sibling group.
           #
           # What still holds, and is the reason the pen is walked rather
           # than measured: placing anything here with `#measure_text`
@@ -488,9 +495,17 @@ module Burl
             # two rounded floats would wobble by a pixel with the indent
             # underneath it, which is the shape of the bug #134 reported
             # one level up.
+            #
+            # Since #328 the width is `0` on a row wearing no icon, and
+            # the rectangle is still built and still reported: `x` is
+            # where an icon *would* go, `x + w` is the title's x either
+            # way, and a rule can assert the collapse by name rather
+            # than infer it from a pixel diff. `nil` stays reserved for
+            # a row with no gutter at all -- the rename field -- because
+            # "no icon" and "no gutter" are two different facts.
             slot = Slot.new(
               x: icon_x.round.to_i, y: y,
-              w: icon_cell_w(font_size).round.to_i, h: font_size)
+              w: icon_cell_w(row, font_size).round.to_i, h: font_size)
             # The chevron, in its own cell, on **every** row -- including
             # rows wearing an icon. That is #132: a `marker:` built-in is
             # a static glyph with nowhere to put the expansion state, so
@@ -613,7 +628,9 @@ module Burl
         MARKER_SPELLINGS.max_of { |m| pen_advance(m, font_size) }
       end
 
-      # The icon's cell: a square of the font's size.
+      # The icon's cell: a square of the font's size on a row that wears
+      # an icon, and **nothing at all on a row that does not** (ticket
+      # #328).
       #
       # Square on purpose and not "as wide as a chevron": `resolution` is
       # a vec2 an icon divides by, so a square is the one rect an author
@@ -623,13 +640,54 @@ module Burl
       # else in this column scales with the face and a gutter that did
       # not would break at the other end of the settings slider.
       #
-      # **Reserved on every row, including rows with no icon and files
-      # with none at all.** Collapsing it when absent would give rows
-      # with icons a different title x from rows without -- a worse
-      # misalignment than the one being fixed -- and would make the whole
-      # column jump sideways the moment somebody set an icon.
-      private def icon_cell_w(font_size : Int32) : Float32
-        font_size.to_f32
+      # ## Per row, and the reason the alternatives lose
+      #
+      # This used to be `font_size` unconditionally, and the argument for
+      # that was written down here: collapsing the cell when absent would
+      # give rows with icons a different title x from rows without, and
+      # would make the column jump sideways the moment somebody set an
+      # icon. Both consequences are real and both still happen. What the
+      # argument got wrong is the price: **the reservation is paid by
+      # every note in every file, and it is collected for a feature
+      # almost nothing uses.** `notes.icon` is NULL on every note that has
+      # ever existed until somebody opens the picker, so the default case
+      # -- the overwhelmingly common one -- was buying alignment between
+      # a set of rows with icons that is empty and a set without that is
+      # everything.
+      #
+      # The third option, and the one #328 left open, was to ask the
+      # question per *sibling group* or per *tree*: reserve on every row
+      # as soon as any row has an icon. It was rejected on two grounds.
+      #
+      # The first is that the fear it answers does not exist. **The
+      # disclosure chevron's x does not depend on this cell** -- the
+      # gutter is `[indent][chevron][icon][title]` and the chevron is
+      # left of the icon, so `#gutter_pen_x` is `TEXT_X` plus the indent
+      # and nothing else. Markers cannot go ragged whatever this returns;
+      # what varies is where each row's *title* starts, and a title that
+      # starts further right because there is a glyph in front of it is
+      # not a misalignment, it is the glyph.
+      #
+      # The second is that a group-scoped answer buys a smaller
+      # alignment with a larger surprise. Setting one note's icon would
+      # move its siblings' titles, or the whole tree's -- editing a row
+      # you are not looking at, which is the one thing a layout rule
+      # should not do. Scoped to the *visible* rows it is worse still:
+      # the column would depend on scroll and expansion state, so
+      # scrolling an icon into view would shift every row on screen.
+      #
+      # ## The predicate is "wears an icon", not "painted one"
+      #
+      # `Icon.default?` and not "did `#paint_slot` put anything there".
+      # A note wearing a shader this file has lost, a `marker:` id this
+      # build does not ship, or GLSL that will not compile keeps its
+      # square and empties it -- which is exactly the fallback stability
+      # `#paint_slot` argues for, a shader that stops compiling emptying
+      # a square instead of moving a column. Keying on what was painted
+      # would make the tree's indentation depend on GL, on the trust
+      # gate, and on whether a file had been marked trusted yet.
+      private def icon_cell_w(row, font_size : Int32) : Float32
+        Icon.default?(row.item.icon) ? 0.0_f32 : font_size.to_f32
       end
 
       # Where a row's icon cell starts, which is where its chevron cell
@@ -665,8 +723,13 @@ module Burl
       # pixels, since an icon is set from the context menu and never by
       # clicking one; and a dead stripe between two live ones is exactly
       # the kind of second boundary #126 was about not having.
+      #
+      # Since #328 the icon cell is zero-width on a row with no icon, so
+      # on those rows this is the chevron cell's boundary after all --
+      # which is the pre-icon hit region, restored, and still one
+      # expression rather than two.
       private def title_pen_x(row, font_size : Int32) : Float32
-        icon_pen_x(row, font_size) + icon_cell_w(font_size)
+        icon_pen_x(row, font_size) + icon_cell_w(row, font_size)
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared

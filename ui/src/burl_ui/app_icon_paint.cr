@@ -45,10 +45,16 @@ module Burl
     #
     # So the tree grew a gutter instead (`App#icon_pen_x`), and the rule
     # is now: **the chevron always draws, in a cell of its own; an icon
-    # draws beside it, in a constant square cell that is reserved whether
-    # or not the note wears one.** The 10px-smudge objection does not
-    # apply -- the icon cell is a full font-size square, wider than the
-    # whole old slot was on a leaf.
+    # draws beside it, in a constant square cell.** The 10px-smudge
+    # objection does not apply -- the icon cell is a full font-size
+    # square, wider than the whole old slot was on a leaf.
+    #
+    # That cell used to be reserved whether or not the note wore an
+    # icon, and since #328 it is not: a row wearing no icon has no icon
+    # cell, and its title starts where the chevron cell ends. Constant
+    # *size* is what `resolution` needed and that is untouched -- every
+    # icon that draws still draws into a font-size square. See
+    # `App#icon_cell_w` for why the question is per row.
     #
     # ## Draw order: grouped by program, flushed per quad
     #

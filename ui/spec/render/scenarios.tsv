@@ -3418,3 +3418,43 @@ markdown-adopted-item-drawn	expand-all,down,down,down,edit-body,select-all,clipb
 # wrote, so the only way to get a checklist that arrived from somewhere
 # else is to put it in while the note is plain and reload.
 markdown-unadopted-item-drawn	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom,paste,escape,set-format-markdown,up,down,edit-body,escape
+
+# The icon gutter is paid for per row (ADR-0023 §4, ticket #328).
+#
+# Two things needed photographing and neither had a frame. Every other
+# scenario in this file carries `notes.icon` NULL on every note, so the
+# suite could say what an *empty* gutter looks like and nothing at all
+# about a full one -- and #328 is precisely a claim about the difference
+# between the two.
+#
+# `icon-mixed-tree` is the frame the ticket argues over: one leaf and
+# one parent wearing a built-in, four rows beside them wearing nothing,
+# in one photograph. Read down the left edge it settles the open
+# question the ticket left. The chevrons form one column whatever a row
+# wears, because the chevron cell is left of the icon cell and does not
+# depend on it; the titles do not, because a row with a glyph in front
+# of it starts 18px further in. Ragged *markers* -- the outcome a
+# per-sibling-group answer would have been protecting against -- are not
+# a thing this layout can produce, and this is where you can see that
+# rather than take it from `#icon_cell_w`'s comment.
+#
+# The script drives the real picker, twice: `icon` opens it on the
+# selected row, the picker opens on the entry the note already has
+# (`None`), and each `icon-picker-down` walks the closed built-in list
+# -- so two downs is `Star` and one is `Dot`. That is the surface a user
+# has, `accept` is the only thing that writes `notes.icon`, and nothing
+# here reaches around it.
+icon-mixed-tree	expand-all,down,icon,icon-picker-down,icon-picker-down,icon-picker-accept,down,icon,icon-picker-down,icon-picker-accept
+
+# ...and the one shape the mixed frame has no room for: a **collapsed**
+# parent wearing an icon.
+#
+# That is #132's guarantee, re-photographed under #328's widths. The
+# whole reason the chevron kept a cell of its own is that a static glyph
+# has nowhere to put the expansion state, so an icon drawn *instead of*
+# the marker made this row indistinguishable from a leaf. Narrowing the
+# gutter is exactly the kind of change that could have undone it by
+# accident -- the icon cell is the one that collapsed, and if the two
+# had ever been folded back into one cell this frame is where it would
+# show.
+icon-on-collapsed-parent	icon,icon-picker-down,icon-picker-accept
