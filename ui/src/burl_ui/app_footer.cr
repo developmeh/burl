@@ -375,7 +375,11 @@ module Burl
         # the window that moved, and the vertical rule in that same file
         # did not -- which is what named the cause. A filled rect
         # rasterises identically down either path.
-        Raylib.draw_rectangle(0, y, @window_w, 1, FOOTER_LINE)
+        #
+        # This was the first of the two sites #324 converted by hand;
+        # #329 finished the other nine and gave all eleven one spelling,
+        # which is where the argument above now lives in full.
+        draw_hrule(0, y, @window_w, FOOTER_LINE)
         # Vertically centred by the same arithmetic the chips use, so
         # text and chip fills sit on one baseline.
         text_y = y + (FOOTER_H - FOOTER_FONT_SIZE) // 2

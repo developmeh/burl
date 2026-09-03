@@ -67,6 +67,102 @@ module Burl
         Raylib.draw_rectangle(x + w - 1, y + 1, 1, h - 2, color)
       end
 
+      # The three 1px rules the UI draws that are not a box, in the
+      # coordinates `Raylib.draw_line` took for them and landing on the
+      # pixels it landed on (#329).
+      #
+      # `draw_line` is `RL_LINES`, one primitive over from the
+      # `draw_rectangle_lines` the outline above replaced, and it has
+      # the same defect for the same reason: the diamond-exit rule
+      # resolves an edge by which way it runs in *device* space, and
+      # Mesa gives a window framebuffer and an off-screen FBO opposite y
+      # orientations. #324 hit the axis-aligned half of this by hand --
+      # `app_footer.cr`'s and `app_context_pane.cr`'s horizontal rules
+      # moved a row between the two paths and became `draw_rectangle`
+      # calls for exactly this reason. These are the remaining nine
+      # sites, behind three names so that the answer stops depending on
+      # where the call is written.
+      #
+      # There is a second prize, and #324's message is the evidence for
+      # it: those two rules "were landing at y-1 on iris and at y under
+      # the harness's software GL, so the committed goldens and the
+      # running app had quietly disagreed by a pixel". A filled
+      # rectangle has no ambiguous question in it, so it also cannot
+      # disagree between *drivers* -- which is a property no golden can
+      # check, because a golden only ever sees one of them.
+      #
+      # Each of these reproduces, exactly, the pixels software GL
+      # produced for the `draw_line` it replaces; the coordinates are
+      # measured off the committed goldens rather than reasoned about,
+      # and `#draw_vrule`'s offset is the whole reason they are measured.
+
+      # A horizontal rule: `draw_line(x, y, x + w, y)`.
+      #
+      # Lands on row `y`, and the line did too -- so this substitution
+      # moves nothing here. (It moved on iris; see above.) `w` is a
+      # width rather than an end coordinate because GL drops a line's
+      # final endpoint, so `draw_line(x, y, x2, y)` paints `x...x2` and
+      # the width form is the one that says so.
+      private def draw_hrule(x : Int32, y : Int32, w : Int32,
+                             color : Raylib::Color) : Nil
+        return if w <= 0
+        Raylib.draw_rectangle(x, y, w, 1, color)
+      end
+
+      # A vertical rule at the boundary `x`, running `h` rows from `y`:
+      # `draw_line(x, y, x, y + h)`.
+      #
+      # **It fills the column to the *left* of `x`, and that is not a
+      # choice made here.** `draw_line(380, 0, 380, content_h)`
+      # rasterises at x=379 under this harness's software GL: measured
+      # in `app_regions.cr`, which declares the divider region two
+      # pixels wide to span both possibilities, and readable straight
+      # off `empty-state.png`, where `@tree_pane_width` is 380 and the
+      # `LIGHTGRAY` column is 379. Every caller therefore keeps the
+      # coordinate it already passed and no pixel moves; the one thing
+      # that changes is that the side is now written down instead of
+      # being a driver's opinion.
+      private def draw_vrule(x : Int32, y : Int32, h : Int32,
+                             color : Raylib::Color) : Nil
+        return if h <= 0
+        Raylib.draw_rectangle(x - 1, y, 1, h, color)
+      end
+
+      # A 1px diagonal from the bottom-left of the `w`x`h` box up to its
+      # top-right: `draw_line(x, y + h, x + w, y)`.
+      #
+      # The one site that no rectangle draws, and the reason it gets a
+      # loop rather than a `draw_triangle`: a filled triangle is decided
+      # by a fill rule that is *also* stated in device space, so a thin
+      # diagonal sliver trades one orientation-sensitive primitive for
+      # another and gains a ragged two-pixel band on the way. One
+      # `draw_rectangle` per column has neither problem -- an
+      # axis-aligned rect on integer bounds contains no pixel centre on
+      # an edge, so its coverage is the same set under either y.
+      #
+      # The staircase is GL's own, written out. For column `i` the line
+      # is at height `h * (2w - 2i - 1) / 2w` above `y + h` at that
+      # column's centre, and the fragment is the row that height falls
+      # in -- floor, except that an exact hit on a row boundary takes
+      # the *upper* row. That last clause is one measured pixel, not a
+      # theory: on the 29x20 theme swatch the middle column lands
+      # exactly on the boundary between rows 9 and 10, and the goldens
+      # have row 9. Copying the answer once, into arithmetic, is not the
+      # same as depending on it -- it is picking the tie-break that
+      # leaves the affordance unchanged rather than the one that churns
+      # five swatches for nothing.
+      private def draw_thin_diagonal(x : Int32, y : Int32, w : Int32, h : Int32,
+                                     color : Raylib::Color) : Nil
+        return if w <= 0 || h <= 0
+        den = 2 * w
+        w.times do |i|
+          num = h * (den - 2 * i - 1)
+          dy = num // den
+          dy -= 1 if num % den == 0
+          Raylib.draw_rectangle(x + i, y + dy, 1, 1, color)
+        end
+      end
+
       # The rectangle an icon is drawn into (ADR-0023 §4, tickets #120,
       # #132 and #134).
       #
@@ -277,7 +373,7 @@ module Burl
         # Stops at the footer's top edge, not the window's: the footer is
         # one bar across the whole width (mockup rev 2), so a divider
         # running through it would cut it in three.
-        Raylib.draw_line(@tree_pane_width, 0, @tree_pane_width, content_h, Raylib::LIGHTGRAY)
+        draw_vrule(@tree_pane_width, 0, content_h, Raylib::LIGHTGRAY)
 
         # All three overlays draw here, before the body pane, which costs
         # nothing in z-order: all live inside the tree pane, and the body
@@ -846,7 +942,15 @@ module Burl
         return unless target.line_row_index >= scroll_offset && target.line_row_index <= scroll_offset + @visible_rows
         line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
         line_x = TEXT_X + target.depth * DEPTH_INDENT_PX
-        Raylib.draw_line(line_x, line_y, PANEL_X + @panel_w, line_y, DRAG_LINE)
+        # `#draw_hrule` takes a width, and that is one deliberate
+        # behaviour change (#329). `draw_line` drew a *reversed* segment
+        # when the indent had run past the panel's right edge -- depth 23
+        # at the default tree width, depth 7 in a narrow one -- which put
+        # ink outside the tree region rather than showing a drop target,
+        # and no scenario has ever exercised it. A negative width draws
+        # nothing instead. The drop parent's outline above is still drawn
+        # at any depth, so the gesture keeps its feedback.
+        draw_hrule(line_x, line_y, PANEL_X + @panel_w - line_x, DRAG_LINE)
       end
 
       # Both `PopupMenu` consumers draw identically -- a `Palette.background` box,

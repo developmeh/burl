@@ -1650,8 +1650,7 @@ module Burl
         # list around every time the reading size changed.
         draw_text(browse_title, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
-        Raylib.draw_line(x + 1, y + FILE_BROWSER_TITLE_H,
-          x + w - 1, y + FILE_BROWSER_TITLE_H, FILE_BROWSER_BORDER)
+        draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
 
         draw_file_browser_list(browser)
         draw_file_browser_name
