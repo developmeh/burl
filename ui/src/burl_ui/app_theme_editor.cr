@@ -806,7 +806,7 @@ module Burl
           x, y, w, h = theme_swatch_bounds(i)
           c = theme.slot(i)
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
-          Raylib.draw_line(x, y + h, x + w, y, Raylib::GRAY) unless Theme::SLOT_ROLES[i]
+          draw_thin_diagonal(x, y, w, h, Raylib::GRAY) unless Theme::SLOT_ROLES[i]
           if i == @theme_slot
             draw_thin_outline(x - 1, y - 1, w + 2, h + 2, Raylib::BLACK)
             draw_thin_outline(x, y, w, h, Raylib::BLACK)

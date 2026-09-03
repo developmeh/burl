@@ -157,14 +157,36 @@ entries it was written in.
   each at one LSB, under the fuzz and invisible. **That is why three
   golden failures with one cause looked like three unrelated bugs.**
 - **Compositing on and off are not byte-identical, and the goldens hold
-  for both anyway (#326).** 226 of the 245 scenarios match to the byte;
-  the other 19 differ by exactly 1/255 on anti-aliased text and on the
-  theme editor's diagonal swatch strike-through, and **zero** of those
-  pixels reach the harness's 1% fuzz. So `BURL_UI_COMPOSITE=0` remains
-  a green configuration against goldens recorded with it on. Do not
-  "fix" this by having the harness force compositing off: **137 of the
-  245 scenarios reuse half their frames**, so that would throw away the
+  for both anyway (#326, remeasured in #329).** 241 of the 255
+  scenarios match to the byte; the other 14 differ by exactly 1/255,
+  and **zero** of those pixels reach the harness's 1% fuzz. So
+  `BURL_UI_COMPOSITE=0` remains a green configuration against goldens
+  recorded with it on — 255/255 each way, run rather than assumed. Do
+  not "fix" this by having the harness force compositing off: **137 of
+  the scenarios reuse half their frames**, so that would throw away the
   only automated coverage `Composite`'s reuse path has.
+- **That residue is *interpolation*, not rasterisation, and
+  `Raylib.draw_line` was never in it (#329).** The entry above used to
+  say "19 … on anti-aliased text and on the theme editor's diagonal
+  swatch strike-through", and #329 was filed on the second half of that
+  sentence: retire the last nine `draw_line` calls and the two paths
+  agree. The nine are retired — and rendering all 255 scenarios both
+  ways before and after returns **the same 14 scenarios, the same
+  pixels, the same bounding boxes**. Where they actually are:
+  - `theme-editor-*` (8 scenarios): a 14×51 box at (301,192), which is
+    `Raygui.color_picker`'s hue bar. A vertex-colour gradient, and the
+    band's middle row is 127 down one path and 128 down the other.
+  - `todo-tag-*` (6 scenarios): glyph edges in the tag panel, one LSB
+    apart — 68 against 67 inside a letter at (697,386).
+
+  Both are floating-point interpolation evaluated under a flipped
+  projection — vertex colours in the first case, texture coordinates in
+  the second — and no filled primitive can reach either. The swatch
+  strike-through is **not** among them: it is byte-identical down both
+  paths, and was before #329 touched it. The lesson is the cheap one:
+  the ticket named a plausible cause from a symptom that fit, and the
+  three minutes of rendering that would have checked it were spent on
+  the fix instead.
 - **`nix shell nixpkgs#xdotool -c xdotool ...` and `nix shell
   nixpkgs#xtrace -c xtrace ...` both work with no sudo needed on this
   host.** This superseded an earlier, narrower finding ("no xdotool, no

@@ -559,7 +559,7 @@ module Burl
         draw_text(title, x + ICON_PICKER_PAD, y + ICON_PICKER_PAD,
           MENU_FONT_SIZE, Raylib::DARKGRAY)
         strip_y = y + ICON_PICKER_PAD + icon_picker_row_h - 2
-        Raylib.draw_line(x + 1, strip_y, x + w - 1, strip_y, ICON_PICKER_BORDER)
+        draw_hrule(x + 1, strip_y, w - 2, ICON_PICKER_BORDER)
 
         font_size = @settings.font_size
         each_visible_list_row(@icon_picker_entries, @icon_picker_scroll,

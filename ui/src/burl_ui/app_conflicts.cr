@@ -362,8 +362,7 @@ module Burl
 
         title = "Merge conflict #{@conflict_index + 1} of #{@conflicts.size}"
         draw_text(title, x + CONFLICT_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        Raylib.draw_line(x + 1, y + CONFLICT_TITLE_H, x + w - 1, y + CONFLICT_TITLE_H,
-          CONFLICT_BORDER)
+        draw_hrule(x + 1, y + CONFLICT_TITLE_H, w - 2, CONFLICT_BORDER)
 
         text_w = w - 2 * CONFLICT_PAD
         row = y + CONFLICT_TITLE_H + 6

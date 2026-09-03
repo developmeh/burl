@@ -343,7 +343,7 @@ module Burl
         title = "Editing merge conflict -- #{conflict.note_title || "(untitled)"}"
         draw_text(Footer.truncate(title, w - 2 * MERGE_PAD) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + MERGE_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
-        Raylib.draw_line(x + 1, y + MERGE_TITLE_H, x + w - 1, y + MERGE_TITLE_H, MERGE_BORDER)
+        draw_hrule(x + 1, y + MERGE_TITLE_H, w - 2, MERGE_BORDER)
 
         px, py, pw, ph = merge_editor_panes_rect
         left_w, mid_w, right_w = editor.pane_widths(pw, MERGE_DIVIDER_W)

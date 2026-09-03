@@ -101,6 +101,14 @@ module Burl
         # "divider is drawn" rule meaningful (it still fails outright if
         # the line disappears) without asserting a rasterisation
         # convention we do not control. Measured, not assumed.
+        #
+        # #329 pinned the convention: the divider is `App#draw_vrule`
+        # now, which is a filled rectangle at x-1 on every driver, so
+        # the column is no longer anybody's opinion. This stays two wide
+        # anyway. The measurement above is what `#draw_vrule` chose its
+        # offset *from*, so narrowing this to match it would turn the
+        # one independent record of where the line actually lands into a
+        # restatement of the code it is meant to check.
         emit.call("divider", @tree_pane_width - 1, 0, 2, content_h)
         # The footer bar, declared unconditionally -- it is drawn on every
         # frame in every mode, which is exactly what makes it assertable

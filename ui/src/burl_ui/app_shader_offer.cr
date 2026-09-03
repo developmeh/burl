@@ -529,7 +529,7 @@ module Burl
         # arrived rather than as the bottom of the page having changed
         # colour. Nothing along the bottom: the footer's own bar starts
         # on the next pixel.
-        Raylib.draw_line(x, y, x + w, y, SHADER_OFFER_LINE)
+        draw_hrule(x, y, w, SHADER_OFFER_LINE)
 
         buttons = shader_offer_buttons
         # Recorded here, at the moment they are drawn, for the manifest

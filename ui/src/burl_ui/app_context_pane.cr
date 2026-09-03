@@ -902,7 +902,7 @@ module Burl
         # The column's own edge, drawn like the tree/body divider and
         # stopping where that one does: the footer is one bar across the
         # whole width, and a rule running through it would cut it in two.
-        Raylib.draw_line(x, 0, x, content_h, CONTEXT_LINE)
+        draw_vrule(x, 0, content_h, CONTEXT_LINE)
 
         draw_context_header(x)
         unless @body_note_id
@@ -1086,8 +1086,8 @@ module Burl
       private def draw_context_header(x : Int32) : Nil
         draw_context_row(x, 0, CONTEXT_HEADER_LABEL, CONTEXT_HEADER)
         # A rectangle rather than `draw_line`, for the reason spelled
-        # out at `app_footer.cr`'s matching rule (#324).
-        Raylib.draw_rectangle(x, ROW_HEIGHT, @window_w - x, 1, CONTEXT_LINE)
+        # out at `App#draw_hrule` (#324, #329).
+        draw_hrule(x, ROW_HEIGHT, @window_w - x, CONTEXT_LINE)
       end
 
       # One section: its label, then a row per title, then an explicit
