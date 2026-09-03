@@ -352,10 +352,15 @@ module Burl
         # A `key:value` pair is the third coloured token (#284), on the
         # same rule: `#todo_pair_token?` asks `todo.pairs`, never the
         # shape, so `due:a:b` -- which the format does not read as a
-        # pair -- draws as prose. `https://example.com` *is* a pair by
+        # pair -- draws as prose. `https://example.com` *was* a pair by
         # the spec's letter (`https` and `//example.com`, one colon
-        # between), the shard reports it as one, and it is coloured as
-        # one here on purpose: the view says what the parser read.
+        # between) until #302: the shard stopped reporting a value
+        # beginning `//` as a pair by default, because a URI authority is
+        # not what anyone typing a URL into a sentence meant by it.
+        # `#todo_pair_token?` still asks `todo.pairs` and nothing else, so
+        # that token simply stops being a member and falls out of this
+        # branch for free -- see #301 for the fourth branch that catches
+        # it below instead.
         #
         # The colour is `Palette.code`, and the choice is a role, not a
         # hue. A pair is the part of the sentence written for a tool --
@@ -369,19 +374,53 @@ module Burl
         # `strong`'s maroon under `Theme::BURL`, so a `due:` would draw
         # in `(A)`'s colour on the same line and two claims would share
         # one ink.
+        #
+        # A bare `http`/`https` URL is the fourth (#301), and it draws as
+        # a link rather than as prose -- the same `ExternalLinks` scanner
+        # and the same `Palette.link` a markdown reading view uses for a
+        # bare URL in a paragraph (`App#append_link`), so a task line and
+        # a note body agree about what a URL looks like. `#todo_url_token`
+        # asks the same question `#todo_pair_token?` does one level down
+        # (does the *whole* token match, not some run inside it) so that
+        # `see-https://x.test-for-details` -- a token that merely
+        # contains a scheme -- draws as prose rather than as a link that
+        # is not the token's own address.
+        #
+        # `link` and `action` are disjoint on a `StyledSpan` by
+        # construction (see that record's own comment): the `[ ]` box
+        # ahead of this loop carries `action`, this loop's tokens carry
+        # `link`, and no span ever carries both. So the click this adds
+        # cannot collide with the toggle #176 already wired up -- they
+        # are different spans, hit-tested in the same pass
+        # (`#body_interaction_at`), and `App#handle_click`'s own comment
+        # already states there is no priority to settle between the two.
+        #
+        # Not on a done line. A completed task recedes *whole* (see this
+        # class's header comment), and a clickable blue run inside an
+        # otherwise-muted sentence would be exactly the loud exception
+        # that rule exists to avoid -- so a finished task's URL is muted
+        # prose like the rest of it, not a link nobody asked to keep
+        # working.
         BodyDisplay.strip(todo.text).split(' ').each_with_index do |token, i|
           spans << StyledSpan.new(" ", rest, size) unless i.zero?
           tag = TaskList.tag_of_token(todo, token)
+          url = done || !tag.nil? ? nil : todo_url_token(token)
           color = if done
                     rest
                   elsif tag.nil?
-                    todo_pair_token?(todo, token) ? Palette.code : rest
+                    if todo_pair_token?(todo, token)
+                      Palette.code
+                    elsif url
+                      Palette.link
+                    else
+                      rest
+                    end
                   elsif tag.kind.project?
                     Palette.link
                   else
                     Palette.qualifier
                   end
-          spans << StyledSpan.new(token, color, size)
+          spans << StyledSpan.new(token, color, size, link: url)
         end
         spans
       end
@@ -400,6 +439,27 @@ module Burl
       private def todo_pair_token?(todo : Todotxt::TodoLine, token : String) : Bool
         key, sep, value = token.partition(':')
         !sep.empty? && !value.empty? && todo.pairs[key]? == value
+      end
+
+      # `token` as an `ExternalLinks::Ref`, or nil -- the same scanner
+      # `App#append_link` (markdown) and `BodyTokens.with_link_tokens`
+      # (source view) both defer to, asked here about one space-separated
+      # word at a time rather than a whole line.
+      #
+      # `ExternalLinks.extract` is written against a full line and can
+      # return a run that is *part* of what it was given -- trailing
+      # punctuation trimmed, a wrapping `(...)` peeled off -- which is
+      # right for prose and wrong for a single token that has already had
+      # its own whitespace boundaries decided by `#todo_spans`' split.
+      # Requiring the run to cover the token exactly (`start.zero?` and
+      # `end_index == token.size`) is what keeps `(https://x.test)` -- a
+      # token todo.txt's own grammar would never produce, since a `(` at
+      # the front is a priority marker's job, but a body can still hold
+      # one -- from drawing the parenthesis in `Palette.link` along with
+      # the address.
+      private def todo_url_token(token : String) : ExternalLinks::Ref?
+        return nil unless token.includes?("://")
+        ExternalLinks.extract(token).find { |ref| ref.start.zero? && ref.end_index == token.size }
       end
 
       # The buffer row holding the `index`-th task, or nil when there is

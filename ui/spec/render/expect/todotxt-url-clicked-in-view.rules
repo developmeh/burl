@@ -1,0 +1,31 @@
+# A plain left click on a bare `http`/`https` URL in a todotxt task,
+# read back in the read-only structural view, follows it (#301) -- the
+# same gesture `url-clicked-in-view` pins for markdown, one format over.
+#
+# **`mode Tree` is the gesture**, exactly as it is there: following a
+# URL leaves the app where it was, so the only way to tell "the click
+# was consumed by the follow" from "the click was an ordinary one" is
+# the mode -- an ordinary click on read-only body text takes the caret
+# and switches to `EditBody`. #176's checkbox click shares the same
+# `unless` in `App#handle_click`, and this frame is what says that was
+# never a race to settle: the `[ ]` and the URL are different spans, a
+# span carries `link` or `action` and never both, and nothing on this
+# one-line fixture even has a box to collide with.
+#
+# `body_link_covers` is what stops this being an assertion about a
+# click that simply missed: it says (490, 21) is inside a recorded box
+# for this address, so a hit test that had drifted a row would fail
+# here rather than pass by doing nothing.
+#
+# What no headless frame can say is that a browser started, and nothing
+# here pretends otherwise -- the harness sets BURL_UI_NO_LAUNCH and the
+# `execve` is stubbed (see ui/src/ui.cr). The allowlist, the hit test
+# and the gesture all ran for real.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+format todotxt
+body_text Read https://ex.test/a for details
+body_links https://ex.test/a
+body_link_covers 490 21 https://ex.test/a
