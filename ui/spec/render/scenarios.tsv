@@ -988,6 +988,37 @@ matrix-toggled-back	expand-all,down,down,down,down,down,edit-body,select-all,cli
 # own, so it fails if that fixture ever changes underneath the feature.
 matrix-unassigned	expand-all,down,down,down,down,down,toggle-matrix-view
 
+# --- #325's drag: quadrant to quadrant, and only that ------------------
+#
+# Three frames of one gesture. The pixels are `#place_structured`'s:
+# the body pane is 210px wide at x 400, `body_text_top` is 8 and
+# `ROW_HEIGHT` 22, so (430, 41) is inside the first task of DO and
+# (430, 173) is inside DELEGATE's band -- the same arithmetic
+# `todotxt-task-ticked` states for its own two clicks, over a grid
+# instead of a list. The columns split at the pane's midpoint, which is
+# why (560, 173) is DROP rather than DELEGATE.
+#
+# **All three go through the same two methods a mouse does** --
+# `#matrix_task_at` to pick up, `#matrix_quadrant_at` to resolve the
+# target -- so a scenario cannot reach a drop the pointer could not.
+# What none of them can see is raylib's own polling, which
+# `BURL_UI_SCRIPT` never touches; that half was driven with xdotool
+# against the real binary, and HANDOFF says why it has to be.
+matrix-drag-hover	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag-hover:430:41:430:173
+
+# The commit. `ike:do` becomes `ike:delegate` on the line it was on,
+# and the task moves across the grid because that pair is the only
+# thing that decides where it is drawn.
+matrix-dragged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:173
+
+# The gap between the two bands, which is the only place in this view a
+# release can land on no quadrant at all -- (430, 129) is the blank row
+# carrying the band rule. It writes nothing, which is the assertion:
+# the withdrawn unsorted tray is what would have made this a fifth
+# region with a meaning, and there is deliberately no answer here for
+# "what happens if you drop it in the gap" beyond "nothing does".
+matrix-drag-into-the-gap	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:129
+
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given
 # a body rather than a seventh row, for the row-count reason above.

@@ -301,6 +301,12 @@ module Burl
             # `@press_item_id`, so a cancelled drag stays cancelled until
             # the button goes up and comes down again.
             cancel_drag
+            # ...and #325's quadrant drag, which is the same gesture in
+            # the other pane and gets the same one line for the same
+            # reason: a drag that could only ever be committed has one
+            # way out of a state it can sit in, and that is not "exactly
+            # one way back from every state".
+            cancel_matrix_drag
             # ...and abandons an armed attachment removal, for the same
             # "exactly one way back from every state" reason: the
             # CONTEXT column's red `remove outline.md?` row is a state

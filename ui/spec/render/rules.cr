@@ -248,6 +248,10 @@ class Manifest
   # format's own rendering, and for any frame with no note selected --
   # which is what all three of those frames meant.
   getter view : String
+  # The quadrant #325's drag would drop into right now, or the empty
+  # string when no drag is in progress -- and for any manifest that
+  # predates the field.
+  getter matrix_drag : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -442,6 +446,7 @@ class Manifest
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
     @view = j["view"]?.try(&.as_s) || ""
+    @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -1129,6 +1134,7 @@ class Rules
   #   setting font_size 20
   #   format todotxt
   #   view matrix
+  #   matrix_drag delegate
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
@@ -1459,6 +1465,23 @@ class Rules
         want_view = parts[1] == "none" ? "" : parts[1]
         check "expected view #{want_view.inspect}, got #{@manifest.view.inspect}" do
           @manifest.view == want_view
+        end
+      when "matrix_drag"
+        # Which quadrant #325's drag would drop into (`matrix_drag do`),
+        # or `matrix_drag none` for a frame with no drag in progress.
+        # One token, on `view none`'s convention directly above.
+        #
+        # This is the only assertion available *mid-gesture*, and it is
+        # the one that matters: nothing has been written yet, so
+        # `body_text` is still the before text, and the outline the
+        # frame draws says a target was marked without saying which
+        # quadrant the hit test decided on. A drop test that had drifted
+        # one row would mark the band next door, which is a picture that
+        # looks entirely plausible.
+        want_drag = parts[1] == "none" ? "" : parts[1]
+        check "expected matrix_drag #{want_drag.inspect}, " \
+              "got #{@manifest.matrix_drag.inspect}" do
+          @manifest.matrix_drag == want_drag
         end
       when "theme"
         # `theme <id>` -- which scheme the frame drew in (ticket #164),

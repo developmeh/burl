@@ -611,6 +611,224 @@ module Burl
         side = px - @body_pane_x < layout.split_x ? 0 : 1
         line[side]?
       end
+
+      # The on-screen band a quadrant occupies right now, or `nil` when
+      # none of it is scrolled into view.
+      #
+      # Read off the same `cells` the drawing walk produced, for
+      # `#matrix_cell_at`'s reason: the bands are sized by their content,
+      # so a rectangle derived from "the pane, quartered" would be the
+      # right shape and the wrong pixels the moment one quadrant held
+      # more than another.
+      def matrix_quadrant_bounds(quadrant : String) : Tuple(Int32, Int32, Int32, Int32)?
+        layout = matrix_layout(body_text)
+        offset = @body_scroll.offset
+        top = nil.as(Int32?)
+        bottom = 0
+        side = 0
+        layout.cells.each_with_index do |line, row|
+          next if row < offset || row >= offset + body_visible_rows
+          hit = line.index { |cell| cell.try(&.quadrant) == quadrant }
+          next unless hit
+          side = hit
+          y = (row - offset) * ROW_HEIGHT + body_text_top
+          top ||= y
+          bottom = y + ROW_HEIGHT
+        end
+        return nil unless y0 = top
+        x = @body_pane_x + (side.zero? ? 0 : layout.split_x)
+        w = side.zero? ? layout.split_x : @body_pane_width - layout.split_x
+        {x, y0, w, bottom - y0}
+      end
+
+      # --- the drag (ticket #325) ------------------------------------------
+      #
+      # Quadrant to quadrant, and *only* quadrant to quadrant. Every
+      # draggable thing is already in a quadrant, because unassigned
+      # tasks are not drawn, and every drop target is a quadrant --
+      # which is the simplification the withdrawn unsorted tray bought
+      # and the reason there is no outside-the-grid case anywhere below.
+      # A release over the band between the two rows, or past the last
+      # row, is not a drop into anything; it is a drop into nothing, and
+      # nothing is what happens.
+      #
+      # ## The state machine is `#handle_tree_mouse`'s, deliberately
+      #
+      # Press records what is under the pointer and does nothing else;
+      # the drag becomes real only past `DRAG_THRESHOLD_PX`; a release
+      # that never crossed it replays the press as an ordinary click.
+      # That last clause is why this must intercept the press rather
+      # than the release: in `Mode::Tree` a left press in the body pane
+      # already means "enter the editor here", so without it the first
+      # pixel of every drag would have opened the editor and there would
+      # be no matrix left to drag in.
+      #
+      # The cost is stated rather than hidden: **in the matrix, a click
+      # into the body takes effect on release rather than on press.**
+      # That is exactly the trade the tree pane has always made for the
+      # same reason, and it is invisible unless you are looking for it.
+      # A press over no task -- a header, a blank row, the gap between
+      # the bands -- is not consumed at all, so clicking there still
+      # opens the editor on press as it does everywhere else.
+      #
+      # ## What a golden can and cannot see here
+      #
+      # `matrix-drag:` and `matrix-drag-hover:` (app_script.cr) reach
+      # the same commit and the same in-progress state a mouse does, so
+      # a scenario can photograph both. What they cannot see is raylib's
+      # own polling -- `BURL_UI_SCRIPT` never touches it -- so this
+      # landed with an xdotool pass against the real binary as well,
+      # which is the only thing that can find a press the frame loop
+      # drops. HANDOFF says so and it is true here too.
+      MATRIX_DRAG_OUTLINE = Raylib::DARKBLUE
+      # How thick the outline round the drop target is. Four filled
+      # rectangles, never `draw_rectangle_lines`: HANDOFF records that
+      # primitive rasterising ~122 pixels differently between hardware
+      # GL and llvmpipe, and the goldens are pinned to llvmpipe.
+      MATRIX_DRAG_OUTLINE_W = 2
+
+      # What was under the pointer when the button went down, and where.
+      # `@matrix_press_task` is a task index in `Todotxt.parse` order --
+      # the same number a checkbox's action name carries -- and is nil
+      # for a press that landed on no task.
+      @matrix_press_task = nil.as(Int32?)
+      @matrix_press_x = 0
+      @matrix_press_y = 0
+      # Set the moment the press became a drag, and the quadrant the
+      # pointer is currently over. Both nil the rest of the time, which
+      # is what `#matrix_dragging?` asks.
+      @matrix_drag_task = nil.as(Int32?)
+      @matrix_drag_target = nil.as(String?)
+
+      def matrix_dragging? : Bool
+        !@matrix_drag_task.nil?
+      end
+
+      # Abandon a drag in progress. Clears the *press* as well, so the
+      # still-held button cannot start a second drag out of the same
+      # gesture -- `#cancel_drag`'s reasoning next door, and the same
+      # `escape` entry calls both.
+      def cancel_matrix_drag : Nil
+        @matrix_press_task = nil
+        @matrix_drag_task = nil
+        @matrix_drag_target = nil
+      end
+
+      # One frame of the matrix's own mouse handling. True when it
+      # consumed the frame, so `#update` can carry on routing when it
+      # did not.
+      def handle_matrix_mouse(mx : Int32, my : Int32) : Bool
+        return false unless matrix_view?
+        return false if editing_body?
+
+        if Raylib::MouseButton::Left.pressed? && in_body_pane?(mx, my)
+          task = matrix_task_at(mx, my)
+          return false unless task
+          @matrix_press_task = task
+          @matrix_press_x = mx
+          @matrix_press_y = my
+          return true
+        end
+
+        if Raylib::MouseButton::Left.down? && (pressed = @matrix_press_task)
+          if @matrix_drag_task.nil? &&
+             ((mx - @matrix_press_x).abs > DRAG_THRESHOLD_PX ||
+             (my - @matrix_press_y).abs > DRAG_THRESHOLD_PX)
+            @matrix_drag_task = pressed
+          end
+          @matrix_drag_target = matrix_quadrant_at(mx, my) if @matrix_drag_task
+          return true
+        end
+
+        if Raylib::MouseButton::Left.released? && @matrix_press_task
+          if (task = @matrix_drag_task) && (target = @matrix_drag_target)
+            assign_matrix_task!(task, target)
+          elsif @matrix_drag_task.nil?
+            # Never crossed the threshold, so it was a click after all
+            # -- replayed at the pixel it went *down* on, which is what
+            # makes a zero-distance drag and an ordinary click the same
+            # gesture. `#handle_click` from here reaches the checkbox
+            # hit test and the click-into-the-editor arm exactly as a
+            # press would have.
+            handle_click(@matrix_press_x, @matrix_press_y)
+          end
+          cancel_matrix_drag
+          return true
+        end
+
+        false
+      end
+
+      # Move one task into a quadrant, addressed by its index in
+      # `Todotxt.parse` order.
+      #
+      # `#rewrite_todo_line!` is next door and is the *caret's* line;
+      # this is a different question with the same answer underneath, so
+      # it borrows `#toggle_todo!`'s recipe instead -- `#todo_row_at` to
+      # find the buffer row, `#replace_body_row!` to write it,
+      # `#sync_rich_spans!` because a note switched here from `richtext`
+      # still carries offsets that a longer line moves, and
+      # `#flush_body!` because this edit happens in `Mode::Tree`, where
+      # `#sync_body_to_selection!` deliberately does not flush a body the
+      # caret was never in. Leaving that last one out is how the write
+      # would survive right up until the selection moved and then vanish.
+      #
+      # A no-op when the task is already there, which is not an
+      # optimisation: `Ike.assign` gives back an identical line, and
+      # writing it anyway would re-mint the block's `stable_id`, bump
+      # `updated_at`, and put an entry on the undo stack for a drag that
+      # ended where it started.
+      private def assign_matrix_task!(index : Int32, quadrant : String) : Nil
+        return unless @body_format == Burl::Tasks::FORMAT
+        return if editing_body?
+        return unless @body_note_id
+        return unless row = todo_row_at(index)
+        source = @body_editor.line(row)
+        return if source.blank?
+        moved = Burl::Ike.assign(Todotxt.parse_line(source), quadrant).to_line
+        return if moved == source
+
+        before = body_text
+        replace_body_row!(row, source, moved)
+        sync_rich_spans!(before, body_text)
+        @body_autosaver.edited
+        flush_body!
+      end
+
+      # The outline round the quadrant a release would drop into, drawn
+      # over the grid after it (`#draw_body_pane`).
+      #
+      # Over rather than under, and an outline rather than a wash, for
+      # one reason: the thing being dropped into is *text*, and a filled
+      # highlight behind it would either be invisible or would have to
+      # be drawn before the glyphs -- which would put the drag's state
+      # into `#matrix_layout` and therefore into the structural memo's
+      # key, for a rectangle that changes no geometry at all.
+      def draw_matrix_drag : Nil
+        return unless matrix_dragging?
+        return unless target = @matrix_drag_target
+        return unless bounds = matrix_quadrant_bounds(target)
+        x, y, w, h = bounds
+        t = MATRIX_DRAG_OUTLINE_W
+        Raylib.draw_rectangle(x, y, w, t, MATRIX_DRAG_OUTLINE)
+        Raylib.draw_rectangle(x, y + h - t, w, t, MATRIX_DRAG_OUTLINE)
+        Raylib.draw_rectangle(x, y, t, h, MATRIX_DRAG_OUTLINE)
+        Raylib.draw_rectangle(x + w - t, y, t, h, MATRIX_DRAG_OUTLINE)
+      end
+
+      # The quadrant the pointer is over while a drag is in progress, or
+      # `""` -- the manifest's one line of ground truth about the drag
+      # (`matrix_drag` in `.rules`).
+      #
+      # A gesture nothing can photograph mid-flight is a gesture no rule
+      # can assert about, which is what `drag-hover:` exists for one
+      # pane over. This is the model side of the same answer: the
+      # outline says a drop target was drawn, this says which one the
+      # app thinks it is.
+      def matrix_drag_summary : String
+        return "" unless matrix_dragging?
+        @matrix_drag_target || ""
+      end
     end
   end
 end

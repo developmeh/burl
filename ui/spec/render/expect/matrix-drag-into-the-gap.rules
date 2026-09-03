@@ -1,0 +1,24 @@
+# The same pickup, released over the blank row between the two bands --
+# the one place in this view where a release lands on no quadrant at
+# all.
+#
+# **It writes nothing**, and every assertion here is that sentence from
+# a different side: no drag is in flight, the text is untouched, and
+# the grid is drawn exactly as `matrix-grid` draws it.
+#
+# This is the withdrawn unsorted tray, checked. With a tray, the gap
+# would have been a fifth region with a meaning, and "what happens if
+# you drop it there" would have been a real question with a real
+# answer. Without one, every draggable thing is already in a quadrant
+# and every drop target is a quadrant, so the gap is not a place -- and
+# a future change that gave it one would fail this file rather than
+# quietly acquiring a feature.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+matrix_drag none
+body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop
+body_lines 10

@@ -171,6 +171,41 @@ module Burl
           end
           return
         end
+        # "matrix-drag:x1:y1:x2:y2" -- #325's quadrant drag, on
+        # `"drag:"`'s exact terms one pane over: pick the task up at the
+        # first point, resolve the quadrant under the second, commit.
+        #
+        # Both halves go through the same two methods a real gesture
+        # does (`#matrix_task_at`, `#matrix_quadrant_at`), so a scenario
+        # cannot reach a drop the mouse could not -- notably a release
+        # over the gap between the two bands, which resolves to no
+        # quadrant here exactly as it does there, and writes nothing.
+        #
+        # **What this cannot see is raylib's polling**, and the same
+        # sentence is true of `"drag:"`: `#run_script` replays its steps
+        # before the first frame exists, so a press the frame loop drops
+        # is structurally invisible to it. That is why this feature
+        # landed with an xdotool pass against the real binary as well.
+        if step.starts_with?("matrix-drag-hover:")
+          x1_s, y1_s, x2_s, y2_s = step[18..].split(':')
+          if task = matrix_task_at(x1_s.to_i, y1_s.to_i)
+            @matrix_drag_task = task
+            @matrix_drag_target = matrix_quadrant_at(x2_s.to_i, y2_s.to_i)
+          end
+          return
+        end
+        # "matrix-drag:x1:y1:x2:y2" -- the same pickup and target, then
+        # released. `matrix-drag-hover:` above is tested first because
+        # its prefix contains this one's.
+        if step.starts_with?("matrix-drag:")
+          x1_s, y1_s, x2_s, y2_s = step[12..].split(':')
+          if task = matrix_task_at(x1_s.to_i, y1_s.to_i)
+            if target = matrix_quadrant_at(x2_s.to_i, y2_s.to_i)
+              assign_matrix_task!(task, target)
+            end
+          end
+          return
+        end
         # "split-drag:x" -- moves the tree/body divider to x, the way a
         # real mouse moves it: press near the divider where it currently
         # is, move to x while held, release. Three calls to

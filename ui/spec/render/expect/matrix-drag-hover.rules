@@ -1,0 +1,24 @@
+# A quadrant drag caught in flight: the first task of DO picked up, the
+# pointer over DELEGATE, nothing released.
+#
+# **Nothing has been written yet, and that is what this frame is for.**
+# `body_text` is byte-identical to `matrix-grid`'s and so is
+# `body_drawn` -- the task is still drawn in DO, because the pair that
+# decides where it is drawn has not changed. A drag that moved the task
+# on the way past rather than on the drop would fail here and nowhere
+# else.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# Which quadrant a release would drop into. The outline in the golden
+# says *a* target was marked; this says the hit test agrees about which
+# one -- and a hit test one row out would mark the band next door,
+# which is a picture that looks entirely plausible.
+matrix_drag delegate
+
+body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop
+body_lines 10

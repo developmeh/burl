@@ -3984,6 +3984,54 @@ module Burl
         # because that method's own hit test only ever looks at the tree
         # pane -- a press out here would otherwise be silently dropped.
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # Escape, and it is asked **before the mouse arms below rather
+        # than after them**, which it did not have to be until #325.
+        #
+        # The tree's drag is answered by `#handle_tree_mouse` at the
+        # bottom of this method, so an Escape block sitting above that
+        # call was reached on every frame of a tree drag whatever the
+        # button was doing. `#handle_matrix_mouse` is not at the bottom
+        # -- it has to intercept the *press*, ahead of the arm that
+        # opens the editor -- and it consumes the frame for as long as
+        # the button is held. Left where it was, this branch was
+        # unreachable for the whole of a quadrant drag, and Escape
+        # cancelled nothing.
+        #
+        # Found by driving the built binary with xdotool, which is the
+        # only thing that could: a scripted step reaches
+        # `#assign_matrix_task!` directly and never runs this method at
+        # all, so no render scenario is capable of seeing it. HANDOFF
+        # says that in general; this is the specific case.
+        #
+        # In `Tree` mode Escape means abandon whatever gesture is
+        # half-finished: the tree drag (the `esc cancels` the footer's
+        # status line promises), #325's quadrant drag, an armed
+        # attachment removal (the CONTEXT column's red `remove ...?`
+        # row), or the shader-trust offer (ticket #124, the one of the
+        # four that is not a gesture but is still a state the app sits
+        # in and that Escape is the only key for). Gated on one of them
+        # *being* in progress so that Escape with nothing happening
+        # stays the no-op it has always been here -- dispatching the
+        # action unconditionally would still be harmless today, but it
+        # would quietly make Tree mode a consumer of every side effect a
+        # future `"escape"` entry grows.
+        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
+           (@drag_item_id || matrix_dragging? || @armed_attachment ||
+           shader_offer_visible?)
+          @actions["escape"].call
+          return
+        end
+
+        # #325's quadrant drag, before the press-opens-the-editor arm
+        # below and *because* of it: in the matrix a press on a task is
+        # the first frame of a possible drag, so letting that arm have
+        # it would open the editor on the first pixel and leave no grid
+        # to drag in. It consumes the frame only for a press that landed
+        # on a drawn task, and replays that press as an ordinary click
+        # on release when the pointer never moved -- the trade
+        # `#handle_tree_mouse` has always made, here for its reason. See
+        # `#handle_matrix_mouse`.
+        return if handle_matrix_mouse(mx, my)
         if Raylib::MouseButton::Left.pressed? && in_body_pane?(mx, my)
           handle_click(mx, my)
           return
@@ -4001,24 +4049,6 @@ module Burl
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
           return if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
-        end
-
-        # Escape, in `Tree` mode, means abandon whatever gesture is
-        # half-finished: the drag in progress (the `esc cancels` the
-        # footer's status line promises), an armed attachment removal
-        # (the CONTEXT column's red `remove ...?` row), or the
-        # shader-trust offer (ticket #124, the one of the three that is
-        # not a gesture but is still a state the app sits in and that
-        # Escape is the only key for). Gated on one of them *being* in
-        # progress so that Escape with nothing happening stays the no-op
-        # it has always been here -- dispatching the action
-        # unconditionally would still be harmless today, but it would
-        # quietly make Tree mode a consumer of every side effect a future
-        # `"escape"` entry grows.
-        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
-           (@drag_item_id || @armed_attachment || shader_offer_visible?)
-          @actions["escape"].call
-          return
         end
 
         # Click-to-select/expand, drag-to-reparent, and wheel scrolling --

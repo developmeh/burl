@@ -821,6 +821,17 @@ module Burl
             # value the way `extension none` does rather than on a
             # missing key.
             j.field "view", @body_view || ""
+            # The quadrant a release would drop into, while #325's drag
+            # is in progress, and `""` the rest of the time.
+            #
+            # A gesture nothing can hold still is a gesture no rule can
+            # assert about, which is what `matrix-drag-hover:` exists
+            # for -- and this is the model half of the same answer. The
+            # outline drawn round the target says *a* quadrant was
+            # marked; this says which one the app thinks it is, which is
+            # the difference between a hit test that works and one that
+            # is a row out and marking the neighbour.
+            j.field "matrix_drag", matrix_drag_summary
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

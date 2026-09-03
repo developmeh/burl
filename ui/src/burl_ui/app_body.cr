@@ -2379,6 +2379,12 @@ module Burl
         # of bug this pane already produced once.
         if structured = structured_body_lines
           draw_structured(structured)
+          # #325's drop target, after the grid and over it. Here rather
+          # than inside `#matrix_layout` because it is a rectangle that
+          # changes no geometry, and putting the drag's state into that
+          # method would put it into the structural memo's key -- which
+          # would relay the whole note on every frame of a gesture.
+          draw_matrix_drag
           return
         end
 
