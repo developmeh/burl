@@ -25,6 +25,31 @@ in the archive above are what changed. Everything here outlived the
 entries it was written in.
 ## Verified facts to carry forward (don't re-derive)
 
+- **ADR-0023's shader feature is in the tree and switched off**
+  (2026-09-03). Roughly 3,600 lines across eleven files — the `shaders`
+  table, the compile cache, the uniform contract and the diamond, the
+  icon picker, the per-file trust boundary, the bench — all of it built
+  and none of it reachable. Grepping for `shader` will find a working
+  feature; running burl will not.
+
+  **The switch is `ui/src/burl_ui/shader_feature.cr`, it is one
+  constant, and it names the three seams that read it.** Do not conclude
+  from a call site that the feature is live: `ShaderInventory.by_name`
+  answers "nothing" *above* the `BURL_UI_SHADER_SOURCES` branch, so the
+  stand-in that exists to make the trust offer reachable no longer
+  reaches it either. No sources means no digest, and a nil digest is
+  what both `App#shader_icons_enabled?` and `App#shader_offer_wanted?`
+  refuse on, so nothing runs and nothing is asked.
+
+  Two things it leaves behind that are *not* dormant, because they are
+  not the shader feature: the tree's left gutter (#132/#134, which is
+  what gave the slot a cell) and the `shaders` table itself, which
+  `#to_v13` creates in every `.burl` this build opens. That table costs
+  **three 4096-byte pages, 12 KB, measured** — a root page, its
+  `sqlite_autoindex`, and a second `sqlite_schema` page the trigger's
+  DDL pushes it onto — and is why the render fixtures' footer reads
+  262.1 KB rather than 250.1.
+
 - **xdotool against the real binary has a ceiling as well as a floor**
   (2026-08-25, #188). The floor was already written down: a bare
   `xdotool click` or `key` is faster than raylib's per-frame poll and is

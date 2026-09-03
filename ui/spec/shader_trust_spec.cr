@@ -49,7 +49,6 @@ private def with_shader_sources(sources : Array(String), &)
   end
 end
 
-
 # What `ShaderInventory` answers when the feature is live.
 #
 # ADR-0023 ships dormant (`shader_feature.cr`), so `.by_name` and
