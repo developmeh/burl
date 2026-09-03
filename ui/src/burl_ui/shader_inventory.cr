@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./shader_feature"
 
 module Burl
   module UI
@@ -91,7 +92,37 @@ module Burl
       #
       # The one read of the `shaders` table in the whole UI — see the
       # module comment for why that is a rule and not a coincidence.
+      #
+      # **Dormant, and this is the first of `ShaderFeature`'s three
+      # seams.** The paragraph above — "every failure here fails
+      # closed", an empty answer meaning nothing to offer, nothing to
+      # trust and nothing that can run — was written about accidents,
+      # and the whole of it holds just as well on purpose. So the
+      # feature is switched off by making the safe answer the *only*
+      # answer, at the one place the question is asked, rather than by
+      # a flag at each of the places that would act on it.
+      #
+      # It is above the `ENV_VAR` branch rather than below it on
+      # purpose. `BURL_UI_SHADER_SOURCES` is an *on* switch — it
+      # fabricates executable content so that the trust offer is
+      # reachable in a running burl before any `.burl` carries a
+      # shader — and a dormancy that an environment variable could
+      # step around would be no dormancy at all for the one property
+      # that matters most: nothing may ask the person at the screen to
+      # trust anything.
+      #
+      # `.inventory` below still answers truthfully, and is still
+      # tested, so what dormancy costs is one call rather than a
+      # reader.
       def self.by_name(db : Burl::Database) : Hash(String, String)
+        return {} of String => String unless ShaderFeature::ENABLED
+        inventory(db)
+      end
+
+      # What `.by_name` would answer if the feature were on: the real
+      # reader, kept whole and kept under spec so that the thing being
+      # switched back on later is a thing that still works.
+      def self.inventory(db : Burl::Database) : Hash(String, String)
         if dir = ENV[ENV_VAR]?.presence
           return from_directory(dir)
         end

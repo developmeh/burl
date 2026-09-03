@@ -28,48 +28,48 @@ setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
 
-# The shader-trust row (ticket #128), which is the panel's ninth row
-# and the one row here that is not a preference at all: it reports
-# whether the open `.burl`'s GLSL may run (ADR-0023 section 5). Both
-# halves of what it says are invisible to a golden:
+# **Eight rows, and the ninth is deliberately absent.** This file used
+# to carry two more directives here:
 #
-#   - the sentence, because "No shaders in this file" and
-#     "2 shaders, not enabled" are a few pixels apart in a diff and
-#     opposite claims about the file;
-#   - the button, because "none" here is the security property. Trust is
-#     granted in front of the offer strip's warning and nowhere else, so
-#     an "Enable" button appearing in this panel would be a regression a
-#     pixel comparison would happily bless as an intended new golden.
+#     settings_shaders No shaders in this file
+#     settings_shader_button none
 #
-# Every render fixture is a freshly seeded demo tree carrying no shaders
-# at all, which is exactly the case the row's wording was chosen for --
-# and it is why `settings_shader_button` reads `none` rather than
-# `Turn off`: nothing to turn off.
-settings_shaders No shaders in this file
-settings_shader_button none
+# They asserted ADR-0023 section 5's shader-trust row -- the panel's
+# ninth row, and the one row here that was never a preference at all.
+# ADR-0023 ships dormant (`ui/src/burl_ui/shader_feature.cr`), the row
+# is not drawn, and `app_manifest.cr` omits the key rather than
+# reporting an empty string for a row nobody drew. So these two would
+# now fail on a missing key, which is the loud answer and the right
+# one.
+#
+# They are quoted rather than deleted because the argument for them
+# survives the row being off, and is the thing to put back with it:
+# both halves of what that row says are invisible to a golden. The
+# sentence, because "No shaders in this file" and "2 shaders, not
+# enabled" are a few pixels apart in a diff and opposite claims about
+# the file. And the button, because `none` was the security property --
+# trust is granted in front of the offer strip's warning and nowhere
+# else, so an "Enable" button appearing in this panel would be a
+# regression a pixel comparison would happily bless as an intended new
+# golden.
 
 # The panel's own rectangle, on `settings-narrow-tree`'s reasoning
 # (#174): the "nothing outside the declared regions" invariant reads
 # only the union, so a panel that grew would satisfy it just as well by
-# widening its declaration. Here that number is the *closed* panel's
-# nine rows plus the popup menu, which is what makes
-# `settings-wrap-dropdown-open` beside it able to claim the open list
-# needs no extra room.
+# widening its declaration.
 #
-# **228 -> 254 -> 280, and each 26 is one `SETTINGS_ROW_H`.** #187's
-# "Tab size" row took it to eight and 254; the shader-trust row (#128)
-# takes it to nine and 280. The region comes from
-# `#settings_panel_bounds` rather than from a number written down beside
-# it, so the declaration grew with the panel both times and no code
-# changed at that line. The four other files carrying this rectangle
-# moved with it for the same one reason.
+# **228 -> 254 -> 280 -> 254, and every 26 is one `SETTINGS_ROW_H`.**
+# #187's "Tab size" row took it to eight and 254; ADR-0023's
+# shader-trust row (#128) took it to nine and 280; shipping that
+# feature dormant takes it back to eight and 254. The region comes from
+# `#settings_panel_bounds` rather than from a number written down
+# beside it, so the declaration followed the panel all three times and
+# no code changed at that line.
 #
-# **280 is the whole of the 280px of content a 500x300 window has**, and
-# that is not a coincidence -- #187's comment in `app_settings.cr` says
-# a ninth row is the last one the slack pays for, and this is that row
-# spending it. The 59 here is unchanged, because `Overlay::Budget#top_for`
-# only ever slides *up* and 800x450 has 430px of room. What checks the
-# other end is `settings-small-window`, where the same panel has to fit
-# in 280 exactly, and `rules.cr`'s overlay invariant fails the frame if
-# it does not.
-region settings_panel 39 59 302 280
+# **280 was the whole of the 280px of content a 500x300 window has**,
+# which was not a coincidence -- #187's comment in `app_settings.cr`
+# says a ninth row is the last one the slack pays for, and the shader
+# row was that row spending it. At eight the slack is back: see
+# `settings-small-window`, which is where that end is checked, and
+# which is the frame that would fail first if it were not.
+region settings_panel 39 59 302 254

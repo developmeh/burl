@@ -49,6 +49,28 @@ private def with_shader_sources(sources : Array(String), &)
   end
 end
 
+
+# What `ShaderInventory` answers when the feature is live.
+#
+# ADR-0023 ships dormant (`shader_feature.cr`), so `.by_name` and
+# `.sources` answer "nothing" whatever the file holds, and the
+# examples below would all pass against a reader that had been
+# deleted. `.inventory` is the reader itself; these two go through
+# it, so what is switched off is still under spec and can be
+# switched back on by somebody who can see it works.
+#
+# The dormancy is asserted separately, at the bottom of this file,
+# against exactly the two inputs that would otherwise reach a
+# driver: a populated `shaders` table, and the
+# `BURL_UI_SHADER_SOURCES` stand-in.
+private def live_by_name(db)
+  Burl::UI::ShaderInventory.inventory(db)
+end
+
+private def live_sources(db)
+  Burl::UI::ShaderInventory.sources_of(live_by_name(db))
+end
+
 describe Burl::UI::ShaderTrust do
   describe ".digest" do
     it "is nil for a file that carries no shaders" do
@@ -216,9 +238,9 @@ describe Burl::UI::ShaderInventory do
     # fixture, what stops the compile cache touching a driver on those
     # runs, and it is the case the 111 goldens depend on.
     with_test_db do |db|
-      Burl::UI::ShaderInventory.sources(db).should eq([] of String)
-      Burl::UI::ShaderInventory.by_name(db).should be_empty
-      Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
+      live_sources(db).should eq([] of String)
+      live_by_name(db).should be_empty
+      Burl::UI::ShaderTrust.digest(live_sources(db)).should be_nil
     end
   end
 
@@ -230,10 +252,10 @@ describe Burl::UI::ShaderInventory do
       shaders = Burl::Shaders.new(db.db)
       shaders.create("diamond", "#version 330\n// diamond")
       shaders.create("flame", "#version 330\n// flame")
-      by_name = Burl::UI::ShaderInventory.by_name(db)
+      by_name = live_by_name(db)
       by_name.keys.sort.should eq ["diamond", "flame"]
       by_name["diamond"].should eq "#version 330\n// diamond"
-      Burl::UI::ShaderInventory.sources(db).should eq [
+      live_sources(db).should eq [
         "#version 330\n// diamond", "#version 330\n// flame",
       ]
     end
@@ -249,15 +271,15 @@ describe Burl::UI::ShaderInventory do
       shaders = Burl::Shaders.new(db.db)
       shaders.create("a", "#version 330\n// same")
       shaders.create("b", "#version 330\n// same")
-      Burl::UI::ShaderInventory.sources(db).size.should eq 2
+      live_sources(db).size.should eq 2
     end
   end
 
   it "reads the stand-in directory when BURL_UI_SHADER_SOURCES is set" do
     with_test_db do |db|
       with_shader_sources(["#version 330\n// a", "#version 330\n// b"]) do
-        Burl::UI::ShaderInventory.sources(db).size.should eq 2
-        Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should_not be_nil
+        live_sources(db).size.should eq 2
+        Burl::UI::ShaderTrust.digest(live_sources(db)).should_not be_nil
       end
     end
   end
@@ -267,7 +289,7 @@ describe Burl::UI::ShaderInventory do
     # offer: `notes.icon` would hold exactly this string.
     with_test_db do |db|
       with_shader_sources(["#version 330\n// a"]) do
-        Burl::UI::ShaderInventory.by_name(db).keys.should eq ["s0.frag"]
+        live_by_name(db).keys.should eq ["s0.frag"]
       end
     end
   end
@@ -277,7 +299,7 @@ describe Burl::UI::ShaderInventory do
     # to agree on the order byte for byte.
     with_test_db do |db|
       with_shader_sources(["bbb", "aaa"]) do
-        Burl::UI::ShaderInventory.sources(db).should eq ["aaa", "bbb"]
+        live_sources(db).should eq ["aaa", "bbb"]
       end
     end
   end
@@ -287,13 +309,61 @@ describe Burl::UI::ShaderInventory do
       previous = ENV["BURL_UI_SHADER_SOURCES"]?
       ENV["BURL_UI_SHADER_SOURCES"] = "/nonexistent/burl-shader-spec"
       begin
-        Burl::UI::ShaderInventory.sources(db).should eq([] of String)
+        live_sources(db).should eq([] of String)
       ensure
         if previous
           ENV["BURL_UI_SHADER_SOURCES"] = previous
         else
           ENV.delete("BURL_UI_SHADER_SOURCES")
         end
+      end
+    end
+  end
+end
+
+# **The dormancy assertion** -- the one that would notice ADR-0023's
+# surface coming back on by accident.
+#
+# Everything above tests the reader through `.inventory`. These test
+# the two public methods the app actually calls, against exactly the
+# two inputs that could otherwise put GLSL in front of a driver or a
+# trust prompt in front of a person: a populated `shaders` table, and
+# the `BURL_UI_SHADER_SOURCES` stand-in that exists to make the offer
+# reachable in a running burl.
+#
+# The stand-in is the one worth having. It is an *on* switch by
+# design, `.by_name` consults `ShaderFeature::ENABLED` above it rather
+# than below it for exactly that reason, and a dormancy an
+# environment variable could step around would not be one.
+#
+# The digest line is the property, not a third way of saying the same
+# thing: `ShaderTrust.digest` is nil for an empty list, a nil digest
+# is what `App#shader_icons_enabled?` refuses on, and it is also what
+# `App#shader_offer_wanted?` refuses on -- so nothing runs and
+# nothing is asked. See `shader_feature.cr`.
+describe "ADR-0023 is dormant" do
+  it "reports no shaders for a file that carries two" do
+    with_test_db do |db|
+      shaders = Burl::Shaders.new(db.db)
+      shaders.create("diamond", "#version 330\n// diamond")
+      shaders.create("flame", "#version 330\n// flame")
+
+      # The reader still sees them...
+      live_by_name(db).keys.sort.should eq ["diamond", "flame"]
+      # ...and the app is told there are none.
+      Burl::UI::ShaderInventory.by_name(db).should be_empty
+      Burl::UI::ShaderInventory.sources(db).should eq([] of String)
+      Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
+    end
+  end
+
+  it "reports no shaders even with BURL_UI_SHADER_SOURCES set" do
+    with_test_db do |db|
+      with_shader_sources(["#version 330\n// a", "#version 330\n// b"]) do
+        live_sources(db).size.should eq 2
+        Burl::UI::ShaderInventory.by_name(db).should be_empty
+        Burl::UI::ShaderInventory.sources(db).should eq([] of String)
+        Burl::UI::ShaderTrust.digest(Burl::UI::ShaderInventory.sources(db)).should be_nil
       end
     end
   end

@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./shader_feature"
 require "./shader_log"
 require "./icon"
 require "./icon_shaders"
@@ -219,7 +220,21 @@ module Burl
       # `status` is the seam. It is a block rather than a hash so the
       # caller decides how much work answering costs -- #121's compile
       # cache is a lookup, and this ticket's stub is a constant.
+      #
+      # `offer_shaders` defaults to `ShaderFeature::ENABLED`, which is
+      # `false` -- see the two paragraphs beside the shader sections
+      # below, and `shader_feature.cr` for why the whole feature is
+      # dormant. It is a parameter rather than a bare read of the
+      # constant so that the sections it hides stay under spec: what is
+      # switched off later has to be switched back on by somebody who
+      # can see it still works, and a spec suite that only ever
+      # exercised the dormant answer would be one that had stopped
+      # testing the feature at the moment it was turned off. Every
+      # caller in `ui/src` takes the default, and
+      # `icon_picker_spec.cr` asserts that the default is the dormant
+      # one rather than assuming it.
       def self.build(db : Burl::Database, icon : String?,
+                     offer_shaders : Bool = ShaderFeature::ENABLED,
                      & : String -> Status) : Array(Entry)
         entries = [] of Entry
         current_shader = Icon.shader_name(icon)
@@ -240,7 +255,27 @@ module Burl
             current: current_builtin.try(&.id) == builtin.id)
         end
 
-        shaders = shader_names(db)
+        # **Dormant, and this is the second of `ShaderFeature`'s three
+        # seams** (`shader_feature.cr`). The two sections below are the
+        # picker's whole shader surface: what this file carries, and
+        # what burl would install into it.
+        #
+        # The first would be empty anyway with the feature off, since
+        # nothing in a dormant build writes a shader into a `.burl`.
+        # The second would not: `IconShaders::LIBRARY` is burl's own
+        # diamond, it is compiled into the binary, and its rows offer
+        # to *install* themselves. An offer to install a shader is a
+        # shader surface whether or not anything would then run it, and
+        # accepting one would write `shader:diamond` into a
+        # `notes.icon` that resolves to nothing on every subsequent
+        # open -- the `Unresolved` row below, forever.
+        #
+        # Both are skipped together rather than the second alone,
+        # because "the shaders this file has" and "the shaders on
+        # offer" are one surface to whoever is reading the list, and a
+        # version of this that showed one and not the other would be a
+        # bug report rather than a dormant feature.
+        shaders = offer_shaders ? shader_names(db) : [] of String
         shaders.each do |name|
           entries << Entry.new(
             kind: Kind::Shader, value: Icon.shader_ref(name),
@@ -266,6 +301,7 @@ module Burl
         # shader under a library name has already answered this
         # question.
         IconShaders::LIBRARY.each do |shipped|
+          next unless offer_shaders
           next if shaders.includes?(shipped.name)
           entries << Entry.new(
             kind: Kind::Library, value: Icon.shader_ref(shipped.name),

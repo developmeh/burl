@@ -1,4 +1,5 @@
 require "json"
+require "./shader_feature"
 require "./app_draw"
 
 module Burl
@@ -123,7 +124,16 @@ module Burl
                 # are absent rather than stale, and a rule asserting them
                 # against a frame with no panel in it fails loudly
                 # instead of matching whatever the panel last said.
-                if @mode == Mode::Settings
+                #
+                # And only while the feature is live at all: a dormant
+                # build (`shader_feature.cr`) never calls
+                # `#draw_settings_shader_row`, so the two ivars below
+                # would hold what they were initialised to rather than
+                # what a frame drew. Absent is the honest answer for a
+                # row nobody drew, and it is the *loud* one -- the
+                # `settings_shaders` rule directive fails on a missing
+                # key and would have quietly matched an empty string.
+                if ShaderFeature::ENABLED && @mode == Mode::Settings
                   j.field "settings_row" do
                     j.object do
                       j.field "message", @drawn_settings_shader_message

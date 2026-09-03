@@ -1,5 +1,6 @@
 require "raylib-cr/raygui"
 require "./app"
+require "./shader_feature"
 # `Footer.truncate`, for the shader row's sentence -- the same shortener
 # the offer strip measures its own message with.
 require "./footer"
@@ -249,8 +250,30 @@ module Burl
       # offering a switch: see `#settings_shader_message` for the three
       # things it can say and `#settings_shader_button` for why two of
       # them have no button at all.
+      # **Dormant, and this is the third of `ShaderFeature`'s three
+      # seams** (`shader_feature.cr`). The two paragraphs above are what
+      # this row costs when it is on; what it *says* when the feature is
+      # off is why it is not on. `#settings_shader_message` has three
+      # answers and a dormant build can only ever reach the first of
+      # them, "No shaders in this file", with no button beside it --
+      # a row whose entire content is the absence of a feature nothing
+      # else in the panel mentions.
+      #
+      # The row is left written rather than deleted, exactly as the rest
+      # of ADR-0023 is: `#draw_settings_shader_row` and its two message
+      # methods are still here and still say what they always said. What
+      # is gone is its place in the form, which is the only thing that
+      # puts it on screen.
+      #
+      # `SETTINGS_ROW_SHADERS` therefore has no honest value while the
+      # feature is off -- 8 is a row nobody draws -- so it is defined in
+      # terms of the switch alongside the count, and the two move
+      # together by construction. Turning the feature on restores nine
+      # rows and the 2px of headroom described above, which is a fit
+      # rather than a comfortable one; that measurement stands and is
+      # the first thing to re-check.
       SETTINGS_ROW_SHADERS = 8
-      SETTINGS_FORM_ROWS   = 9
+      SETTINGS_FORM_ROWS   = ShaderFeature::ENABLED ? 9 : 8
 
       # --- settings: one committing path per value ---------------------
       #
@@ -870,7 +893,9 @@ module Burl
           Pointer(LibC::Char).null, pointerof(spellcheck))
         set_spellcheck!(spellcheck)
 
-        draw_settings_shader_row
+        # Dormant -- see `SETTINGS_ROW_SHADERS` above. The row is still
+        # written; nothing draws it.
+        draw_settings_shader_row if ShaderFeature::ENABLED
 
         # The menu rows are drawn *before* the dropdown, so an open list
         # covers them instead of being covered by them -- and so is the

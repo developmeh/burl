@@ -8,9 +8,17 @@ require "../src/burl_ui/icon_picker"
 # only exist for some databases. Nothing here compiles a shader or
 # touches raylib -- see `IconPicker`'s module comment for why the compile
 # state arrives through a block instead.
+#
+# **`offer_shaders: true`, which is not the default.** ADR-0023 ships
+# dormant (`shader_feature.cr`), so a `.build` taking the default offers
+# neither the file's own shaders nor burl's library, and every example
+# below about either row would pass just as well against a picker that
+# had had those two sections deleted. These specs are what the feature
+# gets switched back on against, so they ask for it explicitly; the
+# describe block at the bottom of this file is what asserts the default.
 private def entries(db, icon : String? = nil,
                     status : Burl::UI::IconPicker::Status = Burl::UI::IconPicker::Status::Unknown)
-  Burl::UI::IconPicker.build(db, icon) { |_| status }
+  Burl::UI::IconPicker.build(db, icon, offer_shaders: true) { |_| status }
 end
 
 private def labels(list)
@@ -261,5 +269,45 @@ describe "Burl::UI::IconPicker::Status.for_failure" do
     # control, and collapsing the two would throw that away.
     Burl::UI::IconPicker::Status.for_failure(Burl::UI::ShaderFailure::Link)
       .should eq(Burl::UI::IconPicker::Status::LinkFailed)
+  end
+end
+
+# **The dormancy assertion**, and the reason it is a describe block of
+# its own rather than a line inside one above.
+#
+# `entries` passes `offer_shaders: true` so that the feature stays
+# under spec while it is switched off. That is the right trade and it
+# has one cost: nothing above this point would notice if the default
+# changed. These two examples take the default and nothing else, so
+# they fail the day it moves -- which is the day somebody is turning
+# ADR-0023 back on, and the day the settings row, the goldens and
+# #324's repaint gate all need looking at (`shader_feature.cr` lists
+# them).
+describe "ADR-0023 is dormant" do
+  it "offers no shader rows for a file that carries two" do
+    with_test_db do |db|
+      shaders = Burl::Shaders.new(db.db)
+      shaders.create("diamond", "#version 330\n// diamond")
+      shaders.create("flame", "#version 330\n// flame")
+
+      list = Burl::UI::IconPicker.build(db, nil) { |_| Burl::UI::IconPicker::Status::Unknown }
+      list.map(&.kind).uniq.should eq [
+        Burl::UI::IconPicker::Kind::Default,
+        Burl::UI::IconPicker::Kind::Builtin,
+      ]
+      labels(list).should_not contain "diamond"
+      labels(list).should_not contain "flame"
+    end
+  end
+
+  it "offers no library row, which is the half a shader-free file would still see" do
+    # The one that matters. A file's own shaders are empty in a dormant
+    # build anyway; `IconShaders::LIBRARY` is compiled into the binary
+    # and would still offer to install itself into any `.burl` at all.
+    with_test_db do |db|
+      list = Burl::UI::IconPicker.build(db, nil) { |_| Burl::UI::IconPicker::Status::Unknown }
+      list.any? { |e| e.kind.library? }.should be_false
+      list.compact_map(&.install).should be_empty
+    end
   end
 end
