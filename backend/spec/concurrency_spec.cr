@@ -1304,3 +1304,213 @@ describe "a reader whose write was refused (#319)" do
     end
   end
 end
+
+# Every write `Blocks` and `Notes` offer, met by the other writer
+# (ticket #317).
+#
+# #317 read four of these -- `Blocks#set_text`, `#delete`, `#reorder` and
+# `Notes#rename` -- as writes minting a value from a read with no
+# transaction around either, and asked whether all four do it or only
+# `#reorder`. Measured on this tree, the answer is **none of them**:
+#
+# - `#set_text` and `#delete` read `blocks.note_id`, a column nothing in
+#   the codebase ever updates, and use it only to address the trailing
+#   `#touch!`.
+# - `#reorder` does mint a `UNIQUE`-constrained ordinal, and mints it
+#   from `after`/`before` **its caller read**, so no window opened inside
+#   it can cover that read. Its own comment carries the measurement.
+# - `#rename` reads the previous title, but `notes.title` is deliberately
+#   not `UNIQUE` and the read only decides which referrers get a
+#   convergent, idempotent reconciliation.
+#
+# What *is* true of all four, and of every other bare `@db.exec` write in
+# those two classes, is the half of #317 that came from #316 and #319:
+# a bare `exec` that meets contention leaves a statement active on the
+# pooled connection, and the first read after it opens an implicit read
+# transaction that never closes. `Database#data_version` repairs that
+# once a frame -- for a process that *has* a frame loop. `burl-mcp` does
+# not: a refused `burl_note_rename` followed by read-only tool calls
+# served every one of them out of the frozen snapshot, with nothing
+# raising. Measured before the fix, on all four paths: three peer commits
+# and three stale answers.
+#
+# So the fix is one window per mutator rather than four special cases,
+# and this group is the list of what "per mutator" means. It is written
+# as a table on purpose: the failure it guards against is a *new* write
+# path added without one, and a table is the shape somebody adds a line
+# to.
+describe "a refused write, on every mutator (#317)" do
+  # `{name, arrange, write}` -- `arrange` plants whatever the write needs
+  # and hands back the argument, so each row is one line of intent.
+  it "raises WriteRefused, not a bare SQLite3::Exception" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      blocks = notes.blocks
+      note = notes.create(nil, "Target", body: "one\ntwo\nthree")
+      other = notes.create(nil, "Elsewhere")
+      rows = blocks.of(note.id)
+
+      writes = {
+        "Blocks#set_text"       => -> { blocks.set_text(rows[0].stable_id, "x") },
+        "Blocks#set_rich_spans" => -> { blocks.set_rich_spans(rows[0].stable_id, nil) },
+        "Blocks#insert"         => -> { blocks.insert(note.id, "x", after: rows[2].ordinal); nil },
+        "Blocks#delete"         => -> { blocks.delete(rows[1].stable_id) },
+        "Blocks#reorder"        => -> { blocks.reorder(rows[2].stable_id, before: rows[0].ordinal) },
+        "Notes#rename"          => -> { notes.rename(note.id, "renamed") },
+        "Notes#set_format"      => -> { notes.set_format(note.id, "todotxt") },
+        "Notes#set_icon"        => -> { notes.set_icon(note.id, "star") },
+        "Notes#set_extension"   => -> { notes.set_extension(note.id, "rb") },
+        "Notes#set_rich_spans"  => -> { notes.set_rich_spans(note.id, "[]") },
+        "Notes#move"            => -> { notes.move(note.id, other.id, "a") },
+        "Notes#delete"          => -> { notes.delete(note.id) },
+      }
+
+      writes.each do |name, write|
+        holding_the_write_lock(db.path) do
+          # `WriteRefused` and not merely `SQLite3::Exception`: the
+          # distinction is what `burl-mcp` turns into retry advice and
+          # what #313's backoff reads, and a bare `exec` could not make
+          # it. Being a *subclass* is what keeps every existing
+          # `rescue SQLite3::Exception` working -- see
+          # `Burl::WriteRefused` for why that is load-bearing rather
+          # than taxonomy.
+          expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
+            write.call
+          end
+        end
+      end
+    end
+  end
+
+  it "leaves the connection reading the file rather than a frozen snapshot" do
+    # #319's injury, reached through a mutator rather than through
+    # `Notes#set_body`, and **without** the frame loop's `data_version`
+    # repair standing in the way -- because `burl-mcp` has no frame loop,
+    # and it is the process this file's whole ADR-0015 story is about.
+    #
+    # The read directly after the refusal is the one that used to land
+    # the pin, so it is taken here on purpose rather than skipped.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+
+      holding_the_write_lock(db.path) do
+        expect_raises(Burl::WriteRefused) { notes.rename(note.id, "blocked") }
+      end
+      notes.find(note.id) # the read that used to freeze the snapshot
+
+      peer = Burl::Database.open(db.path)
+      begin
+        peer_notes = Burl::Notes.new(peer.db)
+        3.times do |i|
+          peer_notes.set_body(note.id, "gen#{i + 1}")
+          notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+        end
+      ensure
+        peer.close
+      end
+    end
+  end
+end
+
+# ADR-0011's iron rule, asked under the one condition that used to break
+# it silently (ticket #320).
+#
+# `#rebuild_lean_tail` ran `PRAGMA wal_checkpoint(TRUNCATE)` and threw
+# away the `(busy, log, checkpointed)` row it returns. A checkpoint
+# blocked by a reader's WAL read mark comes back `busy=1, checkpointed=0`
+# having copied nothing, after which the rest of the sequence sized and
+# rewrote the file as though it had drained -- and `#save` returned
+# success. Measured before the fix: a reader holding one `BEGIN`/`SELECT`
+# snapshot, twenty writes, `busy=1 log=313 checkpointed=0`, `save: ok`,
+# a 1.3 MB WAL, and the `.burl` read entirely on its own still answering
+# `"gen0"` where the database said `"gen20"`.
+#
+# **Nothing in this file could have caught it, and that is the finding
+# rather than the bug.** Every group above is about two *writers*, each
+# of which finishes its transaction before it saves; a writer never holds
+# a read mark across another's checkpoint. The polyglot assertions --
+# here, in `atomic_save_spec.cr`, in `database_spec.cr` -- have only ever
+# run against a drained WAL, so they proved the tail was coherent and
+# never that it was complete.
+describe "a save that cannot drain the WAL (#320)" do
+  it "raises rather than reporting a save it did not make" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+
+        # `SQLite3::Exception` as well as the specific class, because
+        # that is how every recovery path in the app catches it:
+        # `App#write_to_database!` into #313's frame backoff, Ctrl+S into
+        # the footer. Neither needed a line changed, and neither would
+        # have seen a sibling type.
+        error = expect_raises(Burl::Database::CheckpointBusy) { db.save }
+        error.should be_a(SQLite3::Exception)
+
+        # And the standing question still answers, which is what makes
+        # the raise a report rather than the only signal.
+        db.unflushed?.should be_true
+      end
+    end
+  end
+
+  it "leaves the file it could not update exactly as it found it" do
+    # The half that matters more than the raise. The sequence below the
+    # checkpoint truncates to `page_count * page_size` -- a size counting
+    # pages that are still in the WAL -- and staples a fresh tail over
+    # the top, so running it after a blocked checkpoint *replaces* a
+    # valid, merely-stale polyglot with one whose ZIP tail and SQLite
+    # header both claim content the file does not hold. Doing nothing is
+    # strictly better, and doing nothing is what raising before
+    # `page_count` achieves.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+      before = File.read(db.path).to_slice
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+        expect_raises(Burl::Database::CheckpointBusy) { db.save }
+      end
+
+      File.read(db.path).to_slice.should eq(before)
+    end
+  end
+
+  it "drains, and tells the truth about it, once the reader lets go" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+      db.save
+
+      holding_a_read_mark(db.path) do
+        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+        expect_raises(Burl::Database::CheckpointBusy) { db.save }
+      end
+
+      db.save
+      db.unflushed?.should be_false
+
+      # The rule itself: the `.burl` on its own, with no `-wal` beside
+      # it, is everything.
+      alone = "#{db.path}.alone"
+      File.copy(db.path, alone)
+      begin
+        check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+        begin
+          check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
+            .should eq("gen20")
+        ensure
+          check.close
+        end
+      ensure
+        File.delete(alone) if File.exists?(alone)
+      end
+    end
+  end
+end

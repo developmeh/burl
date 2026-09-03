@@ -31,6 +31,80 @@ module Burl
       end
     end
 
+    # A save that could not drain the WAL, and therefore did not write
+    # (ticket #320).
+    #
+    # ## What was wrong
+    #
+    # `#rebuild_lean_tail` ran `PRAGMA wal_checkpoint(TRUNCATE)` and threw
+    # the result row away. That row is `(busy, log, checkpointed)`, and a
+    # checkpoint blocked by any long-lived reader's WAL read mark comes
+    # back `busy=1, checkpointed=0` having copied nothing — after which
+    # the rest of the sequence sized and rewrote the file as though it
+    # had, and `#save` returned success. Measured on this tree: one
+    # reader holding a `BEGIN`/`SELECT` snapshot, twenty writes,
+    # `busy=1 log=313 checkpointed=0`, `save: ok`, a 1.3 MB WAL, and the
+    # `.burl` read entirely on its own still answering `"gen0"` where the
+    # database said `"gen20"`. **ADR-0011's iron rule — a saved `.burl`
+    # carries everything — was quietly false, and nothing said so.**
+    #
+    # ## Why raising, rather than retrying or saving anyway
+    #
+    # **Retrying is not an option this code gets to choose, because it
+    # has already happened.** `wal_checkpoint(TRUNCATE)` runs SQLite's
+    # busy handler while it waits for readers, so `busy=1` means the full
+    # `BUSY_TIMEOUT_MS` has already been spent — measured at 5004 ms
+    # against a 5000 ms timeout. A retry here would be a second five
+    # seconds aimed at a party this process does not control (a second
+    # burl-ui, a `burl-mcp` peer mid-query, a `sqlite3` session somebody
+    # left open), taken while holding `#with_exclusive_file`'s `flock`,
+    # which is the lock every *other* writer's save needs. That is not
+    # patience; it is #313's lesson about retrying into contention, one
+    # layer down.
+    #
+    # **Saving anyway and reporting it is what the old code did**, and
+    # what makes it untenable is not the missing warning: the sequence
+    # below is actively destructive when the WAL did not drain. It
+    # truncates the file to `page_count * page_size` — a size that counts
+    # pages living only in the WAL — and appends a fresh tail over the
+    # top, so the valid, merely-stale polyglot that was on disk is
+    # replaced by one whose ZIP tail and whose SQLite header both claim
+    # content the file does not contain. Doing nothing is strictly better
+    # than that, and doing nothing is what raising here achieves.
+    #
+    # **And raising costs the callers nothing to handle, because they
+    # already handle it.** `#save`'s postcondition is exactly
+    # `!unflushed?`, and `#unflushed?` — one `stat`, no lock — keeps
+    # answering `true` afterwards, so the standing question is still
+    # there to be asked. `App#write_to_database!` rescues
+    # `SQLite3::Exception` into #313's frame backoff, leaving the tail
+    # autosaver dirty and the footer reading `unsaved`; Ctrl+S rescues
+    # the same type and says so. Both are the right behaviour for a WAL
+    # that could not be drained *this instant* and probably can be in a
+    # moment, and neither needed a line changed.
+    #
+    # ## Why it subclasses `SQLite3::Exception`
+    #
+    # `Burl::WriteRefused`'s reason, verbatim: every recovery path in
+    # this codebase rescues `SQLite3::Exception` **by name**, deliberately,
+    # so that a bare `rescue` never swallows burl's own bugs. An error
+    # raised as a sibling type would slip past all of them and take the
+    # window. No `super` call for the same reason `WriteRefused` has
+    # none — the parent's only initializer wants a raw connection handle
+    # to read `errmsg` off, and there is no failed SQLite call here to
+    # read one from. SQLite reported this outcome in a result row rather
+    # than as an error, which is the whole reason it went unnoticed.
+    class CheckpointBusy < SQLite3::Exception
+      getter path : String
+
+      def initialize(@path : String)
+        @message = "#{@path}: the WAL could not be checkpointed - another " \
+                   "reader is holding it open, so nothing was written"
+        @code = 5 # SQLITE_BUSY, which is what this is a report of, in a
+        # result row rather than as an error.
+      end
+    end
+
     # Embedded at compile time, not read from a runtime-relative path — the
     # packaged binary must not depend on `backend/db/schema.sql` still
     # being next to it on disk.
@@ -109,7 +183,23 @@ module Burl
     def self.open(path : String) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
       database = new(path, connect(path))
-      database.save if Migrate.run(database.db)
+      if Migrate.run(database.db)
+        begin
+          database.save
+        rescue CheckpointBusy
+          # The tail refresh here is opportunistic, not a durability
+          # boundary, and #320's raise must not turn "somebody else is
+          # reading this file" into "your notes will not open".
+          #
+          # The migration itself is committed; what a busy checkpoint
+          # costs is a stale ZIP tail, which is the ordinary state of
+          # every `.burl` between saves anyway. `#unflushed?` answers
+          # `true` for it, and the first save of the session that
+          # follows puts it right. Narrow on purpose -- every other
+          # failure out of `#save` still aborts the open, which is what
+          # `.create`'s save and this one always did.
+        end
+      end
       database
     end
 
@@ -515,11 +605,23 @@ module Burl
     # Read after, the worst a late commit costs is a tail sitting past the
     # size the file's own header declares, which every ZIP reader rebases
     # around and SQLite never looks at.
+    #
+    # **The checkpoint's result row is read, and a blocked checkpoint
+    # stops the sequence here** (ticket #320). See `CheckpointBusy` for
+    # the whole argument; the one thing that belongs at this line is
+    # *where* it raises. Before `page_count`, before the truncate, before
+    # a single byte moves — so a save that cannot drain leaves the file
+    # exactly as it found it: the previous tail, valid and merely stale,
+    # rather than a fresh one stapled onto pages that are still in the
+    # WAL. Everything below this point assumes the WAL drained, and every
+    # one of those assumptions is wrong when it did not.
     private def rebuild_lean_tail(file : File) : Nil
       tail = ZipWriter.build(tail_entries, at: tail_timestamp)
       return if lean_tail_current?(file, tail)
 
-      @db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
+      busy, _log, _checkpointed = @db.query_one(
+        "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+      raise CheckpointBusy.new(@path) unless busy.zero?
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size

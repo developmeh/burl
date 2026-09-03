@@ -282,7 +282,35 @@ module Burl
       # rename is about to invalidate -- see `#bind_link_ids!` for why
       # that is not the body rewrite this method still refuses to do.
       bind_referrers!(previous) if previous && previous != title
-      @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+      # ## Why the read above is not in this window (ticket #317)
+      #
+      # #317 listed this as a write minting a value from a read with no
+      # transaction around either, and half of that is right: the write
+      # takes one now, so a refusal arrives as `Burl::WriteRefused` and
+      # cannot leave the pooled connection pinned to a stale snapshot
+      # (#319). The other half does not hold, and joining the two would
+      # cost more than it buys.
+      #
+      # Nothing here is *minted*. `previous` is written nowhere;
+      # `notes.title` is deliberately not UNIQUE (schema.sql says why),
+      # so there is no constraint two peers can collide on, and the only
+      # thing the read decides is which referrers get reconciled -- a
+      # reconciliation `#bind_link_ids!` argues is convergent and
+      # idempotent, so running it against a title that has just stopped
+      # being current costs a pass and changes no bytes.
+      #
+      # And `#bind_referrers!` has to run *between* the read and the
+      # write -- bind while the old title still resolves, as above -- so
+      # one window over both would have to contain it. That means
+      # threading a single connection through `#each_referrer`,
+      # `#bind_link_ids!`, `Blocks#rewrite_texts`, `Blocks#deferring`,
+      # `Merkle#touch!` and `#sync_links!`, every one of which owns its
+      # own window today and two of which document a deadlock as the
+      # reason (`Blocks#replace_all`, `#sync_links!`). That is a
+      # restructuring, not a transaction.
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+      end
       resync_referrers!(previous) if previous && previous != title
       resync_referrers!(title)
       @merkle.touch!(id)
@@ -431,8 +459,10 @@ module Burl
       return unless before
       spans, body = before
       return if body == after
-      @db.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
-        RichSpans.remap(spans, body, after), id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+          RichSpans.remap(spans, body, after), id
+      end
     end
 
     # `#set_body` for a caller that already knows which block each of its
@@ -652,7 +682,9 @@ module Burl
     # the allowed set, and duplicating it here would be a second place to
     # forget to update. An invalid value raises out of SQLite.
     def set_format(id : Int64, format : String) : Nil
-      @db.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+      end
       @merkle.touch!(id)
     end
 
@@ -670,7 +702,9 @@ module Burl
     # is a mistake nothing reports: the note's hash simply stays wrong
     # until something else touches it.
     def set_icon(id : Int64, icon : String?) : Nil
-      @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      end
       @merkle.touch!(id)
     end
 
@@ -697,7 +731,9 @@ module Burl
     # more than the one rehash, and because the day `extension` joins
     # the serialisation -- ticket #169 -- this line is already right.
     def set_extension(id : Int64, extension : String?) : Nil
-      @db.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
+      end
       @merkle.touch!(id)
     end
 
@@ -715,7 +751,9 @@ module Burl
     # spans -- and a combined setter would have to invent something to
     # write for the notes that don't.
     def set_rich_spans(id : Int64, json : String) : Nil
-      @db.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
+      end
       @merkle.touch!(id)
     end
 
@@ -736,18 +774,41 @@ module Burl
     # itself or one of its own descendants -- `would_cycle?` only needs
     # calling when there's an actual new parent to check; moving to root
     # (`new_parent_id` nil) can never cycle.
+    #
+    # ## The cycle check is inside the write window (ticket #317)
+    #
+    # #317 went looking for writes that mint a value from a read taken
+    # outside a transaction and named four; this is the one it did not
+    # name and the only one in the group where a stale read costs
+    # something that cannot be recomputed. Nothing here is *minted* --
+    # `sort_key` arrives from the caller -- but `#would_cycle?` is a
+    # read the write depends on for correctness, and two peers reparenting
+    # two notes onto each other both read "no cycle" and both write one.
+    # A cycle is not a lost edit: `#subtree`'s recursive CTE and
+    # `Merkle#touch!`'s walk up the parents both stop terminating, and
+    # nothing in the schema forbids it, so the tree is simply corrupt
+    # afterwards.
+    #
+    # `BEGIN IMMEDIATE` is exactly the fix `Burl::WriteTransaction`
+    # describes: the write lock is taken before the check runs, so the
+    # loser waits and re-reads a tree the winner has already changed.
+    # Everything inside goes through `conn` -- `@db` would check out a
+    # second connection that is not in this transaction.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
-      if new_parent_id && would_cycle?(id, new_parent_id)
-        raise CycleError.new(id, new_parent_id)
+      previous_parent_id = WriteTransaction.open(@db) do |conn|
+        if new_parent_id && would_cycle?(conn, id, new_parent_id)
+          raise CycleError.new(id, new_parent_id)
+        end
+        # Read before the write: a move changes *two* paths, and the old
+        # one stops being reachable from the note the instant `parent_id`
+        # changes. Touching only the new path would leave every former
+        # ancestor claiming a subtree it no longer has -- and it would be
+        # invisible, since the note's own hash and the root's both moved.
+        was = conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+        conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
+          new_parent_id, sort_key, id
+        was
       end
-      # Read before the write: a move changes *two* paths, and the old
-      # one stops being reachable from the note the instant `parent_id`
-      # changes. Touching only the new path would leave every former
-      # ancestor claiming a subtree it no longer has -- and it would be
-      # invisible, since the note's own hash and the root's both moved.
-      previous_parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
-      @db.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
-        new_parent_id, sort_key, id
       @merkle.touch!(id)
       @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
     end
@@ -792,7 +853,16 @@ module Burl
       # the archetype. The stable id in the reason is for a future
       # browse surface; it identifies nothing to the code.
       @merkle.retain!("delete #{row[1]}") if row
-      @db.exec "DELETE FROM notes WHERE id = :id", id
+      # The read above stays outside this window for `#rename`'s reason:
+      # `#retain!` runs between the two and owns a window of its own, so
+      # joining them would mean threading a connection through `Merkle`.
+      # Nothing is minted from `row` either -- it names a retained
+      # snapshot and addresses the trailing `touch!`, and a peer that
+      # deleted this note in between costs a retain nobody reads and a
+      # `DELETE` that affects no rows (ticket #317).
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "DELETE FROM notes WHERE id = :id", id
+      end
       @merkle.touch!(row.try(&.[0]))
     end
 
@@ -902,7 +972,13 @@ module Burl
     # the move if it returns true — not enforced at the schema level, per
     # docs/design/0002-schema.md.
     def would_cycle?(id : Int64, new_parent : Int64) : Bool
-      @db.scalar(<<-SQL, id, new_parent).as(Int64) != 0
+      would_cycle?(@db, id, new_parent)
+    end
+
+    # On a given session, so `#move` can ask it under its own write lock
+    # rather than in autocommit before taking one (ticket #317).
+    def would_cycle?(session : DB::Database | DB::Connection, id : Int64, new_parent : Int64) : Bool
+      session.scalar(<<-SQL, id, new_parent).as(Int64) != 0
         WITH RECURSIVE descendants(id) AS (
             SELECT id FROM notes WHERE id = :id
             UNION ALL

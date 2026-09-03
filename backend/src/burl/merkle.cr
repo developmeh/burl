@@ -1,6 +1,7 @@
 require "digest/sha256"
 require "db"
 require "uuid"
+require "./write_transaction"
 require "./blocks"
 
 module Burl
@@ -727,12 +728,37 @@ module Burl
     # half and lives outside the hash for the same reason
     # `serialize_note` excludes wall clocks. `reason` is annotation for a
     # future browse surface, never an identifier.
+    #
+    # ## Why this one has a write window and its neighbours here do not
+    #
+    # `Notes#delete` (ticket #317). #317's fix is that every mutator on
+    # `Blocks` and `Notes` raises `Burl::WriteRefused` under contention
+    # rather than a bare `SQLite3::Exception`, and this is the *first*
+    # write a delete performs -- so a delete the other writer turned away
+    # was turned away here, two classes below the one the caller was
+    # talking to, as an untyped SQLite error that left a statement active
+    # on the pooled connection (#316, #319). Measured: the delete row of
+    # `concurrency_spec.cr`'s mutator table was the only one that failed,
+    # with `Merkle#retain!` at the top of the trace.
+    #
+    # It is also the write in this class that most resembles #317's own
+    # description of the bug: the default `hash` is a *read* of the live
+    # root, and the row minted from it names a tree. A peer touching a
+    # note in between moves that root, so the snapshot names the tree as
+    # of an instant just before this call rather than at it -- which is
+    # still an honest answer to "what was here before the delete". So the
+    # window is for the refusal's sake, not a correctness fix.
+    #
+    # The other bare `@db.exec` writes in this file are unchanged and are
+    # their own piece of work, filed alongside #317.
     def retain!(reason : String? = nil, hash : String = root_hash) : String
       name = "history:#{UUID.random.hexstring}"
-      @db.exec(<<-SQL, name, hash, reason)
-        INSERT INTO merkle_roots (name, hash, kind, reason)
-        VALUES (:name, :hash, 'history', :reason)
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, name, hash, reason)
+          INSERT INTO merkle_roots (name, hash, kind, reason)
+          VALUES (:name, :hash, 'history', :reason)
+          SQL
+      end
       name
     end
 

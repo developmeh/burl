@@ -1435,10 +1435,28 @@ module Burl
         # `save_on_close`, because a session that setting told not to
         # write must not write, however good the reason.
         if @settings.save_on_close && db_on_disk?
-          if @db.needs_compaction?
-            @db.compact!
-          elsif dirty_needs_save?
-            @db.save
+          begin
+            if @db.needs_compaction?
+              @db.compact!
+            elsif dirty_needs_save?
+              @db.save
+            end
+          rescue Burl::Database::CheckpointBusy
+            # #320 made a save that cannot drain the WAL raise, and this
+            # is the one save path with nobody left to tell. Every other
+            # one has a next frame: `#write_to_database!` retries on
+            # #313's backoff, Ctrl+S says so in the footer and lets the
+            # user press it again. A quit has neither, and dying here
+            # would skip `@db.close` below -- which is the `flock`, the
+            # statement sweep and the pool -- to report a condition
+            # caused by somebody *else* still reading the file.
+            #
+            # Nothing is lost by carrying on: every edit is committed,
+            # `wal_autocheckpoint=0` means it stays in the WAL beside the
+            # `.burl` rather than being flushed by chance, and the next
+            # session's `Database.open`/save cycle drains it. That is
+            # exactly the state `#unflushed?` exists to name, and the
+            # narrow rescue keeps every other save failure fatal.
           end
         end
         @db.close
