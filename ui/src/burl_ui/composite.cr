@@ -55,7 +55,7 @@ module Burl
     # that originates anywhere else, and the two that matter --
     # `App`'s external-reload poll and the autosave/footer state that
     # ticks on a timer -- are covered by `App#repaint_hint?` and by
-    # `FLOOR_FRAMES` respectively.
+    # `FLOOR_SECONDS` respectively.
     #
     # That floor is the part to be suspicious of. It is not a
     # correctness argument, it is a blast radius: anything this class
@@ -70,7 +70,20 @@ module Burl
       # for anything `#dirty?` does not model. Low enough that a missed
       # invalidation reads as sluggishness rather than breakage, high
       # enough that the saving is still 29 frames out of 30.
-      FLOOR_FRAMES = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_i?) || 30
+      # How long a frame may be reused before it is redrawn regardless.
+      #
+      # **Seconds, not frames, and that is load-bearing since `Pacer`
+      # existed.** This was `FLOOR_FRAMES = 30` -- 30 frames at the
+      # 60fps target, i.e. half a second. The moment an idle window
+      # starts running at 15fps, those same 30 frames are *two*
+      # seconds, so the safety net silently quadrupled exactly when the
+      # app was most likely to need it. A wall clock does not care what
+      # the frame rate is.
+      #
+      # Half a second is low enough that a missed invalidation reads as
+      # sluggishness rather than breakage, and high enough that the
+      # saving is still almost every frame.
+      FLOOR_SECONDS = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_f?) || 0.5
 
       # `IsKeyDown` is an array index into raylib's key-state table, so
       # sweeping the whole range costs ~350 integer loads -- nothing
@@ -88,7 +101,8 @@ module Burl
       getter reuses : Int64 = 0_i64
 
       @target : Raylib::RenderTexture2D?
-      @last_redraw_frame : Int32? = nil
+      @last_redraw_at : Float64? = nil
+      @input_active = false
       @width : Int32 = 0
       @height : Int32 = 0
 
@@ -109,8 +123,49 @@ module Burl
       # not a bug: an external change detected during this `#update`
       # sets the hint, and the frame after this one draws it.
       def idle?(app : App) : Bool
-        return false unless @enabled
-        !dirty?(app)
+        unless @enabled
+          # Disabled means the whole of #324 is off, `Pacer` included.
+          # Reporting *active* is what keeps it off: `@input_active`
+          # defaults to `false`, and an early `return` that left it
+          # there told the pacer the window had been idle since launch,
+          # so an unflagged burl quietly ran at `IDLE_FPS`. It measured
+          # as a baseline that had improved from 4.3% to 1.5%, which is
+          # the most flattering possible symptom of a default path
+          # being changed by a prototype that is meant to be off.
+          @input_active = true
+          return false
+        end
+        @input_active = input_active?(app)
+        !(@input_active || floor_due?)
+      end
+
+      # Was there real activity this frame -- input, a resize, or a
+      # change `App` reported -- as opposed to merely being due a
+      # redraw?
+      #
+      # **The distinction is the whole reason `Pacer` works.** Both
+      # started as one question and the collision was silent: the floor
+      # fires every `FLOOR_SECONDS` and `Pacer::IDLE_AFTER_SECONDS` is
+      # the same half second, so a pacer keyed on `#idle?` had its idle
+      # timer reset by the floor's own redraw at exactly the moment it
+      # would have qualified. Measured: `BURL_UI_IDLE_FPS` of 15 and of
+      # 30 produced identical CPU, both equal to no pacer at all, which
+      # is the shape of a knob wired to nothing.
+      #
+      # A floor redraw is not the user doing something, and only the
+      # user doing something should keep the window fast.
+      #
+      # Reads the value `#idle?` cached rather than asking again: the
+      # 348-key sweep is cheap, not free, and two answers in one frame
+      # could differ.
+      def input_active? : Bool
+        @input_active
+      end
+
+      private def floor_due? : Bool
+        last = @last_redraw_at
+        return true if last.nil?
+        Raylib.get_time - last >= FLOOR_SECONDS
       end
 
       # Draws one frame, reusing the last one when nothing has changed.
@@ -143,7 +198,7 @@ module Burl
         end
 
         if !idle
-          @last_redraw_frame = app.frame
+          @last_redraw_at = Raylib.get_time
           @redraws += 1
           Raylib.begin_texture_mode(target)
           Raylib.clear_background(Palette.background)
@@ -221,7 +276,7 @@ module Burl
         @height = h
         # A freshly allocated texture holds nothing. Whatever `#dirty?`
         # would have said, this frame has to draw.
-        @last_redraw_frame = nil
+        @last_redraw_at = nil
         created
       end
 
@@ -243,15 +298,7 @@ module Burl
           0.0_f32, Raylib::WHITE)
       end
 
-      private def dirty?(app : App) : Bool
-        # `nil` rather than an `Int32::MIN` sentinel, and this is not
-        # style: `app.frame - Int32::MIN` overflows `Int32` on the very
-        # first frame, and Crystal's arithmetic is checked, so the
-        # sentinel spelling crashed the app on startup rather than
-        # quietly wrapping.
-        last = @last_redraw_frame
-        return true if last.nil?
-        return true if app.frame - last >= FLOOR_FRAMES
+      private def input_active?(app : App) : Bool
         return true if Raylib.window_resized?
         return true if app.repaint_hint?
         return true if mouse_active?

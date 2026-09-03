@@ -23,6 +23,7 @@ require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
 require "./burl_ui/app_repaint"
 require "./burl_ui/composite"
+require "./burl_ui/pacer"
 require "./burl_ui/app_text_field"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
@@ -420,6 +421,15 @@ end
 # file has always been the place for.
 composite = Burl::UI::Composite.new
 
+# The frame-rate half of the same verdict (#324). This only saves
+# anything because of the overlay argued for a hundred lines above:
+# with `SUPPORT_BUSY_WAIT_LOOP` and `SUPPORT_PARTIALBUSY_WAIT_LOOP`
+# both disabled, raylib's `WaitTime` is a real `nanosleep`, so a longer
+# target frame time is time genuinely given back rather than time spent
+# spinning. On a stock nixpkgs raylib this class would measure as
+# nothing at all -- see `pacer.cr` for what it does measure here.
+pacer = Burl::UI::Pacer.new
+
 until Raylib.close_window? || app.quit_requested?
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
   # crash from inside a running app, after `BURL_UI_SCRIPT` has had a
@@ -433,6 +443,9 @@ until Raylib.close_window? || app.quit_requested?
   # `#update` is one of the things it gates; see `Composite#idle?` for
   # why reading last frame's `#repaint_hint?` is the right lag.
   idle = composite.idle?(app)
+  # Before `#update`, with the verdict it was computed from, so a frame
+  # is paced by the same answer that decides what it does.
+  pacer.apply(composite.input_active?)
 
   app.update(idle: idle)
 
