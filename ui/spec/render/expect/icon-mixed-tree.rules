@@ -1,0 +1,81 @@
+# A tree where two notes wear a built-in icon and four do not, in one
+# frame (ADR-0023 §4, ticket #328).
+#
+# Every other scenario in this suite carries `notes.icon` NULL on every
+# row -- `expanded.rules` asserts exactly that, and has since #123 --
+# so until this file the whole suite could describe an empty gutter and
+# nothing about a full one. #328 is a claim about the difference, which
+# is why it needed a frame of its own rather than a line added to one.
+rows 6
+selected 2
+mode Tree
+
+# What the picker actually wrote. Two `icon-picker-down`s from `None`
+# is `Star`, one is `Dot` -- the built-in list is closed and ordered
+# (`Icon::BUILTINS`), which is what makes an index reproducible enough
+# to script.
+#
+# Spelled `marker:<id>` rather than as the glyph, because the id is the
+# stored, hashed, synced half: a `.burl` carrying `marker:star` means
+# the same thing in every build, where the glyph is whatever this
+# build's font decided a star looks like.
+row 0 icon none
+row 1 icon marker:star
+row 2 icon marker:dot
+row 3 icon none
+row 4 icon none
+row 5 icon none
+
+# ...and that the frame painted them, which `icon` above cannot say.
+# The pair is the boundary ADR-0023 §3 asks for: `icon` is what the note
+# wears, `slot_paint` is what this frame did with it, and a built-in
+# this build did not ship would show as `marker:...` plus `marker`.
+row 0 slot_paint marker
+row 1 slot_paint glyph
+row 2 slot_paint glyph
+row 3 slot_paint marker
+
+# **The icon cell, and the whole of #328.**
+#
+# Read the `w` column: 18 on the two rows that wear an icon, 0 on the
+# four that do not. Before #328 it was 18 six times -- the cell was
+# reserved on every row in every file, so a notebook with no icons in
+# it, which is every notebook until somebody opens the picker, was
+# indented for a feature it was not using.
+#
+# Read the `x` column and the open question the ticket left is answered
+# by the numbers rather than by an argument. It takes three values --
+# 27 at depth 0, 36 at depth 1, 45 at depth 2 -- and *nothing else*.
+# It does not depend on whether this row wears an icon, on whether a
+# sibling does, or on anything but the indent, because the icon cell
+# sits to the right of the chevron cell and the chevron cell is a
+# constant. So the disclosure markers stay in one column per depth
+# however the icons fall, which is the thing a per-sibling-group answer
+# would have been protecting and which is not at risk. What the icon
+# moves is the row's own title, by exactly the width of the glyph
+# standing in front of it.
+row 0 slot_bbox 27 10 0 18
+row 1 slot_bbox 36 32 18 18
+row 2 slot_bbox 36 54 18 18
+row 3 slot_bbox 45 76 0 18
+row 4 slot_bbox 45 98 0 18
+row 5 slot_bbox 27 120 0 18
+
+# The chevrons themselves, beside the rectangles above rather than
+# instead of them: row 2 wears an icon *and* has children *and* is
+# expanded, and it still spells `v`. #132's guarantee, on the one row
+# in this frame that can break it.
+row 0 marker v
+row 1 marker none
+row 2 marker v
+row 5 marker none
+
+# The tree is the demo fixture's, unmoved -- so a change that shifted
+# rows rather than columns fails here rather than being absorbed into
+# the geometry above.
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 5 title Second root note
+row 5 depth 0

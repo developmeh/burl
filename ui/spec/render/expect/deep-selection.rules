@@ -27,7 +27,10 @@ body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not ins
 # proportional font, so its width is not a round number and multiplying
 # one level's by two does not reproduce it.
 #
-# The `w` is 18 exactly as it is at depth 0 in `collapsed.rules`, on a
-# row with no children exactly as it is on a parent in `expanded.rules`.
-# Depth moves the cell; nothing changes its size.
-row 4 slot_bbox 45 98 18 18
+# The `w` is 0 exactly as it is at depth 0 in `collapsed.rules`, on a
+# row with no children exactly as it is on a parent in `expanded.rules`:
+# this note wears no icon, so since #328 it has no icon cell. Depth
+# moves the cell's origin and nothing here changes its size -- which is
+# still the claim, and is now a claim about the rows in
+# `icon-mixed-tree.rules` that do wear one.
+row 4 slot_bbox 45 98 0 18

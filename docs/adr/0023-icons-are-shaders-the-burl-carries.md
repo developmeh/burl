@@ -96,6 +96,53 @@ after this document was written:
   makes every scenario carrying one non-deterministic. `TODAY_OVERRIDE`
   is the precedent — the clock has to be something the harness can pin.
 
+**Amended — 2026-09-03: the icon cell is no longer reserved on a row
+that has no icon (#328).** §4 below spends every row's title x on the
+gutter and says so plainly; what it did not price is that the icon half
+of that gutter is paid by *every note in every file* for a feature whose
+default is "no icon" and whose only writer is a picker most people will
+never open. The owner reported it from use, which is the only place it
+could have come from — no golden can fail for being uniformly 18px too
+far right when the goldens were re-recorded to say so.
+
+So `App#icon_cell_w` takes the row: `font_size` where `notes.icon` is
+set, zero where it is not. Two things §4's argument for the constant got
+wrong, and the second is the interesting one:
+
+- The alternative it rejected — "rows with icons would get a different
+  title x from rows without" — is real and is **not** a misalignment
+  worth 18px on every row that will never have one. A title that starts
+  further right because there is a glyph in front of it is where the
+  glyph put it.
+- The **chevron** column was never at risk either way. The gutter is
+  `[indent][chevron][icon][title]` and the chevron is left of the icon,
+  so `#gutter_pen_x` is `TEXT_X` plus the indent and depends on nothing
+  else. Ragged disclosure markers — the outcome a per-sibling-group or
+  per-tree answer would have been buying insurance against, and the
+  open question #328 was filed with — are not a shape this layout can
+  produce. Measured rather than argued: the two frames are
+  `icon-mixed-tree` and `icon-on-collapsed-parent`, and a per-tree
+  variant built for the comparison moved five icon-less rows to align
+  one icon-bearing one, which is the reported bug with an extra step.
+
+What the constant *was* right about survives untouched: an icon that
+draws still draws into a font-size square, so `resolution` is still
+square and still independent of the marker (#134); the chevron still
+has a cell of its own so a collapsed parent wearing a built-in still
+says it has children (#132); and a note wearing a shader this file has
+lost, or GLSL that will not compile, still keeps its square and empties
+it rather than moving a column — the predicate is "wears an icon", not
+"painted one", so indentation never depends on GL or on the §5 trust
+gate.
+
+The re-record is §4's own discipline a second time, at 228 of 255
+goldens plus the two new frames. The 27 that did not move are exactly
+the scenarios that draw no tree row — find mode, the tasks and
+dictionary panels, the empty state, and the three the file browser
+covers — and every diff bounding box in the other 228 starts at x 27,
+the gutter, which is the containment claim stated before the goldens
+moved rather than after.
+
 ## Context
 
 The ask: a UI to set a note's icon, where an icon can be a **shader**, so
@@ -323,6 +370,13 @@ with the chevron keeping a cell of its own beside the icon's. One change
 answers all three, and it answers the third one properly rather than
 preserving a misalignment out of respect for a constraint that has done
 its job.
+
+*(Amended by #328 — see the Status section. The chevron cell stays a
+constant, which is what all three of those bullets actually need; the
+**icon** cell is now reserved by an icon rather than for one, so a note
+with no icon pays for the chevron cell and nothing more. Everything
+below about the hit region and the re-record still holds, and the
+re-record happened a second time for the same stated reason.)*
 
 **This costs re-recording all 111 goldens, and that is the point of
 saying it here.** Every row in every scenario moves horizontally. It is

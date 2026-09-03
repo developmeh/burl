@@ -1,0 +1,48 @@
+# A collapsed parent wearing an icon (ADR-0023 §3, tickets #132 and
+# #328).
+#
+# This is #132's guarantee re-photographed under #328's widths, and the
+# reason it needs its own frame is that `icon-mixed-tree` has no room
+# for this shape: its icons land on an expanded parent and a leaf, and
+# the row that can actually lose information is a parent whose children
+# are *hidden*.
+#
+# The failure being guarded is not hypothetical -- it shipped. #122 drew
+# an icon in place of the marker, so a collapsed parent wearing a static
+# built-in became indistinguishable from a leaf: the one cue saying
+# "there is something under here" was the thing the icon replaced. The
+# gutter fixed it by giving the chevron a cell of its own, and #328
+# narrowed the cell beside it. Narrowing is exactly the kind of change
+# that could fold the two back into one by accident, and this frame is
+# where that would show.
+rows 2
+selected 0
+mode Tree
+
+# Wearing `Dot` -- one `icon-picker-down` from `None` -- and painting
+# it, which is the pair `icon-mixed-tree.rules` explains.
+row 0 icon marker:dot
+row 0 slot_paint glyph
+row 1 icon none
+row 1 slot_paint marker
+
+# **Both cues, at once.** `>` says the row has children and they are
+# hidden; the icon cell beside it says what the note is. Neither is
+# drawn over the other, and that is the whole assertion.
+row 0 marker >
+row 0 title Welcome
+row 1 marker none
+row 1 title Second root note
+
+# The geometry, from the two sides #328 put in tension.
+#
+# Row 0 wears an icon and gets the 18px square back at x 27 -- TEXT_X
+# (10) plus the widest marker the tree can spell (17), with no indent at
+# depth 0. Row 1 wears none and gets 0 at the same x, which is
+# `collapsed.rules`'s frame unchanged.
+#
+# The two `x` values being equal is the point. The icon did not move the
+# chevron column, because the chevron cell is left of the icon cell and
+# constant; it moved this row's own title and nothing else on screen.
+row 0 slot_bbox 27 10 18 18
+row 1 slot_bbox 27 32 0 18
