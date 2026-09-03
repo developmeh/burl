@@ -242,6 +242,12 @@ class Manifest
   # given one, and for any frame with no note selected -- which is what
   # all three of those frames meant.
   getter extension : String
+  # The selected note's `notes.view` (ticket #325): which rendering the
+  # body pane drew under, as distinct from which format it read. Empty
+  # for a manifest that predates the field, for every note in its
+  # format's own rendering, and for any frame with no note selected --
+  # which is what all three of those frames meant.
+  getter view : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -430,6 +436,7 @@ class Manifest
     @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
+    @view = j["view"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -1115,6 +1122,7 @@ class Rules
   #   body_lines 2
   #   setting font_size 20
   #   format todotxt
+  #   view matrix
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
@@ -1426,6 +1434,24 @@ class Rules
         want_extension = parts[1] == "none" ? "" : parts[1]
         check "expected extension #{want_extension.inspect}, got #{@manifest.extension.inspect}" do
           @manifest.extension == want_extension
+        end
+      when "view"
+        # The selected note's `notes.view` (ticket #325). One token, and
+        # `view none` spells "this note is in its format's own
+        # rendering" -- the same convention `format none` and
+        # `extension none` use one arm up.
+        #
+        # This is the assertion a golden cannot make on its own, and it
+        # is the sharpest of the three for the reason #325 exists: a
+        # view rewrites no text, moves no row and changes no colour
+        # table, so the *only* difference between two frames is where
+        # things were put. `body_drawn` beside this rule says the layout
+        # moved; this rule says which view was asked for. Neither on its
+        # own separates "the matrix was chosen" from "the renderer
+        # changed its mind", and the pair does.
+        want_view = parts[1] == "none" ? "" : parts[1]
+        check "expected view #{want_view.inspect}, got #{@manifest.view.inspect}" do
+          @manifest.view == want_view
         end
       when "theme"
         # `theme <id>` -- which scheme the frame drew in (ticket #164),

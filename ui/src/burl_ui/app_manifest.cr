@@ -792,6 +792,21 @@ module Burl
             # omitted, so a rule naming it fails on the value the way
             # `format none` does rather than on a missing key.
             j.field "extension", @body_extension || ""
+            # The selected note's `notes.view` (ticket #325), for the
+            # reason `format` and `extension` above each have a field,
+            # and more sharply than either: a view switch rewrites no
+            # text, moves no row and changes no colour table -- it
+            # changes the *layout*, and `body_drawn` a few fields up is
+            # what shows that it did. The pair is the assertion #325
+            # asked for: the same `body_text`, a different `body_drawn`,
+            # and the model agreeing that it is the matrix now rather
+            # than a renderer having changed its mind on its own.
+            #
+            # Empty string for a note in its format's own rendering,
+            # rather than omitted, so a rule naming it fails on the
+            # value the way `extension none` does rather than on a
+            # missing key.
+            j.field "view", @body_view || ""
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

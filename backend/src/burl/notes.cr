@@ -128,7 +128,7 @@ module Burl
     # reads one straight back out of `RETURNING` to say so.
     RETURNING_NOTE = "RETURNING id, parent_id, sort_key, " \
                      "title, body, icon, created_at, updated_at, format, rich_spans, " \
-                     "stable_id, extension"
+                     "stable_id, extension, view"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -775,6 +775,36 @@ module Burl
         conn.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
       end
       @merkle.touch!(id)
+    end
+
+    # Which view the note opens in when it is read (ticket #325), or
+    # `nil` for the format's own rendering. No validation and no
+    # enumeration, on `#set_extension`'s reasoning directly above: the
+    # set of views belongs to whatever can draw one, and a value this
+    # build has no renderer for is inert rather than wrong.
+    #
+    # **It is the one setter here that does not call `#touch!`, and that
+    # is the whole point of the column.** Every other write through this
+    # class ends in a rehash because every other column it writes is
+    # inside `Merkle.serialize_note`; `view` deliberately is not. Two
+    # files whose only difference is which view somebody has open are
+    # equal notes, and hashing this would make them unequal ones -- a
+    # drain would then have a "conflict" whose every answer changes
+    # somebody's screen without touching a word they wrote. schema.sql's
+    # comment on the column carries the argument in full, together with
+    # why the same reasoning keeps `view` out of
+    # `notes_set_updated_at`'s `UPDATE OF` list: toggling a view is not
+    # editing a note.
+    #
+    # So the invariant this class otherwise keeps -- "every write
+    # through `Notes` touches the tree" -- has one stated exception
+    # rather than a quiet one. `#set_extension`'s comment is the
+    # precedent for stating it here rather than leaving it to be
+    # discovered from the other side.
+    def set_view(id : Int64, view : String?) : Nil
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET view = :view WHERE id = :id", view, id
+      end
     end
 
     # Replaces a `"richtext"` note's styling runs. Mirrors `set_body`

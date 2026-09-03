@@ -1,0 +1,24 @@
+# The round trip: `toggle-matrix-view` twice, which is one press of the
+# button labelled `Matrix` and then one press of the same button now
+# labelled `List`.
+#
+# **A view you can enter and not leave is a format wearing a view's
+# name**, so this is not ceremony. What it asserts is that the way back
+# exists, costs one gesture, and consumes nothing: `view` is empty
+# again, and `body_drawn` is byte-identical to `matrix-list`'s.
+#
+# The `body_drawn` line is the load-bearing one. `view` going back to
+# empty only says the column was cleared; an identical `body_drawn`
+# says the *rendering* came all the way back -- that going through the
+# matrix did not drop a task, re-wrap a line, or leave a token cut by
+# `#matrix_clamp` still cut.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view none
+
+body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+body_drawn [ ] (A) Ship the release\ndue:2026-09-04 ike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the survey\nike:delegate\n[ ] (C) Tidy the bench dir\nike:drop\n[ ] Unfiled and still in the file
+body_lines 9
+task_counts 5 open - 0 done

@@ -1,0 +1,45 @@
+# #325's before frame: a todo.txt note whose every line carries an `ike:`
+# pair, drawn in the list view it has always been drawn in.
+#
+# Nothing here is about the matrix, and that is the whole job. This is
+# the frame `matrix-grid` is compared against, so what it asserts is the
+# *unchanged* half: the note's text, the note's rendering, and `view`
+# being empty because no view has been chosen. A pair of scenarios one
+# step apart is the only way a golden can say "the drawing changed and
+# the note did not"; this is the half that says what the note was.
+rows 6
+selected 5
+mode Tree
+format todotxt
+
+# `none` spells NULL, the convention `format none` and `extension none`
+# already use: `notes.view` is NULL on a note nobody has switched, and the
+# manifest spells that as the empty string so a rule naming the field
+# fails on its value rather than on a missing key.
+view none
+
+# The pasted fixture, with `BURL_UI_TODAY`'s creation dates on four of
+# the five lines. The first has none and is not an oversight: burl
+# stamps a creation date on a task it writes, and `due:2026-09-04` is a
+# due date, which the format keeps in a different slot -- so that line
+# arrives with a `due:` and no creation date, exactly as a line typed by
+# somebody else's tool would.
+body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+
+# The list rendering, wrapped to the body pane: one task per line in the
+# file's order, every one of them present -- including the unfiled one,
+# which is what makes `matrix-grid`'s omission of it a decision rather
+# than a difference in what was pasted. The creation dates are absent
+# here because `#todo_spans` draws `TodoLine#text`, which is the
+# sentence with the structural fields already lifted out of it.
+body_drawn [ ] (A) Ship the release\ndue:2026-09-04 ike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the survey\nike:delegate\n[ ] (C) Tidy the bench dir\nike:drop\n[ ] Unfiled and still in the file
+body_lines 9
+
+# Five open tasks and none finished, which is also why #296's filter
+# button is not on this frame -- `completed_tasks` is the empty word
+# rather than `shown`. It matters for #325 because the Matrix/List
+# button sits on the row *under* that one when it is there and in its
+# place when it is not, so this scenario and `matrix-unassigned` cover
+# both arms of `#matrix_view_row`.
+task_counts 5 open - 0 done
+completed_tasks

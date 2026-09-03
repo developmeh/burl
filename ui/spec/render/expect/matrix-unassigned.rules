@@ -1,0 +1,42 @@
+# The demo fixture in the matrix, and it is the frame that says the view
+# does not need the pairs to exist before it can be chosen.
+#
+# `demo_seed.cr`'s todo.txt note carries four real tasks and not one
+# `ike:` pair, so every quadrant is empty. That is not a failure to
+# render; it is the honest picture of a note nobody has triaged, and it
+# is what the view looks like on the first day somebody switches it on.
+# The four `(none)` rows are a deliberate answer rather than four blank
+# boxes -- "you have nothing to delegate" is worth reading, and an empty
+# grid with no words in it reads as a renderer that gave up.
+#
+# It is also the only scenario in this family whose `body_text` is the
+# seed's own, so it fails if `demo_seed.cr` ever changes underneath the
+# feature -- which the three pasted ones cannot notice.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# `todotxt-view`'s text, unchanged. Same claim as `matrix-grid`'s, made
+# against a fixture this ticket did not write.
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# Four headers reading zero, four `(none)` rows, and the blank row
+# carrying the band rule. Five laid-out rows against `todotxt-view`'s
+# eight -- the same note, none of its tasks drawn.
+body_drawn DO 0SCHEDULE 0\n(none)(none)\n\nDELEGATE 0DROP 0\n(none)(none)
+body_lines 5
+
+# Three open and one done, from `Burl::Tasks` reading the same note the
+# grid just declined to draw anything out of. The two numbers disagreeing
+# with the grid is the *point*: the matrix is a lens over the assigned
+# tasks and the counts are the whole note, so a reader is never left
+# thinking the file is empty.
+#
+# `shown` also puts #296's filter button on this frame, which is why
+# this scenario and `matrix-list` between them cover both arms of
+# `#matrix_view_row` -- the Matrix/List button sits under the filter
+# when there is one and in its place when there is not.
+task_counts 3 open - 1 done
+completed_tasks shown

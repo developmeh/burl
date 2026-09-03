@@ -661,6 +661,12 @@ module Burl
         # `#code_language` both read the ivar rather than the row, so
         # neither can be looking at a different note than the pane is.
         @body_extension = nil.as(String?)
+        # The selected note's `notes.view` (ticket #325), beside those
+        # two and loaded from the same row for the same reason: the
+        # matrix renderer and the CONTEXT column's VIEW control both
+        # read the ivar rather than the row, so neither can be looking
+        # at a different note than the pane is drawing.
+        @body_view = nil.as(String?)
         @rich_spans = [] of RichText::Span
         # An edit `RichText.diff` cannot describe, waiting for the next
         # `#sync_rich_spans!` to apply *instead* of the before/after
@@ -1092,6 +1098,7 @@ module Burl
         @body_note_id = nil
         @body_format = nil
         @body_extension = nil
+        @body_view = nil
         @rich_spans = [] of RichText::Span
         @press_item_id = nil
         @drag_item_id = nil
@@ -2257,6 +2264,7 @@ module Burl
         # the same reason.
         @body_format = row.try(&.item.format)
         @body_extension = row.try(&.item.extension)
+        @body_view = row.try(&.item.view)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
       end

@@ -699,6 +699,21 @@ module Burl
           # for one and finds the other.
           TASKS_FILTER_ACTION => -> { toggle_completed_tasks! },
 
+          # --- #325's Eisenhower matrix ----------------------------------
+          #
+          # One verb, beside the filter above it because it is the same
+          # kind of thing -- a lens over the selected note's tasks, drawn
+          # as a row of the TASKS section rather than as a surface of its
+          # own. What it changes is which producer draws the body, and
+          # `app_matrix.cr` argues why a view is not a format.
+          #
+          # It is the one entry in this table that writes a `notes`
+          # column and rewrites no text, which is worth noticing rather
+          # than passing over: the choice is persisted per note
+          # (`notes.view`), deliberately, because a view is stickier than
+          # a filter and #296's session state would forget it by lunch.
+          MATRIX_VIEW_ACTION => -> { toggle_matrix_view! },
+
           # --- #252's personal dictionary panel --------------------------
           #
           # The door (the File menu's `Dictionary (n)` row), the two

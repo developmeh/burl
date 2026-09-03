@@ -497,11 +497,28 @@ module Burl
         end
       end
 
-      # Its heading, its count row, and -- when there is anything to
-      # hide -- #296's filter button under them. No trailing gap:
-      # nothing follows it, and now nothing can.
+      # Its heading, its count row, and -- when either of them is there
+      # -- one *lens row* under them: #296's filter when the note has
+      # something to hide, and #325's Matrix/List toggle when it is a
+      # todo.txt note. No trailing gap: nothing follows it, and now
+      # nothing can.
+      #
+      # **One row for both buttons, side by side**, which is #325's
+      # finding rather than a preference: a second row fits on the
+      # window but not in the column, and `#draw_tasks_section` refuses
+      # to draw when its own height would not fit -- so the extra row
+      # did not push a button off the bottom, it took this whole section
+      # with it on every frame with the TODO section above it. See
+      # `#matrix_view_x`.
+      #
+      # Both buttons are rows of *this* section rather than sections of
+      # their own, which is the call #296 made and #325 repeated. The
+      # reason is `#context_tasks_top`'s last paragraph: this section
+      # comes and goes with the note's content, so a section under it
+      # would move on a keystroke, while a row inside it moves with it.
       def context_tasks_height : Int32
-        ROW_HEIGHT * (tasks_filter_visible? ? 3 : 2)
+        lens = tasks_filter_visible? || matrix_view_visible?
+        ROW_HEIGHT * (lens ? 3 : 2)
       end
 
       # --- #296: show or hide the note's completed tasks -----------------
@@ -970,6 +987,7 @@ module Burl
         @drawn_task_counts = draw_context_row(x, top + ROW_HEIGHT,
           TaskList.context_counts(open, done), CONTEXT_TEXT)
         draw_tasks_filter_button if tasks_filter_visible?
+        draw_matrix_view_button if matrix_view_visible?
       end
 
       # #296's one button, under the counts.

@@ -161,7 +161,48 @@ CREATE TABLE notes (
     --
     -- Appended last for the fourth time, for the fourth time for the
     -- same reason: this table is read positionally.
-    extension     TEXT
+    extension     TEXT,
+    -- Which *view* this note's body is drawn in when it is read
+    -- (ticket #325): NULL for the format's own rendering, 'matrix' for
+    -- the Eisenhower matrix over a todo.txt note. The text is unchanged
+    -- either way -- a view is a rendering of the body and never a
+    -- transformation of it, which is the whole premise of #325 -- so
+    -- this column says how to *look* at the note and nothing about what
+    -- the note contains.
+    --
+    -- No CHECK, on `extension`'s reasoning one field up rather than
+    -- `format`'s. `format` enumerates a closed set the storage layer has
+    -- an opinion about; views are an open set owned by whatever can draw
+    -- one, and a value this build has no renderer for falls back to the
+    -- format's own rendering exactly as an unknown extension falls back
+    -- to the language-less rules. A CHECK here would mean a `.burl`
+    -- written by a newer burl could not be *opened* by an older one,
+    -- which is a much worse failure than a note opening in the view it
+    -- had before.
+    --
+    -- **Deliberately outside the content hash, and therefore outside
+    -- `notes_set_updated_at`'s column list below.** That list and
+    -- `Burl::Merkle.serialize_note` name the same columns -- the
+    -- `shaders` comment further down relies on the agreement in so many
+    -- words -- and this is the first column to sit outside both. The
+    -- reason is what a drain is for: two files whose only difference is
+    -- that one of them is looking at the matrix have not disagreed
+    -- about anything a merge could resolve, and every answer to that
+    -- non-conflict is somebody else's screen changing under them.
+    -- `updated_at` follows the hash for the same reason -- toggling a
+    -- view is not editing a note, and a note that reported itself
+    -- modified because it was *read* differently would be lying to the
+    -- sort order and to the footer.
+    --
+    -- The standing rule is untouched: it forbids meta content about a
+    -- ROW OR LINE that is not materialisable from the text. This is
+    -- about the note, which is where `format`, `extension`, `icon`,
+    -- `sort_key` and `rich_spans` already live. Which *quadrant* a task
+    -- is in stays in that line's `ike:` pair and nowhere else.
+    --
+    -- Appended last for the fifth time, for the fifth time for the same
+    -- reason: this table is read positionally.
+    view          TEXT
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -1035,4 +1076,15 @@ CREATE TABLE dictionary (
 -- earlier build of this branch stamped 12 with a `shaders` table in it
 -- arrives, is probed for `dictionary`, gains it, and moves to 13. The
 -- number changing broke no file precisely because no step reads it.
-PRAGMA user_version = 13;
+--
+-- **14 is `notes.view`** (ticket #325): which rendering a note opens in.
+-- The first number in a while whose allocation was uneventful, and it is
+-- worth saying why rather than letting it pass. #325 was filed
+-- predicting exactly the collision the paragraphs above describe --
+-- master at 12, the shader branch already at 13, so this feature's step
+-- would be a second `#to_v13` -- and listed three ways out. The one that
+-- happened is the one the shader work recommended independently:
+-- ADR-0023 merged to master first, so by the time this step was written
+-- there was one lineage again and 14 was simply free. Nothing here
+-- solved that; the branch landing did.
+PRAGMA user_version = 14;

@@ -946,6 +946,48 @@ todotxt-indented-lines-are-not-code	expand-all,down,down,down,down,down,edit-bod
 todotxt-task-ticked	expand-all,down,down,down,down,down,click:406:16
 todotxt-task-unticked	expand-all,down,down,down,down,down,click:406:54
 
+# --- #325: the Eisenhower matrix, a second *view* over these same lines
+#
+# Four scenarios and they are one argument, which is why they are
+# together. The claim the ticket makes is that a view changes the
+# drawing and nothing else, and no single frame can say that: a golden
+# of the grid on its own is just a picture of a grid. What says it is
+# the pair `matrix-list` / `matrix-grid` -- the same script, one step
+# apart, asserting the *same* `body_text` and different `body_drawn`,
+# which is exactly the distinction #309 added that field for.
+#
+# The fixture is pasted rather than seeded, on this file's usual terms:
+# `demo_seed.cr`'s header says every `.rules` here asserts `rows 6`, so
+# a seventh note would invalidate the file. It carries one task per
+# quadrant plus one with no `ike:` pair at all, and that last line is
+# the point of `matrix-grid`'s `body_drawn`: it is in `body_text`, in
+# the counts, and nowhere in the grid. The matrix is deliberately lossy
+# and this is where that is written down as an assertion rather than as
+# prose.
+#
+# The dates in `body_text` are `BURL_UI_TODAY`'s: `#paste` goes through
+# the editor and burl stamps a creation date on a task it writes, so
+# four of the five lines gain `2026-08-23`. The first does not -- it
+# already has a `due:`, and a due date is not a creation date; the line
+# simply has no creation date to stamp over.
+matrix-list	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape
+matrix-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view
+
+# The way back, and it is not ceremony. A view that could be entered and
+# not left would be a format wearing a view's name, so this asserts the
+# round trip: two presses of one button, `view` empty again, and a
+# `body_drawn` byte-identical to `matrix-list`'s -- which is the only
+# way to say "nothing was consumed on the way through".
+matrix-toggled-back	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,toggle-matrix-view
+
+# The demo fixture itself, which carries no `ike:` pair on any line, in
+# the matrix. Four empty quadrants and four `(none)` rows -- the honest
+# rendering of a note nobody has triaged, and the frame that proves the
+# view does not require the pairs to exist before it can be chosen. It
+# is also the only scenario here whose `body_text` is `demo_seed.cr`'s
+# own, so it fails if that fixture ever changes underneath the feature.
+matrix-unassigned	expand-all,down,down,down,down,down,toggle-matrix-view
+
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given
 # a body rather than a seventh row, for the row-count reason above.

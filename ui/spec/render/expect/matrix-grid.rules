@@ -1,0 +1,70 @@
+# #325's after frame, and the assertion the whole ticket rests on.
+#
+# `matrix-list` is this scenario's script minus its last step. Compare
+# the two files and the claim reads itself: `body_text` is **identical**
+# and `body_drawn` is not. One button changed the drawing of a note and
+# rewrote nothing -- which is what "the text is the data and the render
+# is a view" means when it is checked rather than asserted, and is
+# exactly the distinction #309 added `body_drawn` for.
+rows 6
+selected 5
+mode Tree
+
+# Still todo.txt. A view is not a format, and this line is where that
+# stops being a design note and becomes a thing that can fail: if the
+# matrix had been built as a sixth `notes.format` this would read
+# `matrix` and every other reader of the note -- `Burl::Tasks`,
+# `burl-mcp`, the exporters -- would have had to learn a new word.
+format todotxt
+view matrix
+
+# Byte for byte `matrix-list`'s. Not a copy for symmetry: this is the
+# assertion. A view that "helpfully" grouped, sorted or re-tagged
+# anything would show up here and nowhere else, because a golden of a
+# grid looks like a grid either way.
+body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+
+# The grid, read row by row. Four things are being said here and each of
+# them is a decision from the ticket:
+#
+#   - **The order is DO, SCHEDULE / DELEGATE, DROP** -- urgent to the
+#     left, important at the top, which is how this matrix has been
+#     drawn since 1954 and which `Burl::Ike::QUADRANTS` is the single
+#     source of.
+#   - **`Unfiled and still in the file` is not here.** It is in
+#     `body_text` two lines up, it is in the `5 open` count below, and
+#     the matrix does not draw it, because it carries no `ike:` pair.
+#     The view is deliberately lossy and this is the line that says so.
+#     An unsorted tray was proposed and withdrawn; a fifth region would
+#     fail this rule, which is the point of writing it as one.
+#   - **The `ike:` token is still drawn** rather than hidden now that
+#     the position says the same thing. It is part of the sentence the
+#     file contains, exactly as `+burl` is, and a view that quietly
+#     stopped showing a token would be a view you cannot trust to be
+#     showing you the line.
+#   - **`due:2026-0..` is cut**, and the truncation is this view's own
+#     (`#matrix_clamp`). A token wider than its column has nowhere to
+#     overflow to here except the next column's text, so it is trimmed
+#     with the same `..` the footer and the CONTEXT rows use. `due:` is
+#     untouched in `body_text`; only the drawing is short.
+#
+# The two columns' text runs together with no separator because
+# `body_drawn` joins a row's spans and the columns are pinned by
+# `StyledSpan#x` rather than padded -- the font is proportional, so
+# there are no spaces to join with. `#append_table`'s rows read the same
+# way for the same reason.
+body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop
+
+# Ten laid-out rows against the list view's nine, and the arithmetic is
+# worth having written down because it is what the grid *is*: two
+# header rows, one blank row carrying the band rule between them, and
+# seven rows of wrapped task text.
+body_lines 10
+
+# Unchanged from `matrix-list`, and this is the third way of saying the
+# same thing. The counts come from `Burl::Tasks`, which reads the note
+# and has never heard of a view -- so five open tasks before the toggle
+# and five after is the model agreeing that nothing happened to the
+# note, from a completely different code path than `body_text`.
+task_counts 5 open - 0 done
+completed_tasks
