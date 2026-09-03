@@ -190,14 +190,20 @@ module Burl
     # and says so, instead of handing back a whole buffer for `Notes` to
     # re-derive.
     def set_text(stable_id : String, text : String) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
     def set_rich_spans(stable_id : String, json : String?) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
@@ -205,7 +211,16 @@ module Burl
     # caller naming a block that is not there has a bug, and the
     # alternative is a mutator that silently does nothing.
     def note_id_of(stable_id : String) : Int64
-      @db.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
+      note_id_of(@db, stable_id)
+    end
+
+    # On a given session, for the reason `#max_ordinal` gives one: a
+    # mutator that reads this and then writes wants both on the write
+    # transaction's own connection (ticket #317), not on a second
+    # checkout that is not in the transaction and, for a
+    # `Database.in_memory`, would not succeed at all.
+    def note_id_of(session : DB::Database | DB::Connection, stable_id : String) : Int64
+      session.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
         raise Error.new("no block #{stable_id}")
     end
 
@@ -221,10 +236,12 @@ module Burl
                stable_id : String = Blocks.new_stable_id,
                rich_spans : String? = nil) : Block
       ordinal = SortKey.key_between(after, before, @device_id)
-      @db.exec(<<-SQL, note_id, ordinal, text, rich_spans, stable_id)
-        INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-        VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, note_id, ordinal, text, rich_spans, stable_id)
+          INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+          VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+          SQL
+      end
       touch_or_defer!(note_id)
       find(stable_id) || raise Error.new("block #{stable_id} vanished on insert")
     end
@@ -317,8 +334,11 @@ module Burl
     end
 
     def delete(stable_id : String) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
@@ -327,11 +347,41 @@ module Burl
     # its text, which is the entire reason ordering is a fractional index
     # rather than a position column that would have to renumber its
     # neighbours.
+    #
+    # ## The write window here does not make the mint safe, and cannot
+    #
+    # #317 read this method as "`#replace_all` before #315 moved the read
+    # inside the window", and it is worth writing down that it is not.
+    # `#replace_all` reads the ordinals it mints from; this one is
+    # *handed* them. `after` and `before` are strings the caller already
+    # read, outside any lock, so no `BEGIN IMMEDIATE` opened in here can
+    # cover that read -- two peers handed the same neighbours compute the
+    # same `SortKey.key_between` (they share `BURL_DEVICE_ID` by design)
+    # and the second `UPDATE` dies on `UNIQUE (note_id, ordinal)`.
+    # Measured on this tree: two `#reorder` calls into one gap,
+    # `UNIQUE constraint failed: blocks.note_id, blocks.ordinal`, with
+    # the window in place.
+    #
+    # Closing that would mean taking block ids rather than ordinals and
+    # resolving the neighbours in here, which is a different signature
+    # and a different ticket. It is not urgent because this method has no
+    # production caller at all -- `blocks_spec.cr` is the only thing that
+    # calls it, and the editor's Alt+Up/Alt+Down reorder siblings through
+    # `Notes#move`, not blocks through this.
+    #
+    # What the window *is* for is the other half of #317, which is real
+    # here: a bare `@db.exec` that meets contention leaves a statement
+    # active on the pooled connection, and every read that connection
+    # serves afterwards comes out of one frozen snapshot with nothing
+    # raising (#319). See `Burl::WriteTransaction`.
     def reorder(stable_id : String, after : String? = nil, before : String? = nil) : Nil
-      note_id = note_id_of(stable_id)
       ordinal = SortKey.key_between(after, before, @device_id)
-      @db.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
-        ordinal, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
+          ordinal, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
