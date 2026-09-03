@@ -95,12 +95,30 @@ module Burl
       def initialize(@enabled : Bool = ENV["BURL_UI_COMPOSITE"]? == "1")
       end
 
+      # This frame's verdict, asked once by `ui.cr` and handed to both
+      # consumers -- `App#update`, which skips layout and input
+      # dispatch, and `#frame` below, which skips the drawing (#324).
+      #
+      # One call rather than two because the two must not disagree: an
+      # `App` that skipped its layout while `Composite` decided to
+      # redraw would photograph last frame's numbers, and the 348-key
+      # sweep in `#key_active?` is not free enough to want twice.
+      #
+      # Asked *before* `App#update`, so `#repaint_hint?` reads the
+      # previous frame's answer. That is a deliberate one-frame lag and
+      # not a bug: an external change detected during this `#update`
+      # sets the hint, and the frame after this one draws it.
+      def idle?(app : App) : Bool
+        return false unless @enabled
+        !dirty?(app)
+      end
+
       # Draws one frame, reusing the last one when nothing has changed.
       #
       # Takes the body as a block rather than the `App` so that this
       # class never learns what a frame contains -- it owns *when* to
       # draw, and `ui.cr` keeps owning *what*.
-      def frame(app : App, & : -> Nil) : Nil
+      def frame(app : App, idle : Bool, & : -> Nil) : Nil
         unless @enabled
           Raylib.begin_drawing
           Raylib.clear_background(Palette.background)
@@ -124,7 +142,7 @@ module Burl
           return
         end
 
-        if dirty?(app)
+        if !idle
           @last_redraw_frame = app.frame
           @redraws += 1
           Raylib.begin_texture_mode(target)
@@ -248,11 +266,31 @@ module Burl
         wheel = Raylib.get_mouse_wheel_move_v
         return true if wheel.x != 0 || wheel.y != 0
 
-        # Down rather than pressed: a held button is a drag, and a drag
-        # moves things on frames where the pointer itself is still.
+        # **Down and released, not just down**, and the second half is
+        # the whole bug this method shipped with once.
+        #
+        # `down?` alone looks obviously sufficient -- a button is either
+        # held or it is not -- and it silently ate every tree click.
+        # burl's tree click is a press/release state machine
+        # (`app.cr`'s `@press_item_id` block): the press only *records*
+        # where it landed, and `#handle_click` fires on
+        # `Left.released?`. On that one frame the button is already up
+        # and the pointer has not moved, so a gate keyed on "is input
+        # happening right now" calls it idle and skips the dispatch that
+        # was the entire point of the gesture.
+        #
+        # Measured, comparing this build against the same click with
+        # `BURL_UI_COMPOSITE=0`: selecting a tree row moved 23561 pixels
+        # unguarded and 87 -- the footer clock -- through the gate. The
+        # keyboard has no matching hazard, because nothing in `ui/src`
+        # reads a key *release*; if that ever changes, this comment is
+        # the one to read.
         Raylib.mouse_button_down?(Raylib::MouseButton::Left) ||
           Raylib.mouse_button_down?(Raylib::MouseButton::Right) ||
-          Raylib.mouse_button_down?(Raylib::MouseButton::Middle)
+          Raylib.mouse_button_down?(Raylib::MouseButton::Middle) ||
+          Raylib.mouse_button_released?(Raylib::MouseButton::Left) ||
+          Raylib.mouse_button_released?(Raylib::MouseButton::Right) ||
+          Raylib.mouse_button_released?(Raylib::MouseButton::Middle)
       end
 
       private def key_active? : Bool

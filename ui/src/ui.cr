@@ -429,7 +429,12 @@ until Raylib.close_window? || app.quit_requested?
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
 
-  app.update
+  # One verdict, two consumers (#324). Asked before `#update` because
+  # `#update` is one of the things it gates; see `Composite#idle?` for
+  # why reading last frame's `#repaint_hint?` is the right lag.
+  idle = composite.idle?(app)
+
+  app.update(idle: idle)
 
   # `Composite` brackets the frame the way the four lines it replaced
   # did, and with `BURL_UI_COMPOSITE` unset it *is* those four lines --
@@ -442,7 +447,7 @@ until Raylib.close_window? || app.quit_requested?
   # surface* gets cleared differs between the two paths -- the
   # framebuffer or the texture -- and that is `Composite`'s business
   # rather than this file's.
-  composite.frame(app) { app.draw }
+  composite.frame(app, idle) { app.draw }
 
   if screenshot_path && app.frame >= screenshot_frames
     # Basename only, and after end_drawing: see the chdir note above for
