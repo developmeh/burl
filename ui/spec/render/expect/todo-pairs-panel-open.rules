@@ -22,7 +22,7 @@ row 5 title Second root note
 todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
 todo_pairs rec:1m id:7 (3)
 todo_tag_panel
-todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | SET
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | IKE DO SCHEDULE DELEGATE DROP | SET
 field_text none
 field_caret 0
 body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05

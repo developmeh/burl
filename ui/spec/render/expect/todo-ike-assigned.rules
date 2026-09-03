@@ -1,0 +1,40 @@
+# `todo-ike-schedule`: the caret's task put in a quadrant of the
+# Eisenhower matrix (#325), by writing one `key:value` pair.
+#
+# **The assertion is `body_text`.** A quadrant is not app state -- it is
+# a token on a line, and `ike:schedule` at the end of the third line is
+# the whole of what this control does. Everything else on that line is
+# still there and still in the order somebody else's tool wrote it in,
+# which is the promise `todotxt.cr` makes and the reason the pair is
+# appended rather than the line rebuilt.
+#
+# `todo_ike` beside it is read off that same line through
+# `Burl::Ike`, not off the chips, so the two agreeing says the control
+# and the model are looking at one fact rather than two.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_ike schedule
+
+# The pair joins the four the line already had, in the REMOVE section
+# and in the PAIRS row's count -- which is the point of putting this
+# control in the pairs editor rather than beside it. `ike:schedule` is
+# a pair like `rec:1m`; unassigning is clicking it in REMOVE, and needs
+# no gesture of its own.
+todo_pairs rec:1m id:7 (4)
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 ike:schedule | IKE DO SCHEDULE DELEGATE DROP | SET
+
+# All four quadrants are offered and none was cut. That is
+# `TODO_IKE_MAX_ROWS` doing its job: the set is closed, so a chip past
+# a row cap would be a quadrant with no gesture at all -- unlike a tag
+# past `TODO_TAG_MAX_ROWS`, which you can still reach by typing it.
+# The line above is where a `(1 more)` would appear.
+
+# The field is untouched: these chips are not the `key:value` field
+# next to them, and a control that quietly typed into it would be a
+# second writer of the same panel.
+field_text none
+field_caret 0
+
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05 ike:schedule

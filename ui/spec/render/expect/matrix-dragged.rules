@@ -1,0 +1,46 @@
+# The drop. `ike:do` becomes `ike:delegate` on the line it was already
+# on, and the task is drawn in the other quadrant because that pair is
+# the only thing that decides where it is drawn.
+#
+# ## Three things this file says that no golden can
+#
+# **The write is one token, in place.** `body_text`'s first line is
+# `(A) Ship the release due:2026-09-04 ike:delegate` -- the priority,
+# the sentence and the due date all exactly where they were, with the
+# quadrant rewritten where it stood rather than appended after
+# `due:`. `TodoLine#with_pair` is what guarantees that; this is where
+# it is checked on a *drag* rather than on a chip.
+#
+# **No line moved.** The dragged task is line 1 of five, before and
+# after -- the grouping is visual and the file is never reordered.
+# #306 measured a whole-note write minting one object per line, which
+# is the cost this avoids, and the way to see it avoided is that every
+# other line of `body_text` is untouched.
+#
+# **The grid re-read the text rather than remembering the gesture.**
+# `DELEGATE 2` now holds `Ship` *above* `Answer`, which is the file's
+# order and not the drop's -- a view that had inserted the dragged task
+# where the pointer let go would put it second. Tasks inside a quadrant
+# are in the order the note gives them, because that is the one
+# ordering every reader of the note already agrees about.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# The gesture is over, so there is no target to mark.
+matrix_drag none
+
+body_text (A) Ship the release due:2026-09-04 ike:delegate\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+
+# DO is empty and says so; DELEGATE has two and counts them. The
+# `(none)` under `DO 0` is the same deliberate answer `matrix-unassigned`
+# asserts four of -- an empty quadrant is a fact worth reading, not a
+# blank box.
+body_drawn DO 0SCHEDULE 1\n(none)[ ] (A) Write\nthe ADR\nike:schedule\n\nDELEGATE 2DROP 1\n[ ] (A) Ship[ ] (C) Tidy\nthe releasethe bench dir\ndue:2026-0..ike:drop\nike:delegate\n[ ] (C) Answer\nthe survey\nike:delegate
+
+# Thirteen laid-out rows against the ten before the drag: DO shrank to
+# one `(none)` row and DELEGATE grew by four, which is the grid re-flowed
+# rather than redrawn in place.
+body_lines 13

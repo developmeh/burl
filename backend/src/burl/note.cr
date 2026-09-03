@@ -78,6 +78,26 @@ module Burl
     # backend stores it and the UI owns its meaning, and `burl-backend`
     # has no business knowing what languages the renderer can colour.
     getter extension : String?
+    # Which *view* the note's body is drawn in when it is read (ticket
+    # #325) -- `"matrix"` for the Eisenhower matrix over a todo.txt
+    # note, `nil` for the format's own rendering, which is every note
+    # that has never been switched.
+    #
+    # A raw `String?` with no enumeration, for the third time and for
+    # `rich_spans`' and `extension`'s reason: the backend stores it and
+    # the UI owns what it means. `burl-backend` has no renderer and no
+    # business holding the list of them -- and unlike `format`, whose
+    # set schema.sql's CHECK is the authority on, an unknown view is not
+    # an invalid file. It falls back to the format's own rendering, so a
+    # `.burl` written by a build with one more view than this one still
+    # opens.
+    #
+    # **It is not in `Merkle.serialize_note` and must not join it.**
+    # schema.sql's comment on the column argues that at length; the
+    # short version is that two files disagreeing only about which view
+    # somebody has open have not disagreed about the note, and a drain
+    # that "resolved" it would change a screen nobody asked it to.
+    getter view : String?
 
     # `stable_id` is required and sits before the two defaulted
     # parameters, which is a deliberate difference from the column order
@@ -87,12 +107,12 @@ module Burl
     # is free to say that while `#from_result_set` keeps the column order.
     def initialize(@id, @parent_id, @sort_key, @title, @body, @icon, @created_at, @updated_at,
                    @stable_id : String, @format = "markdown", @rich_spans = nil,
-                   @extension = nil)
+                   @extension = nil, @view = nil)
     end
 
     # Reads one row in `notes`' own column order (`id, parent_id,
     # sort_key, title, body, icon, created_at, updated_at, format,
-    # rich_spans, stable_id, extension`) — every
+    # rich_spans, stable_id, extension, view`) — every
     # query in `Notes` that returns full rows does `SELECT n.*` against
     # exactly that order (see backend/db/queries.sql), and
     # `Notes::RETURNING_NOTE` spells the same order out by hand. All three
@@ -116,6 +136,7 @@ module Burl
       rich_spans = rs.read(String?)
       stable_id = rs.read(String)
       extension = rs.read(String?)
+      view = rs.read(String?)
       Note.new(
         id: id,
         parent_id: parent_id,
@@ -129,6 +150,7 @@ module Burl
         format: format,
         rich_spans: rich_spans,
         extension: extension,
+        view: view,
       )
     end
   end

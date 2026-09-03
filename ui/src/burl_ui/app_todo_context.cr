@@ -331,6 +331,77 @@ module Burl
       # (`due:2026-09-01` is 14).
       TODO_PAIRS_MAX_CHARS = 24
 
+      # --- the quadrant control (ticket #325) -------------------------------
+      #
+      # Four chips -- DO, SCHEDULE, DELEGATE, DROP -- inside the pairs
+      # editor, between its REMOVE section and its SET field. Clicking
+      # one puts the task under the caret in that quadrant of the
+      # Eisenhower matrix (`app_matrix.cr`, ADR-0033), by writing the
+      # line's `ike:` pair and nothing else.
+      #
+      # ## Why here and not on a row of its own
+      #
+      # It was a seventh TODO row first -- `IKE`, beside PAIRS -- and
+      # the goldens refused it. The column is *full*: at 800x450 with a
+      # todo.txt note being edited, BACKLINKS, ATTACHMENTS, LINKS OUT
+      # and this section's six rows already leave the TASKS section
+      # under them with less than one row of slack, and
+      # `#draw_tasks_section` declines to draw at all when its own
+      # height will not fit. So the seventh row did not push a control
+      # off the bottom, it took **the task counts** with it, on every
+      # frame with a caret in a task list. Measured rather than
+      # predicted: `todo-controls` and `todo-pairs-row` both came back
+      # with `task_counts` empty.
+      #
+      # ## Why here is right rather than merely available
+      #
+      # **A quadrant is a `key:value` pair, and this is the pair
+      # editor.** #285 built this panel to put pairs on a line and take
+      # them off, and `ike:do` is a pair like `rec:1m` -- so what these
+      # chips add is not a new capability, it is four buttons for the
+      # one pair burl has a *view* for. Everything else follows from
+      # that rather than being arranged:
+      #
+      #   - **Unassigning already works and already has a name.** An
+      #     assigned line carries `ike:do` as a chip in the panel's
+      #     REMOVE section, and clicking it there clears the pair. That
+      #     is `TODO_TAG_REMOVE_LABEL`, in place, with no code of its
+      #     own -- which is what the ticket meant by REMOVE being the
+      #     precedent for unassigning.
+      #   - **The current quadrant is already shown**, in that same
+      #     section and on the PAIRS row's control text besides. So
+      #     these chips need no lit state and no second reading of the
+      #     line to keep in step with the first.
+      #   - **It is caret-scoped for free**, because the whole section
+      #     is: `#rewrite_todo_line!` writes the line the caret is on,
+      #     and anything else was never available here.
+      #
+      # ## The labels, and why the set is fixed
+      #
+      # From `Burl::Ike::QUADRANTS`, upcased, in Eisenhower's order --
+      # derived rather than written out beside it, on
+      # `TODO_PRIORITY_LABELS`' argument: a label that *is* its value
+      # makes the drift unrepresentable instead of merely detected.
+      #
+      # Unlike the two tag sections above, this set is closed and small,
+      # which is what makes a named action per chip affordable
+      # (ADR-0018's own test: "fixed, small, statically known"). So
+      # `todo-ike-do` and its three siblings exist, and a render
+      # scenario reaches a quadrant by name rather than by a pixel that
+      # moves whenever a font does.
+      #
+      # And because the set is closed, **the row cap must not be able to
+      # drop one**. `TODO_TAG_MAX_ROWS` exists for sets that grow
+      # without bound -- a vocabulary somebody is still typing -- where
+      # `(2 more)` is honest because the way to reach the rest is to
+      # type it. There is no way to type a fifth quadrant, so a dropped
+      # chip here would be a quadrant with no gesture at all.
+      # `#todo_ike_placement` gives this section its own cap for that
+      # reason, and `#todo_ike_rows` is what the panel is sized from.
+      TODO_IKE_LABEL    = "IKE"
+      TODO_IKE_LABELS   = Burl::Ike::QUADRANTS.map { |q| Burl::Ike.label(q) }
+      TODO_IKE_MAX_ROWS = Burl::Ike::QUADRANTS.size
+
       # --- the date picker's chrome (#177 is a model; every pixel here
       # --- is this file's)
       #
@@ -700,8 +771,9 @@ module Burl
       def todo_pairs_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
         x = @context_pane_x + CONTEXT_PAD
         w = todo_tag_panel_w
-        h = 2 * TODO_TAG_PANEL_PAD + 2 * TODO_TAG_HEADER_H +
-            todo_pairs_rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP) +
+        # Three headers now (#325): REMOVE, IKE, SET.
+        h = 2 * TODO_TAG_PANEL_PAD + 3 * TODO_TAG_HEADER_H +
+            (todo_pairs_rows + todo_ike_rows) * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP) +
             TODO_PAIRS_FIELD_H
         h += TODO_TAG_CHIP_GAP + TODO_PAIRS_MESSAGE_H if @todo_pairs_error
         below = context_todo_top + (TODO_ROW_PAIRS + 1) * ROW_HEIGHT
@@ -719,6 +791,29 @@ module Burl
       private def todo_pairs_rows : Int32
         todo_chip_placement(todo_pairs_on_line) { }.rows
       end
+
+      private def todo_ike_rows : Int32
+        todo_ike_placement { }.rows
+      end
+
+      # The quadrant chips' own walk (#325): `#todo_chip_placement` with
+      # one number changed, and a named method for exactly that number.
+      #
+      # `TODO_IKE_MAX_ROWS` is the size of the set rather than
+      # `TODO_TAG_MAX_ROWS`' two, so this section can never report
+      # `dropped?`. A cap is right for a vocabulary that grows -- the
+      # header says what it cut and the way to reach the rest is to type
+      # it -- and wrong for four fixed choices, where a chip past the cap
+      # would be a quadrant with no gesture at all. One chip per row is
+      # the worst it can cost, which the panel is sized for.
+      private def todo_ike_placement(top : Int32 = 0,
+                                     & : Int32, Int32, Int32, Int32 -> Nil) \
+         : RaylibWidgets::ChipRow::Placement
+          todo_chip_placement(TODO_IKE_LABELS, top,
+            max_rows: TODO_IKE_MAX_ROWS) do |index, x, y, w|
+            yield index, x, y, w
+          end
+        end
 
       # How many chip rows a section's tags take, capped -- and at least
       # one, which is `ChipRow::Placement`'s guarantee rather than this
@@ -750,13 +845,20 @@ module Burl
       # hands it sigilled tags and the pairs editor hands it `key:value`
       # tokens; the layout does not know which, and that is what lets
       # the two panels share one hit test and one summary.
+      #
+      # `max_rows` defaults to the cap the two tag sections and the
+      # pairs section want, and is a parameter only because #325's
+      # quadrant chips are a *closed* set: see `#todo_ike_placement` for
+      # why a cap that can drop one of four fixed choices is a different
+      # thing from a cap that can drop the tenth tag somebody typed.
       private def todo_chip_placement(labels : Array(String), top : Int32 = 0,
+                                      max_rows : Int32 = TODO_TAG_MAX_ROWS,
                                       & : Int32, Int32, Int32, Int32 -> Nil) \
          : RaylibWidgets::ChipRow::Placement
           x0 = @context_pane_x + CONTEXT_PAD + TODO_TAG_PANEL_PAD
           RaylibWidgets::ChipRow.layout(todo_chip_widths(labels),
             available: todo_tag_panel_w - 2 * TODO_TAG_PANEL_PAD,
-            gap: TODO_TAG_CHIP_GAP, max_rows: TODO_TAG_MAX_ROWS) do |index, x, row, w|
+            gap: TODO_TAG_CHIP_GAP, max_rows: max_rows) do |index, x, row, w|
             yield index, x0 + x, top + row * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP), w
           end
         end
@@ -1422,9 +1524,10 @@ module Burl
       # lifted it out of the tag section so the pairs editor's REMOVE
       # section is the same pixels rather than a second copy of them).
       private def draw_todo_chip_section(labels : Array(String),
-                                         label : String, top : Int32) : Int32
+                                         label : String, top : Int32,
+                                         max_rows : Int32 = TODO_TAG_MAX_ROWS) : Int32
         chips_top = top + TODO_TAG_HEADER_H
-        placement = todo_chip_placement(labels, chips_top) do |index, cx, cy, cw|
+        placement = todo_chip_placement(labels, chips_top, max_rows) do |index, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, TODO_TAG_CHIP_H, TODO_CONTROL_BG)
           draw_text(labels[index], cx + TODO_TAG_CHIP_PAD,
             cy + (TODO_TAG_CHIP_H - TODO_TAG_FONT_SIZE) // 2,
@@ -1465,6 +1568,12 @@ module Burl
         Raylib.draw_rectangle(x, y, w, h, TODO_CAL_BG)
         top = y + TODO_TAG_PANEL_PAD
         top = draw_todo_chip_section(todo_pairs_on_line, TODO_TAG_REMOVE_LABEL, top)
+        # #325's four quadrants, between the pairs already on the line
+        # and the field that sets a new one -- which is the order the
+        # panel reads in: what is here, what burl offers a button for,
+        # and then anything else you can type.
+        top = draw_todo_chip_section(TODO_IKE_LABELS, TODO_IKE_LABEL, top,
+          TODO_IKE_MAX_ROWS)
         draw_text(TODO_PAIRS_SET_LABEL, x + TODO_TAG_PANEL_PAD,
           top + (TODO_TAG_HEADER_H - TODO_TAG_FONT_SIZE) // 2,
           TODO_TAG_FONT_SIZE, TODO_CAL_SPILL)
@@ -1543,6 +1652,12 @@ module Burl
         String.build do |io|
           io << TODO_TAG_REMOVE_LABEL
           todo_chip_summary(io, todo_pairs_on_line)
+          # #325's section, between the two that were already here and
+          # reported for the reason they are: the summary is the panel's
+          # ground truth, so a section the panel draws and this line does
+          # not mention is a section no rule can see went missing.
+          io << " | " << TODO_IKE_LABEL
+          todo_chip_summary(io, TODO_IKE_LABELS)
           io << " | " << TODO_PAIRS_SET_LABEL
           if message = @todo_pairs_error
             io << " | " << message
@@ -1795,8 +1910,30 @@ module Burl
         top = y + TODO_TAG_PANEL_PAD + TODO_TAG_HEADER_H
         if index = todo_chip_at(tokens, top, px, py)
           remove_todo_pair!(todo_pair_key(tokens[index]))
+          return true
+        end
+        # #325's quadrant chips, under the REMOVE section and walked by
+        # the same layout that drew them. The `+ TODO_TAG_HEADER_H` is
+        # this section's own header, exactly as the tag panel steps over
+        # its ADD header one method up.
+        top += todo_pairs_rows * (TODO_TAG_CHIP_H + TODO_TAG_CHIP_GAP) +
+               TODO_TAG_HEADER_H
+        if index = todo_ike_chip_at(top, px, py)
+          set_todo_ike!(Burl::Ike::QUADRANTS[index])
         end
         true
+      end
+
+      # Which quadrant chip is under the point, by the walk that drew
+      # it, or nil for none.
+      private def todo_ike_chip_at(top : Int32, px : Int32, py : Int32) : Int32?
+        found = nil
+        todo_ike_placement(top) do |index, cx, cy, cw|
+          next unless px >= cx && px < cx + cw &&
+                      py >= cy && py < cy + TODO_TAG_CHIP_H
+          found = index
+        end
+        found
       end
 
       def in_todo_due_control?(px : Int32, py : Int32) : Bool
@@ -2021,6 +2158,66 @@ module Burl
         return unless todo_pairs_panel_open?
         return unless token = todo_pairs_on_line.first?
         remove_todo_pair!(todo_pair_key(token))
+      end
+
+      # --- the quadrant control's verbs (#325) ------------------------------
+
+      # Put the task under the caret in a quadrant, or -- with `nil` --
+      # take it out of the matrix.
+      #
+      # `Burl::Ike.assign` rather than `#with_pair` spelled out here, so
+      # that the one place burl *writes* an `ike:` token is the module
+      # that owns the vocabulary: it refuses a value that is not a
+      # quadrant, which is what keeps `Ike.of`'s tolerance of somebody
+      # else's `ike:someday` from becoming a way to create a fifth
+      # quadrant from this panel.
+      #
+      # Idempotent at the `TodoLine` layer, so clicking the quadrant a
+      # task is already in writes nothing -- `#rewrite_todo_line!` sees
+      # an unchanged string and returns. That matters because a chip can
+      # be clicked twice as fast as a frame.
+      private def set_todo_ike!(quadrant : String?) : Nil
+        rewrite_todo_line! { |todo| Burl::Ike.assign(todo, quadrant) }
+      end
+
+      # The named half of the four chips (ADR-0018). Unlike the tag
+      # panels' `*-first-tag` verbs, these name the *value* rather than a
+      # position, because the set is closed and small -- so a render
+      # scenario asks for DELEGATE by name and cannot be reading a
+      # different chip than the one it meant.
+      #
+      # Gated on the panel being open, which is `#build_actions`' "no
+      # back door" rule: a named action must not be able to do what the
+      # gesture behind it cannot.
+      private def set_todo_ike_named!(quadrant : String) : Nil
+        return unless todo_pairs_panel_open?
+        set_todo_ike!(quadrant)
+      end
+
+      # Take the caret's task out of the matrix.
+      #
+      # A verb of its own even though clicking the line's `ike:` chip in
+      # the REMOVE section already does it: that chip is only there when
+      # the line has the pair, and `#remove_todo_first_pair!` next door
+      # removes *whichever* pair is first rather than this one. A
+      # scenario asserting an unassignment should not have to know which
+      # other pairs the line happens to carry.
+      private def remove_todo_ike! : Nil
+        return unless todo_pairs_panel_open?
+        set_todo_ike!(nil)
+      end
+
+      # The caret line's quadrant, or the empty string -- the manifest's
+      # one line of ground truth about this control (#325).
+      #
+      # Read straight off the line through `Burl::Ike`, never off the
+      # chips, so a manifest that claimed a quadrant the *text* does not
+      # carry would be impossible rather than unlikely. That is the same
+      # rule `#todo_pairs_on_line` keeps one method down, and it is the
+      # whole reason this field is worth having: the assertion a golden
+      # cannot make is that the pair went onto the line burl said it did.
+      def todo_ike_value : String
+        todo_line.try { |todo| Burl::Ike.of(todo) } || ""
       end
 
       # A chip's key. Exact rather than approximate: the shard's key is

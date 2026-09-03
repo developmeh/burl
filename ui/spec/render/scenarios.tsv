@@ -946,6 +946,79 @@ todotxt-indented-lines-are-not-code	expand-all,down,down,down,down,down,edit-bod
 todotxt-task-ticked	expand-all,down,down,down,down,down,click:406:16
 todotxt-task-unticked	expand-all,down,down,down,down,down,click:406:54
 
+# --- #325: the Eisenhower matrix, a second *view* over these same lines
+#
+# Four scenarios and they are one argument, which is why they are
+# together. The claim the ticket makes is that a view changes the
+# drawing and nothing else, and no single frame can say that: a golden
+# of the grid on its own is just a picture of a grid. What says it is
+# the pair `matrix-list` / `matrix-grid` -- the same script, one step
+# apart, asserting the *same* `body_text` and different `body_drawn`,
+# which is exactly the distinction #309 added that field for.
+#
+# The fixture is pasted rather than seeded, on this file's usual terms:
+# `demo_seed.cr`'s header says every `.rules` here asserts `rows 6`, so
+# a seventh note would invalidate the file. It carries one task per
+# quadrant plus one with no `ike:` pair at all, and that last line is
+# the point of `matrix-grid`'s `body_drawn`: it is in `body_text`, in
+# the counts, and nowhere in the grid. The matrix is deliberately lossy
+# and this is where that is written down as an assertion rather than as
+# prose.
+#
+# The dates in `body_text` are `BURL_UI_TODAY`'s: `#paste` goes through
+# the editor and burl stamps a creation date on a task it writes, so
+# four of the five lines gain `2026-08-23`. The first does not -- it
+# already has a `due:`, and a due date is not a creation date; the line
+# simply has no creation date to stamp over.
+matrix-list	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape
+matrix-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view
+
+# The way back, and it is not ceremony. A view that could be entered and
+# not left would be a format wearing a view's name, so this asserts the
+# round trip: two presses of one button, `view` empty again, and a
+# `body_drawn` byte-identical to `matrix-list`'s -- which is the only
+# way to say "nothing was consumed on the way through".
+matrix-toggled-back	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,toggle-matrix-view
+
+# The demo fixture itself, which carries no `ike:` pair on any line, in
+# the matrix. Four empty quadrants and four `(none)` rows -- the honest
+# rendering of a note nobody has triaged, and the frame that proves the
+# view does not require the pairs to exist before it can be chosen. It
+# is also the only scenario here whose `body_text` is `demo_seed.cr`'s
+# own, so it fails if that fixture ever changes underneath the feature.
+matrix-unassigned	expand-all,down,down,down,down,down,toggle-matrix-view
+
+# --- #325's drag: quadrant to quadrant, and only that ------------------
+#
+# Three frames of one gesture. The pixels are `#place_structured`'s:
+# the body pane is 210px wide at x 400, `body_text_top` is 8 and
+# `ROW_HEIGHT` 22, so (430, 41) is inside the first task of DO and
+# (430, 173) is inside DELEGATE's band -- the same arithmetic
+# `todotxt-task-ticked` states for its own two clicks, over a grid
+# instead of a list. The columns split at the pane's midpoint, which is
+# why (560, 173) is DROP rather than DELEGATE.
+#
+# **All three go through the same two methods a mouse does** --
+# `#matrix_task_at` to pick up, `#matrix_quadrant_at` to resolve the
+# target -- so a scenario cannot reach a drop the pointer could not.
+# What none of them can see is raylib's own polling, which
+# `BURL_UI_SCRIPT` never touches; that half was driven with xdotool
+# against the real binary, and HANDOFF says why it has to be.
+matrix-drag-hover	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag-hover:430:41:430:173
+
+# The commit. `ike:do` becomes `ike:delegate` on the line it was on,
+# and the task moves across the grid because that pair is the only
+# thing that decides where it is drawn.
+matrix-dragged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:173
+
+# The gap between the two bands, which is the only place in this view a
+# release can land on no quadrant at all -- (430, 129) is the blank row
+# carrying the band rule. It writes nothing, which is the assertion:
+# the withdrawn unsorted tray is what would have made this a fifth
+# region with a meaning, and there is deliberately no answer here for
+# "what happens if you drop it in the gap" beyond "nothing does".
+matrix-drag-into-the-gap	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:129
+
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given
 # a body rather than a seventh row, for the row-count reason above.
@@ -2709,6 +2782,45 @@ todo-pairs-removed	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # the field. `field_text` and `field_caret` say the text is still there
 # with the caret at its end; `body_text` says nothing was written.
 todo-pairs-refused	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec 1m,todo-pairs-commit
+
+# --- #325: the quadrant control, in the pairs editor it belongs in ----
+#
+# Four chips -- DO, SCHEDULE, DELEGATE, DROP -- between the panel's
+# REMOVE section and its SET field. They write the caret line's `ike:`
+# pair and nothing else, which is what puts the task in a quadrant of
+# the Eisenhower matrix (`app_matrix.cr`).
+#
+# **It lives here rather than on a TODO row of its own because the
+# column is full**, and that was measured rather than predicted: a
+# seventh row at 800x450 did not push a control off the bottom, it took
+# the TASKS section's counts with it, on every frame with a caret in a
+# task list. `app_todo_context.cr`'s constant block carries the whole
+# argument, including why here turns out to be right rather than merely
+# available -- a quadrant is a `key:value` pair, and this is the pair
+# editor.
+#
+# The fixture is `todo-pairs-panel-open`'s, unchanged, so these three
+# and the five above them differ only in the last step. The caret is on
+# the pasted text's last line, which already carries four pairs -- so
+# these frames also say the quadrant went in *beside* them rather than
+# over one of them.
+todo-ike-assigned	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule
+
+# The move, which is the assertion `todo-ike-assigned` cannot make on
+# its own: a second quadrant does not append a second `ike:` token, it
+# rewrites the first in place. `TodoLine#with_pair` is what guarantees
+# that and this is where it is checked -- a line carrying two quadrants
+# would be in none of them as far as `Burl::Ike.of` is concerned, so
+# the failure would be silent everywhere except here.
+todo-ike-moved	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule,todo-ike-drop
+
+# And the way out of the matrix. `todo-ike-remove` rather than the
+# REMOVE chip a click would reach, for the reason that verb exists:
+# `todo-pairs-remove` beside it takes off *whichever* pair is first,
+# and a scenario asserting an unassignment should not depend on what
+# else the line happens to carry. The line's other four pairs surviving
+# is half of what this frame says.
+todo-ike-unassigned	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule,todo-ike-remove
 
 # --- ticket #301: a bare URL in a todo.txt task is a link, not prose --
 #

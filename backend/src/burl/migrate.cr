@@ -153,7 +153,22 @@ module Burl
     # the guard is `#table?(conn, "shaders")` and nothing reads the
     # number. Under the pre-#162 rule the same move would have silently
     # skipped the step on every file already stamped 12.
-    CURRENT_VERSION = 13
+    #
+    # **14 is `notes.view`** (ticket #325): which rendering a note opens
+    # in, `NULL` for the format's own. It is the first number in a long
+    # while nobody had to fight over, and the reason belongs beside the
+    # paragraph above rather than instead of it -- #325 was filed
+    # *predicting* the collision, because master was at 12 and the
+    # shader lineage was already at 13, so this feature's step would
+    # have been a second `#to_v13`. Then ADR-0023 merged, there was one
+    # lineage again, and 14 was simply free. The ticket listed three
+    # ways out and the one that happened is the one the shader work had
+    # recommended on its own account: land the long-lived branch.
+    #
+    # It is also the first step here that is a bare `ALTER TABLE ADD
+    # COLUMN` -- see `#to_v14` for why this one does not need `#to_v9`'s
+    # whole-table rebuild for a job that looks identical.
+    CURRENT_VERSION = 14
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -382,6 +397,27 @@ module Burl
             # including at 12, which some builds of this branch stamped
             # before `dictionary` took that number.
             migrated = true if to_v13(conn)
+            # v14 (ticket #325): `notes.view`, which rendering a note
+            # opens in.
+            #
+            # Guarded by asking `notes` for the column and by nothing
+            # else, which is `#to_v9`'s shape one column over and the
+            # rule every step here now keeps. It is above the rehash for
+            # the reason `#to_v12` is: it touches the schema, and the
+            # tree is built last.
+            #
+            # And it is *only* above the rehash for tidiness rather than
+            # for correctness, which is the difference from step 9 worth
+            # noticing. Step 9 had to run before the rebuild because
+            # `burl-note-v3` hashes `extension`, so the serialiser would
+            # have asked for a column that was not there yet. `view` is
+            # deliberately outside the hash -- schema.sql's comment on
+            # the column argues that at length -- so `Merkle` neither
+            # reads it nor cares when it arrives.
+            if !column?(conn, "notes", "view")
+              to_v14(conn)
+              migrated = true
+            end
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1793,6 +1829,63 @@ module Burl
             END
         SQL
       true
+    end
+
+    # 13 -> 14: `notes.view` (ticket #325).
+    #
+    # **The first step in this file that is a bare `ALTER TABLE ADD
+    # COLUMN`, and the difference from `#to_v9` is the interesting
+    # part.** Step 9 added `notes.extension` -- one nullable TEXT column
+    # on the same table, which is word for word what this does -- and it
+    # did it with SQLite's whole twelve-step rebuild: a `notes_new`, an
+    # `INSERT ... SELECT`, a drop, a rename, four triggers and two
+    # indexes re-created, and an FTS5 reindex. That was not ceremony. It
+    # was doing three things at once, and only one of them is what the
+    # step is named after:
+    #
+    #   1. the column, which `ALTER` can do;
+    #   2. **`extension` joining `notes_set_updated_at`'s `UPDATE OF`
+    #      list**, which needs the trigger dropped and rewritten;
+    #   3. and, since `burl-note-v3` hashes `extension`, a column the
+    #      merkle serialiser reads -- so the rebuild had to happen
+    #      before the tree was built.
+    #
+    # This step does (1) and neither of the others, and that is a
+    # decision rather than an omission. `view` is deliberately outside
+    # the content hash and therefore outside that trigger's column list
+    # -- schema.sql's comment on the column carries the argument, and
+    # the short version is that a view preference is a fact about
+    # somebody's screen rather than about the note, so there is nothing
+    # for a drain to reconcile and nothing that should move
+    # `updated_at`. With (2) and (3) gone, so is every reason to rewrite
+    # the table: `ALTER TABLE ADD COLUMN` is O(1) here where the rebuild
+    # is O(notes) plus a full FTS reindex, on every `.burl` anybody
+    # opens with this build.
+    #
+    # **What it costs is one line of a spec, and it is worth naming
+    # rather than leaving to be found.** `migrate_spec.cr` compares a
+    # migrated database's `sqlite_schema` against a freshly created
+    # one's, through a `normalize_sql` that already forgives comments
+    # and quoting because "neither difference means anything". `ALTER`
+    # splices the new column in immediately before the closing paren of
+    # the stored DDL text -- `extension TEXT\n, view TEXT) STRICT`
+    # against schema.sql's `extension TEXT,\n    view TEXT\n) STRICT` --
+    # which is a third such difference, and the normaliser now forgives
+    # whitespace around `,` and `)` for exactly that reason. Nothing
+    # about a column's name, type or constraints is hidden by it.
+    #
+    # Guarded by asking `notes` for the column and by nothing else
+    # (#162), which is what makes it right at every `user_version` --
+    # including on a `Burl::SqlExport` restore, which carries the
+    # current schema with no stamp behind it and would fail on a second
+    # `ADD COLUMN`.
+    #
+    # It returns `Nil` rather than `Bool` because its caller does the
+    # probing, which is `#to_v9`'s and `#to_v10`'s shape rather than
+    # `#to_v13`'s -- the two are equally correct and this one keeps the
+    # guard visible at the call site, where the ordering argument is.
+    private def self.to_v14(conn : DB::Connection) : Nil
+      conn.exec "ALTER TABLE notes ADD COLUMN view TEXT"
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

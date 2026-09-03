@@ -385,6 +385,20 @@ module Burl
                   bounds.width.to_i - TODO_LABEL_GAP) : ""
                 j.field "panel", todo_tag_panel_summary
                 j.field "pairs_panel", todo_pairs_panel_summary
+                # #325's quadrant, read off the caret's line through
+                # `Burl::Ike` rather than off the chips that set it --
+                # so this reports what the *text* says, which is the
+                # only assertion worth making about a control whose
+                # whole job is to put a token on a line. `""` for a
+                # task in no quadrant, for a caret on a blank line, and
+                # for a note this section is not drawn on, which is
+                # what all three of those frames meant.
+                #
+                # Not gated on the panel being open, unlike
+                # `pairs_panel` above: the quadrant is a fact about the
+                # line, so a scenario can assign one, close the panel,
+                # and still assert what it did.
+                j.field "ike", shown ? todo_ike_value : ""
               end
             end
             # The palette's model-side ground truth (ticket #166), and
@@ -792,6 +806,32 @@ module Burl
             # omitted, so a rule naming it fails on the value the way
             # `format none` does rather than on a missing key.
             j.field "extension", @body_extension || ""
+            # The selected note's `notes.view` (ticket #325), for the
+            # reason `format` and `extension` above each have a field,
+            # and more sharply than either: a view switch rewrites no
+            # text, moves no row and changes no colour table -- it
+            # changes the *layout*, and `body_drawn` a few fields up is
+            # what shows that it did. The pair is the assertion #325
+            # asked for: the same `body_text`, a different `body_drawn`,
+            # and the model agreeing that it is the matrix now rather
+            # than a renderer having changed its mind on its own.
+            #
+            # Empty string for a note in its format's own rendering,
+            # rather than omitted, so a rule naming it fails on the
+            # value the way `extension none` does rather than on a
+            # missing key.
+            j.field "view", @body_view || ""
+            # The quadrant a release would drop into, while #325's drag
+            # is in progress, and `""` the rest of the time.
+            #
+            # A gesture nothing can hold still is a gesture no rule can
+            # assert about, which is what `matrix-drag-hover:` exists
+            # for -- and this is the model half of the same answer. The
+            # outline drawn round the target says *a* quadrant was
+            # marked; this says which one the app thinks it is, which is
+            # the difference between a hit test that works and one that
+            # is a row out and marking the neighbour.
+            j.field "matrix_drag", matrix_drag_summary
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

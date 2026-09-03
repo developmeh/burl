@@ -514,7 +514,15 @@ module Burl
       #     unchanged. Without it the filter would appear to do nothing
       #     until the next keystroke, which is the failure this key is
       #     a list of.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool}
+      #   - **the note's view** (#325), which is the sentence's loudest
+      #     case yet. `notes.view` does not filter rows or resize a
+      #     thumbnail; it picks a *different producer* for the same
+      #     buffer -- `#matrix_lines` instead of `#todotxt_lines` --
+      #     with the format, the id and the text all unchanged. Without
+      #     it here the Matrix/List button would appear to be broken
+      #     rather than slow: the memo would keep serving the previous
+      #     layout until something else in this tuple moved.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1538,7 +1546,8 @@ module Burl
                               (in_reflow_controls?(mx, my) ||
                                in_extension_controls?(mx, my) ||
                                in_todo_controls?(mx, my) ||
-                               in_tasks_filter_controls?(mx, my))
+                               in_tasks_filter_controls?(mx, my) ||
+                               in_matrix_view_controls?(mx, my))
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes, in_body_pane: in_body_pane?(mx, my),
@@ -2370,6 +2379,12 @@ module Burl
         # of bug this pane already produced once.
         if structured = structured_body_lines
           draw_structured(structured)
+          # #325's drop target, after the grid and over it. Here rather
+          # than inside `#matrix_layout` because it is a rectangle that
+          # changes no geometry, and putting the drag's state into that
+          # method would put it into the structural memo's key -- which
+          # would relay the whole note on every frame of a gesture.
+          draw_matrix_drag
           return
         end
 
@@ -2768,10 +2783,20 @@ module Burl
         # that does nothing until you type. `@body_note_id` above is not
         # a substitute: the filter is per note, but the set it is held
         # in changes while the id does not.
+        # #325's view is the last entry, and it is here under the same
+        # rule as everything above it: it picks a *different producer*
+        # for the same buffer, so a key that did not name it would keep
+        # serving the list layout after the note was switched to the
+        # matrix -- the classic memo bug in its loudest possible form,
+        # a toggle that appears to do nothing at all. `@body_format` is
+        # not a substitute (the format is `todotxt` either way) and
+        # `@body_note_id` is not either (the view moves while the id
+        # stands still).
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
-               @settings.image_scale_percent_clamped, hide_completed_tasks?}
+               @settings.image_scale_percent_clamped, hide_completed_tasks?,
+               @body_view}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
@@ -2780,9 +2805,17 @@ module Burl
           # offsets count the newline the split consumed, so the
           # joined string is the coordinate system the spans live in.
           text = body_text
+          # #325 adds a fourth producer and it is deliberately *not* a
+          # fifth arm of this `case`. The case switches on
+          # `notes.format`, which says how the body is read; a view says
+          # how the reading is drawn, and those are two questions. So a
+          # todotxt note asks `#matrix_lines` or `#todotxt_lines`
+          # depending on `notes.view`, and every other format is
+          # untouched -- which is what keeps "the matrix is a rendering
+          # of a todo.txt file" true rather than aspirational.
           lines = case @body_format
                   when "markdown" then markdown_lines(text)
-                  when "todotxt"  then todotxt_lines(text)
+                  when "todotxt"  then matrix_view? ? matrix_lines(text) : todotxt_lines(text)
                   when "richtext" then richtext_lines(text)
                   else                 nil
                   end

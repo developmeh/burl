@@ -301,6 +301,12 @@ module Burl
             # `@press_item_id`, so a cancelled drag stays cancelled until
             # the button goes up and comes down again.
             cancel_drag
+            # ...and #325's quadrant drag, which is the same gesture in
+            # the other pane and gets the same one line for the same
+            # reason: a drag that could only ever be committed has one
+            # way out of a state it can sit in, and that is not "exactly
+            # one way back from every state".
+            cancel_matrix_drag
             # ...and abandons an armed attachment removal, for the same
             # "exactly one way back from every state" reason: the
             # CONTEXT column's red `remove outline.md?` row is a state
@@ -577,6 +583,25 @@ module Burl
           "todo-pairs-commit" => -> { commit_todo_pair! },
           "todo-pairs-remove" => -> { remove_todo_first_pair! },
 
+          # #325's four quadrants, in the same panel and on the same
+          # terms. One name per value rather than a `-next` stepper,
+          # which is ADR-0018's own test for when a named-index action is
+          # affordable -- "fixed, small, statically known" -- met by a
+          # set that cannot grow: there is no way to type a fifth
+          # quadrant. So a scenario asks for DELEGATE by name and cannot
+          # be reading a different chip from the one it meant.
+          #
+          # `todo-ike-remove` beside them takes the task out of the
+          # matrix. It is not the same verb as `todo-pairs-remove` above:
+          # that one removes *whichever* pair is first on the line, and a
+          # scenario asserting an unassignment should not have to know
+          # what else the line carries.
+          "todo-ike-do"       => -> { set_todo_ike_named!(Burl::Ike::DO) },
+          "todo-ike-schedule" => -> { set_todo_ike_named!(Burl::Ike::SCHEDULE) },
+          "todo-ike-delegate" => -> { set_todo_ike_named!(Burl::Ike::DELEGATE) },
+          "todo-ike-drop"     => -> { set_todo_ike_named!(Burl::Ike::DROP) },
+          "todo-ike-remove"   => -> { remove_todo_ike! },
+
           # --- #166's theme editor ---------------------------------------
           #
           # The door, from the settings panel's "Edit theme..." row and
@@ -698,6 +723,21 @@ module Burl
           # two surfaces is a name collision waiting for whoever greps
           # for one and finds the other.
           TASKS_FILTER_ACTION => -> { toggle_completed_tasks! },
+
+          # --- #325's Eisenhower matrix ----------------------------------
+          #
+          # One verb, beside the filter above it because it is the same
+          # kind of thing -- a lens over the selected note's tasks, drawn
+          # as a row of the TASKS section rather than as a surface of its
+          # own. What it changes is which producer draws the body, and
+          # `app_matrix.cr` argues why a view is not a format.
+          #
+          # It is the one entry in this table that writes a `notes`
+          # column and rewrites no text, which is worth noticing rather
+          # than passing over: the choice is persisted per note
+          # (`notes.view`), deliberately, because a view is stickier than
+          # a filter and #296's session state would forget it by lunch.
+          MATRIX_VIEW_ACTION => -> { toggle_matrix_view! },
 
           # --- #252's personal dictionary panel --------------------------
           #

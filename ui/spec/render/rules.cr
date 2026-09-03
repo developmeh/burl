@@ -242,6 +242,16 @@ class Manifest
   # given one, and for any frame with no note selected -- which is what
   # all three of those frames meant.
   getter extension : String
+  # The selected note's `notes.view` (ticket #325): which rendering the
+  # body pane drew under, as distinct from which format it read. Empty
+  # for a manifest that predates the field, for every note in its
+  # format's own rendering, and for any frame with no note selected --
+  # which is what all three of those frames meant.
+  getter view : String
+  # The quadrant #325's drag would drop into right now, or the empty
+  # string when no drag is in progress -- and for any manifest that
+  # predates the field.
+  getter matrix_drag : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -298,6 +308,11 @@ class Manifest
   # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
   getter todo_tag_panel : String
   getter todo_pairs_panel : String
+  # The caret line's Eisenhower quadrant (ticket #325) -- `do`,
+  # `schedule`, `delegate`, `drop`, read off the line's `ike:` pair.
+  # Empty for a task in no quadrant, for a caret on a blank line, and
+  # on every frame the TODO section is not drawn.
+  getter todo_ike : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -430,6 +445,8 @@ class Manifest
     @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
+    @view = j["view"]?.try(&.as_s) || ""
+    @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -447,6 +464,7 @@ class Manifest
     @todo_pairs = todo_tags.try(&.["pairs"]?.try(&.as_s)) || ""
     @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
+    @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -1115,6 +1133,8 @@ class Rules
   #   body_lines 2
   #   setting font_size 20
   #   format todotxt
+  #   view matrix
+  #   matrix_drag delegate
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
@@ -1129,6 +1149,7 @@ class Rules
   #   todo_context @phone (3)
   #   todo_pairs rec:1m id:7
   #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+  #   todo_ike schedule
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
@@ -1426,6 +1447,41 @@ class Rules
         want_extension = parts[1] == "none" ? "" : parts[1]
         check "expected extension #{want_extension.inspect}, got #{@manifest.extension.inspect}" do
           @manifest.extension == want_extension
+        end
+      when "view"
+        # The selected note's `notes.view` (ticket #325). One token, and
+        # `view none` spells "this note is in its format's own
+        # rendering" -- the same convention `format none` and
+        # `extension none` use one arm up.
+        #
+        # This is the assertion a golden cannot make on its own, and it
+        # is the sharpest of the three for the reason #325 exists: a
+        # view rewrites no text, moves no row and changes no colour
+        # table, so the *only* difference between two frames is where
+        # things were put. `body_drawn` beside this rule says the layout
+        # moved; this rule says which view was asked for. Neither on its
+        # own separates "the matrix was chosen" from "the renderer
+        # changed its mind", and the pair does.
+        want_view = parts[1] == "none" ? "" : parts[1]
+        check "expected view #{want_view.inspect}, got #{@manifest.view.inspect}" do
+          @manifest.view == want_view
+        end
+      when "matrix_drag"
+        # Which quadrant #325's drag would drop into (`matrix_drag do`),
+        # or `matrix_drag none` for a frame with no drag in progress.
+        # One token, on `view none`'s convention directly above.
+        #
+        # This is the only assertion available *mid-gesture*, and it is
+        # the one that matters: nothing has been written yet, so
+        # `body_text` is still the before text, and the outline the
+        # frame draws says a target was marked without saying which
+        # quadrant the hit test decided on. A drop test that had drifted
+        # one row would mark the band next door, which is a picture that
+        # looks entirely plausible.
+        want_drag = parts[1] == "none" ? "" : parts[1]
+        check "expected matrix_drag #{want_drag.inspect}, " \
+              "got #{@manifest.matrix_drag.inspect}" do
+          @manifest.matrix_drag == want_drag
         end
       when "theme"
         # `theme <id>` -- which scheme the frame drew in (ticket #164),
@@ -1969,9 +2025,10 @@ class Rules
           @manifest.todo_labels == expected_todo
         end
       when "todo_project", "todo_context", "todo_pairs", "todo_tag_panel",
-           "todo_pairs_panel"
+           "todo_pairs_panel", "todo_ike"
         # The TODO section's two tag rows and its editor (ticket #183),
-        # its PAIRS row (#284) and that row's editor (#285), each the
+        # its PAIRS row (#284), that row's editor (#285) and the
+        # quadrant those chips write (#325), each the
         # rest of the line unquoted, like `hint` and `footer_file` -- a
         # tag is `\S+` and may contain a comma (`@desk,` is in the demo
         # fixture), so the comma split the sections above use would cut
@@ -1981,7 +2038,15 @@ class Rules
         #   todo_context @phone (3)
         #   todo_pairs rec:1m id:7
         #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
-        #   todo_pairs_panel REMOVE rec:1m id:7 | SET | not one key:value token
+        #   todo_pairs_panel REMOVE rec:1m id:7 | IKE DO SCHEDULE DELEGATE DROP | SET
+        #   todo_ike schedule
+        #
+        # `todo_ike` is the odd one and is the sharpest: it is read off
+        # the *line* through `Burl::Ike` rather than off any control, so
+        # it says the pair went onto the text rather than that four
+        # chips were drawn. It is also the only one of the six that is
+        # not about a control being open -- a scenario can click a
+        # quadrant, close the panel, and still assert what it did.
         #
         # The bare keyword with nothing after it asserts the empty
         # string, which is what the rows say when the section is not
@@ -2007,6 +2072,7 @@ class Rules
                   when "todo_context"     then @manifest.todo_context
                   when "todo_pairs"       then @manifest.todo_pairs
                   when "todo_pairs_panel" then @manifest.todo_pairs_panel
+                  when "todo_ike"         then @manifest.todo_ike
                   else                         @manifest.todo_tag_panel
                   end
         check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do
