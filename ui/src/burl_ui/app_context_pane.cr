@@ -1067,7 +1067,9 @@ module Burl
       # of the mockup's that needed no scaling at all).
       private def draw_context_header(x : Int32) : Nil
         draw_context_row(x, 0, CONTEXT_HEADER_LABEL, CONTEXT_HEADER)
-        Raylib.draw_line(x, ROW_HEIGHT, @window_w, ROW_HEIGHT, CONTEXT_LINE)
+        # A rectangle rather than `draw_line`, for the reason spelled
+        # out at `app_footer.cr`'s matching rule (#324).
+        Raylib.draw_rectangle(x, ROW_HEIGHT, @window_w - x, 1, CONTEXT_LINE)
       end
 
       # One section: its label, then a row per title, then an explicit
