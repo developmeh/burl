@@ -44,9 +44,24 @@ module Burl
     # One task item: the 0-based body line carrying its checkbox (for a
     # wrapped item, the first line — continuation lines have no checkbox
     # to address), whether cmark read the box as checked (`[x]` and
-    # `[X]` both count), the item's own text with markup stripped, and
-    # the checkbox line exactly as the body holds it.
-    record Item, line : Int32, checked : Bool, text : String, raw : String do
+    # `[X]` both count), the item's own text with markup stripped, the
+    # checkbox line exactly as the body holds it, and the line of the
+    # tasklist item this one is nested inside.
+    #
+    # `parent_line` is #291's relation, and it is cmark's answer rather
+    # than a measurement of leading whitespace: markdown's own rule for
+    # what is nested is the marker's content column, not "more spaces",
+    # so an item one space under a `- ` marker is a *sibling* and
+    # reading the indent here would make the structure disagree with the
+    # renderer drawing the same file. `TaskNesting` argues that seam;
+    # this is the markdown side of it, carried down the walk below.
+    #
+    # It counts *tasklist* items only. A checkbox nested inside a plain
+    # bullet has no task enclosing it, so its `parent_line` is nil and
+    # it is a root — the relation is between tasks, which is what "a
+    # task is a child of the nearest task enclosing it" says.
+    record Item, line : Int32, checked : Bool, text : String, raw : String,
+      parent_line : Int32? = nil do
       # The `- [ ] ` this line opens with — marker, checkbox cell, and
       # the whitespace cmark requires after it — and everything after
       # it, which is #292's sentinel split.
@@ -209,8 +224,24 @@ module Burl
     # order — the same order `Tasks` promises for todotxt lines and the
     # same walk the renderer makes. Recursing *through* a matched item
     # is what lists its nested items too.
+    #
+    # `parent` is the line of the nearest tasklist item this recursion
+    # is *inside*, and it is what makes #291's relation cmark's answer
+    # rather than a guess about whitespace (see `Item#parent_line`). It
+    # is carried down rather than reconstructed afterwards because the
+    # tree is the only place the relation exists — by the time `.scan`
+    # has returned a flat array, every rule for recovering it is a
+    # second parser.
+    #
+    # An item whose start line is not in `lines` is skipped and does
+    # **not** become a parent: there is no line to name, and its
+    # children belong to the nearest item that has one. `.scan`'s own
+    # output cannot contain that case — cmark's line numbers index the
+    # body it was handed — and a caller reading a stale `lines` gets a
+    # shallower tree rather than a dangling parent.
     private def self.walk(p : Cmark::LibCmark::CmarkNode*, lines : Array(String),
-                          found : Array(Item)) : Nil
+                          found : Array(Item), parent : Int32? = nil) : Nil
+      inner = parent
       if tasklist_item?(p)
         # cmark's source positions are 1-based; a task's address is
         # 0-based over `Blocks.split`, per `Tasks`' contract. An item's
@@ -219,12 +250,14 @@ module Burl
         line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i - 1
         if raw = lines[line]?
           checked = Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
-          found << Item.new(line: line, checked: checked, text: item_text(p), raw: raw)
+          found << Item.new(line: line, checked: checked, text: item_text(p), raw: raw,
+            parent_line: parent)
+          inner = line
         end
       end
       child_p = Cmark::LibCmark.cmark_node_first_child(p)
       until child_p.null?
-        walk(child_p, lines, found)
+        walk(child_p, lines, found, inner)
         child_p = Cmark::LibCmark.cmark_node_next(child_p)
       end
     end

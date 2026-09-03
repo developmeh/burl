@@ -1528,13 +1528,16 @@ describe Burl::MCP::Tools do
         JSON.parse(whole)["tasks"].as_a.size.should eq(BIG_TASKS)
 
         capped = tools.call("burl_task_list", args(%({"note_id":#{id}})))
-        # 31_000 rather than #298's 30_000: #292 gave every row an
-        # `adopted` field, which is fifteen bytes fifty times over. A
-        # bound that moves when a field is added is the bound doing its
-        # job -- the *ratio* below is the assertion that carries #298's
-        # actual claim, and a row growing by a quarter would still trip
-        # this one.
-        capped.bytesize.should be < 31_000
+        # 34_000 rather than #298's 30_000, in two steps and both of
+        # them recorded: #292 gave every row an `adopted` field, fifteen
+        # bytes fifty times over, and #291 gave it `depth`,
+        # `parent_line`, `children` and `open_children` -- sixty-three
+        # bytes a row, and the 33_354 this measured the moment they
+        # landed. A bound that moves when a field is added is the bound
+        # doing its job -- the *ratio* below is the assertion that
+        # carries #298's actual claim, and a row growing by a quarter
+        # would still trip this one.
+        capped.bytesize.should be < 34_000
         capped.bytesize.should be < whole.bytesize // 2
 
         listing = JSON.parse(capped)
@@ -2042,6 +2045,34 @@ describe Burl::MCP::Tools do
       complete.description.should contain("adopted")
     end
 
+    it "tells a client that indentation is structure, since nothing else can (#300)" do
+      # #300's first gap, and the named mistake it prevents: a client
+      # stripping or normalising leading whitespace on the way in,
+      # because nothing told it the whitespace carries meaning. The
+      # capability was already there -- indentation round-trips byte for
+      # byte -- and the surface said nothing about it anywhere.
+      list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
+      list.description.should contain("INDENTATION IS STRUCTURE")
+      list.description.should contain("depth")
+      list.description.should contain("parent_line")
+      list.description.should contain("open_children")
+
+      create = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_create" }.not_nil!
+      create.description.should contain("parent_line")
+      create.description.should contain("SUBTASK")
+      create.description.should contain("LINE NUMBERS SHIFT")
+
+      edit = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_edit" }.not_nil!
+      edit.description.should contain("leading whitespace is NOT")
+
+      # And the server's own instructions, which are what a client reads
+      # before it picks a tool at all -- including the client rewriting
+      # a whole body through burl_note_set_body, which no task tool's
+      # description would ever reach.
+      Burl::MCP::Protocol::INSTRUCTIONS.should contain("subtask")
+      Burl::MCP::Protocol::INSTRUCTIONS.should contain("leading whitespace")
+    end
+
     it "surfaces every key:value pair a line carries, and keeps due beside them" do
       with_tools do |tools, notes|
         note = notes.create(nil, "Errands",
@@ -2177,6 +2208,119 @@ describe Burl::MCP::Tools do
         travel.first["pairs"]["estimate"].as_s.should eq("2h")
         tools.call("burl_task_complete", args(%({"note_id":#{id},"line":#{created}})))
         listed(tools, %({"done":true})).map(&.["line"].as_i).should contain(created)
+      end
+    end
+
+    # #300's second gap: the indent was in `raw` and in nothing else, so
+    # a client could only recover the structure by measuring bytes and
+    # picking its own rule for tabs. These are burl's rule, on the wire.
+    it "reports the nesting a listing used to leave a client to measure" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan the trip\n    2026-09-01 Book flights\n" \
+                "        2026-09-01 Check passport\nx 2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+
+        rows = listed(tools, %({"note_id":#{note.id}}))
+        rows.map(&.["depth"].as_i).should eq([0, 1, 2, 0])
+        rows.map(&.["parent_line"].as_i?).should eq([nil, 0, 1, nil])
+        rows.map(&.["children"].as_i).should eq([1, 1, 0, 0])
+        rows.map(&.["open_children"].as_i).should eq([1, 1, 0, 0])
+        # The indent is still in `raw` and still absent from `text`,
+        # which is the pair #300 named -- what changed is that a client
+        # no longer has to notice.
+        rows[1]["raw"].as_s.should start_with("    ")
+        rows[1]["text"].as_s.should eq("Book flights")
+      end
+    end
+
+    it "places a new task under a parent, indented the way the note already is" do
+      with_tools do |tools, notes|
+        today = Time.local.to_s("%Y-%m-%d")
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan the trip\n\t2026-09-01 Book flights\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+
+        # After the parent's existing subtree, not merely after the
+        # parent -- and with the note's own indent character, a tab
+        # here, copied from the child that is already there rather than
+        # imposed as four spaces.
+        created = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{note.id},"text":"Renew visa","parent_line":0}))))
+        created["line"].as_i.should eq(2)
+        created["depth"].as_i.should eq(1)
+        created["parent_line"].as_i.should eq(0)
+        created["raw"].as_s.should eq("\t#{today} Renew visa")
+
+        notes.find(note.id).not_nil!.body.should eq(
+          "2026-09-01 Plan the trip\n\t2026-09-01 Book flights\n\t#{today} Renew visa\n" \
+          "2026-09-01 Buy milk\n")
+
+        # The parent's roll-up moved with it, which is the fact #291
+        # says a parent with open children is not startable.
+        rows = listed(tools, %({"note_id":#{note.id}}))
+        rows.first["children"].as_i.should eq(2)
+        rows.first["open_children"].as_i.should eq(2)
+
+        # A note with no indentation anywhere has nothing to copy, so
+        # the fallback is four spaces -- where a tab lands, and what the
+        # editor's own Tab inserts.
+        plain = notes.create(nil, "Flat", body: "2026-09-01 One\n", format: Burl::Tasks::FORMAT)
+        JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{plain.id},"text":"Two","parent_line":0}))))["raw"]
+          .as_s.should eq("    #{today} Two")
+      end
+    end
+
+    it "refuses an indent and a parent in the same call, and a parent that is not a task" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan the trip\n\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+        before = notes.find(note.id).not_nil!.body
+
+        # Two spellings of one fact in one call: the indent says one
+        # thing about where the line goes and parent_line says another,
+        # and nothing about the call decides which burl should believe.
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /text begins with whitespace and parent_line is 0/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"    Book flights","parent_line":0})))
+        end
+        # Line 1 is blank, and a blank line has no task on it -- the
+        # same refusal every other line-addressed tool gives.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 1/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"Book flights","parent_line":1})))
+        end
+        # And a refused create writes nothing at all.
+        notes.find(note.id).not_nil!.body.should eq(before)
+      end
+    end
+
+    it "refuses to move a task's indent through an edit's text" do
+      # An edit replaces the sentence and never the indentation: the
+      # line keeps its place in the tree whatever its words become. The
+      # whitespace would otherwise land *after* the creation date every
+      # line burl writes carries, in the middle of the sentence, where
+      # nothing reads it as an indent and nothing says so.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan the trip\n    2026-09-01 Book flights\n",
+          format: Burl::Tasks::FORMAT)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /text begins with whitespace/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{note.id},"line":1,"text":"        Book flights"})))
+        end
+
+        # A legitimate edit keeps the indent, and therefore the parent.
+        edited = JSON.parse(tools.call("burl_task_edit",
+          args(%({"note_id":#{note.id},"line":1,"text":"Book the flights"}))))
+        edited["changed"].as_bool.should be_true
+        edited["task"]["raw"].as_s.should eq("    2026-09-01 Book the flights")
+        edited["task"]["parent_line"].as_i.should eq(0)
+        edited["task"]["depth"].as_i.should eq(1)
       end
     end
 

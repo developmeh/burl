@@ -44,6 +44,7 @@ way it is plain text parsing, no display and no network needed.
 | [0029](0029-a-texture-is-the-first-thing-burl-has-to-give-back.md) | A texture is the first thing burl has to give back | **Accepted** — inherits 0019's resource rules, which outlived 0019 itself (#87) |
 | [0030](0030-links-mint-identity-content-mints-notes.md) | Links mint identity; content mints notes | **Accepted** — resolves Q13 of the memory-store round; nothing built yet |
 | [0031](0031-burl-retains-a-creation-date-on-every-task-it-writes.md) | burl retains a creation date on every task it writes | **Accepted** — burl policy on top of a format that makes it optional (#287, #288); implemented by #289 |
+| [0032](0032-indentation-is-the-nesting-and-burl-reports-it.md) | Indentation is the nesting, and burl reports it rather than enforcing it | **Accepted** — inherits 0016's derived-never-stored rule (#291), with the MCP surface in #300 |
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is
