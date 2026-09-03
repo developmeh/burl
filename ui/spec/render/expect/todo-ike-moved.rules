@@ -1,0 +1,22 @@
+# Two quadrants in a row: SCHEDULE, then DROP.
+#
+# **One `ike:` token, rewritten in place.** That is the whole scenario,
+# and it is a failure that would otherwise be silent everywhere: a line
+# carrying `ike:schedule ike:drop` is in *no* quadrant as far as
+# `Burl::Ike.of` is concerned -- it reads one value per key -- so the
+# task would simply stop being drawn in the matrix with nothing saying
+# why. `TodoLine#with_pair` is what guarantees the rewrite, and
+# `body_text` below is where that guarantee is checked rather than
+# trusted.
+#
+# It also says the token did not move: `ike:drop` is at the end of the
+# line, where `ike:schedule` was, rather than appended after the pairs
+# that follow it.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_ike drop
+todo_pairs rec:1m id:7 (4)
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 ike:drop | IKE DO SCHEDULE DELEGATE DROP | SET
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05 ike:drop

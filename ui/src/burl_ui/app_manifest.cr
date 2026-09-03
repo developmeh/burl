@@ -385,6 +385,20 @@ module Burl
                   bounds.width.to_i - TODO_LABEL_GAP) : ""
                 j.field "panel", todo_tag_panel_summary
                 j.field "pairs_panel", todo_pairs_panel_summary
+                # #325's quadrant, read off the caret's line through
+                # `Burl::Ike` rather than off the chips that set it --
+                # so this reports what the *text* says, which is the
+                # only assertion worth making about a control whose
+                # whole job is to put a token on a line. `""` for a
+                # task in no quadrant, for a caret on a blank line, and
+                # for a note this section is not drawn on, which is
+                # what all three of those frames meant.
+                #
+                # Not gated on the panel being open, unlike
+                # `pairs_panel` above: the quadrant is a fact about the
+                # line, so a scenario can assign one, close the panel,
+                # and still assert what it did.
+                j.field "ike", shown ? todo_ike_value : ""
               end
             end
             # The palette's model-side ground truth (ticket #166), and

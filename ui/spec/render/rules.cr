@@ -304,6 +304,11 @@ class Manifest
   # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
   getter todo_tag_panel : String
   getter todo_pairs_panel : String
+  # The caret line's Eisenhower quadrant (ticket #325) -- `do`,
+  # `schedule`, `delegate`, `drop`, read off the line's `ike:` pair.
+  # Empty for a task in no quadrant, for a caret on a blank line, and
+  # on every frame the TODO section is not drawn.
+  getter todo_ike : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -454,6 +459,7 @@ class Manifest
     @todo_pairs = todo_tags.try(&.["pairs"]?.try(&.as_s)) || ""
     @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
+    @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -1137,6 +1143,7 @@ class Rules
   #   todo_context @phone (3)
   #   todo_pairs rec:1m id:7
   #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+  #   todo_ike schedule
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
@@ -1995,9 +2002,10 @@ class Rules
           @manifest.todo_labels == expected_todo
         end
       when "todo_project", "todo_context", "todo_pairs", "todo_tag_panel",
-           "todo_pairs_panel"
+           "todo_pairs_panel", "todo_ike"
         # The TODO section's two tag rows and its editor (ticket #183),
-        # its PAIRS row (#284) and that row's editor (#285), each the
+        # its PAIRS row (#284), that row's editor (#285) and the
+        # quadrant those chips write (#325), each the
         # rest of the line unquoted, like `hint` and `footer_file` -- a
         # tag is `\S+` and may contain a comma (`@desk,` is in the demo
         # fixture), so the comma split the sections above use would cut
@@ -2007,7 +2015,15 @@ class Rules
         #   todo_context @phone (3)
         #   todo_pairs rec:1m id:7
         #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
-        #   todo_pairs_panel REMOVE rec:1m id:7 | SET | not one key:value token
+        #   todo_pairs_panel REMOVE rec:1m id:7 | IKE DO SCHEDULE DELEGATE DROP | SET
+        #   todo_ike schedule
+        #
+        # `todo_ike` is the odd one and is the sharpest: it is read off
+        # the *line* through `Burl::Ike` rather than off any control, so
+        # it says the pair went onto the text rather than that four
+        # chips were drawn. It is also the only one of the six that is
+        # not about a control being open -- a scenario can click a
+        # quadrant, close the panel, and still assert what it did.
         #
         # The bare keyword with nothing after it asserts the empty
         # string, which is what the rows say when the section is not
@@ -2033,6 +2049,7 @@ class Rules
                   when "todo_context"     then @manifest.todo_context
                   when "todo_pairs"       then @manifest.todo_pairs
                   when "todo_pairs_panel" then @manifest.todo_pairs_panel
+                  when "todo_ike"         then @manifest.todo_ike
                   else                         @manifest.todo_tag_panel
                   end
         check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do

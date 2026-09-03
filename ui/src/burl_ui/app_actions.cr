@@ -577,6 +577,25 @@ module Burl
           "todo-pairs-commit" => -> { commit_todo_pair! },
           "todo-pairs-remove" => -> { remove_todo_first_pair! },
 
+          # #325's four quadrants, in the same panel and on the same
+          # terms. One name per value rather than a `-next` stepper,
+          # which is ADR-0018's own test for when a named-index action is
+          # affordable -- "fixed, small, statically known" -- met by a
+          # set that cannot grow: there is no way to type a fifth
+          # quadrant. So a scenario asks for DELEGATE by name and cannot
+          # be reading a different chip from the one it meant.
+          #
+          # `todo-ike-remove` beside them takes the task out of the
+          # matrix. It is not the same verb as `todo-pairs-remove` above:
+          # that one removes *whichever* pair is first on the line, and a
+          # scenario asserting an unassignment should not have to know
+          # what else the line carries.
+          "todo-ike-do"       => -> { set_todo_ike_named!(Burl::Ike::DO) },
+          "todo-ike-schedule" => -> { set_todo_ike_named!(Burl::Ike::SCHEDULE) },
+          "todo-ike-delegate" => -> { set_todo_ike_named!(Burl::Ike::DELEGATE) },
+          "todo-ike-drop"     => -> { set_todo_ike_named!(Burl::Ike::DROP) },
+          "todo-ike-remove"   => -> { remove_todo_ike! },
+
           # --- #166's theme editor ---------------------------------------
           #
           # The door, from the settings panel's "Edit theme..." row and

@@ -2752,6 +2752,45 @@ todo-pairs-removed	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # with the caret at its end; `body_text` says nothing was written.
 todo-pairs-refused	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec 1m,todo-pairs-commit
 
+# --- #325: the quadrant control, in the pairs editor it belongs in ----
+#
+# Four chips -- DO, SCHEDULE, DELEGATE, DROP -- between the panel's
+# REMOVE section and its SET field. They write the caret line's `ike:`
+# pair and nothing else, which is what puts the task in a quadrant of
+# the Eisenhower matrix (`app_matrix.cr`).
+#
+# **It lives here rather than on a TODO row of its own because the
+# column is full**, and that was measured rather than predicted: a
+# seventh row at 800x450 did not push a control off the bottom, it took
+# the TASKS section's counts with it, on every frame with a caret in a
+# task list. `app_todo_context.cr`'s constant block carries the whole
+# argument, including why here turns out to be right rather than merely
+# available -- a quadrant is a `key:value` pair, and this is the pair
+# editor.
+#
+# The fixture is `todo-pairs-panel-open`'s, unchanged, so these three
+# and the five above them differ only in the last step. The caret is on
+# the pasted text's last line, which already carries four pairs -- so
+# these frames also say the quadrant went in *beside* them rather than
+# over one of them.
+todo-ike-assigned	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule
+
+# The move, which is the assertion `todo-ike-assigned` cannot make on
+# its own: a second quadrant does not append a second `ike:` token, it
+# rewrites the first in place. `TodoLine#with_pair` is what guarantees
+# that and this is where it is checked -- a line carrying two quadrants
+# would be in none of them as far as `Burl::Ike.of` is concerned, so
+# the failure would be silent everywhere except here.
+todo-ike-moved	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule,todo-ike-drop
+
+# And the way out of the matrix. `todo-ike-remove` rather than the
+# REMOVE chip a click would reach, for the reason that verb exists:
+# `todo-pairs-remove` beside it takes off *whichever* pair is first,
+# and a scenario asserting an unassignment should not depend on what
+# else the line happens to carry. The line's other four pairs surviving
+# is half of what this frame says.
+todo-ike-unassigned	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-ike-schedule,todo-ike-remove
+
 # --- ticket #301: a bare URL in a todo.txt task is a link, not prose --
 #
 # `todotxt-pairs-view` above already shows the colour half of this --

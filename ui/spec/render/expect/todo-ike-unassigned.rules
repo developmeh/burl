@@ -1,0 +1,26 @@
+# Out of the matrix again: assigned, then `todo-ike-remove`.
+#
+# The round trip, and `body_text` is byte-identical to
+# `todo-pairs-panel-open`'s -- which is the only way to say that
+# putting a task in a quadrant and taking it out again consumed
+# nothing. A task that had been in the matrix and come back with its
+# `rec:` gone would pass every other rule here.
+#
+# The four pairs the line already carried are the half of that worth
+# naming: this verb takes off the `ike:` token and only that one.
+# `todo-pairs-remove` next door removes *whichever* pair is first,
+# which on this line is `rec:1m` -- two verbs, two jobs, and a
+# scenario asserting an unassignment should not have to know what else
+# the line holds.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+
+# The empty word, not `none`: this rule is rest-of-line like
+# `todo_pairs` above it, and a bare keyword asserts the empty string.
+todo_ike
+todo_pairs rec:1m id:7 (3)
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | IKE DO SCHEDULE DELEGATE DROP | SET
+field_text none
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05
