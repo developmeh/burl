@@ -131,7 +131,29 @@ module Burl
     # time anybody read it -- a good illustration of why nothing here
     # branches on the number any more. The step below asks whether the
     # table is there.
-    CURRENT_VERSION = 12
+    #
+    # **13 is the shader lineage arriving** (ADR-0023 section 1, ticket
+    # #121), and it is the paragraph about 7 being paid off rather than a
+    # new allocation. That branch stamped **7** and guarded its step
+    # `version < 7 && to_v7(conn)` -- the exact `&&` #162 exists to
+    # remove, written before #162 existed. Merging it back could not keep
+    # either half. The number is taken: master passed through 7, 8 and 9
+    # while the branch sat, so a `.burl` the *current* master has opened
+    # reads 12, would fail `version < 7`, and would be skipped in silence
+    # with no `shaders` table -- which is #160's failure exactly, on the
+    # lineage whose stamp is the reason #160 was written.
+    #
+    # **And it is 13 rather than 12 because the same thing happened
+    # again.** The branch renumbered 7 to 12 in August; master shipped
+    # #116's `dictionary` at 12 while it went on sitting; the collision
+    # was found on 2026-09-02 and the step moved a second time. That is
+    # three allocations of one integer by three lineages, and it is worth
+    # writing down that the *cost* of the second move was zero: renaming
+    # `#to_v12` to `#to_v13` changed no behaviour on any file, because
+    # the guard is `#table?(conn, "shaders")` and nothing reads the
+    # number. Under the pre-#162 rule the same move would have silently
+    # skipped the step on every file already stamped 12.
+    CURRENT_VERSION = 13
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -332,6 +354,34 @@ module Burl
               to_v12(conn)
               migrated = true
             end
+            # v13 (ADR-0023 section 1, ticket #121): the `shaders` table.
+            #
+            # Additive DDL, so v4's note applies to it unchanged --
+            # including the part that matters: a new table grows the file,
+            # so ADR-0011's lean tail has to be rebuilt and this still sets
+            # `migrated` even though no row moved.
+            #
+            # Independent of everything around it: `shaders` is referenced
+            # by nothing and references nothing (see its comment in
+            # schema.sql for why `notes.icon` carries no foreign key), so
+            # unlike v3/v5 there is no ordering constraint to get wrong.
+            # It sits above the rehash rather than below it only to keep
+            # that rule -- "the tree is built last" -- literally true.
+            #
+            # **This step arrived here reading `version < 7 && to_v7(conn)`,
+            # and that is precisely the shape #162 exists to delete.** The
+            # branch that wrote it was the *other* lineage in #160's
+            # story: it stamped 7, master then took 7 through 12, and a
+            # `.burl` any recent master has opened now reads 12. Left as
+            # written, this line would test `12 < 7`, skip, and leave the
+            # file with no `shaders` table and nothing saying so -- the
+            # failure the number was blamed for, landing on the branch
+            # that caused it. The probe lives inside `#to_v13`, which
+            # returns false when the table is already there, so this is
+            # `#to_v4`'s and `#to_v6`'s shape and true at every number --
+            # including at 12, which some builds of this branch stamped
+            # before `dictionary` took that number.
+            migrated = true if to_v13(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1187,13 +1237,22 @@ module Burl
     #
     # ## Why there is no `to_v7` or `to_v8` above this
     #
-    # Because those numbers are taken by work that is not in this tree
-    # and is in somebody's files -- see `CURRENT_VERSION`. 7 is the
-    # shader lineage's, still unmerged. 8 was this lineage's own, until
-    # it rebased past master's 9 and its step became `#to_v10` below.
-    # This step is written to be correct on a file arriving at 6, at 7 or
-    # at 8, which is what the probe buys and is the only reason skipping
-    # numbers is safe rather than merely tidy.
+    # Because those numbers were taken by work that was not in this tree
+    # and was in somebody's files -- see `CURRENT_VERSION`. 7 was the
+    # shader lineage's; 8 was this lineage's own, until it rebased past
+    # master's 9 and its step became `#to_v10` below. This step is
+    # written to be correct on a file arriving at 6, at 7 or at 8, which
+    # is what the probe buys and is the only reason skipping numbers is
+    # safe rather than merely tidy.
+    #
+    # **The shader lineage has since merged, and it did not reclaim 7.**
+    # Its step is `#to_v13` at the bottom of this file. The gap stays a
+    # gap: 7 is stamped into `.burl` files that have a `shaders` table
+    # and nothing else of that branch, and reusing the number would make
+    # two different schemas that `PRAGMA user_version` cannot tell
+    # apart -- which is the whole reason the gap was opened. Nothing
+    # reads the number anyway, so closing it would buy exactly nothing
+    # and cost that.
     #
     # ## The rebuild
     #
@@ -1664,6 +1723,76 @@ module Burl
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
         ) STRICT
         SQL
+    end
+
+    # 12 -> 13: the `shaders` table (ADR-0023 section 1, ticket #121).
+    #
+    # Additive, like `to_v4` and `to_v6`: no row is read and no row is
+    # rewritten. Unlike those two it adds a *table*, so the guard is
+    # `table?` rather than `index?` -- the same guard `to_v3` and `to_v5`
+    # take, and needed for the same reason they need one. A database
+    # recovered from `Burl::SqlExport` carries the current schema with no
+    # `user_version` behind it, and `CREATE TABLE shaders` against a file
+    # that already has one would fail on somebody's freshly recovered
+    # notes.
+    #
+    # **It was `#to_v7` for forty-two commits, then `#to_v12` for one
+    # merge, and every rename was somebody else taking the number.**
+    # Master took 7, 8 and 9 while this branch sat, so the step became 12
+    # in August; master then shipped `dictionary` at 12 before this branch
+    # merged again, so it is 13. The *guard* moved once and that is the
+    # half that mattered: the caller's used to be
+    # `version < 7 && to_v7(conn)`, and ticket #162 is the ruling that
+    # such an `&&` is a bug however right the number looks -- the probe
+    # never runs when the number short-circuits. The probe below was
+    # always here and always correct; it simply had a version gate
+    # standing in front of it, which is exactly the arrangement #160
+    # found and #162 removed everywhere else. Two renames since have cost
+    # nothing, which is the property #162 was bought for.
+    #
+    # **One guard covering both statements**, which is the opposite of
+    # what `to_v5` does and not an inconsistency: the trigger cannot exist
+    # without the table (SQLite drops a trigger with the table it is on,
+    # and `Burl::SqlExport` emits the two together), so the table's
+    # presence is a complete answer for both. `to_v5`'s three parts
+    # genuinely do arrive independently, which is the whole reason it
+    # spells out three separate checks.
+    #
+    # The DDL is written out literally rather than sliced out of
+    # `Database::SCHEMA_SQL`, exactly as every step above it is and for
+    # the same reason: a migration is a historical artifact and has to go
+    # on producing *version 13* long after schema.sql has moved on.
+    # `migrate_spec.cr` compares a migrated database's `sqlite_schema`
+    # against a freshly created one's, so the copy still agreeing is
+    # checked rather than trusted.
+    #
+    # Every existing `.burl` pays one whole-file save for this, precisely
+    # as it did for v6: `Database.open` runs
+    # `database.save if Migrate.run(...)` and ADR-0011's lean ZIP tail has
+    # to be rebuilt by any write that grows the database. Two consecutive
+    # releases charging that is called out in ADR-0023's consequences
+    # rather than avoided, because there is no additive DDL that does not
+    # -- the only way to dodge it would be to not add the table.
+    private def self.to_v13(conn : DB::Connection) : Bool
+      return false if table?(conn, "shaders")
+      conn.exec <<-SQL
+        CREATE TABLE shaders (
+            name       TEXT PRIMARY KEY,
+            source     TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER shaders_set_updated_at
+            AFTER UPDATE OF source ON shaders
+            FOR EACH ROW
+            BEGIN
+                UPDATE shaders SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE name = NEW.name;
+            END
+        SQL
+      true
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

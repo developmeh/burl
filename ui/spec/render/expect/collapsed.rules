@@ -22,14 +22,24 @@ row 1 marker none
 # moved every golden in the suite, because this string is drawn in every
 # frame.
 #
-# 242.1 -> 250.1 KB with ticket #116, and this time every golden in the
+# 242.1 -> 262.1 KB with ticket #116, and this time every golden in the
 # suite really did move, for exactly the reason the sentence above
 # gives. Eight kilobytes is two 4096-byte pages, which is what one empty
 # table with a TEXT primary key costs: the table's root page and the
 # `sqlite_autoindex` beside it. Measured on a fresh `sqlite3` database
 # built from schema.sql -- 51 pages before, 53 after -- rather than
 # inferred from the footer that is asserting it.
-footer_file scenario.burl - 250.1 KB - 6 notes
+#
+# 250.1 -> 262.1 KB on this branch, and the twelve kilobytes are the
+# `shaders` table and its trigger arriving in the fixture -- ADR-0023's
+# storage half, the step renumbered twice on the way in (7 -> 12 in
+# August, 12 -> 13 when master took 12 for `dictionary`). Measured the
+# same way and not inferred: 53 pages against master's schema.sql, 56
+# against this one. Three rather than the dictionary's two, because a
+# table with a TEXT primary key costs a root page and an autoindex and
+# the trigger's DDL then pushes `sqlite_schema` onto a second page of
+# its own.
+footer_file scenario.burl - 262.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 
@@ -40,3 +50,20 @@ backlinks none
 # Likewise ATTACHMENTS: "Welcome" has none, and this is the frame every
 # other default-view fact is asserted on.
 attachments none
+
+# The icon cell's rectangle (ADR-0023 §4, tickets #120, #132 and #134),
+# on the frame the default view is otherwise asserted on.
+#
+# `> ` is the widest marker the tree can spell -- three pixels wider than
+# `v `, eight wider than a leaf's two spaces -- and that is now a fact
+# about the *chevron cell's* width rather than about either row's icon.
+# These two rows are a collapsed parent and a leaf, and they get
+# identical `x` and identical `w`, which is exactly what #134 said was
+# missing: before the gutter, row 0's slot was 17 wide and row 1's was 9,
+# so the same icon came out at two sizes in one column.
+#
+# `x` is 27 on both: TEXT_X (10) plus the widest marker (17), with no
+# indent at depth 0. `w` is 18 on both: the icon cell is a square of the
+# font size, reserved whether or not the note wears anything.
+row 0 slot_bbox 27 10 18 18
+row 1 slot_bbox 27 32 18 18

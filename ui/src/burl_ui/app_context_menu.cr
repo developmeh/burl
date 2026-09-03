@@ -44,6 +44,32 @@ module Burl
       # Entry order follows myBase's own outline menu: create above
       # destroy, sibling before child.
       #
+      # `Icon...` (ticket #130) sits between `Rename` and `Delete`, not
+      # after it, for the same "create above destroy" reason the pair
+      # above is in the order it is in: `Delete` is the one entry here
+      # that cannot be undone by repeating it, and it stays at the bottom
+      # of the verb block so nothing benign is ever a row below it. It is
+      # in this list at all because this is the per-note verb menu,
+      # `"icon"` is a per-note verb, and `...` is already this app's
+      # spelling for "opens another surface" (`Open database...`,
+      # `New database...`).
+      #
+      # Ctrl+I in `#update_tree` stays, and is not made redundant by
+      # this: `Rename` has F2 *and* a row here, for the same reason —
+      # a chord is for the person who already knows the verb exists, and
+      # a menu row is how anyone finds out.
+      #
+      # This row costs three render goldens — `context-menu-open`,
+      # `context-menu-over-row`, `context-menu-format-switched`, the
+      # only three that photograph this menu open. The menu is sized to
+      # exactly `rows * CONTEXT_MENU_ROW_H`, so a fifth verb makes it
+      # 22px taller and shifts the `Format:` header and its four entries
+      # down by the same amount; the harness allows zero differing
+      # pixels. They were re-recorded in their own commit, after this
+      # one, with the `.rules` checked first — the discipline `7f50ce1`
+      # used for the footer's size string, and the reason ticket #124
+      # gives for it: a golden re-recorded in the same commit as the
+      # change stops being evidence that the change was intentional.
       # `Copy reference` (ticket #154) sits *above* `Delete` rather than
       # after it, which is the only placement decision this row had, and
       # it is about the row below it rather than the rows above. `Delete`
@@ -62,10 +88,21 @@ module Burl
       # unqualified for the same reason `Rename` and `Delete` are -- the
       # menu acts on the row it was opened over, and saying "note" once
       # per entry would be saying it four times.
+      #
+      # **Six verbs now, not five**, and each paragraph above was written
+      # when there were four. Both placements still hold: `Icon...` is
+      # between `Rename` and `Delete`, `Copy reference` is above
+      # `Delete`, and `Delete` is still the last live row with only a
+      # never-hit-tested heading beneath it. What changed is the
+      # arithmetic each of them quotes -- the menu is
+      # `rows * CONTEXT_MENU_ROW_H` tall, so the three frames that
+      # photograph it open are 44px taller than either branch alone
+      # recorded them, not 22.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
+        {label: "Icon...", action: "icon"},
         {label: "Copy reference", action: "copy-note-ref"},
         {label: "Delete", action: "delete"},
       ]

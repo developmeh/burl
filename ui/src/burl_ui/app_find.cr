@@ -440,7 +440,7 @@ module Burl
         # reason: the rows are virtualised, so without it a press on the
         # save-state text resolves to a scrolled-past result nobody can
         # see.
-        return if py >= footer_y
+        return if py >= content_h
         if py >= find_chips_y && py < find_chips_y + FIND_CHIP_H
           Find.scopes.each_with_index do |scope, i|
             # Only the horizontal half of the chip is tested here: the
@@ -610,7 +610,21 @@ module Burl
             text_x: FIND_TEXT_X, text_y: y,
             text_w: measure_text(row.text, @settings.font_size),
             text_h: @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            # A result is a flat hit, not a tree node: it has no
+            # expansion marker (`marker: ""` above), so it has no slot
+            # either. `nil` rather than a zero rect for the reason the
+            # field's comment in `app_draw.cr` gives -- an empty
+            # rectangle at the origin is a claim, and a false one.
+            slot: nil,
+            # No slot, so nothing painted into one.
+            slot_paint: "none",
+            # ...and no icon reported either, for a reason of its own
+            # rather than by extension: a find hit is a `Find::Row`, not
+            # a `Note`, so this panel does not have the note's `icon`
+            # column to report. Reporting one would mean a second query
+            # per drawn row for a field this panel does not paint.
+            icon: nil)
         end
       end
     end

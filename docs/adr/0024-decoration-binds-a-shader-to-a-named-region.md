@@ -1,0 +1,572 @@
+# 0024. Decoration binds a shader to a named region, and the names already exist
+
+## Status
+
+**Proposed — 2026-08-20.** Nothing is built. Extends ADR-0023, which put
+shaders in the `.burl` and drew exactly one of them, in one place, bound
+to one column.
+
+*That sentence is dated and is history: §1 landed. The current status is
+the last paragraph of this section, and it is still Proposed.*
+
+Filed as seven landable units: **#140** (the region namespace becomes
+public — everything waits on it), **#141** (the binding table, schema v8,
+and the layered uniform contract), **#142** (decorate mode: click a
+region to bind it), **#143** (the editor, and the compile log it
+finally needs), **#144** (trust gains an author), **#145** (themes:
+export, import, and the MCP tool) and **#146** (the bench, before any of
+it is a default).
+
+**Amended — 2026-09-02: "schema v8" below names a number that is taken,
+and #141 is unbuilt, so this one is a live trap rather than stale
+prose.** 8 was allocated by the history lineage's `merkle_roots.kind`
+step and is stamped into `.burl` files in use; 13 is `shaders`
+(ADR-0023, this branch); the next free number when #141 is written is 14
+and will very likely be something else by the time anyone reads this.
+Whoever builds the binding table should take whatever `CURRENT_VERSION`
+plus one is on the day, and guard the step with a probe for the table it
+creates rather than with the number -- ADR-0025 and ticket #162 are the
+ruling, and ADR-0023's amendment is the same paragraph from the other
+end.
+
+**Amended — 2026-08-20, after review, and the amendments widen it rather
+than correct it.** Four asks arrived that the document as written does
+not cover: the finer regions §1 deferred, the **caret** and the
+text-entry fields (§1's amendment below), a shader over a **run of
+text** (§7), and a shader **inserted into prose the way an emoji is**
+(§8).
+
+Two of the seven tickets are deliberately **not in the first cut**:
+**#143** (the editor) and **#144** (trust gains an author). They fall
+out together rather than separately, which is the point — §3's problem
+exists only once a human is saving GLSL from inside burl, so with no
+editor the existing trust gate is the whole of the story and there is
+nothing to retrofit. **#138** (golden coverage for the shader path) is
+out by the same review, and §9 records what that costs.
+
+The title now understates the document: after §7 and §8 a decoration
+binds to a named region, *or* to a run of text, *or* to a position
+inside prose. The filename is left alone because other documents link to
+it.
+
+**Proposed — 2026-09-03, still, and §1 has landed anyway.**
+
+`#140` is in the tree: `regions.cr`'s `PROMISED` list, `app_regions.cr`,
+and the manifest field the render harness already reads. It landed as a
+plain refactor and it is judged as one. Naming the rectangles a frame
+draws into is worth doing whether or not anything is ever bound to
+those names — the render rules were already asking "did ink land outside
+a declared region", and a namespace they can appeal to by name is the
+thing that question was missing.
+
+**Nothing else here is accepted, and §1 landing must not be read as the
+document landing.** The binding table (#141), decorate mode (#142), the
+editor (#143), trust gaining an author (#144), themes (#145) and the
+bench (#146) are all unbuilt, and the *decision* they implement — that
+decoration is a binding from a region name to a shader — has not been
+made. ADR-0023, which this extends, ships **dormant** as of the same
+day: the layer this document builds on is switched off, so a decision
+about how to layer on it would be a decision about nothing.
+
+The direction has also moved since this was written, and moved away from
+the title. What the owner asked for is *character* rather than colour --
+grain, ink pooling, an edge that is not perfectly straight -- and stamps
+bound to places rather than a scheme applied to a window. Whether that
+is this document's binding table with different content, or a different
+model entirely, is open. So is whether a stamp animates once on
+placement or perpetually; those are different products rather than
+different settings, and the perpetual one has the render harness's
+determinism problem written all over it (see ADR-0023's Status).
+
+## Context
+
+The ask, in the user's words: a UI to add shaders; the ability to click
+most elements to open that UI; theme import; and `burl-mcp` retained and
+able to extract a theme.
+
+**The rest of the ask, added on review**, and it is the half that pushed
+past a rectangle: decorate the **text** and the **cursor** and the
+**text entry**, "so animate typing for example" — and be able to
+**insert them in the text like emoji**. The first three are targets that
+already have rectangles and are covered by §1's amendment. The last one
+is not a rectangle at all, and §8 is about it.
+
+ADR-0023 shipped a shader that is bound to a note's icon and drawn in the
+tree's gutter. Everything about the *rendering* generalises — the queue
+groups by GL program, takes a rect and a uniform set, and knows nothing
+about trees. Almost nothing about the *addressing* does. Four pieces of
+existing structure decide how much of this is new work.
+
+**There is exactly one binding, and it is a column on `notes`.**
+`notes.icon` holds `shader:<name>`, parsed in `icon.cr`. The footer is
+not a note. Neither is a pane border, a scrollbar, or the caret, so
+nothing else in the app has anywhere to name a shader from.
+
+**There are exactly two call sites.** `#paint_slot` in the row loop and
+`#draw_queued_icons` at its tail, both in `app_draw.cr`. The machinery
+underneath is surface-agnostic already; it is reached only from the tree.
+
+**The render manifest already names regions.** This is the finding that
+decides the shape of the whole feature, and §1 is about it.
+
+**The trust model assumes shaders arrive from somewhere else.** #124 keys
+trust on `(realpath, SHA-256 over the file's shader sources)` and #129
+made a moved digest drop trust under a live session. That is exactly
+right for a peer or for `burl-mcp`, and exactly wrong for a person typing
+GLSL into burl itself. §3 is about it, and it is the decision most
+expensive to retrofit.
+
+## Decision
+
+### 1. Target ids are ADR-0013's manifest region names, not a new namespace
+
+`app_manifest.cr` already emits, at draw time, a list of named regions
+with rectangles: `tree`, `body`, `context`, `divider`, `footer`,
+`empty_state`, `file_browser`, `shader_offer`. A decoration binds a
+shader to one of those names.
+
+Reused rather than invented, for three reasons and the third is the one
+that matters:
+
+- It is **populated at draw time**, from the same values the frame was
+  drawn with, so a target's rectangle cannot disagree with the pixels
+  about where it is. That is ADR-0013's whole contract and it is the
+  contract a click-to-decorate hit test needs.
+- **The render rules already assert those names**, across 111 scenarios.
+  Every id is already covered, and every id added later gets coverage in
+  the same edit that adds it.
+- **A second namespace would drift from the first.** Two lists of names
+  for the same rectangles, one for tests and one for decoration, is the
+  shape of thing that is consistent for one release.
+
+**The granularity is wrong today and that is additive work, not a
+redesign.** Eight regions name whole panes; "most elements" wants the
+footer's three zones, the buttons, the scrollbars, the divider's grab
+area. Those all already compute rectangles internally — promoting one to
+a named region is a few lines, and it makes that element assertable by
+the render rules at the same time. #140 does the promotion and is the
+blocker for everything else.
+
+**An unknown target id is ignored and draws the default.** A `.burl`
+decorated by a newer burl, naming a region this build does not have, must
+open. Same non-fatal rule every failure path in ADR-0023 §2 follows.
+
+The cost, stated plainly because it is a real one: **the region names
+stop being test vocabulary and become a compatibility surface.** Renaming
+`context` to `sidebar` is currently a two-file edit; after this it breaks
+every notebook decorated against it. Names get the same care the uniform
+contract gets.
+
+#### A target id names a *set* of rectangles, because the caret is two of them
+
+§1 said the granularity was wrong and that promoting an element was a
+few lines. That holds for the footer's zones, the buttons, the
+scrollbars and the divider's grab area. Two of the elements now being
+asked for do not fit quite so quietly, and it is better to widen the
+rule once than to discover it three times.
+
+**The caret is already a rectangle.** `app_body.cr:1511` draws it as
+`draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, BLACK)`, computed at draw
+time from caret arithmetic the editor already owns. Promoting it is
+naming a rect that exists — the same trade §1 made for everything else,
+and it is what makes an animated typing cursor a *binding* rather than a
+feature.
+
+**But there can be several of them at once.** burl has multi-cursor:
+Ctrl+click drops an additional caret and each draws its own rectangle.
+No existing region works that way — eight names, eight rectangles, one
+apiece.
+
+So rather than special-case it: **a target id resolves to a set of
+rectangles.** The shader draws once per rectangle, with identical
+uniforms except `resolution`, which is always that rectangle's own. A
+pane is simply the case where the set has one member.
+
+Worth the generalisation because it is not one case, it is three, and
+the other two are already built or already specified:
+
+- **The tree's rows.** One binding in `notes.icon`, N rows on screen —
+  which is exactly what `#draw_queued_icons` already groups and flushes.
+  The existing feature is a set-of-rectangles binding that nobody called
+  one.
+- **The caret**, above.
+- **§7's text runs**, where a decorated run that wraps across lines is
+  one span and several rectangles.
+
+Writing "one name, one rectangle" into #140 would mean meeting all three
+afterwards, with the namespace already public.
+
+### 2. The uniform contract layers: universal, then per-kind
+
+ADR-0023 §3 defined one flat set — `frame`, `time`, `resolution`, `open`,
+`phase`, `fg`, `bg`, `accent`. Two of those are tree-row concepts. A
+footer has no "open" and no per-row seed, and an author writing a footer
+shader should not have to wonder what burl will put in them.
+
+So:
+
+- **Universal**, pushed at every decorated region: `frame`, `time`,
+  `resolution` (the region's own rect), `fg`, `bg`, `accent`.
+- **Per kind**, pushed only where they mean something: a tree row keeps
+  `open` and `phase`, exactly as ADR-0023 §3 specifies. Other kinds
+  declare their own and document them.
+
+Mechanically this costs nothing — `GetShaderLocation` returns -1 for a
+uniform a shader does not declare and `SetShaderValue` skips it silently,
+so a flat push would also "work". The layering is a **documentation**
+decision, and it is worth making because the alternative is authors
+reverse-engineering which uniforms are live for which surface by trying
+them.
+
+### 3. Trust gains an author, or the editor is unusable
+
+This is the sharp edge, and it is a consequence of moving authoring
+*into* burl that did not exist while shaders arrived pre-made.
+
+Trust is `(realpath, SHA-256 over the file's shader sources)`,
+length-prefixed and sorted, and #129 re-checks it whenever the shader set
+changes under a live session. Every save from a shader editor moves that
+digest. Under the current rule, **writing a shader would revoke your own
+trust and re-prompt you, on every save.** That is not a papercut; it
+makes the editor unusable, and it would push people to disable the
+boundary rather than answer it.
+
+So a change reaching the `shaders` table through **burl's own editor,
+with a human at it, in this session** is *authored*: it updates the
+stored digest in place instead of revoking. Anything else — `burl-mcp`, a
+sync, an external `sqlite3`, a theme import — is *received*, and keeps
+today's behaviour exactly.
+
+**This is not "trust everything after the first yes."** The distinction
+is provenance, not time: the same bytes arriving from the editor and from
+a peer get different answers, which is the correct reading of ADR-0023 §5
+("a `.burl` does not run its shaders because it has them" is about code
+*you did not write*).
+
+The risk to name, because it is the way this goes wrong: if the
+authored-update path is reachable by anything other than the editor, it
+is a trust bypass with a friendly name. It must be a single narrow call
+on the edit-commit path, not a flag that other code can set.
+
+### 4. The compile log becomes necessary, which reverses ADR-0023 §2
+
+ADR-0023 §2 settled for reporting *which kind* of failure — compile
+versus link — with no compiler message, because raylib hands the log to
+`TRACELOG` and frees it, `raylib-cr` does not bind `SetTraceLogCallback`,
+and `TraceLog` truncates to 256 bytes minus its prefix anyway. That was
+the right answer **for installing a shader somebody else had already
+made work.**
+
+It is the wrong answer when burl is the authoring tool. Writing GLSL
+against "did not compile", with no line number and no message, is not a
+feature.
+
+So the fd-1 capture that §2 rejected is adopted: `dup` stdout, `pipe`,
+`dup2` around the compile call, restore, read. It works because raylib
+`fflush`es every trace line. It is global process state for the duration
+of one compile, on one thread, which is tolerable for a call the editor
+makes deliberately and not once per frame.
+
+The message will arrive **truncated** at ~244 bytes, and the log is still
+not stored — this buys the *first* error, usually with a line number,
+which is the difference between iterating and guessing. Say so in the UI
+rather than implying the compiler said only that.
+
+Recorded because reversing a decision quietly is worse than reversing it:
+§2's reasoning was not wrong, its premise changed.
+
+### 5. A theme is a bundle that dissolves into the `.burl`
+
+A theme is **bindings plus the sources those bindings name**. Two
+operations:
+
+- **Export** produces a standalone artifact — JSON, sources inline —
+  that can be shared, versioned, or mailed. `burl-mcp` gains a tool that
+  returns exactly this, which is the "extract a theme" half of the ask
+  and is a read, so it needs no new trust machinery.
+- **Import** writes the sources into the `shaders` table and the bindings
+  into the binding table, and then **there is no theme object left.** It
+  dissolved. Afterwards the `.burl` is decorated and self-contained, and
+  ADR-0010 holds: the notebook is still one portable file that carries
+  everything it needs.
+
+That asymmetry is deliberate. A theme is a *transport*, not a thing burl
+stores; storing it would mean two sources of truth about what is bound,
+and the file would have to say which one wins.
+
+Two consequences worth building for rather than discovering:
+
+**Import is one trust decision covering N shaders that paint the
+chrome.** The digest moves once, so the existing mechanism gives exactly
+one prompt — which is right. But the prompt must say *how many* shaders
+and that they paint the interface, because "this file wants to run a
+shader" is an honest sentence for an icon and a misleading one for a
+theme.
+
+**A name collision on import is a conflict, not an overwrite.** A theme's
+`diamond` and your `diamond` are different code under one name, and
+`notes.icon` references shaders *by name* — so silently overwriting would
+repoint every note already wearing yours, with no edit to any note and no
+hash moving on the notes themselves. The import has to surface the
+collision and let the user choose. This is the same class of failure
+#121 avoided when it refused a foreign key from `notes.icon`.
+
+### 6. It gets a bench before it gets a default
+
+#125 priced the primitive: a batch flush costs 2–4 µs of CPU and 18–25 µs
+of frame time, `BeginShaderMode` flushes whenever the program id changes,
+and N distinct programs on screen is ~2N flushes. Grouping by program
+recovers 2.1–2.4×, but **only when programs repeat** — and decorating
+every surface with a different shader is precisely the case where they do
+not.
+
+So #146 extends `ui/bench/shader_icon_bench.cr` to chrome-plus-rows, and
+the number goes in the ticket before decoration is anything's default.
+The same shape as #125: alternating arms, a null arm, min/median/max, and
+a section pointing the timer at something known to be slow — and reported
+on **both** a CPU timer and a frame timer, because #125 found a
+400-iteration fragment shader that moved the CPU timer by 0.03 ms and the
+frame timer by 8.4 ms.
+
+### 7. A run of text is a target, and `rich_spans` already addresses it
+
+"Decorate text" is not a region binding, and the difference is not
+cosmetic. A region is a rectangle on the screen. A decorated word is a
+range of *characters* that moves when you type in front of it.
+
+burl already owns the machine for that. `notes.rich_spans` is an
+offset-range-to-style map, and `rich_text.cr` carries `shift`, `diff`,
+`apply` and `normalize` — the arithmetic that keeps those ranges glued
+to their words through every edit. A shader over a run of text is a span
+style, and it inherits every bit of that for free.
+
+**Where it lives follows from #141's distinction rather than restating
+it.** A chrome binding is a property of the notebook's *appearance* and
+belongs in the binding table. A decorated run is a property of the
+*note*: it should travel when the note moves, and it should be gone when
+the note is. That is the same argument that keeps `notes.icon` a column
+on `notes` instead of a row in the binding table, and it lands the same
+way — text-run decoration is a span style, not a binding.
+
+The rectangles come from arithmetic already written. A decorated run is
+laid out the way a selection band (`app_body.cr:1484`) and a spelling
+squiggle (`app_body.cr:1645`) already are, and a run that wraps across
+lines is several rectangles — §1's set rule arriving a second time, from
+a different direction and without being planned for.
+
+Its uniform kind is `text_run`: the universal set and nothing else for
+now. Declining to invent `char_index` and `run_length` before an author
+has asked for them is the same restraint §2 is about.
+
+### 8. An inline shader is a character in the text
+
+The last ask, and the only one that fits nothing already here: a shader
+**inserted into prose the way an emoji is** — not decorating a word, but
+sitting between two of them as a thing in its own right.
+
+**It is a literal token in the body markdown**, spelled with the scheme
+`notes.icon` already uses and wrapped in delimiters so it reads as one
+thing in running text:
+
+    A note about the build :shader:diamond: and what it cost.
+
+The alternative — a zero-width anchor in `rich_spans`, invisible to the
+markdown — was considered and rejected. It keeps prose clean, and it
+loses the decoration the moment the text leaves burl: copy it into a
+mail, export it to HTML, read it back over `burl-mcp`, and the shader is
+simply gone with nothing left to say it was ever there. ADR-0010 makes
+the `.burl` a portable file that carries everything it needs; a body
+whose text no longer describes its own contents is that same failure one
+layer down.
+
+**The scheme is reused, not invented.** `icon.cr` already parses
+`shader:<name>` and `marker:<id>` out of `notes.icon`, and spends thirty
+lines on why a bare name would have been wrong there: a flat namespace
+makes a built-in and a shader collide, and makes "not in this file"
+indistinguishable from "not in this version". Every one of those reasons
+applies here unchanged, so the token *contains* the identical string the
+column stores. One way to name a drawable thing, wrapped in colons when
+it appears in prose.
+
+Four rules, and the second is load-bearing:
+
+- **An unknown name renders as the literal token.** The same non-fatal
+  fallback every path in ADR-0023 §2 lands on — and here it is strictly
+  better than a blank, because the text tells the reader what was meant.
+- **An untrusted file renders the literal token too.** A note body is
+  not a way around ADR-0023 §5's gate, and this is where that matters
+  most: bodies arrive by sync and by `burl-mcp`, which is precisely the
+  "code you did not write" the gate is about. Nothing new is required —
+  it is the existing gate — and it is stated here because a reader will
+  want to know the question was asked rather than missed.
+- **One token to the caret**, on #42's precedent: a bound wiki link is
+  already atomic to the caret rather than a run of characters, so the
+  arithmetic exists and has been debugged once.
+- **The advance box is square, at the line's height, and is reserved by
+  the layout without compiling anything.** Wrapping runs on frames where
+  the shader may be uncompiled, untrusted, or missing entirely, and a
+  paragraph that rewraps depending on whether a GL program linked would
+  be a genuinely awful bug to be handed.
+
+Two consequences worth naming now rather than meeting later.
+
+**This is #146's bad case, exactly.** #125 measured that grouping by
+program recovers 2.1–2.4× *when programs repeat*, and a paragraph
+carrying six different inline shaders is precisely where they do not.
+#146's axes should include inline atoms per body.
+
+**And it extends §5's collision hazard into prose.** §5 argues that a
+theme's `diamond` colliding with yours must be a conflict rather than an
+overwrite, because `notes.icon` names shaders by name and an overwrite
+silently repoints every note wearing one. Inline tokens name them the
+same way, so an overwrite now also repoints every `:shader:diamond:`
+inside every note *body* — no edit to any note, no hash moved, the text
+identical and the picture different. That moves §5's "surface the
+collision" from good manners to a requirement.
+
+### 9. The shader path ships without golden coverage, deliberately
+
+This document as first written promoted **#138** to a blocker: no render
+scenario carries a shader, so the entire path is verified only by a
+human driving the binary under Xvfb, and that was argued to be
+intolerable once shaders paint the chrome.
+
+**That call was reversed on review, and it is recorded rather than
+quietly dropped.** The reasoning above is not wrong; it is outranked.
+Photographing a shader means photographing something *animated*, so it
+needs `BURL_UI_SCREENSHOT_FRAMES` to pin a frame, a scenario that
+installs through the picker, and #137's `BURL_UI_SHADER_LOG` gap in
+`harness.sh` closed first so that a scenario cannot write into a real
+`~/.local/state/burl/`. That is a substantial piece of work standing in
+front of a feature whose whole point is to be looked at.
+
+What it costs, stated plainly so that nobody has to rediscover it: **the
+uncovered paths are the fallback paths, and the fallback paths are the
+ones this document leans on.** "Untrusted draws the literal token", "an
+unknown name draws the marker", "a compile failure falls back to the
+text" — each is invoked repeatedly above as the thing that makes a
+failure non-fatal, and each is currently believed rather than tested.
+The specs cover the model side; the pixels are unwitnessed.
+
+If a fallback regresses silently, this is the paragraph that predicted
+it.
+
+## Consequences
+
+**The region namespace becomes a compatibility surface.** It was test
+vocabulary, changeable in one commit. After #140 a renamed region breaks
+every notebook decorated against it, so the names need the deliberation
+the uniform contract already gets — and #140 should say out loud which
+names it is promising.
+
+**Trust grows a second path, and that path is the attack surface.** §3's
+authored-update is correct and is also the one place where a bug means
+"executable content from a stranger silently keeps its grant". It wants
+the narrowest possible implementation and a spec that asserts a
+`burl-mcp` write does *not* take it.
+
+**Every promoted region gets golden coverage for free**, which is the
+happy half of §1: the same edit that makes an element decoratable makes
+it assertable.
+
+**#138 stops being a nice-to-have.** No render scenario carries a shader
+at all today, so the entire shader path has no golden coverage and the
+live passes were the only check. That was tolerable for a 17px icon in a
+feature nothing defaults to. It is not tolerable when shaders paint the
+chrome, and #138 should land before #142 rather than after.
+
+**burl becomes a place people share executable content.** Icons were
+opt-in decoration authored by the notebook's owner; a theme is something
+you download because it looks nice. Nothing in §5 makes that unsafe on
+its own — the trust boundary is unchanged and GLSL still cannot read
+files or reach the network — but the *social* surface is new, and the
+"unbounded loop hangs the GPU and takes the compositor" failure mode from
+ADR-0023 §5 now has a distribution channel. Worth watching rather than
+worth blocking.
+
+**Schema v8 costs every existing file a save**, the same way v6 and v7
+did, because ADR-0011's lean tail is rebuilt on the first open. That is a
+third consecutive release doing it, which is an argument for landing any
+other pending schema change in the same version.
+
+**Decoration ends up with three homes, and that is right rather than
+sloppy.** The binding table holds chrome (§1), `rich_spans` holds a
+note's decorated runs (§7), and the body text itself holds inline atoms
+(§8). The temptation is to unify them; the reason not to is that they
+have three different lifetimes and three different travel rules. Chrome
+belongs to the notebook and stays when a note is deleted. A run belongs
+to the note and moves with it. An atom belongs to the *text* and
+survives leaving burl altogether, which is the entire argument of §8. A
+single table would have to encode all three anyway, in a column saying
+which kind it was.
+
+**Renaming or deleting a shader now reaches into prose.** ADR-0023 was
+careful that deleting a shader rewrites no note and moves no hash — the
+icon simply falls back to its marker, and restoring the shader brings it
+back. §8 keeps that property (the token stays, and renders as itself)
+but widens its blast radius: a name is now referenced from `notes.icon`,
+from the binding table, from `rich_spans`, and from arbitrary positions
+inside note bodies. Nothing about that is unsafe, and all of it argues
+that shader names deserve the deliberation §1 gives region names.
+
+## Alternatives considered
+
+**A new target-id namespace, independent of the manifest.** Rejected in
+§1. It buys freedom to name things for users rather than for tests, and
+costs two lists of names for the same rectangles — with the test list
+being the one that is actually verified. If a region's test name is ever
+genuinely wrong as a user-facing name, the answer is to rename it in both
+places, not to fork the namespace.
+
+**A theme as a stored object inside the `.burl`.** Rejected in §5:
+storing the bundle *and* the bindings means two sources of truth about
+what is bound, and the file has to say which wins. Dissolving on import
+keeps one.
+
+**Keeping trust digest-only and asking the editor to suppress the
+prompt.** Rejected in §3 — a suppression flag is reachable by anything
+that can set it, where a narrow authored-commit path is reachable by one
+call site. Same effect, very different blast radius when it is wrong.
+
+**An inline shader as a zero-width anchor in `rich_spans`**, invisible
+to the markdown. Rejected in §8. It is the tidier of the two — prose
+stays clean, and the offset machinery that carries §7's runs would carry
+these unchanged, so it is arguably *less* work. It loses on exactly one
+property: the decoration vanishes silently the moment the text leaves
+burl, and silence is the objection rather than the loss. A literal token
+degrades to something a reader can see and a different editor can show.
+
+**Shipping decoration without the compile log** (§4's status quo).
+Rejected: it is the difference between an editor and a guessing game, and
+the fd-1 capture is a contained cost paid once per deliberate compile.
+
+## More information
+
+- **ADR-0023** — icons are shaders the `.burl` carries. This ADR extends
+  it; §2 above supersedes ADR-0023 §2's "no compile log" and §3 above
+  layers ADR-0023 §3's flat uniform set. Neither reverses the trust
+  boundary in ADR-0023 §5; §3 here refines *whose* code it applies to.
+- **ADR-0013** — the render manifest and its regions, which §1 turns from
+  a test fixture into the feature's addressing scheme.
+- **ADR-0010** — one database is one portable file, which is what §5's
+  dissolve-on-import protects.
+- **ADR-0011** — the lean tail, which is why schema v8 costs a save.
+- **ADR-0015** — `burl-mcp`, which already has shader tools (#133) and
+  gains theme extraction in #145.
+- `ui/bench/shader_icon_bench.cr` and ticket #125's comment carry the
+  measured cost of a flush, which is the input to §6.
+- `rich_text.cr` — the span model §7 builds on, and specifically
+  `shift`/`diff`/`apply`/`normalize`, which are why a decorated run
+  survives editing without anything new being written.
+- `icon.cr` — the `<scheme>:<name>` namespace §8 reuses, and the thirty
+  lines arguing why a bare name would have been wrong. That argument is
+  the reason §8 does not invent its own spelling.
+- **Ticket #42** — a bound wiki link is one token to the caret, which is
+  the precedent §8's inline atoms follow rather than re-derive.
+- `app_body.cr:1484` and `:1645` (selection bands and spelling
+  squiggles) — the per-run rectangle arithmetic §7 reuses; `:1511` is
+  the caret rect §1's amendment promotes.
+- `RaylibWidgets::TextEditor` and `RaylibWidgets::SyntaxHighlighter`
+  already exist. The highlighter is markdown-oriented, but its
+  `tokenize_code` path is keyword-set driven and is the obvious starting
+  point for GLSL in #143 — burl is a text editor, and a shader is text.

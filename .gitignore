@@ -65,3 +65,11 @@ build/
 /.cog_index.meta.json
 /.cog_index.usearch
 burl-testdrive.burl
+
+# A directory literally named `out=`, which is what
+# `nix build --out-link out=...` makes when the `=` is typo'd into the
+# flag rather than after it. 735 render-harness PNGs and JSONs (26 MB)
+# reached this branch that way and were carried by three merges before
+# anybody looked; the shape of the mistake is a scratchpad path
+# reproduced under the repo root, so the whole tree is output.
+/out=/

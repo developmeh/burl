@@ -1,5 +1,9 @@
 require "raylib-cr/raygui"
 require "./app"
+require "./shader_feature"
+# `Footer.truncate`, for the shader row's sentence -- the same shortener
+# the offer strip measures its own message with.
+require "./footer"
 
 module Burl
   module UI
@@ -206,14 +210,70 @@ module Burl
       # thing that changed is who finds out. Two 500x300 render
       # scenarios (`settings-small-window`, `file-menu-small-window`)
       # and one invariant in `ui/spec/render/rules.cr` fail the frame
-      # whose overlay leaves the content area, so the ninth row fails
+      # whose overlay leaves the content area, so the tenth row fails
       # `just check` on the commit that adds it instead of being
       # measured by hand two releases later. Which is what happened
       # twice: #166 measured six pixels and shipped, #187 measured
       # twenty-six more and shipped, and both were right that it was
       # only cosmetic.
       SETTINGS_ROW_TAB_SIZE = 7
-      SETTINGS_FORM_ROWS    = 8
+      # Shader trust (ADR-0023 section 5, ticket #128), appended for the
+      # third time for the same reason the rows above it were: every row
+      # before it has committed goldens, and it has to stay below row 3,
+      # whose *open* wrap dropdown reaches y=260 and paints over whatever
+      # shares its columns.
+      #
+      # It is row **8**, and the number has now moved twice for the same
+      # reason. This branch wrote 6; #164 slotted the theme picker in at
+      # row 2 while the work sat unmerged, which made it 7; #187 appended
+      # the tab-width row above it, which makes it 8. Nothing about the
+      # row changed either time -- the arithmetic under it did, which is
+      # exactly the situation an appended row is supposed to survive.
+      #
+      # **It is the ninth row, and it is the one #187's comment above
+      # says spends the last of the slack.** 9 * 26 = 234 of form,
+      # against 8 * 26 = 208, so the panel is 26px taller and lands at
+      # 280 - 278 = 2px of headroom at a 500x300 window. That is a fit
+      # rather than a comfortable one, and it is checked rather than
+      # asserted here: `settings-small-window` photographs exactly that
+      # frame and `rules.cr`'s overlay invariant fails it if the panel
+      # leaves the content area. If this row ever has to move again, it
+      # is the row that has to be *placed* rather than appended.
+      #
+      # **This is not a setting, and the row is written so it does not
+      # claim to be one.** Every other row here is a preference that
+      # follows the person; this one is a security fact about the one
+      # file that happens to be open, and the only reason it is in a
+      # preferences panel at all is that burl has no other surface that
+      # is per-file, always reachable, and not the tree. What keeps it
+      # honest is that it states the file's condition rather than
+      # offering a switch: see `#settings_shader_message` for the three
+      # things it can say and `#settings_shader_button` for why two of
+      # them have no button at all.
+      # **Dormant, and this is the third of `ShaderFeature`'s three
+      # seams** (`shader_feature.cr`). The two paragraphs above are what
+      # this row costs when it is on; what it *says* when the feature is
+      # off is why it is not on. `#settings_shader_message` has three
+      # answers and a dormant build can only ever reach the first of
+      # them, "No shaders in this file", with no button beside it --
+      # a row whose entire content is the absence of a feature nothing
+      # else in the panel mentions.
+      #
+      # The row is left written rather than deleted, exactly as the rest
+      # of ADR-0023 is: `#draw_settings_shader_row` and its two message
+      # methods are still here and still say what they always said. What
+      # is gone is its place in the form, which is the only thing that
+      # puts it on screen.
+      #
+      # `SETTINGS_ROW_SHADERS` therefore has no honest value while the
+      # feature is off -- 8 is a row nobody draws -- so it is defined in
+      # terms of the switch alongside the count, and the two move
+      # together by construction. Turning the feature on restores nine
+      # rows and the 2px of headroom described above, which is a fit
+      # rather than a comfortable one; that measurement stands and is
+      # the first thing to re-check.
+      SETTINGS_ROW_SHADERS = 8
+      SETTINGS_FORM_ROWS   = ShaderFeature::ENABLED ? 9 : 8
 
       # --- settings: one committing path per value ---------------------
       #
@@ -400,6 +460,106 @@ module Burl
           y: (settings_panel_y + row_offset(row)).to_f32,
           width: width.to_f32,
           height: SETTINGS_CONTROL_H.to_f32)
+      end
+
+      # --- the shader row (ticket #128) --------------------------------
+      #
+      # The row spans both of the grid's columns rather than sitting in
+      # them, because it is a sentence and a verb rather than a label
+      # and a value: "2 shaders, enabled" does not divide into a noun on
+      # the left and a control on the right without one half of it
+      # lying. Its button is right-aligned to the same edge every other
+      # control ends on, so the column the eye follows down the panel is
+      # still there.
+
+      # The padding inside the row's button, matching the offer strip's
+      # `SHADER_OFFER_BTN_PAD` -- these two are the same button in two
+      # places and a person who has clicked one should recognise the
+      # other.
+      SETTINGS_SHADER_BTN_PAD = 8
+
+      # What the row's button says and which `@actions` entry it
+      # dispatches, recorded as `#draw_settings_panel` actually drew it
+      # -- `#write_manifest` runs after `Raylib.close_window`, and the
+      # width was measured against a font that is gone by then. Same
+      # contract, and the same reason, as
+      # `@drawn_shader_offer_buttons`.
+      record SettingsShaderButton,
+        label : String,
+        action : String,
+        x : Int32,
+        y : Int32,
+        w : Int32,
+        h : Int32
+
+      getter drawn_settings_shader_button : SettingsShaderButton? = nil
+      getter drawn_settings_shader_message : String = ""
+
+      # The row's sentence, and the deliberate decision the ticket asked
+      # for: **what this says about a file with no shaders in it.**
+      #
+      # Every fixture the 111 render goldens were recorded against is
+      # such a file, and so is very nearly every `.burl` anyone will ever
+      # open, so this string is the one this row mostly *is*.
+      #
+      # "Shaders: not enabled" was the obvious phrasing and is the wrong
+      # one. It answers a question about a permission that has no
+      # subject — there is nothing here that is not enabled — and it
+      # reads as a switch somebody has left off, which invites the one
+      # click this whole boundary exists to make deliberate. "No shaders
+      # in this file" is a fact about the file, is true, and is the only
+      # one of the two a person could act on.
+      #
+      # The row is drawn in that case *anyway*, rather than vanishing
+      # for the common file, and that is the other half of the decision.
+      # A security surface that is present only when the answer is
+      # interesting cannot be learned before it is needed: you would
+      # find out where burl says this at the same moment you first
+      # wanted it to say something else. Costing seven goldens a row of
+      # text is what buys "I know where that is" — and the ticket's
+      # second complaint, that the trust *state* of a file is a question
+      # the UI cannot be asked, is not answered by a row that is only
+      # there for files that have some.
+      def settings_shader_message : String
+        return "No shaders in this file" if @shader_count == 0
+        noun = @shader_count == 1 ? "1 shader" : "#{@shader_count} shaders"
+        shader_icons_enabled? ? "#{noun}, enabled" : "#{noun}, not enabled"
+      end
+
+      # The row's button, or nil for the two states that have nothing to
+      # dispatch. Nil rather than a greyed-out control: raygui's disabled
+      # state is a global style, and a dead button is a worse answer than
+      # no button to "can I do something here".
+      #
+      # **There is deliberately no "Enable" here.** Granting trust has
+      # exactly one surface, the gold strip, and it keeps that monopoly
+      # because `#shader_offer_message` is the sentence a yes has to be
+      # given in front of — a 140-pixel button in a preferences form is
+      # not. So an untrusted file with the strip already up gets no
+      # button at all (the control is right there, twenty pixels below,
+      # saying what it is for), and an untrusted file whose strip has
+      # been waved away gets "Show offer", which brings the sentence
+      # back and nothing else. Revoking is the asymmetry and is meant to
+      # be: the safe direction needs no warning, and one click is the
+      # right price for it.
+      def settings_shader_button : SettingsShaderButton?
+        return nil if @shader_count == 0
+        label, action =
+          if shader_icons_enabled?
+            {"Turn off", "untrust-shaders"}
+          elsif !shader_offer_visible?
+            {"Show offer", "reoffer-shaders"}
+          else
+            return nil
+          end
+        row = settings_control_bounds(SETTINGS_ROW_SHADERS)
+        w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
+        # The right edge every other control in the panel ends on, so the
+        # button lines up with the spinners above it however wide its
+        # label turns out to be.
+        right = SETTINGS_PANEL_X + SETTINGS_LABEL_W + SETTINGS_CONTROL_W
+        SettingsShaderButton.new(label, action,
+          right - w, row.y.to_i, w, SETTINGS_CONTROL_H)
       end
 
       # A control's own box measured from the panel's top edge rather
@@ -733,6 +893,10 @@ module Burl
           Pointer(LibC::Char).null, pointerof(spellcheck))
         set_spellcheck!(spellcheck)
 
+        # Dormant -- see `SETTINGS_ROW_SHADERS` above. The row is still
+        # written; nothing draws it.
+        draw_settings_shader_row if ShaderFeature::ENABLED
+
         # The menu rows are drawn *before* the dropdown, so an open list
         # covers them instead of being covered by them -- and so is the
         # attachment row above, which the list now overhangs as well
@@ -774,6 +938,56 @@ module Burl
           pointerof(active), @wrap_dropdown_open)
         set_wrap_at_index!(active)
         @wrap_dropdown_open = !@wrap_dropdown_open unless clicked.zero?
+      end
+
+      # The shader-trust row (ticket #128): one sentence about the file
+      # that is open, and — for the two states that have somewhere to go
+      # — one button, right-aligned to the control column's own edge.
+      #
+      # Drawn from `#draw_settings_panel` and therefore under the same
+      # `Raygui.lock` the rest of the form is: an open wrap dropdown
+      # overhangs this row, and an immediate-mode button under that list
+      # would otherwise take the very click that is picking a wrap width.
+      #
+      # The button dispatches by name, the same road every other control
+      # in this panel reaches `@actions` by, and it fires *during the
+      # draw* — which is what an immediate-mode control is, and is
+      # already what the file browser's two buttons do. For
+      # `"untrust-shaders"` that is safe in the one way it has to be:
+      # its effect on the layout is the offer strip coming back, and the
+      # strip is latched (`#shader_offer_visible?`), so it arrives on the
+      # next frame's `#recompute_layout!` rather than under a frame that
+      # has already decided how tall every pane is.
+      private def draw_settings_shader_row : Nil
+        row = settings_control_bounds(SETTINGS_ROW_SHADERS)
+        text_x = SETTINGS_PANEL_X + 6
+        button = settings_shader_button
+        # Where the sentence has to stop: the button's left edge if there
+        # is one, the panel's inner edge otherwise. Measured off the
+        # button rather than off a reserved width, exactly as the offer
+        # strip's own message is, so a long count shortens the sentence
+        # instead of running underneath the control.
+        limit = button ? button.x : SETTINGS_PANEL_X + SETTINGS_PANEL_W
+        message = Footer.truncate(settings_shader_message,
+          {limit - 6 - text_x, 0}.max) do |candidate|
+          measure_text(candidate, MENU_FONT_SIZE)
+        end
+        # Recorded at the moment they are drawn, for `#write_manifest` --
+        # see `@drawn_settings_shader_button`.
+        @drawn_settings_shader_message = message
+        @drawn_settings_shader_button = button
+        draw_text(message, text_x,
+          row.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
+          MENU_FONT_SIZE, Raylib::BLACK)
+        return unless button
+        bounds = Raylib::Rectangle.new(
+          x: button.x.to_f32, y: button.y.to_f32,
+          width: button.w.to_f32, height: button.h.to_f32)
+        return if Raygui.button(bounds, button.label) == 0
+        unless act = @actions[button.action]?
+          raise "burl: shader row action #{button.action.inspect} has no matching action"
+        end
+        act.call
       end
 
       # #164's scheme picker, the same control as the wrap row above and

@@ -253,6 +253,81 @@ describe Burl::Notes do
     end
   end
 
+  # ADR-0023 §4, ticket #123. `notes.icon` has had a reader since the
+  # first schema and no writer at all, so none of the machinery hanging
+  # off it had ever run against a *changed* value. These three are that
+  # machinery finally firing.
+  it "sets a note's icon after the fact, bumping updated_at" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Diamond note", body: "shiny")
+      note.icon.should be_nil
+
+      notes.set_icon(note.id, "shader:diamond")
+
+      fetched = notes.find(note.id).not_nil!
+      fetched.icon.should eq("shader:diamond")
+      fetched.title.should eq("Diamond note") # untouched
+      fetched.body.should eq("shiny")         # untouched
+      fetched.updated_at.should be >= note.updated_at
+    end
+  end
+
+  it "clears a note's icon back to NULL, not to the empty string" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Plain again", icon: "marker:dot")
+      note.icon.should eq("marker:dot")
+
+      notes.set_icon(note.id, nil)
+
+      notes.find(note.id).not_nil!.icon.should be_nil
+      # The distinction NULL-versus-`""` is not pedantry: both are inside
+      # the content hash and they are different bytes there, so a "clear"
+      # that wrote `""` would leave the note permanently unequal to an
+      # identical note that had simply never been given an icon.
+      db.db.scalar("SELECT icon IS NULL FROM notes WHERE id = ?", note.id).should eq(1)
+    end
+  end
+
+  # **The ticket's one non-obvious claim, proved rather than asserted.**
+  #
+  # `icon` is inside `Merkle.serialize_note`'s field list and always has
+  # been (it joined at the `burl-note-v2` bump, ticket #60), but until
+  # `#set_icon` existed nothing could move it, so this had never been
+  # demonstrated for a *changed* icon in either direction. It is the
+  # reasoning "an icon is only chrome, leave it out of the hash" would
+  # have overturned, and leaving it out would make two notebooks that
+  # look different compare equal.
+  it "changes what a note hashes to when its icon changes, and changes it back" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Hashed", body: "unchanged text")
+      before = notes.merkle.hash_of(note.id).not_nil!
+      root_before = notes.merkle.root_hash
+
+      notes.set_icon(note.id, "shader:diamond")
+      after = notes.merkle.hash_of(note.id).not_nil!
+      after.should_not eq(before)
+      # ...and the change reaches the root, which is what makes it
+      # something a sync peer notices rather than a local detail.
+      notes.merkle.root_hash.should_not eq(root_before)
+
+      # Setting the *same* icon again is not a second change: the hash is
+      # over the value, so an idempotent write re-derives the identical
+      # bytes.
+      notes.set_icon(note.id, "shader:diamond")
+      notes.merkle.hash_of(note.id).should eq(after)
+
+      # And clearing it lands back on the original hash exactly -- the
+      # round trip is lossless, which is only true because `nil` writes
+      # NULL rather than `""`.
+      notes.set_icon(note.id, nil)
+      notes.merkle.hash_of(note.id).should eq(before)
+      notes.merkle.root_hash.should eq(root_before)
+    end
+  end
+
   it "restores a deleted note with its original format, not the default" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

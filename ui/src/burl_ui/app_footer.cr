@@ -78,12 +78,39 @@ module Burl
       # at all, which is where `#run_script` and `#build_actions` (the
       # menu's upward anchor) read them from.
 
+      # The bottom of where *content* is drawn: the window, less the
+      # footer, less whatever chrome is reserved above it.
+      #
+      # Today that chrome is the shader-trust offer (ADR-0023 §5, ticket
+      # #124) and nothing else, and `#shader_offer_h` is 0 on every frame
+      # the offer is not up -- which is every frame for every `.burl`
+      # that carries no shaders, including all 111 the render goldens
+      # were recorded from. So this is bit-for-bit the expression it has
+      # always been unless a file actually has GLSL in it, which is the
+      # property that lets a new bar exist at all without re-recording a
+      # single golden.
+      #
+      # Reserving rather than floating is the whole reason this is one
+      # subtraction in one method: every pane, the divider, `@visible_rows`
+      # and every hit test are already defined against `#content_h`, so
+      # nothing is drawn under the strip and nothing has to be described
+      # as occluded. See `app_shader_offer.cr`.
       def content_h : Int32
-        Math.max(@window_h - FOOTER_H, 1)
+        Math.max(footer_y - shader_offer_h, 1)
       end
 
+      # The footer's own top edge, which is a function of the window and
+      # `FOOTER_H` alone -- it is pinned to the bottom, so no amount of
+      # chrome above it moves it.
+      #
+      # This used to be defined as `#content_h` and the two used to be
+      # the same number. They stopped being the same number when
+      # something came to sit between them, and the pair is now the right
+      # way round: `#content_h` is derived from this, not this from
+      # `#content_h`, because `#shader_offer_h` is positioned against the
+      # footer.
       def footer_y : Int32
-        content_h
+        Math.max(@window_h - FOOTER_H, 1)
       end
 
       # The same number, handed to the thing that knows what a floating
@@ -356,8 +383,22 @@ module Burl
         draw_footer_menu_button
 
         save_text = footer_save_state
-        save_x = @window_w - FOOTER_PAD - measure_text(save_text, FOOTER_FONT_SIZE)
+        save_w = measure_text(save_text, FOOTER_FONT_SIZE)
+        save_x = @window_w - FOOTER_PAD - save_w
         draw_text(save_text, save_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+        # Ticket #140. Every zone below is recorded with the width it was
+        # actually measured at, not a nominal one -- the same "cannot
+        # disagree with the pixels" contract `@footer_file_text` keeps for
+        # the strings, extended to the rectangles.
+        #
+        # The band is `y + 2` by `FOOTER_H - 4` rather than the text's own
+        # glyph box, matching the fill the active chip already draws. A
+        # shader bound to a zone paints the strip the text sits in, which
+        # is what "decorate the footer's save indicator" means to anyone
+        # asking for it; a box clipped to the glyphs would leave the
+        # decoration a different height on every frame as the wording
+        # changed between "saved" and "saving...".
+        record_region("footer.save", save_x, y + 2, save_w, FOOTER_H - 4)
 
         chips = Footer.chips(mode_chip)
         widths = chips.map { |(label, _)| measure_text(label, FOOTER_FONT_SIZE) + 2 * FOOTER_CHIP_PAD }
@@ -374,6 +415,16 @@ module Burl
             lit ? FOOTER_CHIP_ON : FOOTER_CHIP_OFF)
           x += widths[i] + FOOTER_CHIP_GAP
         end
+        # The chip strip as one target rather than one per chip. A chip is
+        # a mode indicator, and there are five of them: promoting each
+        # would be five names promised forever for a row of 30px boxes
+        # nobody has asked to decorate individually. `footer.chips` covers
+        # the strip, and splitting it later is additive in the way §1
+        # describes -- whereas un-promising `footer.chip.find` would not
+        # be. The trailing `- FOOTER_CHIP_GAP` undoes the gap the loop
+        # added past the last chip.
+        record_region("footer.chips", chips_x, y + 2,
+          {x - FOOTER_CHIP_GAP - chips_x, 0}.max, FOOTER_H - 4)
 
         _, _, menu_w, _ = footer_menu_bounds
         file_x = menu_w + FOOTER_PAD
@@ -381,6 +432,15 @@ module Burl
           measure_text(s, FOOTER_FONT_SIZE)
         end
         draw_text(file_text, file_x, text_y, FOOTER_FONT_SIZE, FOOTER_TEXT)
+        # The *truncated* string's width, for the same reason
+        # `@footer_file_text` records the truncated string: the zone is as
+        # wide as what reached the framebuffer, not as wide as the path
+        # would have liked to be. A region measured from the untruncated
+        # text would claim pixels the footer never drew into, and would
+        # do it precisely on the long-filename frames where the claim is
+        # least checkable by eye.
+        record_region("footer.file", file_x, y + 2,
+          measure_text(file_text, FOOTER_FONT_SIZE), FOOTER_H - 4)
 
         # Recorded as drawn, for `#write_manifest` -- the truncated
         # string, not the one that was asked for, on the same "the
@@ -415,6 +475,12 @@ module Burl
       # fire on the same gesture (close, then immediately reopen).
       private def draw_footer_menu_button : Nil
         x, y, w, h = footer_menu_bounds
+        # The one footer zone whose rectangle was already a method, since
+        # `#in_footer_menu?` hit-tests against it. Recording it here
+        # rather than in `#layout_regions` keeps every footer zone
+        # declared from the routine that draws it, so a button that stops
+        # being drawn stops being decoratable in the same edit.
+        record_region("footer.menu", x, y, w, h)
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed, and that default is 10px --
         # the same trap `#draw`'s rename box documents. Set per draw

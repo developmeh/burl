@@ -33,7 +33,7 @@ conflict_index -1
 # `conflicts_queued` above already claims, arriving in the one place a
 # person can see it -- and pinning it here is what keeps the re-recording
 # from being the only record of why 63 pixels moved.
-footer_file scenario.burl - 250.1 KB - 6 notes - 1 conflict
+footer_file scenario.burl - 262.1 KB - 6 notes - 1 conflict
 
 # `merge_editor_panel_bounds` at this scenario's default 800x450 window:
 # margin 16 on every side, `content_h` short by `FOOTER_H` (20) --

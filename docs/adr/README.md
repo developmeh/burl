@@ -35,8 +35,9 @@ way it is plain text parsing, no display and no network needed.
 | [0019](0019-a-window-layer-inside-one-window.md) | A window layer, inside the one window burl is allowed | **Rejected** — the OS opens the file instead (#87/#93) |
 | [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — nothing built (#98–#102) |
 | [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
-| [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** |
-| 0023, 0024 | *Reserved.* Both are written and Accepted on the unpushed `adr-0023-shaders-local` branch — icons-are-shaders and decoration-binds-a-shader-to-a-named-region. The numbers are held here so a shader merge stays a merge. | **Reserved** |
+| [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** — four of five built (#116 open) |
+| [0023](0023-icons-are-shaders-the-burl-carries.md) | Icons are shaders the `.burl` carries, and the default is not one | **Accepted** — eleven units built (#120–#125, #128–#130, #132/#134), and the feature ships **dormant**: nothing runs, nothing asks to be trusted |
+| [0024](0024-decoration-binds-a-shader-to-a-named-region.md) | Decoration binds a shader to a named region | **Proposed** — §1's region namespace (#140) landed as a plain refactor; the decoration model did not |
 | [0025](0025-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
 | [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) | `merkle_roots` rows are named roots with lifecycles | **Accepted** — retention (#153) and reintegration (#149) both shipped against it; renumbered off 0025, which master took first |
 | [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md) | The conflict resolver becomes an editable three-way diff | **Accepted** — shipped (#215), born under 0028's engine rather than migrated to it |
@@ -45,6 +46,22 @@ way it is plain text parsing, no display and no network needed.
 | [0030](0030-links-mint-identity-content-mints-notes.md) | Links mint identity; content mints notes | **Accepted** — resolves Q13 of the memory-store round; nothing built yet |
 | [0031](0031-burl-retains-a-creation-date-on-every-task-it-writes.md) | burl retains a creation date on every task it writes | **Accepted** — burl policy on top of a format that makes it optional (#287, #288); implemented by #289 |
 | [0032](0032-indentation-is-the-nesting-and-burl-reports-it.md) | Indentation is the nesting, and burl reports it rather than enforcing it | **Accepted** — inherits 0016's derived-never-stored rule (#291), with the MCP surface in #300 |
+
+**0023 is Accepted and ships dormant; 0024 stays Proposed with one
+section built.** Both files opened "Nothing is built" for a fortnight
+while eleven units of 0023 and one of 0024 were in the tree, and
+`checks.burl-adr-status` was green throughout — because it asks whether
+this column agrees with the file, the two agreed, and both were wrong
+together. That is the one failure a two-place consistency check cannot
+see. Green here means *consistent*, not *true*, and nothing in this
+repository checks the second thing; a Status section is read by people
+and is only as honest as the person who last edited it.
+
+0023's own Status section carries what dormant means and what to
+re-check before switching it on. 0024's records that §1's region
+namespace landed as a plain refactor and that the decoration model it
+is named for has not been decided — and that a decision about layering
+on 0023 would, today, be a decision about a layer that is switched off.
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

@@ -14,3 +14,58 @@ row 4 title Another one
 row 4 depth 2
 row 5 title Second root note
 row 5 depth 0
+
+# The icon cell's rectangle, beside the marker strings above (ADR-0023
+# §4, tickets #120, #132 and #134). The rows were already drawn as
+# `[slot][title]` before these lines existed -- what they add is the half
+# a golden cannot make: a pixel diff sees that a chevron is present and
+# has no way to say which rectangle belongs to it.
+#
+# This scenario has every shape of row in one frame, which is why the
+# assertions are here rather than spread thinner -- and since the gutter
+# it is the *shapes* that vary while the rectangle does not:
+#
+#   - row 0 is a depth-0 parent, so its cell starts at TEXT_X plus the
+#     chevron cell and nothing else;
+#   - row 2 is the same marker one level in -- shifted right by exactly
+#     one indent, and by nothing else;
+#   - rows 1 and 3 have no children, so their marker is two spaces: an
+#     empty chevron cell, and an icon cell that is the same size as
+#     everyone else's, which is what #134 asked for.
+#
+# Read as a column, the `w` is 18 four times and the `x` takes exactly
+# two values, 27 at depth 0 and 36 at depth 1 -- where before the gutter
+# it took four widths (14, 9, 13, 9) and four x's. That collapse *is* the
+# fix: nothing in this rectangle depends any more on which marker the row
+# spells.
+#
+# Every one of these numbers was read off a real manifest. The indent is
+# still a proportional-font string, so its width is not a round number
+# and doubling one level's does not reproduce two -- 27, 36, 45 are 9
+# apart here only because that is what two spaces happen to measure.
+row 0 slot_bbox 27 10 18 18
+row 1 slot_bbox 36 32 18 18
+row 2 slot_bbox 36 54 18 18
+row 3 slot_bbox 45 76 18 18
+
+# What each note wears in `notes.icon` (ADR-0023 §4, ticket #123) -- the
+# column that had a reader, a hash contract and no writer anywhere until
+# the icon picker shipped one.
+#
+# `none` on every row, which is the assertion worth having rather than a
+# formality: it is the whole reason the 111 goldens did not move. The
+# fixtures carry no icons and no shaders, the default marker is still
+# spelled exactly the way it was, and this says so in the manifest
+# instead of leaving it to be inferred from a pixel diff that found
+# nothing.
+#
+# Paired with the `slot_bbox` block above on purpose. Those lines are
+# where an icon *would* paint; these are what the note actually carries;
+# and the two being independent is the scope line between #123, which
+# writes the column, and #122, which will paint from it.
+row 0 icon none
+row 1 icon none
+row 2 icon none
+row 3 icon none
+row 4 icon none
+row 5 icon none

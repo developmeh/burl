@@ -1,4 +1,7 @@
 require "./app"
+require "./app_shader_offer"
+require "./app_icon_picker"
+require "./app_icon_paint"
 
 module Burl
   module UI
@@ -20,6 +23,38 @@ module Burl
     # `app_settings.cr` (the settings panel), `app_footer.cr` (the
     # footer bar), `app_rich_text.cr` (the rich-text toolbar).
     class App
+      # The rectangle an icon is drawn into (ADR-0023 §4, tickets #120,
+      # #132 and #134).
+      #
+      # The marker used to be *spelled*, not drawn: one `DrawTextEx` took
+      # indent + marker + title and no part of that string had a
+      # rectangle of its own. This is that rectangle, and it is the whole
+      # contract the icon work rests on -- an icon that is a shader
+      # rather than two characters of text needs somewhere to paint, and
+      # a rule needs somewhere to point at.
+      #
+      # **It is the gutter's icon cell, not the marker's extent.** #120
+      # ran it from the marker's first glyph to the title's first, which
+      # made `x + w` the title's x -- and made its *width* the marker's
+      # width, so `"v "` on a parent and `"  "` on a leaf gave the same
+      # icon two different rectangles, two different `resolution`
+      # uniforms and two visibly different sizes (#134). It also meant an
+      # icon painted *over* the chevron, so a collapsed parent wearing a
+      # built-in read as a leaf (#132). Since the gutter (see
+      # `#icon_pen_x`) the chevron has a cell of its own beside this one,
+      # this one is a constant square, and neither fact depends on
+      # whether the note happens to have children.
+      #
+      # `Int32`, rounded, matching `DrawnRow`'s `text_*`/`band_*`
+      # convention and the manifest's. The float the title is actually
+      # drawn at lives in `#draw_tree_column` and stays there; a hit
+      # region does not need a sub-pixel edge.
+      record Slot,
+        x : Int32,
+        y : Int32,
+        w : Int32,
+        h : Int32
+
       # One drawn tree row's ground truth, recorded at the moment it's
       # actually drawn -- what `app_manifest.cr` reports as the render
       # harness's manifest (ADR-0013), not reconstructed afterwards from
@@ -40,7 +75,50 @@ module Burl
         band_x : Int32,
         band_y : Int32,
         band_w : Int32,
-        band_h : Int32
+        band_h : Int32,
+        # Nilable, with no default, because two of the three ways a
+        # `DrawnRow` gets built have no slot at all and must say so
+        # rather than carry a meaningless rectangle: a find-panel result
+        # (`app_find.cr`) has no marker, and a row being renamed has its
+        # whole band replaced by the text box. A zero rect would be a
+        # claim about the origin; `nil` is the truth, and `rules.cr`
+        # fails a `slot_bbox` expectation on it by name.
+        slot : Slot?,
+        # What went into that rectangle (ADR-0023 §3, ticket #122):
+        # `"marker"` for the chevron the tree has always spelled,
+        # `"glyph"` for a built-in, `"shader"` for a quad, `"none"` for
+        # a row that has no slot.
+        #
+        # The pair with `icon` below is the whole test story for
+        # painting, and neither half implies the other: `icon` is what
+        # the note *wears*, and this is what the frame *did with it*.
+        # They disagree in exactly the cases worth asserting -- an
+        # untrusted file, a shader this file has lost, a `marker:` id
+        # this build does not ship, GLSL that would not compile -- all of
+        # which wear an icon and paint the chevron. A rule can hold that
+        # boundary without a golden having to photograph a GPU.
+        slot_paint : String,
+        # The note's `notes.icon`, exactly as stored (ADR-0023 §4,
+        # ticket #123). Nil for the default, which is every note in
+        # every render fixture and every note in existence before this
+        # ticket shipped a writer.
+        #
+        # Recorded on the `DrawnRow` rather than read back off
+        # `@tree.items` in `#write_manifest`, on that record's whole
+        # contract: the manifest reports the frame that was *drawn*, and
+        # `ui.cr` calls `#write_manifest` after `Raylib.close_window`
+        # against state a later edit could already have moved.
+        #
+        # It is deliberately *not* `marker`: `marker` is the chevron
+        # this row *spells* -- which is what decides where the title
+        # starts, icon or no icon -- and this is what the note wears.
+        # Since #122 the slot only actually paints that chevron when
+        # `slot_paint` above says `"marker"`, so all three fields are
+        # needed and none is derivable from the others: a rule can say
+        # "this note carries the diamond" and "the frame drew a quad for
+        # it" separately, without a golden having to assert anything
+        # about what a GPU made of it.
+        icon : String?
 
       # Draws the tree pane, the divider, and -- whenever a note is
       # selected, in either mode -- the body pane, with a caret only when
@@ -50,6 +128,19 @@ module Burl
       # with. Populates `@drawn_rows`/`@body_lines` for `#write_manifest`
       # to report afterwards.
       def draw : Nil
+        # Drawn regions are per-frame and cleared here rather than beside
+        # each `record_region` call (ticket #140).
+        #
+        # Deliberately *not* on the `@drawn_rows` pattern, which clears
+        # inside `#draw_tree_column` and again inside `#draw_find_panel`
+        # because those two are alternatives filling the same column.
+        # Regions are contributed by every pass in the frame -- the tree,
+        # the body, the footer -- so a clear inside any one of them would
+        # discard the others' work depending on draw order, which is the
+        # kind of bug that shows as "the footer is only decoratable in
+        # Find mode".
+        clear_drawn_regions
+
         # The outline column has exactly four possible contents, and
         # this is where that is decided: the tree; while `Mode::Find` is
         # up, the query field, the scope chips and the results
@@ -168,6 +259,13 @@ module Burl
         draw_merge_editor if @mode == Mode::MergeEditor
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
+        # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
+        # in this pane and drawn on the identical terms: gated on its own
+        # mode, so a run that never opens it draws not one pixel of it.
+        # That is what keeps the 111 goldens still -- no fixture has a
+        # shader, no scenario dispatches `"icon"`, and this line is
+        # unreached in every one of them.
+        draw_icon_picker if @mode == Mode::IconPicker
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -198,6 +296,17 @@ module Burl
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
         draw_context_pane
+
+        # The shader-trust offer (ADR-0023 §5, ticket #124), in the strip
+        # `#content_h` reserved for it directly above the footer.
+        #
+        # Position in this list barely matters and that is the point: it
+        # is not an overlay. Nothing is drawn underneath it, because
+        # every pane above stopped at `#content_h` and `#content_h` is
+        # short by exactly this strip. It draws nothing at all -- and the
+        # strip does not exist -- for any file with no shaders in it,
+        # which is every fixture the 111 goldens were recorded against.
+        draw_shader_offer
 
         # After both panes and all three overlays, and before the file
         # browser: the footer owns pixels no other surface is allowed
@@ -252,8 +361,12 @@ module Burl
         rows.each_with_index do |row, i|
           next if i < scroll_offset || i >= scroll_offset + @visible_rows
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
-          marker = row.has_children ? (row.expanded ? "v " : "> ") : "  "
-          text = "#{"  " * row.depth}#{marker}#{row.item.title}"
+          indent = "  " * row.depth
+          marker = row.has_children ? (row.expanded ? MARKER_EXPANDED : MARKER_COLLAPSED) : MARKER_LEAF
+          # Still assembled, because the manifest reports it and 111
+          # goldens photograph the glyphs it describes -- but no longer
+          # what gets drawn. See the `[slot][title]` split below.
+          text = "#{indent}#{marker}#{row.item.title}"
           # A row being dragged stays `@tree`'s selection throughout (see
           # `App#handle_tree_mouse`), but the ordinary filled selection
           # band would read as "this is what's selected," not "this is
@@ -269,10 +382,87 @@ module Burl
               Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
             end
           end
-          if @mode == Mode::Rename && i == selected
+          renaming = @mode == Mode::Rename && i == selected
+          # The row draws as `[indent][chevron][icon][title]` (ADR-0023
+          # §4, tickets #120, #132 and #134), where it used to draw as
+          # one `DrawTextEx` over indent + marker + title.
+          #
+          # #120 made that split while changing **zero pixels**, which is
+          # what let 111 untouched goldens prove it was sound. That was a
+          # constraint on that ticket and not a permanent one, and the
+          # gutter is where it is deliberately spent: every title in
+          # every scenario moves right by the icon cell's width, the
+          # chevron gets a cell that no longer varies with which chevron
+          # it is, and leaves stop starting 4px left of their sibling
+          # parents. See `#icon_pen_x` for the widths and why.
+          #
+          # What still holds, and is the reason the pen is walked rather
+          # than measured: placing anything here with `#measure_text`
+          # would be a rounded `Int32` computed by a different expression
+          # than the one `DrawTextEx` walks, off by up to half a pixel,
+          # against a harness that allows zero differing pixels. A
+          # deliberate 26px shift is a re-record; half a pixel of
+          # disagreement between the pen and the ruler is a bug that only
+          # some rows have. `Fonts.pen_advance` exists for that reason
+          # alone and its comment has the full argument.
+          slot = nil
+          # What the slot actually painted (ADR-0023 §3, ticket #122):
+          # the chevron, a built-in glyph, or a shader's quad. `"none"`
+          # for a row that has no slot at all, which is the rename field
+          # replacing the whole band -- the same three-way distinction
+          # `slot` itself makes by being nilable, said in the vocabulary
+          # a rule can assert.
+          slot_paint = "none"
+          if renaming
+            # The rename text box replaces the whole row, marker
+            # included, exactly as it did before the split -- so the slot
+            # does not paint, and does not claim a rectangle either. A
+            # shader icon under a rename field would be painting into
+            # somebody else's control.
             draw_rename_field(y)
           else
-            draw_text(text, TEXT_X, y, @settings.font_size, dragging_this_row ? Raylib::GRAY : Raylib::BLACK)
+            # One colour for both pieces: a dragged row is drawn GRAY
+            # rather than BLACK (see the outline treatment above), and
+            # the marker is part of the row being dragged.
+            ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
+            font_size = @settings.font_size
+            # The three gutter cells, all derived from `#icon_pen_x` and
+            # `#title_pen_x` so the picture and the hit test cannot
+            # disagree about where any of them ends (see those two).
+            chevron_x = gutter_pen_x(row, font_size)
+            icon_x = icon_pen_x(row, font_size)
+            title_x = title_pen_x(row, font_size)
+            # Rounded to the pixel grid once, from the same floats the
+            # glyphs are drawn at.
+            #
+            # Built *before* the slot is painted, because #122's icons
+            # paint into it: an icon's quad is this rectangle, and an
+            # icon's `resolution` uniform is this rectangle's size. Its
+            # width is `#icon_cell_w` rounded rather than
+            # `title_x - icon_x`, which is the same number said the way
+            # that keeps every row's icon the same size: a difference of
+            # two rounded floats would wobble by a pixel with the indent
+            # underneath it, which is the shape of the bug #134 reported
+            # one level up.
+            slot = Slot.new(
+              x: icon_x.round.to_i, y: y,
+              w: icon_cell_w(font_size).round.to_i, h: font_size)
+            # The chevron, in its own cell, on **every** row -- including
+            # rows wearing an icon. That is #132: a `marker:` built-in is
+            # a static glyph with nowhere to put the expansion state, so
+            # drawing it *instead of* the chevron made a collapsed parent
+            # indistinguishable from a leaf. Unconditional rather than
+            # `if row.has_children`, because a childless row spells its
+            # marker as two spaces and drawing those is exactly what this
+            # line did before the gutter existed.
+            draw_text_at(marker, chevron_x, y, font_size, ink)
+            # A built-in glyph or a queued shader quad, into the icon
+            # cell beside the chevron -- `app_icon_paint.cr` decides, and
+            # for the default icon that every note has today it paints
+            # nothing at all and says `"marker"`.
+            slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
+              i == selected && !dragging_this_row)
+            draw_text_at(row.item.title, title_x, y, font_size, ink)
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -281,7 +471,9 @@ module Burl
           # same band but look nothing alike, so a region rule that
           # assumed "text" (a highlight-filled band) for all of them
           # would assert the wrong thing about two thirds.
-          renaming = @mode == Mode::Rename && i == selected
+          #
+          # (`renaming` is computed above, where the draw branch needs
+          # it -- it used to be recomputed here.)
           rendered_as = if overlay && covers_row?(overlay, y)
                           # Drawn, then covered by a modal panel: the
                           # pixels in this band belong to that panel now,
@@ -302,12 +494,135 @@ module Burl
             text_x: TEXT_X, text_y: y,
             text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            slot: slot, slot_paint: slot_paint, icon: row.item.icon)
         end
+
+        # Every shader icon this frame queued, in one pass grouped by
+        # program (ADR-0023 §3, ticket #122). Here rather than inside the
+        # loop for two reasons that happen to agree: #125 measured the
+        # interleaved ordering at +14.5% of a 60fps budget at 46 rows,
+        # and a quad drawn after every band and title lands *over* the
+        # selection highlight, which is where an icon belongs.
+        draw_queued_icons
 
         if (target = @drag_target) && @drag_item_id
           draw_drag_target(target, scroll_offset)
         end
+      end
+
+      # The three markers the tree can spell, and the set of them.
+      #
+      # Named rather than written inline in `#draw_tree_column` because
+      # `#chevron_cell_w` sizes the chevron's cell from *all* of them:
+      # the two have to be the same three strings or the cell is sized
+      # for a chevron that is not the one drawn, which is a one-character
+      # edit away from being the bug #134 reported. Referencing the same
+      # constants is what makes that impossible rather than merely
+      # unlikely.
+      #
+      # `MARKER_COLLAPSED` is the wide one at the default face (17px
+      # against `MARKER_EXPANDED`'s 14 and a leaf's 9), but that is a
+      # fact about a font and not about the design, so `#chevron_cell_w`
+      # takes the max rather than hard-coding which.
+      MARKER_EXPANDED  = "v "
+      MARKER_COLLAPSED = "> "
+      MARKER_LEAF      = "  "
+      MARKER_SPELLINGS = {MARKER_EXPANDED, MARKER_COLLAPSED, MARKER_LEAF}
+
+      # The tree's left gutter is `[indent][chevron cell][icon cell]`,
+      # and the two cells are constants: **neither depends on the row**
+      # (ADR-0023 §4, tickets #132 and #134).
+      #
+      # Before this, the gutter *was* the marker string, so it was
+      # 13-14px on a parent and 9px on a leaf. Three things came out of
+      # that, and they are one fact:
+      #
+      #   - an icon's rect, and so its `resolution` uniform, and so its
+      #     size on screen, depended on whether the note happened to have
+      #     children (#134);
+      #   - an icon was drawn *instead of* the marker, so a collapsed
+      #     parent wearing a static built-in had nowhere left to say it
+      #     had children (#132). A shader escapes this -- `open` carries
+      #     exactly what the chevron carried -- and a glyph cannot;
+      #   - the titles were already misaligned by those same 4px, long
+      #     before icons existed. Two spaces of indent look like
+      #     alignment right up until something with an edge is drawn in
+      #     them.
+      #
+      # Where the row's gutter starts: `TEXT_X` plus the pen walk over
+      # the indent. The one part that is still measured rather than
+      # constant, because the indent genuinely is a string.
+      private def gutter_pen_x(row, font_size : Int32) : Float32
+        TEXT_X.to_f32 + pen_advance("  " * row.depth, font_size)
+      end
+
+      # The chevron's cell: as wide as the widest marker the tree can
+      # spell, so a parent, a collapsed parent and a leaf all hand the
+      # icon cell the same x. Measured (the glyphs are still text and
+      # still scale with the face) but **not from this row's marker**,
+      # which is the whole difference.
+      #
+      # The trailing space each spelling carries is what separates the
+      # chevron from the icon, so there is no third padding constant.
+      private def chevron_cell_w(font_size : Int32) : Float32
+        MARKER_SPELLINGS.max_of { |m| pen_advance(m, font_size) }
+      end
+
+      # The icon's cell: a square of the font's size.
+      #
+      # Square on purpose and not "as wide as a chevron": `resolution` is
+      # a vec2 an icon divides by, so a square is the one rect an author
+      # can write against without fitting code, and the shipped diamond's
+      # bounding-box fit stops being a workaround for a rect that varied.
+      # The font size rather than a fixed pixel count because everything
+      # else in this column scales with the face and a gutter that did
+      # not would break at the other end of the settings slider.
+      #
+      # **Reserved on every row, including rows with no icon and files
+      # with none at all.** Collapsing it when absent would give rows
+      # with icons a different title x from rows without -- a worse
+      # misalignment than the one being fixed -- and would make the whole
+      # column jump sideways the moment somebody set an icon.
+      private def icon_cell_w(font_size : Int32) : Float32
+        font_size.to_f32
+      end
+
+      # Where a row's icon cell starts, which is where its chevron cell
+      # ends.
+      private def icon_pen_x(row, font_size : Int32) : Float32
+        gutter_pen_x(row, font_size) + chevron_cell_w(font_size)
+      end
+
+      # Where a row's title starts, which is where the gutter ends.
+      #
+      # **Shared with `#handle_tree_click` on purpose, and that sharing is
+      # a bug fix rather than tidiness** (ticket #126). The hit test used
+      # to compute its own `(row.depth + 1) * 2 * 8` on an "~8px/char"
+      # assumption, against a real indent of ~9px. At depth 0 that made
+      # the live region `px < 16` while the marker drew at x 10-24 — so
+      # clicking the chevron did not toggle it and clicking the empty
+      # padding at x 2 did. Nothing noticed for as long as the marker was
+      # two characters of grey text; painting an icon into the slot
+      # (#122) made it obvious immediately, because a spinning diamond
+      # invites the click that a `>` does not.
+      #
+      # The gutter makes that sharing cheaper rather than more expensive,
+      # which is what ADR-0023 §4 predicted: the boundary is now one
+      # measured term plus two constants, and it no longer depends on
+      # `expanded` or `has_children` at all -- so toggling a row can no
+      # longer move its own hit region out from under the pointer.
+      #
+      # **The icon cell toggles expansion too**, because this is the
+      # whole gutter's boundary and not the chevron cell's. Three reasons
+      # agreeing: it is what #126 landed (every pixel of the rect an icon
+      # paints into is live, and a spinning diamond invites the click far
+      # more than a `>` does); there is no competing action wanting those
+      # pixels, since an icon is set from the context menu and never by
+      # clicking one; and a dead stripe between two live ones is exactly
+      # the kind of second boundary #126 was about not having.
+      private def title_pen_x(row, font_size : Int32) : Float32
+        icon_pen_x(row, font_size) + icon_cell_w(font_size)
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared
@@ -368,6 +683,14 @@ module Burl
           {"context_menu", popup_bounds(@context_menu)}
         when Mode::SpellMenu
           {"spell_menu", popup_bounds(@spell_menu)}
+        when Mode::IconPicker
+          # Listed for the reason this method's comment insists every
+          # covering panel is listed regardless of whether it visually
+          # hides anything: the picker paints `Palette.background` over the tree
+          # rows behind it, so those rows really are covered and a rule
+          # asserting their own ink would be asserting the panel is
+          # see-through.
+          {"icon_picker", icon_picker_bounds}
         when Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of
@@ -455,6 +778,14 @@ module Burl
         w = @tree_pane_width - TEXT_X - 10
         Raylib.draw_rectangle(TEXT_X, y - 2, w, ROW_HEIGHT, RENAME_FIELD_BG)
         Raylib.draw_rectangle_lines(TEXT_X, y - 2, w, ROW_HEIGHT, FIND_BORDER)
+        # Ticket #140. The field's own box, which is the one it fills and
+        # outlines above -- not the text inside it, and not the row it
+        # replaces. A rename field is up for a few seconds at a time, so
+        # this is a region that exists on very few frames; that is fine
+        # and is the same conditional-declaration rule `empty_state` and
+        # `file_browser` already follow. A decoration bound to it simply
+        # has nothing to paint on the frames where nobody is renaming.
+        record_region("tree.rename_field", TEXT_X, y - 2, w, ROW_HEIGHT)
         # The band is taller than the glyphs and starts a pixel above
         # them, which is this row's own geometry rather than the default
         # `#draw_line_edit` uses -- the field is a whole tree row here,

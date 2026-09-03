@@ -1,4 +1,5 @@
 require "json"
+require "./shader_feature"
 require "./app_draw"
 
 module Burl
@@ -55,168 +56,101 @@ module Burl
                 j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
               end
             end
-            # Every region this frame is allowed to have drawn into. The
-            # "no ink outside" rule tests against the union of these
-            # rather than one panel, because D4 made the window
-            # genuinely multi-pane — tree, divider, and (whenever a note
-            # is selected) the body pane. A new pane that forgets to
-            # declare itself here fails that rule, which is the intended
-            # pressure: regions are a claim about the layout, and the
-            # pixels are what audits the claim.
+            # Every region this frame is allowed to have drawn into.
+            #
+            # Built by `app_regions.cr` rather than here (ticket #140):
+            # ADR-0024 binds decoration to these names, so the list is
+            # needed on every frame of an ordinary run and not just when
+            # a manifest is being written. This file is harness plumbing;
+            # regions stopped being that.
+            #
+            # Note a name may repeat within one frame -- `body.caret` is
+            # one name and N rectangles under multi-cursor. Rules that
+            # want "the region called x" and expect one should say so;
+            # `Regions.all_named` is the honest accessor.
             j.field "regions" do
               j.array do
-                emit_region = ->(name : String, x : Int32, y : Int32, w : Int32, h : Int32) do
+                frame_regions.each do |r|
                   j.object do
-                    j.field "name", name
-                    j.field "bbox" { j.array { [x, y, w, h].each { |v| j.number v } } }
+                    j.field "name", r.name
+                    j.field "bbox" { j.array { [r.x, r.y, r.w, r.h].each { |v| j.number v } } }
                   end
-                  nil
-                end
-                # `content_h`, not `@window_h`, for all three of these:
-                # the footer took the bottom `FOOTER_H` pixels, and a
-                # region still claiming them would let a pane draw over
-                # the footer with the "no ink outside" rule none the
-                # wiser -- which is the one rule that would otherwise
-                # have caught it.
-                emit_region.call("tree", 0, 0, @tree_pane_width, content_h)
-                # Two pixels wide for a one-pixel line: `draw_line(380, ...)`
-                # actually rasterises at x=379 here, and which side of
-                # the coordinate a thin line lands on is a GL/driver
-                # detail rather than something raylib pins down.
-                # Spanning both keeps the "divider is drawn" rule
-                # meaningful (it still fails outright if the line
-                # disappears) without asserting a rasterisation
-                # convention we do not control. Measured, not assumed.
-                emit_region.call("divider", @tree_pane_width - 1, 0, 2, content_h)
-                # The footer bar, declared unconditionally -- it is drawn
-                # on every frame in every mode, which is exactly what
-                # makes it assertable (see the ink rule in rules.cr).
-                emit_region.call("footer", 0, footer_y, @window_w, FOOTER_H)
-                # Declared whenever a note is selected, not only while
-                # the body has the caret -- `app_draw.cr` draws the body
-                # pane on exactly the same condition, and these two are
-                # one decision written twice: ink outside a declared
-                # region fails every scenario at once.
-                if @body_note_id
-                  emit_region.call("body", @body_pane_x, 0, @body_pane_width, content_h)
-                end
-                # The CONTEXT column, declared unconditionally for the
-                # same reason the footer above is: it is chrome, drawn
-                # in every mode and with or without a selected note
-                # (`App#draw_context_pane` degrades to a header and an
-                # empty row, it does not disappear), which is exactly
-                # what makes it assertable. One pixel wider than the
-                # column on its left edge, for the vertical rule the
-                # same way the divider's own region allows for it: which
-                # side of the coordinate a thin line rasterises on is a
-                # GL/driver detail, not something raylib pins down.
-                emit_region.call("context", @context_pane_x - 1, 0,
-                  @context_pane_width + 1, content_h)
-                # The empty state's right-hand placeholder
-                # (`app_empty_state.cr`), which occupies the rectangle the
-                # body pane would have if there were a note to select.
-                # A region of its own rather than "body" declared more
-                # often: the rules keyed to that name are about a text
-                # editor (they assert `body_lines > 0`), and there is no
-                # editor here to report a line from. Its presence is also
-                # what tells `rules.cr` that a frame with zero rows is a
-                # deliberate empty state rather than a tree that failed to
-                # draw -- see the invariant it gates there.
-                #
-                # `@mode != Mode::Find`, matching `#draw`'s own guard on
-                # `#draw_empty_state`: a zero-note database can still have
-                # Find open, and that frame's outline column belongs to
-                # the find panel, not this placeholder -- declaring the
-                # region without drawing into it (or the reverse) is
-                # exactly the "manifest disagrees with the pixels" case
-                # this whole file exists to prevent.
-                #
-                # `Mode::Tasks` (#180) joins that guard rather than
-                # getting one of its own: it replaces the same column on
-                # the same terms, and a zero-note database can have the
-                # task list open (nothing stops Ctrl+T) exactly as it can
-                # have Find open. `#draw`'s own `if/elsif/else` already
-                # makes this true on the pixel side; this is the same one
-                # decision written on the manifest side.
-                #
-                # `Mode::Dictionary` (#252) joins it on the same terms
-                # again, and its version of "can happen" is the least
-                # contrived of the three: nothing ties `notes` to
-                # `dictionary`, `Notes#delete` does not touch a word, so
-                # a file emptied of notes keeps every word it learned.
-                if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks &&
-                   @mode != Mode::Dictionary
-                  ex, ey, ew, eh = empty_state_bounds
-                  emit_region.call("empty_state", ex, ey, ew, eh)
-                end
-                # The "Open database" browser is the first thing burl
-                # draws that is neither the tree pane nor the body pane:
-                # a modal panel centred over both, crossing the divider
-                # and the gap beside it, which belongs to no region. It
-                # gets its own, computed from the same
-                # `file_browser_bounds` `#draw_file_browser` paints, plus a
-                # pixel of slack on each side for the panel's own 1px
-                # border -- which side of a coordinate a thin line lands
-                # on is a rasterisation detail, the same one the divider
-                # region above already allows for.
-                if @mode == Mode::FileBrowser
-                  bx, by, bw, bh = file_browser_bounds
-                  emit_region.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
-                end
-                # The settings panel and the theme editor (ticket #174),
-                # on exactly the file browser's terms above -- and the
-                # correction of a claim `SETTINGS_PANEL_X` used to make.
-                #
-                # That claim was "40 + 300 = 340 is left of the divider's
-                # 380, so these pixels are already inside `tree` and need
-                # no region of their own". It is true of the *default*
-                # divider and only of it: `App#initialize` builds the
-                # splitter with `min: 200`, so a user who drags the
-                # divider left leaves a 340px-wide panel hanging 140px
-                # past a 200px pane -- across the divider, across the
-                # `DIVIDER_GAP` strip that belongs to no region, and over
-                # the body pane's first column of text. No golden caught
-                # it because no scenario dragged the splitter; two now
-                # do (`settings-narrow-tree`, `theme-editor-narrow-tree`).
-                #
-                # So these are floating overlays that *may* cross, said
-                # out loud, rather than column-bound panels that happen
-                # not to at one divider position. Which is what the
-                # panels already were: `pane_gap_clear` has named the
-                # settings panel as a legitimate crosser since it was
-                # written, `#modal_overlay_bounds` has had an arm for
-                # each since #164 and #166, and both are dismissed by
-                # clicking away like every other modal here.
-                #
-                # Bounds from the very methods `#modal_overlay_bounds`
-                # uses, not a second guess at the layout -- so the
-                # settings region grows with an open dropdown exactly as
-                # the occlusion bookkeeping does, and a panel that grew a
-                # row cannot outgrow its own declaration. The 1px of
-                # slack is the panels' own `draw_rectangle_lines` border
-                # and the same rasterisation allowance the divider region
-                # above documents.
-                if @mode == Mode::Settings
-                  sx, sy, sw, sh = settings_panel_bounds
-                  emit_region.call("settings_panel", sx - 1, sy - 1, sw + 2, sh + 2)
-                end
-                if @mode == Mode::ThemeEditor
-                  tx, ty, tw, th = theme_panel_bounds
-                  emit_region.call("theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
-                end
-                if @mode == Mode::Conflicts
-                  cx, cy, cw, ch = conflict_panel_bounds
-                  emit_region.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
-                end
-                # ADR-0027 (#215): same "bounds from the method that
-                # actually draws it" reasoning as every arm above.
-                if @mode == Mode::MergeEditor
-                  mx, my, mw, mh = merge_editor_panel_bounds
-                  emit_region.call("merge_editor_panel", mx - 1, my - 1, mw + 2, mh + 2)
                 end
               end
             end
             j.field "mode", @mode.to_s
+            # The shader-trust boundary's model side (ADR-0023 §5, ticket
+            # #124). A manifest that predates it reads as "no shaders,
+            # not trusted, no offer", which is what every frame recorded
+            # before this meant.
+            #
+            # `enabled` is the fact with consequences and it is reported
+            # separately from `trusted` on purpose: they are the same
+            # boolean today only because a trusted file always has a
+            # digest, and a scenario asserting "may shaders run" should
+            # be asserting the gate `#122` reads rather than one of the
+            # two things it is made of.
+            j.field "shaders" do
+              j.object do
+                j.field "count", @shader_count
+                j.field "trusted", @shaders_trusted
+                j.field "enabled", shader_icons_enabled?
+                j.field "offer_visible", shader_offer_visible?
+                # The buttons as drawn, with the rectangles a click has
+                # to land in -- the same "the manifest cannot disagree
+                # with the pixels about *where* things are" contract the
+                # tree rows' own bboxes keep. Empty when the offer is
+                # down, rather than absent, so a rule can assert the
+                # emptiness.
+                j.field "offer_buttons" do
+                  j.array do
+                    @drawn_shader_offer_buttons.each do |b|
+                      j.object do
+                        j.field "label", b.label
+                        j.field "action", b.action
+                        j.field "bbox" { j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } } }
+                      end
+                    end
+                  end
+                end
+                # The settings panel's shader row (ticket #128), as it
+                # was drawn -- the truncated sentence, not the one it
+                # started from, on the same "report the frame that
+                # happened" contract the footer's text zones keep.
+                #
+                # Emitted only in `Mode::Settings`, which is the only
+                # mode that draws the panel, so these two can never be a
+                # frame older than this one: outside that mode the keys
+                # are absent rather than stale, and a rule asserting them
+                # against a frame with no panel in it fails loudly
+                # instead of matching whatever the panel last said.
+                #
+                # And only while the feature is live at all: a dormant
+                # build (`shader_feature.cr`) never calls
+                # `#draw_settings_shader_row`, so the two ivars below
+                # would hold what they were initialised to rather than
+                # what a frame drew. Absent is the honest answer for a
+                # row nobody drew, and it is the *loud* one -- the
+                # `settings_shaders` rule directive fails on a missing
+                # key and would have quietly matched an empty string.
+                if ShaderFeature::ENABLED && @mode == Mode::Settings
+                  j.field "settings_row" do
+                    j.object do
+                      j.field "message", @drawn_settings_shader_message
+                      if b = @drawn_settings_shader_button
+                        j.field "button" do
+                          j.object do
+                            j.field "label", b.label
+                            j.field "action", b.action
+                            j.field "bbox" { j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } } }
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
+              end
+            end
             # The floating panel this frame has up, if any, and the
             # rectangle it claims (#191, #256).
             #
@@ -643,6 +577,44 @@ module Burl
                 end
               end
             end
+            # The icon picker (ADR-0023 §4, ticket #123), on the same
+            # contract the two objects above keep and needing it for the
+            # same reason: the panel has no column of its own, so its
+            # rows are not in `@drawn_rows` and nothing but a golden
+            # could otherwise say which icons a file offered.
+            #
+            # Emitted on every frame, closed or open, exactly as `find`
+            # and `link_picker` are -- "a rule that only exists on some
+            # frames is a rule nobody can rely on". Closed is `open:
+            # false` with an empty list, which is every frame of all 111
+            # scenarios.
+            #
+            # A row is rendered as `[x] Label` / `[ ] Label` plus its
+            # detail, which is what the panel draws -- the `[x]` is the
+            # assertion that matters, since it is the *only* place the
+            # note's current icon is visible until #122 paints the slot.
+            j.field "icon_picker" do
+              j.object do
+                j.field "open", @mode == Mode::IconPicker
+                j.field "selected", @icon_picker_selected
+                # Which note the write would land on. A rowid rather
+                # than a title because it is the thing
+                # `#accept_icon_picker!` actually captured, and the
+                # point of reporting it is that it may differ from the
+                # tree's selection (see `@icon_picker_note_id`).
+                j.field "note_id", @icon_picker_note_id
+                j.field "rows" do
+                  j.array do
+                    @icon_picker_entries.each do |entry|
+                      mark = entry.current ? ICON_PICKER_ON : ICON_PICKER_OFF
+                      row = "#{mark}#{entry.label}"
+                      row = "#{row}#{Find::SEPARATOR}#{entry.detail}" unless entry.detail.empty?
+                      j.string row
+                    end
+                  end
+                end
+              end
+            end
             # The system menu's rows, as it is currently open, in drawn
             # order -- empty when it is closed, which is every frame
             # outside `Mode::FileMenu`.
@@ -926,6 +898,61 @@ module Burl
                     j.field "band_bbox" do
                       j.array { [r.band_x, r.band_y, r.band_w, r.band_h].each { |v| j.number v } }
                     end
+                    # The marker's rectangle, beside the `marker` string
+                    # already emitted above (ADR-0023 §4, ticket #120).
+                    # That pair is the whole test story for icons: a
+                    # scenario can assert *where the marker is*, not only
+                    # what it says, and the hit region is what a shader
+                    # icon would inherit. The ADR also names an icon id,
+                    # and since ticket #123 there is one: see `icon`
+                    # below, emitted from the same `DrawnRow`.
+                    #
+                    # Rounded ints in `[x, y, w, h]`, exactly like
+                    # `text_bbox` and `band_bbox` -- one convention for
+                    # every rectangle this file reports.
+                    #
+                    # **Omitted entirely, not emitted as null or as a
+                    # zero rect, when the row drew no slot** (a find
+                    # result, a row being renamed). `rules.cr` turns a
+                    # missing key into a named failure for a `slot_bbox`
+                    # expectation; a zero rect would instead quietly
+                    # satisfy nothing and assert a rectangle at the
+                    # window's corner.
+                    if slot = r.slot
+                      j.field "slot_bbox" do
+                        j.array { [slot.x, slot.y, slot.w, slot.h].each { |v| j.number v } }
+                      end
+                    end
+                    # What the note wears (ADR-0023 §4, ticket #123) --
+                    # `notes.icon` exactly as stored, so a rule reads the
+                    # namespace `Burl::UI::Icon` defines rather than some
+                    # resolved form this file would have to keep in step
+                    # with it.
+                    #
+                    # **Emitted as `""` for a note with no icon, not
+                    # omitted**, and that is the opposite call from
+                    # `slot_bbox` directly above on purpose. A missing
+                    # slot means the row drew no marker at all, which is
+                    # a structural fact about three different kinds of
+                    # row; a missing icon would mean only "this note has
+                    # the default", which is the overwhelmingly common
+                    # case and is a *value* worth asserting. Omitting it
+                    # would make `row 0 icon` unassertable for exactly
+                    # the state 111 scenarios are in.
+                    j.field "icon", r.icon || ""
+                    # And what the frame actually put in the slot
+                    # (ADR-0023 §3, ticket #122). Emitted unconditionally
+                    # for the same reason `icon` is: `"marker"` is the
+                    # answer for every row of every fixture here, and an
+                    # answer that common is exactly the one a rule needs
+                    # to be able to assert.
+                    #
+                    # This is the assertion that holds the trust boundary
+                    # without photographing a GPU: a row whose `icon`
+                    # names a shader and whose `slot_paint` is `"marker"`
+                    # is a row burl declined to run GLSL for, which is
+                    # the whole of ADR-0023 §5 stated in two fields.
+                    j.field "slot_paint", r.slot_paint
                   end
                 end
               end

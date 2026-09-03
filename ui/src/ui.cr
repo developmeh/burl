@@ -25,6 +25,8 @@ require "./burl_ui/app_repaint"
 require "./burl_ui/composite"
 require "./burl_ui/pacer"
 require "./burl_ui/app_text_field"
+require "./burl_ui/app_shader_offer"
+require "./burl_ui/app_shader_icons"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
 require "./burl_ui/app_markdown"
@@ -42,8 +44,10 @@ require "./burl_ui/app_find"
 require "./burl_ui/app_tasks"
 require "./burl_ui/app_dictionary"
 require "./burl_ui/app_link_picker"
+require "./burl_ui/app_regions"
 require "./burl_ui/app_manifest"
 require "./burl_ui/app_context_menu"
+require "./burl_ui/app_icon_picker"
 require "./burl_ui/app_spell_menu"
 require "./burl_ui/app_file_menu"
 require "./burl_ui/app_conflicts"
@@ -348,6 +352,19 @@ app.bold_font = Burl::UI::Fonts.load_bold || app.font
 # editing and never learns where the text came from.
 Burl::UI::Clipboard.install!
 
+# The icon shaders of a file this person has already trusted, compiled
+# here for the same reason the font above is loaded here: `rlLoadShader`
+# needs a live GL context and bails with "GPU is not ready to load data"
+# without one. `App#reset_to!` already called this once, during
+# `App.new` and therefore before `init_window`, where it correctly did
+# nothing and cached nothing -- this is the call that actually compiles
+# at launch.
+#
+# A no-op, and specifically a no-op that touches no driver, for an
+# untrusted file and for every `.burl` that carries no shaders at all
+# (ADR-0023 §5). That is what keeps the 111 render goldens still.
+app.warm_shader_cache!
+
 Raylib.set_target_fps(60)
 # A floor the layout math in `app.cr` doesn't have to defend itself
 # against -- panes/rows would start overlapping well before this, but
@@ -486,6 +503,13 @@ end
 # that no longer exists. Moving this line below `close_window` would not
 # fail loudly; it would corrupt or crash on the way out, occasionally.
 app.shutdown!
+# This one *is* a constraint again, which is what ticket #121 put back.
+# The compile cache holds GL programs, and a program belongs to the
+# context that created it: `UnloadShader` after `CloseWindow` is
+# undefined behaviour rather than a late free. Kept as its own line
+# rather than folded into `#shutdown!` so the ordering is visible at the
+# only place that could get it wrong.
+app.unload_shader_cache!
 # For exactly the reason the paragraph above gives, and it is the same
 # reason rather than a similar one: `Composite` holds a
 # `RenderTexture2D`, and `UnloadRenderTexture` after `close_window` is a

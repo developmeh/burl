@@ -573,6 +573,115 @@ CREATE TABLE shortcuts (
 
 CREATE INDEX shortcuts_note_id_idx ON shortcuts (note_id);
 
+-- -------------------------------------------------------------- shaders
+--
+-- ADR-0023 SS1, ticket #121. A note's icon may be a **shader**, and a
+-- shader is a row in this file rather than a file on somebody's disk.
+--
+-- `~/.config/burl` gets nothing, and that is a finding rather than a
+-- preference. raylib compiles GLSL at runtime through
+-- `LoadShaderFromMemory` and exposes no program-binary call of any kind
+-- -- no `glGetProgramBinary`, no SPIR-V, checked across `raylib-cr` and
+-- found absent. Even where a driver offers one, a GL program binary is
+-- specific to that vendor, driver and version and is explicitly not
+-- portable, so it could never travel inside a `.burl` -- which is the one
+-- property ADR-0010 exists to protect. There is no compiled artifact to
+-- put anywhere, only source, and source belongs in the file that carries
+-- the notes.
+--
+-- **There is no content-hash column, deliberately.** SS2 keys compilation
+-- on a content hash so that twenty rows using one icon compile one
+-- program, but that hash is derived when the row is read
+-- (`Burl::Shader#content_hash`), not stored. Stock `sqlite3` has no
+-- `sha256()`, and stock `sqlite3` is exactly who ADR-0011's recovery
+-- ladder expects at the bottom of it -- so a stored hash would be a
+-- second source of truth that any `UPDATE shaders SET source = ...` typed
+-- at the shell leaves stale, and a stale cache key is not a slow icon,
+-- it is *the wrong program* served out of a cache that believes it
+-- already has this source. Hashing a few kilobytes when the row is loaded
+-- is the cheaper side of that trade by a wide margin.
+--
+-- **`notes.icon` names one of these and there is no foreign key**, which
+-- is the decision here worth arguing with. Three reasons, in order of how
+-- much they bind:
+--
+--   1. `notes.icon` is not a shader column. It predates this table --
+--      TEXT with a reader and no writer since the first schema -- and
+--      ADR-0023 says an icon *can* be a shader, not that it must be one.
+--      A foreign key would forbid every icon value that is not a shader
+--      name (an emoji, a built-in), and ticket #123, which is what
+--      finally writes the column, is where that namespace gets decided.
+--   2. Every action the key could take is worse than no key.
+--      `ON DELETE SET NULL` would rewrite the user's notes as a side
+--      effect of deleting a shader -- and `notes.icon` is inside a note's
+--      content hash (it is in `notes_set_updated_at`'s column list and
+--      `Burl::MerkleDiff` compares it), so deleting one shader would
+--      silently re-hash every note using it and surface on the next sync
+--      as an edit nobody made. `RESTRICT` turns "delete this icon" into
+--      an error whose only remedy is hunting down every note wearing it.
+--   3. A `.burl` whose icon names a shader that is not here must still
+--      open, and that needs no new path: SS2 already lands a compile
+--      failure, an untrusted file (SS5), a headless run and a missing GL
+--      feature on the text marker. An unresolved name is the same
+--      fallback reached the same way.
+--
+-- So resolution is a lookup and not a constraint: `Burl::Shaders#find`
+-- returns nil, and the row spells its marker as text exactly as it does
+-- today.
+CREATE TABLE shaders (
+    -- What `notes.icon` names, and what the icon UI lists.
+    --
+    -- The primary key itself rather than a surrogate `id` beside a UNIQUE
+    -- name, because the name is what the reference carries and nothing
+    -- anywhere holds a `shaders` rowid: with an integer key, `notes.icon`
+    -- would hold a number that means nothing to
+    -- `sqlite3 notes.burl 'SELECT icon FROM notes'` and means something
+    -- *different* in any other file it was copied into.
+    --
+    -- The consequence, stated rather than left to be discovered: renaming
+    -- a shader orphans every `notes.icon` that named it, and those notes
+    -- fall back to the text marker. There is deliberately no `#rename` on
+    -- `Burl::Shaders` -- repointing the notes is only possible once #123
+    -- has decided how `notes.icon` spells a shader reference, and a
+    -- rename that quietly left them behind would be the worse half of
+    -- that ambiguity.
+    name       TEXT PRIMARY KEY,
+    -- GLSL: a **fragment** shader, compiled by
+    -- `LoadShaderFromMemory(nil, source)` against raylib's own default
+    -- vertex shader (ADR-0023 SS2), with SS3's uniform contract available
+    -- to it.
+    --
+    -- Stored exactly as typed. burl does not rewrite it, does not prepend
+    -- a `#version` line and does not validate it here -- `IsShaderValid`
+    -- after a real compile is the only judge there is, and its verdict
+    -- depends on the driver. That is precisely why this column has no
+    -- CHECK: a source *this* machine's GL rejects still has to round-trip
+    -- untouched for the machine that wrote it, or a `.burl` stops being
+    -- the same file everywhere it goes.
+    source     TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- The same shape as `notes_set_updated_at` above, and it stops re-firing
+-- itself the same way: `updated_at` is not in the `UPDATE OF` list, so
+-- the statement in the body does not match the trigger's own condition.
+-- With `recursive_triggers` OFF that would be true anyway, but the column
+-- list is what makes it true regardless of the pragma -- see the long
+-- comment on `notes_set_updated_at` for how that was re-checked against
+-- stock sqlite3 rather than re-reasoned.
+--
+-- On `source` alone rather than on every column: a rename is a new
+-- identity (see `name` above), not a modification of this one, and
+-- `created_at` is never written twice.
+CREATE TRIGGER shaders_set_updated_at
+    AFTER UPDATE OF source ON shaders
+    FOR EACH ROW
+    BEGIN
+        UPDATE shaders SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE name = NEW.name;
+    END;
+
 -- ------------------------------------------- content-addressed objects
 --
 -- The Merkle store (ADR-0016 part 5 and its 2026-08-15 addendum, ticket
@@ -910,4 +1019,20 @@ CREATE TABLE dictionary (
 -- written when this number was going to be 6 and says so; five versions
 -- landed in between, which is exactly the sort of thing a number nobody
 -- guards on stops being able to break.
-PRAGMA user_version = 12;
+--
+-- **13** is the `shaders` table above (ADR-0023 section 1, ticket #121),
+-- arriving from the lineage that stamped 7 -- and it did not reclaim 7
+-- on the way in. That paragraph is still true of files in the wild.
+--
+-- **It was 12 on this branch until 2026-09-02, and master took 12 for
+-- `dictionary` while the branch sat.** That is the collision this whole
+-- comment describes happening for the third time, to the lineage that
+-- caused the first one: the branch renumbered 7 to 12 when it caught up
+-- in August, master shipped #116 at 12 in the meantime, and the number
+-- had to move again. It cost nothing, and the reason it cost nothing is
+-- the rule above -- `Burl::Migrate#to_v13` guards itself by asking
+-- whether `shaders` is there rather than by the number, so a file some
+-- earlier build of this branch stamped 12 with a `shaders` table in it
+-- arrives, is probed for `dictionary`, gains it, and moves to 13. The
+-- number changing broke no file precisely because no step reads it.
+PRAGMA user_version = 13;

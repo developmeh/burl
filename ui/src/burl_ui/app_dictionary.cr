@@ -377,7 +377,21 @@ module Burl
             text_x: DICTIONARY_TEXT_X, text_y: y,
             text_w: measure_text(label, @settings.font_size),
             text_h: @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            # A word is a flat row, not a tree node: it has no
+            # expansion marker (`marker: ""` above), so it has no slot
+            # either. `nil` rather than a zero rect, for the reason the
+            # field's comment in `app_draw.cr` gives -- an empty
+            # rectangle at the origin is a claim, and a false one.
+            # `app_find.cr`'s results and `app_tasks.cr`'s lines take the
+            # identical three values for the identical reasons.
+            slot: nil,
+            # No slot, so nothing painted into one.
+            slot_paint: "none",
+            # ...and no icon: a row here is a word out of `dictionary`,
+            # a table with no note behind it at all, so there is no
+            # `notes.icon` to report even in principle.
+            icon: nil)
         end
       end
     end

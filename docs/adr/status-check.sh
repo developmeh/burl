@@ -6,6 +6,19 @@
 # accident (#227 found 0026 *and* 0027 both still reading Proposed in
 # the table while their own files had said Accepted for up to a day).
 #
+# **What this cannot check, and the sighting that proves it.** It asks
+# whether two hand-written statements agree. It cannot ask whether
+# either is true, and on 2026-09-03 that stopped being theoretical:
+# 0023 and 0024 both opened "Nothing is built" while eleven units of
+# the first and one of the second were in the tree, this script was
+# green for a fortnight, and it was right to be -- the column and the
+# file said the same thing, and the thing they said was false. Both
+# wrong together is the one failure a two-place consistency check
+# cannot see. Green here means *consistent*, not *true*; nothing in
+# this repository checks the other half, and a generated column would
+# not have either, because what a Status claims is a judgement about
+# whether a decision held rather than something readable off a tree.
+#
 # Unlike the diagrams manifest, there is nothing to *write* here -- the
 # table is prose a person chooses, not a hash a tool can regenerate (see
 # the commit message for why a generated column was rejected). So this

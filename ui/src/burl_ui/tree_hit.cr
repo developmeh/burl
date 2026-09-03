@@ -6,6 +6,25 @@ module Burl
     # eyeballed off a screenshot -- the same reason `Footer` lives in
     # its own module instead of inside `App`.
     module TreeHit
+      # **`App#handle_tree_click` no longer calls this**, and the reason
+      # belongs here rather than in a deletion.
+      #
+      # ADR-0023 §4's icon gutter reserves a second cell between the
+      # marker and the title, so at depth 0 a row's title starts at 45
+      # rather than 28 -- and the estimate below, tuned to land "two
+      # pixels short of the label" against the old layout, stops halfway
+      # through the icon cell against the new one. Ticket #126 had
+      # already answered the same question the other way, with
+      # `App#title_pen_x`: the boundary taken from the expression that
+      # *draws* the row, which cannot drift when the layout does. That is
+      # what the hit test asks now.
+      #
+      # Kept, with its spec, because the arithmetic is still correct
+      # about what it describes and because #208's measurement -- read
+      # column by column off a real frame -- is written down nowhere
+      # else. Whether it should outlive its caller is a decision for
+      # whoever next touches #208, not one a merge should make for them.
+
       # How far a click's `px` can be, from the tree pane's left edge,
       # and still mean "toggle expand/collapse" rather than "select or
       # rename the row". Anything at or past this belongs to the label.

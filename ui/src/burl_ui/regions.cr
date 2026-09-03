@@ -1,0 +1,167 @@
+module Burl
+  module UI
+    # **The target-id namespace** (ADR-0024 §1, ticket #140).
+    #
+    # ADR-0013 gave the render manifest a list of named rectangles so the
+    # render rules could assert "nothing was drawn outside these". ADR-0024
+    # makes those same names the thing a *decoration* binds to, which turns
+    # them from test vocabulary into a compatibility surface: renaming one
+    # was a two-file edit yesterday and breaks every decorated notebook
+    # from here on.
+    #
+    # Its own raylib-free module on the `icon_picker.cr` / `link_picker.cr`
+    # precedent, and for the reason those state: `checks.burl-ui-spec` runs
+    # `crystal spec` with no raylib-cr vendored, no GPU and no display, so
+    # everything here is covered by ordinary specs. That matters more than
+    # usual for this file, because ADR-0024 §9 records that the *pixel*
+    # side of the shader path ships with no golden coverage by explicit
+    # decision. The model side is what there is.
+    #
+    # ## Why a region can be several rectangles
+    #
+    # Every region ADR-0013 declared was one name and one rectangle: eight
+    # panes, eight rects. The caret is not, and it is the reason this is a
+    # `Set`-shaped idea rather than a `Hash(String, Region)`.
+    #
+    # burl has multi-cursor -- Ctrl+click drops an additional caret, and
+    # each draws its own rectangle (`app_body.cr:1511`). So `body.caret`
+    # names N rectangles, and a shader bound to it draws once per
+    # rectangle, with identical uniforms but for `resolution`, which is
+    # always the rectangle's own.
+    #
+    # That generalisation is worth making once rather than meeting three
+    # times, because two other cases are already here:
+    #
+    #   - **the tree's rows.** One binding in `notes.icon`, N rows on
+    #     screen. `#draw_queued_icons` already groups and flushes exactly
+    #     this way -- the shipped feature is a set-of-rectangles binding
+    #     that nobody had called one.
+    #   - **#147's text runs**, where a decorated run that wraps across
+    #     lines is one span and several rectangles.
+    #
+    # A pane is simply the case where the set has one member.
+    module Regions
+      # One named rectangle from one frame.
+      #
+      # `name` is not unique within a frame -- see the module docs. Code
+      # that wants "the region called x" almost always wants *all* of
+      # them, which is why there is no `find_by_name` here returning one.
+      record Region,
+        name : String,
+        x : Int32,
+        y : Int32,
+        w : Int32,
+        h : Int32 do
+        def contains?(px : Int32, py : Int32) : Bool
+          px >= x && px < x + w && py >= y && py < y + h
+        end
+
+        # Used to resolve overlaps -- see `.innermost`. `Int64` because a
+        # full-window region on a large display overflows `Int32` when
+        # multiplied out, which is exactly the region that would win every
+        # comparison if it silently went negative.
+        def area : Int64
+          w.to_i64 * h.to_i64
+        end
+      end
+
+      # **The names this build promises**, which ticket #140 exists to
+      # state out loud.
+      #
+      # Grouped by the surface they belong to and spelled with a dot for
+      # containment: `footer` is the bar, `footer.file` is the zone inside
+      # it. The dot is not decoration -- it is the structure the layout
+      # genuinely has, it makes `.innermost` readable, and it leaves room
+      # for a later feature to address `footer.*` as a group without a
+      # second convention being invented for it.
+      #
+      # The first eight are ADR-0013's, unchanged and un-renamed. That is
+      # deliberate: they are already asserted by 111 scenarios' rules, and
+      # a rename here would be the exact compatibility break this list is
+      # written to prevent.
+      # **A name is only promised if something draws into it.** Three
+      # candidates were dropped on exactly that rule while #140 was being
+      # built, and they are recorded here because the next person to ask
+      # "why is there no `tree.scrollbar`?" deserves the answer without
+      # having to re-derive it:
+      #
+      #   - **`tree.scrollbar` and `body.scrollbar`.** burl draws no
+      #     scrollbars. `RaylibWidgets::Scrollbar` is used purely as a
+      #     scroll-*offset* model here -- `#update`, `#follow`, `#offset`
+      #     -- and nothing in the tree calls `#thumb`. There are no
+      #     scrollbar pixels to decorate.
+      #   - **`divider.grab`.** The splitter's 4px `hit_tolerance` is a
+      #     hit test, not a drawing; only the 1px line is painted, and
+      #     `divider` already names that. Worse, the grab area reaches
+      #     past the tree pane's right edge into the gap between panes,
+      #     which belongs to no region -- so declaring it would widen the
+      #     "no ink outside" union into territory nothing is allowed to
+      #     draw in, weakening the one rule that catches a pane escaping
+      #     its bounds.
+      #
+      # None of the three is unpromisable forever. If burl grows a
+      # visible scrollbar, the name is added in the edit that draws it,
+      # which is §1's additive path working as intended.
+      PROMISED = %w[
+        tree
+        tree.rename_field
+        body
+        body.caret
+        context
+        divider
+        footer
+        footer.menu
+        footer.file
+        footer.save
+        footer.chips
+        empty_state
+        file_browser
+        shader_offer
+      ]
+
+      # Is this a name this build knows?
+      #
+      # The caller that matters is decoration, and its rule is ADR-0024
+      # §1's: **an unknown target id is ignored and draws the default.** A
+      # `.burl` decorated by a newer burl, naming a region this build has
+      # never heard of, still opens -- the same non-fatal fallback every
+      # path in ADR-0023 §2 lands on. So this answers a question; it does
+      # not authorise raising anything.
+      def self.promised?(name : String) : Bool
+        PROMISED.includes?(name)
+      end
+
+      # The most specific region containing the point, or nil.
+      #
+      # ADR-0024 §1 asks for innermost-wins and this is it, resolved by
+      # **area** rather than by counting dots in the name. Two reasons,
+      # and the second is the one that would have bitten:
+      #
+      #   - a name is a claim and a rectangle is a fact. `divider.grab` is
+      #     wider than the `divider` it is named under, because a 2px line
+      #     needs a grabbable margin -- so dot-depth and containment
+      #     genuinely disagree, and the pixels are what a click lands in.
+      #   - regions that overlap without either containing the other
+      #     (a modal crossing two panes) have no innermost by nesting, and
+      #     smallest-area at least answers deterministically.
+      #
+      # Ties go to the earlier region, which makes the result stable
+      # rather than dependent on `sort_by`'s behaviour on equal keys.
+      def self.innermost(regions : Array(Region), px : Int32, py : Int32) : Region?
+        best = nil
+        regions.each do |r|
+          next unless r.contains?(px, py)
+          best = r if best.nil? || r.area < best.area
+        end
+        best
+      end
+
+      # Every region carrying this name, in the order they were declared.
+      #
+      # The plural is the point -- see the module docs on `body.caret`.
+      def self.all_named(regions : Array(Region), name : String) : Array(Region)
+        regions.select { |r| r.name == name }
+      end
+    end
+  end
+end

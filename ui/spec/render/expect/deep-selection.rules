@@ -19,3 +19,15 @@ row 4 title Another one
 row 4 depth 2
 mode Tree
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+
+# The deepest row's icon cell (ADR-0023 §4, tickets #120 and #134): two
+# levels of indent, then the chevron cell, which is the furthest right
+# the fixture's tree pushes one. Read off a real manifest, like every
+# other `slot_bbox` here -- the indent is two spaces per level in a
+# proportional font, so its width is not a round number and multiplying
+# one level's by two does not reproduce it.
+#
+# The `w` is 18 exactly as it is at depth 0 in `collapsed.rules`, on a
+# row with no children exactly as it is on a parent in `expanded.rules`.
+# Depth moves the cell; nothing changes its size.
+row 4 slot_bbox 45 98 18 18

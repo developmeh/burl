@@ -688,12 +688,52 @@ module Burl
       @merkle.touch!(id)
     end
 
-    # The note's icon, or `nil` to clear it -- and clearing is a real
-    # value here rather than a refusal to set one, which is why this
-    # parameter is nilable where `#set_format`'s is not. Same reasoning
-    # as `#set_extension` below, which had the question first.
+    # Sets — or clears, with `nil` — the note's icon (ADR-0023 §4, ticket
+    # #123). **The writer `notes.icon` has never had.**
     #
-    # Added for `Burl::Conflicts` (#149): resolving a note-scalar
+    # The column is as old as the schema and has had a reader on `Note`,
+    # a comparison in `Burl::Merkle::Diff` and a place in
+    # `notes_set_updated_at`'s column list since ticket #60 put it inside
+    # the content hash. Nothing anywhere could change it, so none of that
+    # machinery had ever fired. This method is what starts it firing, and
+    # the consequence is worth stating here rather than leaving to be
+    # discovered from a sync log: **`@merkle.touch!` is not optional and
+    # not a copy-paste.** An icon is inside `Merkle.serialize_note`'s
+    # field list, so a note that changed icon hashes differently,
+    # `merkle_diff` reports it as `Modified` naming `icon`, and a peer
+    # receives it as a change. That is correct — two notebooks that look
+    # different must not compare equal — and it is precisely the
+    # conclusion "it is only chrome" would talk somebody out of.
+    #
+    # No validation of the value, on the same single-authority rule
+    # `set_format` states for its own: what an icon *means* belongs to
+    # the renderer (`Burl::UI::Icon`, which is where the `marker:`/
+    # `shader:` namespace is defined and where an unknown one falls back
+    # to the text marker), exactly as `rich_spans`' shape belongs to
+    # `ui/src/burl_ui/rich_text.cr`. `backend/` stores the string. The
+    # difference from `format` is only that there is no CHECK to defer to
+    # either — deliberately, since schema.sql argues at length that
+    # `notes.icon` must accept values this build has never heard of so a
+    # `.burl` written by a newer burl still opens.
+    #
+    # `String?` rather than `String`, because "no icon" is a real and
+    # reachable state (it is what every note in existence has today) and
+    # it has to be spellable *back to* from the picker. NULL and the
+    # empty string are not the same value to SQLite and would not be the
+    # same bytes to the hash, so the caller's `nil` lands as NULL —
+    # leaving the column exactly as an untouched note's, which is what
+    # makes "set an icon, then clear it" restore the note's original
+    # hash rather than merely something equivalent-looking.
+    #
+    # `#set_extension` below reached the same nilable-parameter answer
+    # from a different column and a different ticket, which is worth
+    # naming rather than deduplicating: a setter whose column has a
+    # meaningful NULL takes `String?` and writes it, and `#set_format`'s
+    # not being nilable is the exception with its own reason.
+    #
+    # ## A second caller arrived while this branch sat unmerged (#149)
+    #
+    # `Burl::Conflicts` wants it too: resolving a note-scalar
     # conflict as theirs has to write *every* field the two sides
     # disagreed about, and `icon` was the one with no setter -- it had
     # only ever been written by `#create` and `#restore`. Going through
@@ -920,6 +960,25 @@ module Burl
     # of this question that would actually cost something.
     def count : Int64
       @db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
+    end
+
+    # How many notes are wearing exactly this `notes.icon` string.
+    #
+    # Deliberately takes the **whole stored value**, not a shader name:
+    # `set_icon` above spends a paragraph on why what an icon *means*
+    # belongs to the renderer, and a method here that knew how to build a
+    # `shader:<name>` string would be that authority moving without the
+    # comment moving with it. This asks the one question the column can
+    # answer on its own — how many rows hold these bytes — and leaves the
+    # spelling to whoever knows it.
+    #
+    # `burl_shader_delete` is the caller: deleting a shader is safe and
+    # reversible precisely because it rewrites no note (see `Shaders`),
+    # but "and eleven notes are wearing it" is the sentence that makes
+    # that reversibility something the caller can act on rather than
+    # discover.
+    def count_with_icon(icon : String) : Int64
+      @db.scalar("SELECT COUNT(*) FROM notes WHERE icon = :icon", icon).as(Int64)
     end
 
     # Descendants of `id`, within `depth` levels. Tree structure can't

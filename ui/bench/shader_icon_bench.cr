@@ -1,0 +1,1046 @@
+# Ticket #125, and ADR-0023's Consequences section: what a per-row
+# `BeginShaderMode` actually costs, measured before shader icons become
+# anything's default.
+#
+#   nix run .#shader-icon-bench
+#
+# (or, in a shell that already has the vendored `ui/lib`:
+# `cd ui && crystal run bench/shader_icon_bench.cr --release --link-flags -lraygui`)
+#
+# `--link-flags -lraygui` is not optional and is not this file's fault --
+# `bench/measure_text_bench.cr`'s header explains why at length. It needs
+# `lib/raylib-cr` (a `shards install` in `ui/`) and a **display**: unlike
+# the other two benches here, this one's whole subject is what the GPU
+# driver does with a program change, so the quads have to go somewhere
+# real. Any X server will do, including `Xvfb :99`, but the number an
+# Xvfb/llvmpipe run reports is llvmpipe's number and not a user's -- the
+# renderer string is printed at the top of the output for exactly that
+# reason.
+#
+# ## Why this bench exists at all, and why it is standalone
+#
+# ADR-0023 proposes that a note's icon can be a fragment shader. Drawing
+# one means `BeginShaderMode` per visible row where the tree currently
+# spends one `DrawTextEx` on a two-character marker string. That is
+# almost certainly fine, and this project has been wrong about "almost
+# certainly fine" twice this month, both times in the same direction and
+# both times found only by measuring (#65's blob walk: 44 ms a frame,
+# 264% of budget, on a query argued to be cheap; the frame pacer's
+# residual spin: 57.2% of all idle samples in the 5% that looked
+# finished).
+#
+# Nothing here requires the icon feature to exist. Every shader below is
+# compiled from a string in this file and driven by this file's own draw
+# loop, which is not a compromise -- it is the better instrument. It
+# prices **the primitive**, so the answer survives whatever #121-#123
+# decide the icon cache and the uniform contract look like.
+#
+# ## What `BeginShaderMode` is, which is the reason for the order axis
+#
+# `BeginShaderMode` is `rlSetShader(shader.id, shader.locs)`
+# (`rcore.c:1070`), and `rlSetShader` **flushes the entire pending render
+# batch whenever the program id changes** (`rlgl.h:4598-4608`):
+#
+#     if (RLGL.State.currentShaderId != id) {
+#         rlDrawRenderBatch(RLGL.currentBatch);   // <- the whole frame so far
+#         RLGL.State.currentShaderId = id;
+#     }
+#
+# `EndShaderMode` restores the default program and so flushes again. So N
+# rows with N distinct icons is **2N batch flushes a frame**, not 2N cheap
+# state sets -- but the `if` is an early-out, so rows sharing a program
+# and drawn *consecutively* collapse to one flush pair, and a text row
+# drawn between two icon rows breaks that. Whether reordering the draws
+# is worth doing is therefore a real question with a free answer if it is
+# yes, and it is the axis the ticket text does not have.
+#
+# ## The five orderings, and the trap in the middle of them
+#
+#   interleaved   what the naive implementation writes: per row, push
+#                 uniforms, begin, quad, end, then the row's title text.
+#                 2N flushes.
+#   grouped-naive the obvious optimisation: one begin/end pair per
+#                 distinct program, every icon quad inside it, then every
+#                 title. 2K flushes. **It renders the wrong pixels**, and
+#                 the pixel section below catches it. Timed anyway,
+#                 because "what it would have cost if it were free" is
+#                 the number that says whether the correct version is
+#                 worth writing.
+#   grouped-flush the correct version of that: same shape, with an
+#                 explicit `rlDrawRenderBatchActive` after each quad so
+#                 it is drawn under its own uniforms. N + 2K flushes
+#                 instead of 2N, and identical pixels.
+#   grouped-share the case where rows share an icon *and* its state, so
+#                 the uniforms hoist out of the loop entirely and one
+#                 begin/end covers the whole group. 2K flushes, and the
+#                 only arm that is both correct and free.
+#   chained       every row a different icon, `BeginShaderMode` called
+#                 straight after the previous one with no `EndShaderMode`
+#                 between. N+1 flushes rather than 2N, and correct: the
+#                 flush inside `rlSetShader` happens *before* the current
+#                 id changes, so the pending quad is still drawn under
+#                 the program it was queued for.
+#
+# The trap is worth stating on its own, because it is the thing that
+# makes "group the draws" not simply free: **uniforms are not per-draw
+# state on this side of rlgl.** `SetShaderValue` issues `glUseProgram`
+# and the uniform call immediately (`rcore.c:1383-1387`) while the quads
+# sit in a CPU-side vertex buffer that is only submitted on a flush, so
+# every quad batched between two flushes renders with the *last*
+# uniform values pushed. An icon that spins faster when its row is open
+# -- ADR-0023's own motivating example -- has per-row uniform state, and
+# therefore cannot be grouped without a flush per row.
+#
+# ## Two timers, because one of them is structurally blind
+#
+# `cpu` is the wall time inside the arm's own draw calls, `end_drawing`
+# excluded, exactly as `bench/draw_text_bench.cr` measures. It is what
+# the frame's CPU budget pays.
+#
+# `frame` is the whole loop divided by the frame count, `end_drawing`
+# and the buffer swap included. It exists because a GL draw call is
+# asynchronous: the CPU timer cannot see GPU cost at all, and a shader
+# icon's cost is partly GPU. An arm that is cheap on `cpu` and expensive
+# on `frame` is GPU-bound, and reporting only `cpu` would have called it
+# free. The slow-control section proves both timers can say "slow",
+# separately, because a harness that cannot report slow is not evidence
+# when it reports fast.
+#
+# ## What is deliberately not measured
+#
+# Compilation. `LoadShaderFromMemory` is a `glCompileShader` plus a
+# `glLinkProgram` and costs milliseconds, but #121 caches by content
+# hash and a cached icon compiles once per process, not once per frame.
+# This file compiles its programs before the timing starts, which is the
+# shape the feature has.
+
+require "raylib-cr"
+require "raylib-cr/rlgl"
+require "../src/burl_ui/fonts"
+require "../src/burl_ui/settings"
+
+# A frame at 60fps. Every number below is worth reading as a share of
+# this, the same way the other two benches here report.
+FRAME_BUDGET_MS = 1000.0 / 60.0
+
+# The app's own tree geometry (`app.cr:115,163-164`, `settings.cr:17`),
+# so a "row" here is the size of a row there rather than a round number.
+ROW_HEIGHT = 22
+TEXT_X     = 10
+TEXT_TOP   = 10
+FONT_SIZE  = Burl::UI::Settings::DEFAULT_FONT_SIZE
+
+# Row counts worth having an answer for:
+#
+#   10  a small notebook's visible tree
+#   20  ADR-0023's own number, and roughly what the 800x450 render
+#       harness shows
+#   46  a maximised window on a 1080p screen -- (1080 - chrome) / 22
+#  100  not realistic, and included precisely for that: a per-row cost
+#       that is invisible at 20 and linear at 100 has been measured,
+#       whereas one that is invisible at 20 has only been guessed at.
+ROW_COUNTS = [10, 20, 46, 100]
+
+# `K` distinct icons cycled across the rows, for the "a handful of
+# different icons" case that sits between "everything is a chevron" and
+# "every row is unique".
+DISTINCT_K = 4
+
+FRAMES = 90
+ROUNDS =  7
+
+# Window big enough that every quad is on screen at 100 rows. raylib
+# does not cull, so an offscreen row costs the same CPU either way --
+# but it costs no *rasterisation*, and half this bench's subject is the
+# GPU side. Rows wrap into columns rather than growing the window past
+# what a display can hold.
+WIN_W        = 1280
+WIN_H        = 1024
+ROWS_PER_COL = (WIN_H - TEXT_TOP - 8) // ROW_HEIGHT
+COL_W        = 300
+
+# ---------------------------------------------------------------------
+# The icon shaders.
+# ---------------------------------------------------------------------
+
+# `#version 330` is the first line and is not negotiable: raylib prepends
+# nothing, and the linked library is built `GRAPHICS_API_OPENGL_33`
+# (verified against `libraylib.so.600` itself, not inferred from the
+# defaults). The rest of the preamble is raylib's own default-fragment
+# contract -- `fragTexCoord`/`fragColor` in, `finalColor` out,
+# `texture0`/`colDiffuse` uniforms -- because a fragment-only shader
+# links against rlgl's fixed default vertex shader.
+#
+# The eight-uniform block is ADR-0023 §3's fixed contract, and every one
+# of them is *used*: a uniform GLSL optimises away resolves to location
+# -1, `SetShaderValue` skips it silently (`rcore.c:1383`), and an icon
+# whose uniforms all fold away would make the per-row uniform push look
+# free when for a real icon it is not. `#check_locations` asserts all
+# eight resolved before any timing runs.
+#
+# `variant` differs per icon only in a constant. That is enough for
+# distinct program *ids*, which is the only property the ordering axis
+# depends on, and it deliberately does not make one icon more expensive
+# to rasterise than another -- the axis is "how many programs", not "how
+# heavy a program".
+def icon_source(variant : Int32) : String
+  <<-GLSL
+  #version 330
+  in vec2 fragTexCoord;
+  in vec4 fragColor;
+  out vec4 finalColor;
+  uniform sampler2D texture0;
+  uniform vec4 colDiffuse;
+  uniform float open;
+  uniform float phase;
+  uniform float frame;
+  uniform float time;
+  uniform vec2 size;
+  uniform vec4 fg;
+  uniform vec4 bg;
+  uniform vec4 accent;
+  void main() {
+      vec2 p = fragTexCoord * 2.0 - 1.0;
+      float spin = phase + open * 1.7 + time * 0.001 + frame * 0.0001 + #{variant}.0 * 0.37;
+      float c = cos(spin);
+      float s = sin(spin);
+      vec2 q = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+      float d = abs(q.x) + abs(q.y);
+      // The antialias width is one pixel of the slot, which is what
+      // `size` is for -- a real use, so the uniform survives compilation.
+      float aa = 2.0 / max(size.x, 1.0);
+      float m = smoothstep(0.85 + aa, 0.85 - aa, d);
+      vec4 tint = mix(fg, accent, 0.5 + 0.5 * s);
+      vec4 col = mix(bg, tint, m);
+      finalColor = vec4(col.rgb, col.a * m);
+  }
+  GLSL
+end
+
+# One compiled program plus its eight cached uniform locations. #121
+# will hold something shaped like this; the point here is that
+# `GetShaderLocation` is a driver-side string lookup
+# (`rlgl.h:4483-4491`) and doing it per row per frame would be a cost
+# the feature has no reason to pay, so measuring it that way would
+# measure a mistake rather than the primitive.
+struct Icon
+  getter shader : Raylib::Shader
+  getter locs : Array(Int32)
+
+  UNIFORMS = %w[open phase frame time size fg bg accent]
+
+  def initialize(@shader : Raylib::Shader)
+    @locs = UNIFORMS.map { |n| Raylib.get_shader_location(@shader, n) }
+  end
+
+  def missing : Array(String)
+    UNIFORMS.zip(@locs).select { |(_, l)| l < 0 }.map { |(n, _)| n }
+  end
+end
+
+# Compile, and gate on **both** conditions. `IsShaderValid` is
+# `(id > 0) && (locs != NULL)` (`rcore.c:1320`), which catches a compile
+# error -- but a *link* error makes `rlLoadShaderProgram` hand back
+# `RLGL.State.defaultShaderId` (`rlgl.h:4307-4312`) with the shared
+# default locs, and `IsShaderValid` then says true about a shader that is
+# not yours. A fragment-only icon linking against a fixed vertex shader
+# is exactly where link errors live, so the id comparison is the half of
+# the gate that matters here.
+def compile_icon(variant : Int32) : Icon
+  shader = Raylib.load_shader_from_memory(Pointer(UInt8).null, icon_source(variant))
+  unless Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
+    # Unload even on failure: `LoadShaderFromMemory` calloc's a locs
+    # array on the failure path (`rcore.c:1261-1265`) and dropping the
+    # struct leaks it. `UnloadShader`'s own guard is what makes this safe
+    # to call on a default-id shader.
+    Raylib.unload_shader(shader)
+    Raylib.close_window
+    abort "icon shader #{variant} did not compile or did not link (id=#{shader.id})"
+  end
+  Icon.new(shader)
+end
+
+# ---------------------------------------------------------------------
+# The workload: one frame's worth of tree rows.
+# ---------------------------------------------------------------------
+
+TITLES = %w[
+  Storage engine Getting started Release notes Design mockups Frame budget
+  Shader icons Attachments Wiki links Markdown Outline Sync Merkle diff
+  Settings panel Keyboard map Render harness Golden images Tickets ADRs
+]
+
+record Row,
+  slot_x : Float32,
+  title_x : Float32,
+  y : Float32,
+  marker : String,
+  title : String,
+  icon : Int32,
+  open : Float32,
+  phase : Float32
+
+def build_rows(n : Int32, font : Raylib::Font, distinct : Int32) : Array(Row)
+  rng = Random.new(125)
+  Array(Row).new(n) do |i|
+    col = i // ROWS_PER_COL
+    depth = i % 4
+    indent = "  " * depth
+    expanded = (i % 3) != 2
+    marker = expanded ? "v " : "> "
+    slot_x = (TEXT_X + col * COL_W).to_f32 +
+             Burl::UI::Fonts.pen_advance(font, indent, FONT_SIZE)
+    title_x = (TEXT_X + col * COL_W).to_f32 +
+              Burl::UI::Fonts.pen_advance(font, indent + marker, FONT_SIZE)
+    Row.new(
+      slot_x: slot_x,
+      title_x: title_x,
+      y: ((i % ROWS_PER_COL) * ROW_HEIGHT + TEXT_TOP).to_f32,
+      marker: marker,
+      title: TITLES[rng.rand(TITLES.size)],
+      # `distinct` icons cycled across rows. Cycled rather than blocked
+      # on purpose: a tree whose icons happen to arrive already grouped
+      # would make the interleaved arm accidentally cheap.
+      icon: distinct <= 1 ? 0 : i % distinct,
+      open: expanded ? 1.0_f32 : 0.0_f32,
+      phase: (i * 0.31).to_f32,
+    )
+  end
+end
+
+# ---------------------------------------------------------------------
+# Drawing primitives shared by every arm.
+# ---------------------------------------------------------------------
+
+SPACING = Burl::UI::Fonts::TEXT_SPACING
+INK     = Raylib::Color.new(r: 20, g: 20, b: 20, a: 255)
+SLOT_W  = FONT_SIZE.to_f32
+SLOT_H  = FONT_SIZE.to_f32
+
+# The slot's quad. `DrawTexturePro` over a 1x1 texture rather than
+# `DrawRectangle`: raylib's rectangle path uses the shapes texture with a
+# sub-pixel source rect, so `fragTexCoord` arrives as an almost-constant
+# and every icon would shade flat. `DrawTexturePro` computes UVs from the
+# source rectangle over the texture's dimensions, so a (0,0,1,1) source
+# on a 1x1 texture gives a clean 0..1 across the quad. Verified by
+# rendering it, not by reading it.
+@[AlwaysInline]
+def icon_quad(tex : Raylib::Texture2D, r : Row)
+  Raylib.draw_texture_pro(tex,
+    Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 1f32, height: 1f32),
+    Raylib::Rectangle.new(x: r.slot_x, y: r.y, width: SLOT_W, height: SLOT_H),
+    Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+end
+
+@[AlwaysInline]
+def draw_title(font : Raylib::Font, r : Row)
+  Raylib.draw_text_ex(font, r.title,
+    Raylib::Vector2.new(x: r.title_x, y: r.y), FONT_SIZE.to_f32, SPACING, INK)
+end
+
+# ADR-0023 §3's eight uniforms, pushed at every icon every frame. Two of
+# them (`open`, `phase`) are per-row; the rest are per-frame constants,
+# which is why the "hoisted" arm can exist for the case where the
+# per-row ones happen to agree.
+#
+# Every value is a `Float32` held in a local that outlives the call:
+# `pointerof` on a `Float64` hands the driver two halves of a double and
+# reads as garbage, and `pointerof` on a temporary is a dangling read.
+FG     = StaticArray[0.10f32, 0.10f32, 0.10f32, 1.0f32]
+BG     = StaticArray[0.98f32, 0.98f32, 0.98f32, 0.0f32]
+ACCENT = StaticArray[0.20f32, 0.45f32, 0.90f32, 1.0f32]
+SIZE   = StaticArray[SLOT_W, SLOT_H]
+
+@[AlwaysInline]
+def push_uniforms(icon : Icon, open : Float32, phase : Float32, frame : Float32, time : Float32)
+  o = open
+  p = phase
+  f = frame
+  t = time
+  fg = FG
+  bg = BG
+  ac = ACCENT
+  sz = SIZE
+  l = icon.locs
+  Raylib.set_shader_value(icon.shader, l[0], pointerof(o), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(icon.shader, l[1], pointerof(p), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(icon.shader, l[2], pointerof(f), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(icon.shader, l[3], pointerof(t), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(icon.shader, l[4], sz.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec2.to_i)
+  Raylib.set_shader_value(icon.shader, l[5], fg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(icon.shader, l[6], bg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(icon.shader, l[7], ac.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+end
+
+# ---------------------------------------------------------------------
+# The arms.
+# ---------------------------------------------------------------------
+
+# Preallocated buckets for the grouped arms. Grouping happens *inside*
+# the timed region -- the feature would have to do it every frame, and
+# charging the optimisation for its own bookkeeping is the difference
+# between a benchmark and an advertisement -- but the arrays themselves
+# are allocated once, because a real implementation would keep them too.
+BUCKETS = Array(Array(Int32)).new(ROW_COUNTS.max) { [] of Int32 }
+
+@[AlwaysInline]
+def bucket_rows(rows : Array(Row), distinct : Int32)
+  distinct.times { |k| BUCKETS[k].clear }
+  rows.each_with_index { |r, i| BUCKETS[r.icon] << i }
+end
+
+# 0. The control: what the tree draws today (`app_draw.cr:282-283`).
+# Two `DrawTextEx` per row -- the marker in its slot, then the title.
+# One program for the whole frame, so raylib batches every glyph of
+# every row into one flush at `EndDrawing`.
+def arm_text(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  rows.each do |r|
+    Raylib.draw_text_ex(font, r.marker,
+      Raylib::Vector2.new(x: r.slot_x, y: r.y), FONT_SIZE.to_f32, SPACING, INK)
+    draw_title(font, r)
+  end
+end
+
+# 0b. A quad in the slot and no shader at all. The separator between
+# "drawing a thing in the slot" and "binding a program to draw it with":
+# every shader arm below draws exactly this quad, so anything above this
+# line is the shader's, not the quad's.
+def arm_quad(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  rows.each do |r|
+    icon_quad(tex, r)
+    draw_title(font, r)
+  end
+end
+
+# 1. Interleaved: the naive implementation. 2N flushes.
+def arm_interleaved(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  rows.each do |r|
+    icon = icons[r.icon]
+    # Uniforms before `BeginShaderMode`, which is the ordering the
+    # frame-effects prototype uses and which is safe because
+    # `SetShaderValue` does its own `glUseProgram` and the next batch
+    # flush re-issues the current one (`rlgl.h:2983`).
+    push_uniforms(icon, r.open, r.phase, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(icon.shader)
+    icon_quad(tex, r)
+    Raylib.end_shader_mode
+    draw_title(font, r)
+  end
+end
+
+# 1b. Interleaved with no uniforms pushed at all. Not a proposal --
+# ADR-0023 §3's contract is eight uniforms -- but the difference between
+# this and the arm above *is* the price of the uniform contract, and
+# nothing else measures it.
+def arm_interleaved_nouni(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  rows.each do |r|
+    Raylib.begin_shader_mode(icons[r.icon].shader)
+    icon_quad(tex, r)
+    Raylib.end_shader_mode
+    draw_title(font, r)
+  end
+end
+
+# 2. Grouped, naive: one begin/end pair per distinct program, all icons
+# before any text. 2K flushes -- and **wrong**, because the uniforms of
+# the last row in each group apply to every quad in it. Kept and timed
+# because it is the version somebody writes first, and because the gap
+# between it and `arm_grouped_flush` is the price of correctness.
+def arm_grouped_naive(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  distinct = icons.size
+  bucket_rows(rows, distinct)
+  distinct.times do |k|
+    idxs = BUCKETS[k]
+    next if idxs.empty?
+    icon = icons[k]
+    Raylib.begin_shader_mode(icon.shader)
+    idxs.each do |i|
+      r = rows[i]
+      push_uniforms(icon, r.open, r.phase, frame, frame * 16.6f32)
+      icon_quad(tex, r)
+    end
+    Raylib.end_shader_mode
+  end
+  rows.each { |r| draw_title(font, r) }
+end
+
+# 3. Grouped, correct: same shape, with an explicit batch flush after
+# each quad so it is drawn under its own uniforms. N + 2K flushes rather
+# than 2N -- which is not obviously a win once N is much larger than K,
+# and that is the point of measuring it.
+def arm_grouped_flush(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  distinct = icons.size
+  bucket_rows(rows, distinct)
+  distinct.times do |k|
+    idxs = BUCKETS[k]
+    next if idxs.empty?
+    icon = icons[k]
+    Raylib.begin_shader_mode(icon.shader)
+    idxs.each do |i|
+      r = rows[i]
+      push_uniforms(icon, r.open, r.phase, frame, frame * 16.6f32)
+      icon_quad(tex, r)
+      RLGL.draw_render_batch_active
+    end
+    Raylib.end_shader_mode
+  end
+  rows.each { |r| draw_title(font, r) }
+end
+
+# 4. Grouped with the uniforms hoisted: the case where every row sharing
+# an icon also shares its state, so one push covers the group. 2K
+# flushes and correct. This is the ceiling on what grouping can buy, and
+# it is only reachable for icons that do not animate per row -- which
+# rules out ADR-0023's own "spins faster when the row is open".
+def arm_grouped_share(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  distinct = icons.size
+  bucket_rows(rows, distinct)
+  distinct.times do |k|
+    idxs = BUCKETS[k]
+    next if idxs.empty?
+    icon = icons[k]
+    push_uniforms(icon, 1.0f32, 0.0f32, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(icon.shader)
+    idxs.each { |i| icon_quad(tex, rows[i]) }
+    Raylib.end_shader_mode
+  end
+  rows.each { |r| draw_title(font, r) }
+end
+
+# 5. Chained: icons first, in row order, with `BeginShaderMode` called
+# straight after the previous one and a single `EndShaderMode` at the
+# end. N+1 flushes instead of 2N and correct even with per-row uniforms,
+# because `rlSetShader` flushes *before* it changes the current id, so
+# the pending quad still draws under the program it was queued for.
+def arm_chained(font, rows : Array(Row), tex, icons : Array(Icon), frame : Float32)
+  rows.each do |r|
+    icon = icons[r.icon]
+    push_uniforms(icon, r.open, r.phase, frame, frame * 16.6f32)
+    Raylib.begin_shader_mode(icon.shader)
+    icon_quad(tex, r)
+  end
+  Raylib.end_shader_mode
+  rows.each { |r| draw_title(font, r) }
+end
+
+alias Arm = Proc(Raylib::Font, Array(Row), Raylib::Texture2D, Array(Icon), Float32, Nil)
+
+# ---------------------------------------------------------------------
+# Harness.
+# ---------------------------------------------------------------------
+
+# Mesa reads this at context creation, so it has to be set before
+# `InitWindow`. Without it a compositor or driver that forces vsync pins
+# every `frame` number at 16.67 ms and the GPU-side timer measures the
+# refresh rate instead of the work. The null arm's frame time is checked
+# against that below, so a driver that ignores this is reported rather
+# than silently believed.
+ENV["vblank_mode"] = "0"
+
+# raylib's own INFO banner is left on for exactly one call, because it
+# is the only thing in reach that names the GL vendor and renderer --
+# and this bench's answer depends on which one is under it. An
+# Xvfb/llvmpipe run and a real GPU run are different numbers and neither
+# is wrong; a run whose output does not say which it was is useless.
+# raylib has no accessor for the strings (they are logged and freed) and
+# `SetTraceLogCallback` is not bound by raylib-cr, so this is the
+# available answer rather than the tidy one.
+Raylib.set_trace_log_level(Raylib::TraceLogLevel::Info)
+Raylib.init_window(WIN_W, WIN_H, "burl shader-icon bench")
+Raylib.set_trace_log_level(Raylib::TraceLogLevel::Warning)
+Raylib.set_target_fps(0)
+
+font = Burl::UI::Fonts.load
+if font.base_size != Burl::UI::Fonts::BASE_FONT_SIZE
+  STDERR.puts "warning: BURL_UI_FONT_PATH did not resolve; benching raylib's built-in"
+  STDERR.puts "         bitmap font. Run this inside `nix develop .#ui`."
+end
+
+img = Raylib.gen_image_color(1, 1, Raylib::WHITE)
+white = Raylib.load_texture_from_image(img)
+Raylib.unload_image(img)
+
+puts
+puts "burl shader-icon bench -- ticket #125, ADR-0023 Consequences"
+puts "rlgl GL version enum #{RLGL.get_version}, window #{WIN_W}x#{WIN_H}, " \
+     "font #{FONT_SIZE}px (base #{font.base_size})"
+puts "#{FRAMES} frames x #{ROUNDS} rounds per arm, order alternated"
+puts "frame budget at 60fps: #{"%.2f" % FRAME_BUDGET_MS} ms"
+puts
+
+# The programs. `MAX_DISTINCT` of them so the "every row is a different
+# icon" arm at the largest row count has one each.
+MAX_DISTINCT = ROW_COUNTS.max
+puts "compiling #{MAX_DISTINCT} distinct icon programs..."
+compile_started = Time.instant
+ICONS = Array(Icon).new(MAX_DISTINCT) { |i| compile_icon(i) }
+compile_ms = (Time.instant - compile_started).total_milliseconds
+puts "  #{"%.1f" % compile_ms} ms total, #{"%.2f" % (compile_ms / MAX_DISTINCT)} ms per program"
+puts "  (not in any timing below: #121 caches compiled programs, so this" \
+     " is a once-per-process cost)"
+
+missing = ICONS.first.missing
+if missing.empty?
+  puts "  all #{Icon::UNIFORMS.size} uniforms resolved to real locations"
+else
+  puts "  WARNING: #{missing.join(", ")} resolved to -1 -- SetShaderValue will"
+  puts "           skip them and the uniform cost below is understated"
+end
+puts
+
+# --- correctness before any timing --------------------------------------
+#
+# Three claims have to hold before a timing table means anything:
+#
+#   * every arm actually paints its slots. A shader arm that draws
+#     nothing is fast for the wrong reason, and a link failure that
+#     slipped past the gate would look exactly like that.
+#   * the reordered arms paint the *same* pixels as the interleaved one.
+#     Nothing overlaps, so a correct reordering cannot change a pixel;
+#     an incorrect one changes many. This is the check that catches
+#     `arm_grouped_naive`, and it caught it.
+#   * the K-distinct arm paints something different from the 1-icon arm,
+#     which is what proves the K programs are genuinely different rather
+#     than K handles on one.
+
+def render_arm(font, rows, tex, icons, arm : Arm) : Bytes
+  target = Raylib.load_render_texture(WIN_W, WIN_H)
+  Raylib.begin_texture_mode(target)
+  Raylib.clear_background(Raylib::RAYWHITE)
+  arm.call(font, rows, tex, icons, 7.0f32)
+  Raylib.end_texture_mode
+  image = Raylib.load_image_from_texture(target.texture)
+  bytes = Bytes.new(image.data.as(UInt8*), WIN_W * WIN_H * 4)
+  copy = Bytes.new(bytes.size)
+  bytes.copy_to(copy)
+  Raylib.unload_image(image)
+  Raylib.unload_render_texture(target)
+  copy
+end
+
+def differing(a : Bytes, b : Bytes) : Int32
+  n = 0
+  i = 0
+  while i < a.size
+    n += 1 if a[i] != b[i]
+    i += 1
+  end
+  n
+end
+
+def non_background(a : Bytes) : Int32
+  n = 0
+  i = 0
+  while i < a.size
+    n += 1 if a[i] != 245u8 || a[i + 1] != 245u8 || a[i + 2] != 245u8
+    i += 4
+  end
+  n
+end
+
+# ---------------------------------------------------------------------
+# The measurement.
+# ---------------------------------------------------------------------
+#
+# Three defences, all of them things this measurement wave has watched
+# bite somebody:
+#
+#   * **Arm order is alternated.** Running the same arm first in every
+#     round produced a 9% apparent speedup elsewhere in this wave on an
+#     operation the change could not touch. Odd rounds run the ladder
+#     backwards, so drift over the run cannot be read as a difference
+#     between arms.
+#   * **A null operation runs beside every arm.** `#null_batch` draws a
+#     fixed count of rectangles in a corner, shares no shader, no
+#     texture and no row data, and is measured once per arm per round.
+#     Its spread is the error bar. If the null moves as much as the arms
+#     do, the honest answer is "too noisy", not a small number.
+#   * **Every number carries its spread.** Min/median/max across rounds.
+#     A delta smaller than the spread is unresolvable and is reported as
+#     such rather than rounded into a claim.
+
+NULL_RECTS = 1500
+
+def null_batch
+  NULL_RECTS.times do |i|
+    Raylib.draw_rectangle(900 + (i % 300), 700 + (i // 300) % 300, 3, 2,
+      Raylib::Color.new(r: 210, g: 210, b: 210, a: 255))
+  end
+end
+
+# Returns {cpu ms/frame, whole-frame ms/frame}. `cpu` excludes
+# `end_drawing` because the swap is identical across arms and would bury
+# the difference; `frame` includes it because a GL draw call is
+# asynchronous and the CPU timer cannot see the GPU at all.
+def time_one(&block) : {Float64, Float64}
+  inside = Time::Span.zero
+  wall_started = Time.instant
+  FRAMES.times do |f|
+    Raylib.begin_drawing
+    Raylib.clear_background(Raylib::RAYWHITE)
+    started = Time.instant
+    yield f.to_f32
+    inside += Time.instant - started
+    Raylib.end_drawing
+  end
+  wall = Time.instant - wall_started
+  {inside.total_milliseconds / FRAMES, wall.total_milliseconds / FRAMES}
+end
+
+def stats(xs : Array(Float64))
+  s = xs.sort
+  {s.first, s[s.size // 2], s.last}
+end
+
+# The arm ladder, per row count. `icons_for` decides how many distinct
+# programs the arm sees, which is the second axis: 1 (every row the same
+# icon), K (a handful), N (every row different).
+# `flushes` is the count of `rlDrawRenderBatch` calls the arm forces per
+# frame, worked out from `rlgl.h:4598-4608` rather than measured -- rlgl
+# exposes no counter. It is in the table because it is the model the
+# timings either confirm or refute, and a model that is never written
+# down cannot be refuted. Every arm also pays one final flush at
+# `EndDrawing`, counted here.
+record ArmSpec, name : String, flushes : Int32, distinct : Int32, fn : Arm
+
+def ladder(n : Int32) : Array(ArmSpec)
+  k = DISTINCT_K
+  [
+    ArmSpec.new("text marker (control, today)", 1, 1, Arm.new { |f, r, t, i, fr| arm_text(f, r, t, i, fr) }),
+    ArmSpec.new("quad in slot, no shader", 1, 1, Arm.new { |f, r, t, i, fr| arm_quad(f, r, t, i, fr) }),
+    ArmSpec.new("1 icon  interleaved", 2 * n + 1, 1, Arm.new { |f, r, t, i, fr| arm_interleaved(f, r, t, i, fr) }),
+    ArmSpec.new("1 icon  interleaved, no uniforms", 2 * n + 1, 1, Arm.new { |f, r, t, i, fr| arm_interleaved_nouni(f, r, t, i, fr) }),
+    ArmSpec.new("1 icon  grouped, naive (WRONG)", 3, 1, Arm.new { |f, r, t, i, fr| arm_grouped_naive(f, r, t, i, fr) }),
+    ArmSpec.new("1 icon  grouped + flush", n + 3, 1, Arm.new { |f, r, t, i, fr| arm_grouped_flush(f, r, t, i, fr) }),
+    ArmSpec.new("1 icon  grouped, uniforms hoisted", 3, 1, Arm.new { |f, r, t, i, fr| arm_grouped_share(f, r, t, i, fr) }),
+    ArmSpec.new("#{k} icons interleaved", 2 * n + 1, k, Arm.new { |f, r, t, i, fr| arm_interleaved(f, r, t, i, fr) }),
+    ArmSpec.new("#{k} icons grouped + flush", n + 2 * k + 1, k, Arm.new { |f, r, t, i, fr| arm_grouped_flush(f, r, t, i, fr) }),
+    ArmSpec.new("#{k} icons grouped, hoisted", 2 * k + 1, k, Arm.new { |f, r, t, i, fr| arm_grouped_share(f, r, t, i, fr) }),
+    ArmSpec.new("N icons interleaved (all distinct)", 2 * n + 1, n, Arm.new { |f, r, t, i, fr| arm_interleaved(f, r, t, i, fr) }),
+    ArmSpec.new("N icons chained (no End between)", n + 2, n, Arm.new { |f, r, t, i, fr| arm_chained(f, r, t, i, fr) }),
+  ]
+end
+
+# One entry per (row count, arm) so the summary at the bottom can be
+# assembled without re-running anything.
+results = {} of {Int32, String} => {Array(Float64), Array(Float64)}
+null_samples = [] of Float64
+null_frames = [] of Float64
+
+ROW_COUNTS.each do |n|
+  specs = ladder(n)
+  rows_for = {} of Int32 => Array(Row)
+  specs.each { |s| rows_for[s.distinct] ||= build_rows(n, font, s.distinct) }
+  icons_for = {} of Int32 => Array(Icon)
+  specs.each { |s| icons_for[s.distinct] ||= ICONS.first(s.distinct) }
+
+  puts "=" * 100
+  puts "#{n} visible rows  (#{(n + ROWS_PER_COL - 1) // ROWS_PER_COL} column#{(n > ROWS_PER_COL) ? "s" : ""})"
+  puts "=" * 100
+
+  # --- pixels ---
+  #
+  # Each claim is stated as an expectation and then checked, rather than
+  # printing a diff count and leaving the reader to decide what it should
+  # have been. Two of the arms are *supposed* to render differently --
+  # the no-uniform arm leaves every uniform at zero and the hoisted arm
+  # deliberately gives every row the same state -- and an unlabelled
+  # "differs" next to those would make the one that matters
+  # (`grouped, naive`) look like more of the same.
+  reference = render_arm(font, rows_for[1], white, icons_for[1], specs[2].fn)
+  ref_ink = non_background(reference)
+  control_img = render_arm(font, rows_for[1], white, icons_for[1], specs[0].fn)
+  puts "pixels: 1-icon interleaved paints #{ref_ink} non-background pixels " \
+       "(text control: #{non_background(control_img)})"
+  if ref_ink < n * 20
+    abort "the shader arms are not painting: #{ref_ink} pixels for #{n} rows -- " \
+          "a shader arm that draws nothing is fast for the wrong reason"
+  end
+
+  # {arm, what it is compared against, must it match?, why}
+  claims = [
+    {3, 2, false, "no uniforms pushed -- every uniform reads 0, so of course it differs"},
+    {4, 2, false, "THE TRAP: one begin/end batches every quad, so all of them take the LAST row's uniforms"},
+    {5, 2, true, "grouped + an explicit flush per quad must be pixel-identical to interleaved"},
+    {6, 2, false, "uniforms hoisted -- every row is given the same state on purpose"},
+    {8, 7, true, "#{DISTINCT_K} icons grouped + flush must match #{DISTINCT_K} icons interleaved"},
+    {11, 10, true, "chained begins must match all-distinct interleaved"},
+  ]
+  claims.each do |(ai, ri, must_match, why)|
+    a = specs[ai]
+    r = specs[ri]
+    ai_img = render_arm(font, rows_for[a.distinct], white, icons_for[a.distinct], a.fn)
+    ri_img = ri == 2 ? reference : render_arm(font, rows_for[r.distinct], white, icons_for[r.distinct], r.fn)
+    d = differing(ai_img, ri_img)
+    ok = must_match ? d.zero? : d > 0
+    puts "  %-36s %-4s %s" % [
+      a.name, ok ? "ok" : "FAIL",
+      d.zero? ? "identical to `#{r.name}`" : "#{d} bytes differ from `#{r.name}`",
+    ]
+    puts "  %-36s      #{why}" % ""
+  end
+
+  kd = differing(render_arm(font, rows_for[DISTINCT_K], white, icons_for[DISTINCT_K], specs[7].fn), reference)
+  puts "  %-36s %-4s %s" % ["#{DISTINCT_K} icons interleaved", kd.zero? ? "FAIL" : "ok",
+                            kd.zero? ? "identical to the 1-icon arm -- the programs are not distinct!" : "#{kd} bytes differ from the 1-icon arm, as they must"]
+  puts
+
+  # --- warm: first frame pays the batch's first flush and any paging ---
+  Raylib.begin_drawing
+  Raylib.clear_background(Raylib::RAYWHITE)
+  specs.each { |s| s.fn.call(font, rows_for[s.distinct], white, icons_for[s.distinct], 1.0f32) }
+  null_batch
+  Raylib.end_drawing
+
+  # --- timing ---
+  cpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+  frame = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+
+  ROUNDS.times do |round|
+    order = round.odd? ? specs.reverse : specs
+    order.each do |s|
+      nc, nf = time_one { |_| null_batch }
+      null_samples << nc
+      null_frames << nf
+      c, w = time_one { |fr| s.fn.call(font, rows_for[s.distinct], white, icons_for[s.distinct], fr) }
+      cpu[s.name] << c
+      frame[s.name] << w
+    end
+  end
+
+  specs.each { |s| results[{n, s.name}] = {cpu[s.name], frame[s.name]} }
+
+  base = stats(cpu[specs.first.name])[1]
+  base_frame = stats(frame[specs.first.name])[1]
+  null_spread = stats(null_samples.last(specs.size * ROUNDS))
+  spread = null_spread[2] - null_spread[0]
+
+  # `~` marks a delta this run cannot resolve, and the test behind it is
+  # the **paired** one rather than the null's spread. The null is a
+  # proxy with a scale problem: an absolute spread grows with the
+  # magnitude of whatever produced it, and 1500 rectangles are an order
+  # of magnitude more work than ten rows of anything, so at the small row
+  # counts "the null spread exceeds the delta" would mark everything
+  # unresolvable including differences that are visibly consistent. The
+  # scale-matched instrument is the sign of the per-round paired
+  # difference: same units, same magnitude, same ambient load, no proxy
+  # step. A delta that has the same sign in every one of the ROUNDS
+  # pairs is resolved; one that changes sign is not, whatever its
+  # magnitude. The null's spread is still printed underneath, because it
+  # is what says whether the machine was quiet enough for any of this.
+  puts "  %-36s %-6s %s" % ["arm", "flush", "  cpu min   med   max  | vs control | us/row | frame med  vs ctl"]
+  specs.each do |s|
+    lo, med, hi = stats(cpu[s.name])
+    _flo, fmed, _fhi = stats(frame[s.name])
+    delta = med - base
+    per_row = delta * 1000.0 / n
+    wins = cpu[specs.first.name].zip(cpu[s.name]).count { |(a, b)| a > b }
+    mark = (wins.zero? || wins == ROUNDS) ? " " : "~"
+    puts "  %-36s %-6d %6.3f %6.3f %6.3f |%s%+8.3f | %6.1f | %8.3f %+8.3f" % [
+      s.name, s.flushes, lo, med, hi, mark, delta, per_row, fmed, fmed - base_frame,
+    ]
+  end
+  nlo, nmed, nhi = null_spread
+  puts "  %-36s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise; `~` marks a delta whose per-round sign flips" % [
+    "NULL #{NULL_RECTS} x draw_rectangle", 1, nlo, nmed, nhi, spread,
+  ]
+  nfl, _, nfh = stats(null_frames.last(specs.size * ROUNDS))
+  if (nfl - FRAME_BUDGET_MS).abs < 0.8 && (nfh - FRAME_BUDGET_MS).abs < 0.8
+    puts "  WARNING: the null arm's frame time is pinned at #{"%.2f" % nmed} ms -- this run is"
+    puts "           vsync-limited and every `frame` column above measures the refresh"
+    puts "           rate rather than the work. The `cpu` columns are unaffected."
+  end
+  puts
+
+  # The model, tested. Every arm's flush count is known in advance from
+  # rlgl's source, so if the batch flush really is what a shader icon
+  # costs then each arm's delta over the control should be proportional
+  # to its flush count and to nothing else -- and one number, the cost of
+  # a flush, should predict all twelve rows of the table above.
+  #
+  # This is the same move `bench/draw_text_bench.cr` makes with `s`, the
+  # cost of one glyph-index scan: a per-unit price is what converts a
+  # future profile's "N ms in the tree" into "the tree draws C icons",
+  # and it is what makes the answer survive a different row count, a
+  # different icon count and a different machine.
+  #
+  # Least squares through the origin, over the eleven non-control arms:
+  # a flush count of one is the control's own single flush at
+  # `EndDrawing`, so `x` is the *extra* flushes and the fit is forced
+  # through (0, 0) rather than given a free intercept to absorb a
+  # misspecified model with.
+  sx2 = 0.0
+  sxy_cpu = 0.0
+  sxy_frame = 0.0
+  specs.each_with_index do |s, si|
+    next if si.zero?
+    x = (s.flushes - 1).to_f
+    sx2 += x * x
+    sxy_cpu += x * (stats(cpu[s.name])[1] - base)
+    sxy_frame += x * (stats(frame[s.name])[1] - base_frame)
+  end
+  cpu_per_flush = sxy_cpu / sx2 * 1000.0
+  frame_per_flush = sxy_frame / sx2 * 1000.0
+  puts "  one batch flush, fitted across all eleven arms: " \
+       "%.2f us cpu, %.2f us frame" % [cpu_per_flush, frame_per_flush]
+  puts "  residuals (measured - predicted), frame, us:"
+  specs.each_with_index do |s, si|
+    next if si.zero?
+    x = (s.flushes - 1).to_f
+    predicted = x * frame_per_flush / 1000.0
+    actual = stats(frame[s.name])[1] - base_frame
+    puts "    %-36s %+8.1f  (%d extra flushes)" % [s.name, (actual - predicted) * 1000.0, s.flushes - 1]
+  end
+  puts
+
+  # Paired differences, the scale-matched noise floor: same units, same
+  # magnitude, same ambient load, no proxy step. The null's absolute
+  # spread grows with whatever produced it, so "the null spread exceeds
+  # the delta" is suggestive; a paired per-round difference is not. The
+  # *sign* is the part that survives contention -- load inflates both
+  # arms and widens the spread but does not systematically reverse an
+  # ordering.
+  puts "  paired per-round differences vs the text control (control - arm), cpu:"
+  specs.each_with_index do |s, si|
+    next if si.zero?
+    diffs = cpu[specs.first.name].zip(cpu[s.name]).map { |a, b| a - b }
+    puts "    %-36s mean %+7.3f  min %+7.3f  max %+7.3f  | control slower in %d/%d" % [
+      s.name, diffs.sum / diffs.size, diffs.min, diffs.max, diffs.count(&.positive?), diffs.size,
+    ]
+  end
+  puts
+end
+
+# ---------------------------------------------------------------------
+# The slow control.
+# ---------------------------------------------------------------------
+#
+# A harness that cannot report slow is not evidence when it reports
+# fast. Both timers are pointed at something whose cost is known in
+# advance, and the two are pointed at *different* known-slow things
+# because they are blind to different halves of a frame.
+#
+#   CPU: a calibrated busy wait of exactly 5 ms inside the timed region.
+#        `cpu` must read ~5.00 and `frame` must read at least that.
+#   GPU: a fragment shader with a 400-iteration loop, over a quad
+#        covering most of the window. `cpu` submits one quad and must
+#        stay near zero; `frame` must explode. If `frame` does not move,
+#        the swap is not synchronising and every GPU number above is
+#        unmeasured rather than small -- which is the failure mode this
+#        section exists to rule out.
+
+HEAVY_SRC = <<-GLSL
+#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+void main() {
+    vec2 p = fragTexCoord;
+    float a = 0.0;
+    for (int i = 0; i < 400; i++) {
+        a += sin(p.x * float(i) * 0.37) * cos(p.y * float(i) * 0.51);
+    }
+    finalColor = vec4(fract(abs(a)), 0.2, 0.4, 1.0);
+}
+GLSL
+
+puts "=" * 100
+puts "slow control -- the same two timers, pointed at things that are known to be slow"
+puts "=" * 100
+
+spin_cpu, spin_frame = time_one do |_|
+  target = Time.instant + 5.milliseconds
+  while Time.instant < target
+  end
+end
+puts "  5.000 ms calibrated busy wait   cpu %6.3f ms   frame %6.3f ms" % [spin_cpu, spin_frame]
+if (spin_cpu - 5.0).abs > 0.25
+  puts "  FAIL: the cpu timer does not agree with a wait it can predict; nothing above is evidence."
+else
+  puts "  ok: the cpu timer reports slow when the CPU is slow, to within 0.25 ms."
+end
+
+heavy = Raylib.load_shader_from_memory(Pointer(UInt8).null, HEAVY_SRC)
+if Raylib.shader_valid?(heavy) && heavy.id != RLGL.get_shader_id_default
+  full_src = Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 1f32, height: 1f32)
+  full_dst = Raylib::Rectangle.new(x: 0f32, y: 0f32, width: (WIN_W - 40).to_f32, height: (WIN_H - 40).to_f32)
+  heavy_cpu, heavy_frame = time_one do |_|
+    Raylib.begin_shader_mode(heavy)
+    Raylib.draw_texture_pro(white, full_src, full_dst,
+      Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+    Raylib.end_shader_mode
+  end
+  base_cpu, base_frame = time_one do |_|
+    Raylib.draw_texture_pro(white, full_src, full_dst,
+      Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+  end
+  puts
+  puts "  one %dx%d quad, 400-iteration fragment loop" % [WIN_W - 40, WIN_H - 40]
+  puts "    with the heavy shader        cpu %6.3f ms   frame %6.3f ms" % [heavy_cpu, heavy_frame]
+  puts "    the same quad, no shader     cpu %6.3f ms   frame %6.3f ms" % [base_cpu, base_frame]
+  puts "    delta                        cpu %+6.3f ms  frame %+6.3f ms" % [heavy_cpu - base_cpu, heavy_frame - base_frame]
+  if heavy_frame - base_frame > 1.0
+    puts "  ok: the frame timer sees GPU work the cpu timer cannot -- which is why"
+    puts "      both columns are reported above and why `cpu` alone would have"
+    puts "      called this shader free."
+  else
+    puts "  FAIL: the frame timer did not move for work that must cost the GPU"
+    puts "        milliseconds. Every `frame` number above is unmeasured, not small."
+  end
+end
+Raylib.unload_shader(heavy)
+
+# ---------------------------------------------------------------------
+# The headline.
+# ---------------------------------------------------------------------
+
+puts
+puts "=" * 100
+puts "summary: cost of a shader icon per row, against the text marker the tree draws today"
+puts "=" * 100
+puts "  %-36s %s" % ["arm", "us/row at #{ROW_COUNTS.join(" / ")} rows (cpu median, control subtracted)"]
+ladder(ROW_COUNTS.first).each_with_index do |s, si|
+  next if si.zero?
+  cells = ROW_COUNTS.map do |n|
+    c, _ = results[{n, s.name}]
+    base, _ = results[{n, ladder(n).first.name}]
+    "%7.1f" % ((stats(c)[1] - stats(base)[1]) * 1000.0 / n)
+  end
+  puts "  %-36s %s" % [s.name, cells.join(" ")]
+end
+puts
+puts "  the same thing on the timer that can see the GPU -- whole-tree frame time"
+puts "  above the text control, as a share of the 16.67 ms budget. **This is the"
+puts "  number the decision turns on**: the cpu column above is what the frame's"
+puts "  CPU budget pays, and this is what the frame actually takes."
+puts "  %-36s %s" % ["arm", "extra share of 16.67 ms at #{ROW_COUNTS.join(" / ")} rows"]
+ladder(ROW_COUNTS.first).each_with_index do |s, si|
+  next if si.zero?
+  cells = ROW_COUNTS.map do |n|
+    _, f = results[{n, s.name}]
+    _, bf = results[{n, ladder(n).first.name}]
+    "%+7.2f%%" % ((stats(f)[1] - stats(bf)[1]) * 100.0 / FRAME_BUDGET_MS)
+  end
+  puts "  %-36s %s" % [s.name, cells.join(" ")]
+end
+
+puts
+puts "  and as a share of a 60fps frame, whole-tree:"
+puts "  %-36s %s" % ["arm", "share of 16.67 ms at #{ROW_COUNTS.join(" / ")} rows"]
+ladder(ROW_COUNTS.first).each_with_index do |s, si|
+  cells = ROW_COUNTS.map do |n|
+    c, _ = results[{n, s.name}]
+    "%6.2f%%" % (stats(c)[1] * 100.0 / FRAME_BUDGET_MS)
+  end
+  puts "  %-36s %s" % [s.name, cells.join(" ")]
+end
+
+# Lifecycle: every program has to go before the context does. `id == 0`
+# shaders still take `UnloadShader`'s branch and free the locs array
+# `LoadShaderFromMemory` allocated on the failure path, which is why the
+# compile-failure path above unloads too.
+ICONS.each { |i| Raylib.unload_shader(i.shader) }
+Raylib.unload_texture(white)
+Raylib.unload_font(font)
+Raylib.close_window

@@ -709,17 +709,21 @@ module Burl
       end
 
       private def in_body_pane?(px : Int32, py : Int32) : Bool
-        # `py < footer_y` for the same reason the other two halves are
+        # `py < content_h` for the same reason the other two halves are
         # here: the footer runs the full width of the window, so without
         # it a click on the save-state text would put the caret in the
-        # body's last line. The right-hand bound is the same fact
+        # body's last line. It was spelled `footer_y` until the
+        # shader-trust offer (ticket #124) gave the window a second strip
+        # of chrome the panes stop above -- the two numbers were equal
+        # then, and `#content_h` was always the thing this meant: "the
+        # bottom of where content is". The right-hand bound is the same fact
         # rotated: the CONTEXT column now owns the pixels past
         # `@body_pane_width`, and without it a click on a backlink would
         # put the caret at the end of whichever body line it was level
         # with -- the pane used to run to the window's edge, so an upper
         # bound cost nothing to leave out and now costs a wrong caret.
         !@body_note_id.nil? && px >= @body_pane_x && px < @body_pane_x + @body_pane_width &&
-          py >= TEXT_TOP && py < footer_y
+          py >= TEXT_TOP && py < content_h
       end
 
       # The `[[target]]` text under the pixel (`px`, `py`), or nil --
@@ -2554,6 +2558,18 @@ module Burl
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
               caret_x = @body_pane_x + prefix_width(wl.text, bold, caret_col)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+              # Ticket #140, and the region that made a target id name a
+              # *set* of rectangles rather than one.
+              #
+              # This is inside the cursor loop deliberately: every caret
+              # on screen records its own rectangle under the one name,
+              # so `body.caret` is one binding drawn N times. Hoisting it
+              # out to record only the primary cursor would make a shader
+              # bound here decorate the first caret and silently skip
+              # every Ctrl+click one, which is exactly the kind of
+              # half-working that looks like a shader bug rather than a
+              # binding bug.
+              record_region("body.caret", caret_x, y - 2, 2, ROW_HEIGHT)
             end
           end
           runs.each do |(from, to, color, kind)|

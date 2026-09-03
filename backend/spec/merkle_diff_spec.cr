@@ -87,6 +87,59 @@ describe Burl::Merkle::Diff do
     end
   end
 
+  # ADR-0023 §4, ticket #123. `MerkleDiff` has compared `icon` since the
+  # field joined `burl-note-v2` (ticket #60), but there was no writer for
+  # `notes.icon` anywhere, so this comparison had never once been
+  # reachable from anything a user could do. `Notes#set_icon` is what
+  # makes it reachable, and this is the shape the consequence takes on
+  # the sync side: **an icon change is a change**, reported against the
+  # note that wears it and against nothing else.
+  #
+  # Worth having as its own example rather than trusting the `title` one
+  # above by symmetry: `icon` is the only nullable field in
+  # `differing_fields`, so it is the only one whose "changed" case
+  # crosses a NULL, which is exactly the comparison a `!=` on two
+  # `String?`s is easiest to get wrong.
+  it "reports an icon change as a Modified naming icon, and nothing else" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      other.set_icon(2_i64, "shader:diamond")
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.map(&.stable_id).should eq(["2" * 32])
+      change = changes.first
+      change.kind.should eq(Burl::Merkle::Diff::Kind::Modified)
+      # `icon` alone. The note's text, title and position are untouched,
+      # and a diff that also claimed `body` would be telling a merge to
+      # reconcile paragraphs nobody edited.
+      change.fields.should eq(["icon"])
+      change.base.not_nil!.icon.should be_nil
+      change.other.not_nil!.icon.should eq("shader:diamond")
+    end
+  end
+
+  it "reports removing an icon as a change in the other direction" do
+    with_two_dbs do |base, other|
+      seed(base)
+      seed(other)
+      # Both sides given the icon first, so the databases are identical
+      # again -- which is itself the assertion that a *matching* icon
+      # produces no diff, i.e. that this field cannot manufacture
+      # spurious changes for two notebooks that agree.
+      base.set_icon(2_i64, "marker:dot")
+      other.set_icon(2_i64, "marker:dot")
+      Burl::Merkle::Diff.between(base.merkle, other.merkle).should be_empty
+
+      other.set_icon(2_i64, nil)
+
+      changes = Burl::Merkle::Diff.between(base.merkle, other.merkle)
+      changes.size.should eq(1)
+      changes.first.fields.should eq(["icon"])
+      changes.first.other.not_nil!.icon.should be_nil
+    end
+  end
+
   it "reports two peers' disagreement about a note's language as one Modified" do
     # `extension` joined the hash with `burl-note-v3` (ticket #169), and
     # this is the half of that which is not in the serialisation. A field

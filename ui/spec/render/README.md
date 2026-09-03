@@ -292,6 +292,29 @@ region-model failure when it is a rasteriser difference — a line endpoint
 sliding one pixel right is out of bounds precisely because the bounds are
 tight.
 
+### The names are a public namespace now (ticket #140)
+
+Region names used to be test vocabulary, changeable in one commit.
+ADR-0024 makes them the thing a **decoration** binds a shader to, so
+renaming one now breaks every notebook decorated against it. The list
+this build promises is `Regions::PROMISED` in
+`ui/src/burl_ui/regions.cr`, which is also where the reasoning lives —
+including why three obvious-looking candidates (`tree.scrollbar`,
+`body.scrollbar`, `divider.grab`) are *not* on it.
+
+Two consequences for anyone writing rules here:
+
+- **A name can repeat within one frame.** `body.caret` is one name and N
+  rectangles, because Ctrl+click drops another caret. `m.regions.find {
+  |r| r.name == … }` returns the first and is right for the panes;
+  anything keyed to a caret wants all of them.
+- **Sub-regions do not widen the union.** Every promoted name sits
+  inside a pane that was already declared — a caret inside `body`, a
+  zone inside `footer` — so the "nothing drawn outside" rule is exactly
+  as tight as it was. `divider.grab` was dropped partly because it
+  would have reached into the `DIVIDER_GAP` described above, and air is
+  supposed to stay air.
+
 ## Notes
 
 - `rules.cr` deliberately shares nothing with the UI — no raylib, no

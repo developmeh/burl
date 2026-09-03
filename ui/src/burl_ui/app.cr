@@ -24,6 +24,9 @@ require "./find"
 require "./link_picker"
 require "./fonts"
 require "./rich_text"
+require "./shader_cache"
+require "./shader_inventory"
+require "./shader_trust"
 require "./platform"
 require "./external_links"
 require "./palette"
@@ -132,6 +135,13 @@ module Burl
         # it), while every overlay above still falls to `nav`. Leaves by
         # the same one `"escape"` action every other mode leaves by.
         Find
+        # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
+        # finally writes `notes.icon`. A modal overlay in the tree pane,
+        # the same shape `ContextMenu` and `Settings` are, opened from
+        # the tree's own context menu and acting on the note that menu
+        # selected. See `app_icon_picker.cr`, including for why it is a
+        # mode where the wikilink dropdown deliberately is not.
+        IconPicker
         # The top-level task list (#180): every todo.txt task in the
         # file, and the same list filtered to one `+project` or one
         # `@context`. The *second* mode that is not an overlay -- it
@@ -584,6 +594,14 @@ module Burl
         # doing what it was written to do, adds no hashing to the hot
         # path, and needed no change to the class.
         @bold_measure_cache = Fonts::MeasureCache.new
+        # And the pen-position memos behind `#pen_advance`, one per face
+        # for the same reason the measure caches are one per face. They
+        # are separate from those two on purpose: a measured width and a
+        # drawn pen position are different numbers (see
+        # `Fonts.pen_advance`), and merging the two memos would force one
+        # of them to be rounded on read.
+        @pen_cache = Fonts::PenCache.new
+        @bold_pen_cache = Fonts::PenCache.new
         # Key repeat's whole state (ticket #32). Nothing repeats until a
         # key is actually pressed, so the initial instant is never read.
         @repeat_key = nil
@@ -747,6 +765,45 @@ module Burl
         # file this small doesn't need the body editor's debounce), not
         # per `.burl` file (see `Settings`'s own comment for why).
         @settings = Settings.load
+        # Which `.burl` files this person has agreed to run GLSL from
+        # (ADR-0023 §5, ticket #124). Loaded once and outliving every
+        # database swap, exactly like `@settings` above and for the
+        # identical reason: it describes the person, not the document.
+        # See `shader_trust.cr` for why it is not a field on `Settings`.
+        #
+        # The path is captured here rather than re-read from the
+        # environment on every save, so a `BURL_UI_SHADER_TRUST` that
+        # changed mid-session could not make a grant land in one file and
+        # the next in another.
+        @shader_trust_path = ShaderTrust.default_path
+        @shader_trust = ShaderTrust::Store.load(@shader_trust_path)
+        # Per-database, recomputed by `#reset_to!`. Given values here
+        # because Crystal rejects indirect initialization, and given the
+        # *safe* values: no shaders known, nothing trusted. If
+        # `#refresh_shader_trust!` ever failed to run, this is the state
+        # it would be failing into, and it is the state where nothing
+        # executes.
+        @shader_count = 0
+        @shader_digest = nil.as(String?)
+        @shaders_trusted = false
+        @shader_offer_dismissed = false
+        # The strip's height is latched once per frame rather than read
+        # live, so that a shader arriving mid-frame cannot resize every
+        # pane between the hit tests and the draw (ticket #129). False
+        # here, and false is also the safe value: `#settle_shader_offer!`
+        # runs from `#recompute_layout!` before the first frame is drawn,
+        # so the only thing this default decides is that a window which
+        # somehow never laid out reserves nothing.
+        @shader_offer_shown = false
+        # The compiled programs (ADR-0023 §2, ticket #121). One per
+        # process because a GL program belongs to one context, and burl
+        # has one -- so this outlives every database swap exactly as
+        # `@shader_trust` does, and for a different reason: the key is
+        # the source's content hash, so the identical diamond in two
+        # notebooks is one program either way. Its logfile path is
+        # resolved now, once, for the reason `@shader_trust_path` above
+        # is. Nothing compiles here; see `app_shader_icons.cr`.
+        @shader_cache = ShaderCache.new
         # The text palette, before anything can draw with it (#164).
         # `Palette` is module state rather than something `App` holds,
         # because everything that draws a glyph reaches it directly and
@@ -1021,6 +1078,14 @@ module Burl
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
+        # The icon picker's rows are `shaders` rows and a `notes.icon`
+        # from the file being closed, and `@icon_picker_note_id` is a
+        # rowid that means something else (or nothing) in the one being
+        # opened -- the same class of stale-index bug the attachment
+        # arming and the nav history below are cleared for. The mode
+        # reset above already stops it drawing; this is what stops a
+        # write landing on whatever note inherited that id.
+        close_icon_picker!
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
         @body_entry_text = {} of String => String
@@ -1071,6 +1136,11 @@ module Burl
         @tail_autosaver.saved
         @drawn_rows.clear
         @body_lines = 0
+        # The `open` ramps are keyed by note id, and an id in the file
+        # being closed names something else (or nothing) in the one being
+        # opened -- the same stale-index rule the two scrollbars and the
+        # find results above follow. See `app_icon_paint.cr`.
+        clear_icon_state!
         @body_drawn = ""
         # Backlinks and attachments both name rows of the file just
         # closed, and the ids in it mean something else (or nothing) in
@@ -1148,6 +1218,19 @@ module Burl
         # one's contention.
         @write_refusals = 0
         @write_retry_frame = 0
+        # Whether *this* file's shaders may run, and whether to offer
+        # (ADR-0023 §5, ticket #124). Here for the same reason
+        # `#record_recent_database!` below is: this is the one choke
+        # point every way of coming to be looking at a database passes
+        # through, and a trust answer computed for the previous file
+        # would be a silent decision to run somebody else's GLSL. See
+        # `app_shader_offer.cr`.
+        refresh_shader_trust!
+        # And, for a file that *is* trusted, compiles what it carries --
+        # a no-op for every other file and for the launch path, which
+        # reaches here before there is a GL context. See
+        # `#warm_shader_cache!` for both.
+        warm_shader_cache!
         record_recent_database!
       end
 
@@ -1915,21 +1998,40 @@ module Burl
           return
         end
 
-        changed = reload_from_disk!
+        # The write may have been to `shaders` rather than to `notes`,
+        # and `#reload_from_disk!` compares notes -- so it would answer
+        # "nothing differed" for a shader that had just been added,
+        # edited or deleted, and the session would go on running (or go
+        # on ignoring) the set it had at open. That is ticket #129, and
+        # it is a trust gap rather than a stale picture: a shader is
+        # executable content, the digest is what the user's yes was
+        # recorded against, and new GLSL has to expire that yes and ask
+        # again.
+        #
+        # First, so that one frame sees one file: `#reload_from_disk!`
+        # can re-snapshot the tree, and a row drawn from the new notes
+        # against the old shader set would be a row whose icon and whose
+        # title came from two different moments.
+        shaders_moved = refresh_shader_trust_if_changed!
+        notes_moved = reload_from_disk!
         # Both only once the read came back whole. `@reload_incomplete`
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
         @db_data_version = version
         @torn_read_frames = 0
-        return unless changed
 
-        # Only once the reload found a real difference. An undo stack
-        # whose closures predate somebody else's edit does not fail
-        # loudly when replayed -- it silently writes captured rows back
-        # over their work (see `EditController#clear_history!`) -- and
-        # announcing a change that did not reach the screen would be
-        # noise.
-        @ctl.clear_history!
+        # Only once one of the two found a real difference. Announcing a
+        # change that did not reach the screen would be noise.
+        #
+        # The undo stack is cleared for the notes half alone. An undo
+        # whose closures predate somebody else's *note* edit does not
+        # fail loudly when replayed -- it silently writes captured rows
+        # back over their work (see `EditController#clear_history!`) --
+        # but nothing on that stack has ever touched the `shaders`
+        # table, so throwing the user's undo away because an assistant
+        # saved an icon would be a cost with nothing bought by it.
+        @ctl.clear_history! if notes_moved
+        return unless notes_moved || shaders_moved
         @external_change_frame = @frame
       rescue SQLite3::Exception
         # The other writer is mid-save and the file is briefly not a
@@ -2209,6 +2311,48 @@ module Burl
         Raylib.draw_text_ex(bold ? @bold_font : @font, text,
           Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
           size.to_f32, Fonts::TEXT_SPACING, color)
+      end
+
+      # The same call with a `Float32` x, for the one caller that has a
+      # sub-pixel position worth keeping: a row split into
+      # `[slot][title]` places the title at
+      # `TEXT_X + pen_advance(prefix)`, and rounding that to an `Int32`
+      # here would move every title by up to half a pixel relative to the
+      # single `DrawTextEx` the split replaced. The render goldens run at
+      # `MAX_DIFF_PIXELS=0`; half a pixel is not a rounding preference,
+      # it is a failing test.
+      #
+      # A second method rather than an `x : Int32 | Float32` parameter or
+      # an overload of the name above, so the integer discipline the
+      # pair's comment describes stays visible at every call site:
+      # `draw_text` means "the layout math is in whole pixels", and
+      # `draw_text_at` means "this x came out of `#pen_advance` and is
+      # deliberately not whole". `y` stays `Int32` because row layout
+      # genuinely is integral, and `bold` is here for the same reason it
+      # is on the pair: whoever draws bold text must pen-walk it with the
+      # bold face too, and a parameter is what makes each call site say
+      # which it meant.
+      private def draw_text_at(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
+                               bold : Bool = false) : Nil
+        Raylib.draw_text_ex(bold ? @bold_font : @font, text,
+          Raylib::Vector2.new(x: x, y: y.to_f32),
+          size.to_f32, Fonts::TEXT_SPACING, color)
+      end
+
+      # Where the pen stands after `text` -- the companion of
+      # `#draw_text_at`, and the only correct way to ask "what x does the
+      # next glyph start at" for a string this app draws.
+      #
+      # Not `#measure_text`. `Fonts.pen_advance` carries the full
+      # argument for why those are different numbers; the short version
+      # is that a measured width is rounded and is computed by a
+      # different expression than the one `DrawTextEx` walks.
+      private def pen_advance(text : String, size : Int32, bold : Bool = false) : Float32
+        if bold
+          @bold_pen_cache.advance(@bold_font, text, size)
+        else
+          @pen_cache.advance(@font, text, size)
+        end
       end
 
       # Rounded, not truncated: this is a width in pixels, and
@@ -2606,17 +2750,31 @@ module Burl
         # resolves a y inside the footer to a scrolled-past row that is
         # nowhere on screen -- selecting something the user cannot see by
         # clicking on a status bar.
-        return if py < PANEL_Y || py >= footer_y
+        return if py < PANEL_Y || py >= content_h
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
-        # See `TreeHit.marker_column_width` for the arithmetic and why
-        # it changed (#208): the old inline formula here omitted
-        # `TEXT_X` entirely, which is what made a root row's toggle
-        # target 16px wide and mostly dead space rather than the
-        # marker.
-        marker_column_width = TreeHit.marker_column_width(row.depth, TEXT_X, DEPTH_INDENT_PX)
-        if row.has_children && px < marker_column_width
+        # Everything left of the title toggles: the indent and both
+        # gutter cells, the chevron's and the icon's. Derived from the
+        # same expression that *draws* the row rather than from an
+        # "~8px/char" estimate of it -- see `#title_pen_x` for what the
+        # estimate cost (ticket #126: at depth 0 the live region stopped
+        # at 16px while the marker drew out to 24, so clicking the
+        # chevron did nothing and clicking the padding at 2 toggled), and
+        # for why the icon cell is deliberately live too (#132/#134).
+        #
+        # **This is also #208's fix, and it supersedes it.** That ticket
+        # found the same bug from the other side and answered it with
+        # `TreeHit.marker_column_width`, an estimate widened to include
+        # `TEXT_X` -- 26px at depth 0, "two pixels short of the label"
+        # against a title that then started at 28. With the icon gutter
+        # the title starts at 45, so that number now stops halfway
+        # through the icon cell: right about the old layout, wrong about
+        # this one, and wrong silently. `#title_pen_x` cannot drift that
+        # way because it is the expression the draw pass uses. See
+        # `tree_hit.cr`, which still holds #208's arithmetic and its
+        # spec and is no longer what this line asks.
+        if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not
           # a rename -- so it must not leave a token behind that the next
@@ -2677,7 +2835,7 @@ module Burl
       private def tree_item_at(px : Int32, py : Int32) : Int64?
         # Same footer guard, same reason as `#handle_tree_click` -- this
         # is the press half of the gesture that one is the click half of.
-        return nil if py < PANEL_Y || py >= footer_y
+        return nil if py < PANEL_Y || py >= content_h
         row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
         @tree.visible_rows[row_index]?.try(&.item.id)
       end
@@ -2907,6 +3065,14 @@ module Burl
       private def recompute_layout! : Nil
         @window_w = Raylib.get_screen_width
         @window_h = Raylib.get_screen_height
+        # Before `content_h` is read below, which is the first thing the
+        # shader-trust strip's reserved 28 pixels come out of. The strip
+        # is the one piece of chrome whose height can change because
+        # *another process* wrote to the file (ticket #129), so it is
+        # settled here, once, rather than asked live — a frame that
+        # hit-tested against one height and drew at another would put a
+        # tree row underneath it. See `#settle_shader_offer!`.
+        settle_shader_offer!
         # `content_h`, not `@window_h`: the footer owns the bottom
         # `FOOTER_H` pixels now, and a row count computed against the
         # whole window would draw its last row underneath it -- which the
@@ -3183,43 +3349,71 @@ module Burl
         # idle frame -- one `Composite` has already decided not to
         # redraw -- has nothing to do with it (#324).
         unless idle
-          case @mode
-          when Mode::Rename
-            update_rename
-          when Mode::EditBody
-            # The wikilink dropdown (ticket #41) is a *sub-state* of this
-            # mode rather than a mode of its own, and this is the one place
-            # that decides which of the two owns a frame's input.
-            # `#update_link_picker` handles the four keys the list owns and
-            # then calls `#update_edit_body` itself, so typing never stops
-            # reaching the buffer -- the caret has not gone anywhere, which
-            # is exactly why the picker is not a mode. See
-            # `app_link_picker.cr`.
-            link_picker_open? ? update_link_picker : update_edit_body
-          when Mode::Settings
-            update_settings
-          when Mode::ThemeEditor
-            update_theme_editor
-          when Mode::ContextMenu
-            update_context_menu
-          when Mode::SpellMenu
-            update_spell_menu
-          when Mode::FileMenu
-            update_file_menu
-          when Mode::FileBrowser
-            update_file_browser
-          when Mode::Find
-            update_find
-          when Mode::Conflicts
-            update_conflicts
-          when Mode::MergeEditor
-            update_merge_editor
-          when Mode::Tasks
-            update_tasks
-          when Mode::Dictionary
-            update_dictionary
-          else
-            update_tree
+          # The shader-trust offer (ticket #124) gets the frame's press
+          # before any mode does, and swallows the mode dispatch when it
+          # takes one.
+          #
+          # Swallowing is needed rather than tidy. The offer reserves a
+          # strip out of `#content_h` above the footer, and two of this
+          # app's hit tests are bounded in x only -- `#handle_tree_mouse`
+          # ("is the pointer left of the divider") and `#update_tree`'s
+          # CONTEXT column branch ("is it right of the column's edge") --
+          # so a press on either of the strip's buttons would otherwise
+          # *also* be a press in a pane, and clicking "Not now" would move
+          # the tree selection out from under the prompt that is asking
+          # the question. The pane-side guards that do have a vertical
+          # bound were spelling it `#footer_y` where they meant
+          # `#content_h`; those are corrected in the same change, which
+          # covers hover and drag, and this covers the press.
+          #
+          # Deliberately not an early `return`: the two autosave clocks at
+          # the bottom of this method run on every frame regardless of what
+          # the pointer did, and a frame that skipped them would push a due
+          # save out for as long as the offer stayed up. It is nested
+          # inside the `idle` guard rather than outside it (#324) because
+          # an idle frame is by definition one in which nothing was
+          # pressed, so there is no press for the offer to take.
+          unless update_shader_offer
+            case @mode
+            when Mode::Rename
+              update_rename
+            when Mode::EditBody
+              # The wikilink dropdown (ticket #41) is a *sub-state* of this
+              # mode rather than a mode of its own, and this is the one place
+              # that decides which of the two owns a frame's input.
+              # `#update_link_picker` handles the four keys the list owns and
+              # then calls `#update_edit_body` itself, so typing never stops
+              # reaching the buffer -- the caret has not gone anywhere, which
+              # is exactly why the picker is not a mode. See
+              # `app_link_picker.cr`.
+              link_picker_open? ? update_link_picker : update_edit_body
+            when Mode::Settings
+              update_settings
+            when Mode::ThemeEditor
+              update_theme_editor
+            when Mode::ContextMenu
+              update_context_menu
+            when Mode::IconPicker
+              update_icon_picker
+            when Mode::SpellMenu
+              update_spell_menu
+            when Mode::FileMenu
+              update_file_menu
+            when Mode::FileBrowser
+              update_file_browser
+            when Mode::Find
+              update_find
+            when Mode::Conflicts
+              update_conflicts
+            when Mode::MergeEditor
+              update_merge_editor
+            when Mode::Tasks
+              update_tasks
+            when Mode::Dictionary
+              update_dictionary
+            else
+              update_tree
+            end
           end
 
           # After the mode dispatch, because it describes what a click
@@ -3803,14 +3997,18 @@ module Burl
 
         # Escape, in `Tree` mode, means abandon whatever gesture is
         # half-finished: the drag in progress (the `esc cancels` the
-        # footer's status line promises), or an armed attachment removal
-        # (the CONTEXT column's red `remove ...?` row). Gated on one of
-        # them *being* in progress so that Escape with nothing happening
-        # stays the no-op it has always been here -- dispatching the
-        # action unconditionally would still be harmless today, but it
-        # would quietly make Tree mode a consumer of every side effect a
-        # future `"escape"` entry grows.
-        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? && (@drag_item_id || @armed_attachment)
+        # footer's status line promises), an armed attachment removal
+        # (the CONTEXT column's red `remove ...?` row), or the
+        # shader-trust offer (ticket #124, the one of the three that is
+        # not a gesture but is still a state the app sits in and that
+        # Escape is the only key for). Gated on one of them *being* in
+        # progress so that Escape with nothing happening stays the no-op
+        # it has always been here -- dispatching the action
+        # unconditionally would still be harmless today, but it would
+        # quietly make Tree mode a consumer of every side effect a future
+        # `"escape"` entry grows.
+        if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
+           (@drag_item_id || @armed_attachment || shader_offer_visible?)
           @actions["escape"].call
           return
         end
@@ -3853,6 +4051,18 @@ module Burl
             @actions["edit-body"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
+          elsif Raylib::KeyboardKey::I.pressed?
+            # Ctrl-I: the icon picker (ADR-0023 §4, ticket #123). Beside
+            # Ctrl-E and Ctrl-, for the reason Ctrl-F is -- it is the same
+            # kind of binding, "go to that surface", and one `if` chain
+            # is what keeps the keyboard model readable in one place.
+            #
+            # It has a context-menu row beside it (`Icon...`, ticket
+            # #130) and keeps the chord anyway, on the rule `Rename`
+            # already established with F2: a chord is for the person who
+            # knows the verb exists, a menu row is how anyone finds out,
+            # and a per-note verb wants both.
+            @actions["icon"].call
           elsif Raylib::KeyboardKey::F.pressed?
             # Ctrl/Cmd+F: find-as-you-type (ticket #150; mockup rev 2,
             # frame 4 drew this as Ctrl-K). Beside Ctrl-E and Ctrl-,

@@ -628,7 +628,25 @@ module Burl
             text: drawn, selected: selected, rendered_as: "text",
             text_x: TASKS_TEXT_X, text_y: y,
             text_w: width, text_h: @settings.font_size,
-            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT)
+            band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
+            # A task row is a flat hit, not a tree node: it has no
+            # expansion marker (`marker: ""` above), so it has no slot
+            # either. `nil` rather than a zero rect, for the reason the
+            # field's comment in `app_draw.cr` gives -- an empty
+            # rectangle at the origin is a claim, and a false one.
+            # `app_find.cr`'s results take the identical three values for
+            # the identical reasons.
+            slot: nil,
+            # No slot, so nothing painted into one.
+            slot_paint: "none",
+            # ...and no icon reported, for a reason of its own rather
+            # than by extension: a row here is a todo.txt *line*, and the
+            # `notes.icon` that could decorate it belongs to the note the
+            # line came out of, not to the line. Reporting the note's
+            # would be reporting an icon this panel never paints, which
+            # is exactly the manifest/pixels disagreement `DrawnRow`
+            # exists to make impossible.
+            icon: nil)
         end
       end
     end

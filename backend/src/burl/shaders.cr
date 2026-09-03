@@ -1,0 +1,131 @@
+require "./shader"
+
+module Burl
+  # Store/list/read/remove over schema.sql's `shaders` table (ADR-0023 §1,
+  # ticket #121), the same way `Notes` is over `notes` and `Attachments`
+  # over the three attachment shapes — one class per domain concern,
+  # taking the same `DB::Database` every caller already has.
+  #
+  # ## What is deliberately not here
+  #
+  # **Nothing compiles.** `backend/` links no GL and must go on being
+  # runnable headless — `burl-mcp` is two pipes and a file path, and
+  # `nix flake check` builds this suite with no display anywhere near it.
+  # The compile cache ADR-0023 §2 describes lives in `ui/`, keyed on
+  # `Shader#content_hash`, and this class hands it the source and the key.
+  #
+  # **Nothing touches `notes.icon`.** A shader is named by that column and
+  # is not owned by it; schema.sql argues at length for why there is no
+  # foreign key between them, and the short version is that `notes.icon`
+  # is an icon slot rather than a shader column and ticket #123 is what
+  # decides its namespace. So `#delete` below leaves a note's icon naming
+  # a shader that is gone, on purpose, and that note draws its text
+  # marker — the same fallback a compile failure, an untrusted file and a
+  # headless run all land on.
+  #
+  # **There is no `#rename`.** The name *is* the reference (see
+  # schema.sql), so renaming would orphan every note wearing the icon, and
+  # repointing them is not possible until #123 has said how `notes.icon`
+  # spells a shader reference. A rename that silently left them behind is
+  # the worse of the two answers, so neither is offered yet.
+  #
+  # ## Errors
+  #
+  # None are defined here, and that is the same choice `Attachments`
+  # explains: storing a shader whose name is taken raises on the primary
+  # key, and a NULL source raises on `NOT NULL`. Both are the schema
+  # saying so, which is one authority rather than two that can disagree.
+  class Shaders
+    # Every column of `shaders`, in the table's own physical order, which
+    # `Shader.from_result_set` reads positionally. Written once, next to
+    # the reader, exactly as `Notes::RETURNING_NOTE` is.
+    COLUMNS = "name, source, created_at, updated_at"
+
+    RETURNING_SHADER = "RETURNING #{COLUMNS}"
+
+    def initialize(@db : DB::Database)
+    end
+
+    # Every shader in the file, by name.
+    #
+    # `ORDER BY name` is the primary key's own order, so this is an index
+    # scan rather than a sort — and it is a stable order for the icon
+    # UI's list, which matters more than it looks: `rowid` order would
+    # reshuffle the list on any rebuild, and a file has few enough shaders
+    # that loading them all at once is the right shape.
+    def all : Array(Shader)
+      shaders = [] of Shader
+      @db.query("SELECT #{COLUMNS} FROM shaders ORDER BY name") do |rs|
+        rs.each { shaders << Shader.from_result_set(rs) }
+      end
+      shaders
+    end
+
+    # One shader by name, or nil.
+    #
+    # **Nil is an ordinary answer, not an error**, and it is the whole
+    # reason `notes.icon` carries no foreign key: a `.burl` whose icon
+    # names a shader that was deleted — or that was never in this file,
+    # because the note arrived from somewhere else — has to open. The
+    # caller draws the text marker and moves on.
+    def find(name : String) : Shader?
+      @db.query_one?("SELECT #{COLUMNS} FROM shaders WHERE name = :name", name) do |rs|
+        Shader.from_result_set(rs)
+      end
+    end
+
+    # Stores a new shader. Raises on the primary key if `name` is taken —
+    # see the class comment for why that is left to the schema.
+    #
+    # Returns the full row via `RETURNING`, so `created_at`/`updated_at`
+    # come from the schema's own defaults rather than being recomputed
+    # here against a clock that might not be SQLite's.
+    def create(name : String, source : String) : Shader
+      @db.query_one(<<-SQL, name, source) { |rs| Shader.from_result_set(rs) }
+        INSERT INTO shaders (name, source) VALUES (:name, :source)
+        #{RETURNING_SHADER}
+        SQL
+    end
+
+    # Replaces a shader's source, returning the updated row, or nil if no
+    # shader by that name exists.
+    #
+    # `updated_at` is not written here: `shaders_set_updated_at` does it,
+    # which is why the trigger exists at all. A client-side timestamp
+    # would be a second clock, and `burl-mcp` and the app can both be
+    # writing this file (ADR-0015).
+    #
+    # No-op guard on purpose: an `UPDATE` that sets the source it already
+    # has still fires the trigger and still moves `updated_at`, which is
+    # the honest reading of "somebody saved this shader". The *cache* has
+    # nothing to invalidate — `Shader#content_hash` is over the source, so
+    # identical bytes are identical keys and the compiled program stands.
+    def set_source(name : String, source : String) : Shader?
+      @db.query_one?(<<-SQL, source, name) { |rs| Shader.from_result_set(rs) }
+        UPDATE shaders SET source = :source WHERE name = :name
+        #{RETURNING_SHADER}
+        SQL
+    end
+
+    # Removes a shader, returning whether there was one to remove.
+    #
+    # Leaves every `notes.icon` naming it exactly as it was. That is the
+    # design and not an oversight: clearing them would rewrite the user's
+    # notes as a side effect of deleting an icon, and `notes.icon` is
+    # inside a note's content hash — so it would surface on the next sync
+    # as an edit nobody made. An icon that resolves to nothing draws the
+    # text marker, and putting the shader back under its old name brings
+    # every one of those notes back with it.
+    def delete(name : String) : Bool
+      @db.exec("DELETE FROM shaders WHERE name = :name", name).rows_affected > 0
+    end
+
+    def exists?(name : String) : Bool
+      @db.scalar("SELECT COUNT(*) FROM shaders WHERE name = :name", name).as(Int64) > 0
+    end
+
+    def count : Int64
+      @db.scalar("SELECT COUNT(*) FROM shaders").as(Int64)
+    end
+  end
+end

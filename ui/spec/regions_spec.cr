@@ -1,0 +1,202 @@
+require "./spec_helper"
+require "../src/burl_ui/regions"
+
+# The target-id namespace (ADR-0024 §1, ticket #140).
+#
+# Ordinary specs rather than a golden, for the reason `icon_spec.cr`
+# gives about its own namespace and for one more that is specific to this
+# ticket: ADR-0024 §9 records that the shader path ships with **no golden
+# coverage at all** by explicit decision. The model side is the only side
+# under test, so the rules that decoration leans on -- an unknown name is
+# ignored, a name can mean several rectangles, innermost wins -- are
+# asserted here or nowhere.
+describe Burl::UI::Regions do
+  r = ->(name : String, x : Int32, y : Int32, w : Int32, h : Int32) do
+    Burl::UI::Regions::Region.new(name, x, y, w, h)
+  end
+
+  describe "Region#contains?" do
+    region = r.call("tree", 10, 20, 100, 50)
+
+    it "includes its top-left corner and excludes its bottom-right" do
+      # Half-open, like every other rectangle in this app. Stated as a
+      # spec because the two corners are exactly where an off-by-one in a
+      # hit test hides: a region 100 wide starting at x=10 owns 10..109,
+      # and x=110 belongs to whatever is next to it.
+      region.contains?(10, 20).should be_true
+      region.contains?(109, 69).should be_true
+      region.contains?(110, 69).should be_false
+      region.contains?(109, 70).should be_false
+    end
+
+    it "excludes points above and to the left" do
+      region.contains?(9, 20).should be_false
+      region.contains?(10, 19).should be_false
+    end
+  end
+
+  describe "Region#area" do
+    it "does not overflow on a region the size of a large window" do
+      # The reason `area` is `Int64`. A full-window region on a 4K display
+      # is well within `Int32`, but the check that matters is that the
+      # *widest* region cannot go negative and thereby win every
+      # innermost-wins comparison -- which is the failure mode where a
+      # click on a button silently resolves to the whole window.
+      Burl::UI::Regions::Region.new("huge", 0, 0, 40_000, 40_000)
+        .area.should eq 1_600_000_000_i64
+      Burl::UI::Regions::Region.new("huge", 0, 0, 40_000, 40_000)
+        .area.should be > 0
+    end
+  end
+
+  describe ".promised?" do
+    it "knows the eight names ADR-0013 declared" do
+      # These are the names 111 render scenarios already assert, and the
+      # ones #140 promises hardest. A rename here is the compatibility
+      # break the whole ticket exists to prevent.
+      %w[tree body context divider footer empty_state file_browser
+        shader_offer].each do |name|
+        Burl::UI::Regions.promised?(name).should be_true
+      end
+    end
+
+    it "knows the sub-regions #140 promoted" do
+      %w[tree.rename_field body.caret footer.menu footer.file
+        footer.save footer.chips].each do |name|
+        Burl::UI::Regions.promised?(name).should be_true
+      end
+    end
+
+    it "does not promise a name nothing draws into" do
+      # The three candidates dropped while #140 was built. burl draws no
+      # scrollbars (`Scrollbar` is a scroll-offset model here and nothing
+      # calls `#thumb`), and the splitter's grab tolerance is a hit test
+      # rather than a drawing. Promising a target that never has pixels
+      # would be the "manifest disagrees with the pixels" failure the
+      # whole region contract exists to prevent -- asserted so that
+      # adding one back is a deliberate edit to this spec and not an
+      # accident.
+      %w[tree.scrollbar body.scrollbar divider.grab].each do |name|
+        Burl::UI::Regions.promised?(name).should be_false
+      end
+    end
+
+    it "does not know a name from a newer burl" do
+      # ADR-0024 §1: an unknown target id is ignored and draws the
+      # default, so that a `.burl` decorated by a newer build still
+      # opens. This is the question that rule is asked.
+      Burl::UI::Regions.promised?("sidebar").should be_false
+      Burl::UI::Regions.promised?("footer.clock").should be_false
+    end
+
+    it "does not treat a parent name as covering its children" do
+      # `footer` being promised says nothing about `footer.whatever`.
+      # Prefix matching would make every unknown sub-name look known,
+      # which is the opposite of the degradation rule above.
+      Burl::UI::Regions.promised?("footer.").should be_false
+    end
+  end
+
+  describe ".all_named" do
+    it "returns every rectangle under one name" do
+      # The multi-cursor case, which is why regions are a list and not a
+      # `Hash(String, Region)`. Two carets, one name.
+      regions = [
+        r.call("body", 0, 0, 100, 100),
+        r.call("body.caret", 10, 10, 2, 18),
+        r.call("body.caret", 40, 28, 2, 18),
+      ]
+      Burl::UI::Regions.all_named(regions, "body.caret").size.should eq 2
+    end
+
+    it "returns an empty array for a name that did not draw" do
+      Burl::UI::Regions.all_named([r.call("tree", 0, 0, 10, 10)], "body")
+        .should be_empty
+    end
+  end
+
+  describe ".innermost" do
+    it "prefers the smaller of two containing regions" do
+      regions = [
+        r.call("footer", 0, 100, 800, 28),
+        r.call("footer.file", 40, 104, 200, 20),
+      ]
+      Burl::UI::Regions.innermost(regions, 50, 110).try(&.name)
+        .should eq "footer.file"
+    end
+
+    it "does not depend on declaration order" do
+      # The pane is declared first in a real frame, so a first-match rule
+      # would return it and this whole feature would only ever decorate
+      # panes.
+      inner = r.call("footer.file", 40, 104, 200, 20)
+      outer = r.call("footer", 0, 100, 800, 28)
+      Burl::UI::Regions.innermost([outer, inner], 50, 110).try(&.name)
+        .should eq "footer.file"
+      Burl::UI::Regions.innermost([inner, outer], 50, 110).try(&.name)
+        .should eq "footer.file"
+    end
+
+    it "resolves by area rather than by dot depth" do
+      # A dotted name is a claim about containment and a rectangle is a
+      # fact about it, and the two can disagree. The geometry below is
+      # the case that proved it: a divider's grab margin is *wider* than
+      # the 1px line it would be named under, so a resolver reading dot
+      # depth would call the grab area the inner one and hand every click
+      # to a 2px target.
+      #
+      # `divider.grab` is not in `PROMISED` -- nothing draws it, and the
+      # spec above asserts that -- but the shape recurs wherever a
+      # sub-region has margin, so the resolver is tested against it
+      # rather than against only the cases that nest tidily.
+      regions = [
+        r.call("divider.grab", 374, 0, 12, 600),
+        r.call("divider", 379, 0, 2, 600),
+      ]
+      Burl::UI::Regions.innermost(regions, 380, 300).try(&.name)
+        .should eq "divider"
+      Burl::UI::Regions.innermost(regions, 376, 300).try(&.name)
+        .should eq "divider.grab"
+    end
+
+    it "returns nil when the point is in no region" do
+      Burl::UI::Regions.innermost([r.call("tree", 0, 0, 10, 10)], 50, 50)
+        .should be_nil
+    end
+
+    it "returns nil for an empty frame" do
+      Burl::UI::Regions.innermost([] of Burl::UI::Regions::Region, 1, 1)
+        .should be_nil
+    end
+
+    it "breaks a tie on equal area by declaration order" do
+      # Two regions of identical size overlapping is not a layout burl
+      # has, but the resolver still has to answer the same way twice or
+      # a decorate-mode preview and the commit that follows it could
+      # disagree about what was clicked.
+      regions = [
+        r.call("first", 0, 0, 10, 10),
+        r.call("second", 0, 0, 10, 10),
+      ]
+      Burl::UI::Regions.innermost(regions, 5, 5).try(&.name).should eq "first"
+    end
+  end
+
+  describe "PROMISED" do
+    it "has no duplicates" do
+      Burl::UI::Regions::PROMISED.size
+        .should eq Burl::UI::Regions::PROMISED.uniq.size
+    end
+
+    it "names a parent for every dotted name" do
+      # `footer.file` without `footer` would mean a decoration could bind
+      # to a zone whose containing pane is not itself a target, which
+      # makes "decorate the whole footer" unexpressible for no reason.
+      Burl::UI::Regions::PROMISED.each do |name|
+        next unless name.includes?('.')
+        parent = name.split('.').first
+        Burl::UI::Regions::PROMISED.should contain parent
+      end
+    end
+  end
+end

@@ -152,7 +152,24 @@ record Row,
   selected : Bool,
   rendered_as : String,
   text_bbox : Array(Int32),
-  band_bbox : Array(Int32)
+  band_bbox : Array(Int32),
+  # The expansion marker's own rectangle (ADR-0023 §4, ticket #120), or
+  # `nil` for a row that drew no marker -- a find result, or a row whose
+  # band is a rename text box. Nilable rather than defaulted because
+  # "this row has no slot" is a thing a rule should be able to fail on
+  # by name.
+  slot_bbox : Array(Int32)?,
+  # What the note wears in `notes.icon` (ADR-0023 §4, ticket #123), or
+  # `""` for the default -- which is every note in every fixture here.
+  #
+  # Not nilable, unlike `slot_bbox` directly above, because the manifest
+  # emits it unconditionally: a missing slot is a structural fact about
+  # three kinds of row, where "no icon" is an ordinary *value* and the
+  # one worth being able to assert for the overwhelmingly common case.
+  icon : String,
+  # What the frame put in the slot (ADR-0023 §3, ticket #122):
+  # "marker", "glyph", "shader", or "none" for a row with no slot.
+  slot_paint : String
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -362,6 +379,19 @@ class Manifest
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
   getter body_selection : Array(Array(Int32))
+  # The settings panel's shader-trust row (ticket #128): the sentence it
+  # drew, and its button's label, or "none" for the two states that draw
+  # no button. Empty/"none" for a manifest that predates the row, and for
+  # every frame not in `Mode::Settings` -- which is what those frames
+  # meant, the panel being the only thing that draws either.
+  #
+  # This is the assertion a golden cannot make. "No shaders in this
+  # file" and "2 shaders, not enabled" are the same handful of pixels
+  # wide to a diff and opposite claims about whether somebody else's
+  # GLSL is a keypress away, and the button's *label* is the whole of
+  # what the row lets you do.
+  getter settings_shader_message : String
+  getter settings_shader_button : String
   # The live palette, and the theme editor's selection (ticket #166).
   # `theme_slot` is -1 and `theme_hex` empty on every frame the editor
   # is not up, which is the same "empty means it was not there"
@@ -469,6 +499,9 @@ class Manifest
     @field_text = text_field.try(&.["text"].as_s) || ""
     @field_caret = text_field.try(&.["caret"].as_i) || -1
     @field_anchor = text_field.try(&.["anchor"].as_i) || -1
+    settings_row = j["shaders"]?.try(&.["settings_row"]?)
+    @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
+    @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -488,7 +521,18 @@ class Manifest
         selected: r["selected"].as_bool,
         rendered_as: r["rendered_as"].as_s,
         text_bbox: r["text_bbox"].as_a.map(&.as_i),
-        band_bbox: r["band_bbox"].as_a.map(&.as_i))
+        band_bbox: r["band_bbox"].as_a.map(&.as_i),
+        # Absent for a row with no marker; the manifest omits the key
+        # rather than writing a null or a zero rect.
+        slot_bbox: r["slot_bbox"]?.try(&.as_a.map(&.as_i)),
+        # Defaulted rather than required, so a manifest written by a
+        # burl older than #123 still parses -- the same tolerance every
+        # other optional key here gets.
+        icon: r["icon"]?.try(&.as_s) || "",
+        # Defaulted for the same reason `icon` is: a manifest written by
+        # a burl older than #122 has no such key, and the chevron is what
+        # such a burl always drew.
+        slot_paint: r["slot_paint"]?.try(&.as_s) || "marker")
     end
   end
 
@@ -1110,7 +1154,14 @@ class Rules
   #   row 2 depth 1
   #   row 2 marker v
   #   row 5 marker none
+  #   row 2 slot_bbox 19 54 13 18
+  #   row 2 icon shader:diamond
+  #   row 5 icon none
+  #   row 2 slot_paint shader
+  #   row 5 slot_paint marker
   #   row 2 text v Examples
+  #   settings_shaders No shaders in this file
+  #   settings_shader_button none
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
       line = line.strip
@@ -1761,6 +1812,27 @@ class Rules
         check "expected link picker rows #{expected_picker.inspect}, got #{@manifest.link_picker_rows.inspect}" do
           @manifest.link_picker_rows == expected_picker
         end
+      when "settings_shaders"
+        # Rest of line, unquoted -- the sentence has spaces in it by
+        # nature. The row is drawn only in `Mode::Settings`, so a rule
+        # using this on any other scenario asserts against "" and says
+        # so, rather than quietly matching a stale frame.
+        shader_row_want = line.split(' ', 2)[1]? || ""
+        check "expected settings shader row #{shader_row_want.inspect}, " \
+              "got #{@manifest.settings_shader_message.inspect}" do
+          @manifest.settings_shader_message == shader_row_want
+        end
+      when "settings_shader_button"
+        # One token, and "none" for the two states that draw no button --
+        # which is the assertion worth having, since "there is no Enable
+        # button in the settings panel" is a security property (grants
+        # happen in front of the offer strip's warning, nowhere else)
+        # rather than a layout detail.
+        shader_btn_want = line.split(' ', 2)[1]? || "none"
+        check "expected settings shader button #{shader_btn_want.inspect}, " \
+              "got #{@manifest.settings_shader_button.inspect}" do
+          @manifest.settings_shader_button == shader_btn_want
+        end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings
         # contain spaces by nature (`scenario.burl - 20.0 KB - 6 notes`).
@@ -2039,6 +2111,74 @@ class Rules
           expected = want == "none" ? "" : want
           check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
             row.marker == expected
+          end
+        when "icon"
+          # `row N icon <value>` -- what `notes.icon` holds for the note
+          # on that row (ADR-0023 §4, ticket #123), as stored, in the
+          # `marker:`/`shader:` namespace `Burl::UI::Icon` defines.
+          #
+          # "none" spells the default, the same way it does for `marker`
+          # directly below, and for the same reason: the empty value is
+          # otherwise an invisible trailing token that is easy to write
+          # by accident and impossible to read back.
+          #
+          # This is deliberately not `marker`: `marker` is the chevron
+          # the row spells, and this is what the note carries. Since
+          # #122 there is a third, `slot_paint` below, for what the
+          # frame actually did with it. A rule can assert that an icon
+          # was written, and separately that it was *painted*, without
+          # asserting one pixel about what a GPU made of it -- which is
+          # the whole test story ADR-0023 §4 asks for.
+          expected = want == "none" ? "" : want
+          check "row #{index} icon: expected #{expected.inspect}, got #{row.icon.inspect}" do
+            row.icon == expected
+          end
+        when "slot_paint"
+          # `row N slot_paint marker|glyph|shader|none` -- what went into
+          # the slot (ADR-0023 §3, ticket #122).
+          #
+          # The assertion that holds the shader boundary without a
+          # golden: `icon shader:diamond` plus `slot_paint marker` is a
+          # row burl declined to run GLSL for, which is every untrusted
+          # file, every shader a file has lost, and every source that
+          # would not compile. `slot_paint shader` is the opposite claim
+          # and is still not a claim about pixels -- a quad was queued
+          # and drawn under its own uniforms, and what it looks like is
+          # the shader author's business.
+          check "row #{index} slot_paint: expected #{want.inspect}, got #{row.slot_paint.inspect}" do
+            row.slot_paint == want
+          end
+        when "slot_bbox"
+          # `row N slot_bbox x y w h` -- where the expansion marker was
+          # drawn (ADR-0023 §4, ticket #120). The companion of `marker`
+          # above, and the half of the pair a golden cannot make: a pixel
+          # diff can see that a chevron is present, and has no way to say
+          # which rectangle belongs to it. Once an icon can be a shader
+          # the rectangle is the *only* thing worth asserting, because
+          # the picture is deliberately not asserted at all.
+          #
+          # Exact, not a containment test. The slot's edges are computed
+          # from the same two floats the glyphs were drawn at, so they
+          # are reproducible to the pixel, and "roughly there" would let
+          # the marker drift a column at a time without ever failing.
+          want_rect = parts[3..].map(&.to_i?)
+          if want_rect.size != 4 || want_rect.any?(&.nil?)
+            @checked += 1
+            @failures << "#{path}:#{lineno}: slot_bbox wants four integers (x y w h), got #{parts[3..].join(' ').inspect}"
+            next
+          end
+          # A row that drew no slot fails by name rather than crashing on
+          # a nil: the find panel's results and a row being renamed both
+          # legitimately have none, so this is a rule aimed at the wrong
+          # row far more often than it is a bug in the drawing.
+          unless got_rect = row.slot_bbox
+            @checked += 1
+            @failures << "#{path}:#{lineno}: row #{index} drew no slot (marker #{row.marker.inspect}, rendered_as #{row.rendered_as.inspect})"
+            next
+          end
+          expected_rect = want_rect.map(&.not_nil!)
+          check "row #{index} slot_bbox: expected #{expected_rect.inspect}, got #{got_rect.inspect}" do
+            got_rect == expected_rect
           end
         when "rendered_as"
           # The one row field that is asserted *because* the invariants

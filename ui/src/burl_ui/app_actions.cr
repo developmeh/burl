@@ -363,6 +363,25 @@ module Burl
           # table that grew and shrank would be a table nothing could
           # dispatch against by name.
           "spell-learn" => -> { learn_spell_word! },
+          # The shader-trust boundary's four verbs (ADR-0023 section 5,
+          # ticket #124). In the table rather than called from the
+          # strip's two buttons directly, for the reason everything else
+          # here is: a security decision reachable only through a mouse
+          # press is a security decision no spec and no render scenario
+          # can drive, and this is the last surface in the app that
+          # should be exercised by a path no user takes.
+          #
+          # `"untrust-shaders"` had no button and no key when #124 landed
+          # -- it was here because a trust boundary whose only door opens
+          # one way is not a boundary, and the entry cost a line. Ticket
+          # #128 gave it, and `"reoffer-shaders"` beside it, the settings
+          # panel's shader row (`app_settings.cr`); which is also why
+          # `"trust-shaders"` still has exactly one surface, the strip.
+          # See `app_shader_offer.cr`.
+          "trust-shaders"        => -> { trust_shaders! },
+          "dismiss-shader-offer" => -> { dismiss_shader_offer! },
+          "reoffer-shaders"      => -> { reoffer_shaders! },
+          "untrust-shaders"      => -> { revoke_shaders! },
           # Ctrl+A / Cmd+A (ticket #99). Registered unconditionally like
           # every other entry; it is the *binding* that is mode-gated,
           # exactly as the clipboard verbs are.
@@ -999,6 +1018,29 @@ module Burl
           "set-format-todotxt"  => -> { set_selected_format!("todotxt") },
           "set-format-richtext" => -> { set_selected_format!("richtext") },
           "set-format-code"     => -> { set_selected_format!("code") },
+
+          # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
+          # finally writes `notes.icon`. See `app_icon_picker.cr`.
+          #
+          # `"icon"` *does* open it, unlike the wikilink dropdown which
+          # deliberately has no opening action: that list has no trigger
+          # (it is a fact about the text under the caret), where this one
+          # is opened by a deliberate act and is otherwise unreachable. It
+          # is what the context menu's `"Icon..."` entry dispatches, and
+          # it is how a render scenario or a spec would reach the panel at
+          # all.
+          "icon"             => -> { open_icon_picker! },
+          "icon-picker-up"   => -> { move_icon_picker_selection(-1) },
+          "icon-picker-down" => -> { move_icon_picker_selection(1) },
+          # Enter, and a click on a row. One entry for both, so the write
+          # cannot be reached one way and not the other -- the same rule
+          # `"link-picker-accept"` follows for its create-on-miss path.
+          "icon-picker-accept" => -> { accept_icon_picker! },
+          # Escape, and a click away. Its own entry rather than a branch
+          # inside `"escape"`: this mode has nothing to land, and folding
+          # it in would grow that action another mode's worth of
+          # special-casing for no behaviour.
+          "icon-picker-dismiss" => -> { close_icon_picker! },
 
           # Ticket #160's EXTENSION control (`app_code.cr`), one entry per
           # offered profile plus the one that clears it.
