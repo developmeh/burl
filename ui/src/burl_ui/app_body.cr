@@ -2796,9 +2796,27 @@ module Burl
       # would put every colour on the wrong characters of any line
       # carrying a bound link. There is exactly one caller, so the memo
       # is never asked about two different buffers in turn.
+      #
+      # **Which grammar the buffer is in is this method's to say, and
+      # both halves of the answer are passed (#321).** `#code_language`
+      # is the `'code'` half and has always been here; `markdown:` is
+      # the half that was missing, and its absence meant a `todotxt`,
+      # `plain` or `richtext` body was walked as markdown -- so a line
+      # indented four spaces was an indented *code block*, and its
+      # ordinary English words came back as `SHARED`'s keywords. Nine of
+      # the reporter's thirty-seven notes were being tokenised as a
+      # grammar they are not written in.
+      #
+      # The comparison is spelled here rather than inside `BodyTokens`
+      # for the reason `#draw_body_pane`'s dispatch spells its own: what
+      # a format *means* is this file's, and the tokenizer's business is
+      # the grammar it was handed. It is also why nothing new had to be
+      # memoised -- `@body_format` has been the first element of the key
+      # since the key existed, so the format that picks the walk is
+      # already the format that invalidates it.
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
-          BodyTokens.for_lines(lines, code_language)
+          BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown")
         end
       end
 

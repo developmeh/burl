@@ -891,6 +891,39 @@ todotxt-indented-tasks	expand-all,down,down,down,down,down,edit-body,select-all,
 # real write with its indentation intact.
 todotxt-indented-task-ticked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape,click:424:40
 
+# Ticket #321, and the frame the two scenarios above could not be: an
+# indented todo.txt line in the *editor*, drawn as prose rather than as
+# a markdown indented code block.
+#
+# `App#code_language` answers `nil` for every format that is not
+# `'code'`, and `BodyTokens.for_lines` read that `nil` as "walk it as
+# markdown" -- so four spaces opened an indented code block, its
+# contents went through `tokenize_code` under `SHARED`, and `SHARED`'s
+# keyword set is generic English. `with` on the third row drew in
+# keyword blue and the rest of both indented rows in code green, on a
+# note where an indent means "subtask" and nothing else.
+#
+# **Why 241 scenarios passed with it live.** The two directly above have
+# the indents, and one of them even has the word `this` -- and neither
+# could ever have caught it. Both `escape` back to the reading view,
+# which builds its own spans in `app_todotxt.cr` and was never affected;
+# and neither has a **blank line** in it. CommonMark forbids an indented
+# code block from interrupting a paragraph, so an indented line directly
+# under a task is a lazy continuation and the lexer correctly declines
+# it. A blank line ends the paragraph -- and a blank line is exactly
+# what a todo.txt author puts between groups of tasks, since
+# `Todotxt.parse` drops them and they cost nothing in the reading view.
+#
+# So: a task, a blank line, then two tasks indented under it, and no
+# `escape`. `with` is the keyword-shaped word. `[[Getting started]]` on
+# the last row is what makes this assert rather than merely photograph:
+# an indented code block *tiles* its line and `#with_link_tokens` drops
+# a link that overlaps a token, so under the bug that wikilink was not
+# the wrong colour, it was not a link at all and the frame would have
+# said `body_links none`. That rule fails on the old code and survives a
+# font or mesa bump, which the golden's green pixels do not.
+todotxt-indented-lines-are-not-code	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n\n    (A) Draft the notes with Paul @desk\n    Ask Paul about [[Getting started]] @phone,paste
+
 # Ticket #176: the box is clickable without opening the editor, in both
 # directions. A pair, because the two are not one feature seen twice --
 # completing prepends `x` and today's date and dims the whole line,

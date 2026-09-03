@@ -308,6 +308,85 @@ describe Burl::UI::BodyTokens do
       end
     end
 
+    # Ticket #321. The indented-block rule directly above is right for
+    # markdown and was being applied to every buffer, because
+    # `code_language` answered for `'code'` and nothing answered for
+    # anything else. These are the assertions for the buffer that is
+    # neither.
+    describe "a buffer that is not markdown" do
+      # The bug, in the shape it was reported in: a todo.txt note whose
+      # tasks are indented under their parents. Four spaces after a
+      # blank line is an indented code block to the markdown lexer, and
+      # `SHARED`'s keyword set is generic English -- so "this" and
+      # "with" came back as `:keyword` and the rest of the line as
+      # `:code`, in a grammar where the indent means "subtask".
+      it "leaves an indented line as prose instead of an indented code block" do
+        body = ["Plan the release +burl", "", "    Ask Paul which version this lands in @phone"]
+        Burl::UI::BodyTokens.for_lines(body, nil, markdown: false)[2].should be_empty
+      end
+
+      it "is the *only* thing that changed: markdown still gets the block" do
+        # The other half of the same example, and the one that says the
+        # rule was not removed. If this ever comes back empty, #161 has
+        # been undone rather than scoped.
+        body = ["Plan the release +burl", "", "    Ask Paul which version this lands in @phone"]
+        Burl::UI::BodyTokens.for_lines(body)[2].map(&.kind).should eq [:code, :keyword, :code]
+      end
+
+      it "reads no heading, emphasis, bullet or fence in it either" do
+        # Not four exceptions bolted onto the markdown walk -- there is
+        # no markdown walk. A `#` in a plain note is a `#`, and
+        # `HtmlExport#render_body` has said so since it was written:
+        # only `"markdown"` goes through cmark, every other format is a
+        # `<pre>` of its own source.
+        lines = Burl::UI::BodyTokens.for_lines(
+          ["# not a heading", "a **not strong** and *not emphasis*", "- not a bullet",
+           "```", "def not_code", "```"], nil, markdown: false)
+        lines.each { |tokens| tokens.should be_empty }
+      end
+
+      it "still colours a wikilink and a URL, which are not markdown's" do
+        # `WikiLinks` reads bodies without caring what format they are,
+        # which is why a `[[link]]` in a todo.txt note is in the `links`
+        # table and is followed by Ctrl+Enter. The editing view has to
+        # agree with that, and this is the whole of what the prose walk
+        # keeps.
+        wiki = "    see [[Getting started]]"
+        lines = Burl::UI::BodyTokens.for_lines(
+          [wiki, "    or https://example.test/x"], nil, markdown: false)
+        lines[0].map(&.kind).should eq [:link]
+        wiki[lines[0][0].start_col...lines[0][0].end_col].should eq "[[Getting started]]"
+        lines[1].map(&.kind).should eq [:link]
+      end
+
+      it "is the wikilink the markdown walk was dropping at that indent" do
+        # Not a new rule, and the reason this defect cost more than a
+        # colour: an indented code block *tiles* the line, and
+        # `#with_link_tokens` drops a link overlapping a token. So the
+        # same line was losing its link run entirely -- which is what
+        # `todotxt-indented-lines-are-not-code`'s `body_links` rule
+        # asserts from the other end.
+        markdown = Burl::UI::BodyTokens.for_lines(["", "    see [[Getting started]]"])
+        markdown[1].map(&.kind).should_not contain :link
+      end
+
+      it "defaults to the markdown walk, so every existing caller is unmoved" do
+        lines = ["# a heading", "", "    an indented block"]
+        Burl::UI::BodyTokens.for_lines(lines, nil, markdown: true)
+          .should eq(Burl::UI::BodyTokens.for_lines(lines))
+      end
+
+      it "is outranked by a code note's language, which cannot also be markdown" do
+        # `App#body_line_tokens` passes `markdown: false` for `'code'`
+        # along with every other non-markdown format, so the two
+        # arguments arrive together and the code arm has to win.
+        body = ["def greet", "  puts 1", "end"]
+        crystal = RaylibWidgets::SyntaxHighlighter::CRYSTAL
+        Burl::UI::BodyTokens.for_lines(body, crystal, markdown: false)
+          .should eq(Burl::UI::BodyTokens.for_lines(body, crystal))
+      end
+    end
+
     it "returns one entry per logical line, in order" do
       Burl::UI::BodyTokens.for_lines(["# a", "b", "## c"]).size.should eq 3
     end
