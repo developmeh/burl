@@ -339,7 +339,16 @@ module Burl
       # drawn" ink check trivially true no matter what was in it.
       private def draw_footer : Nil
         y = footer_y
-        Raylib.draw_line(0, y, @window_w, y, FOOTER_LINE)
+        # A 1px rule as a *rectangle*, not `draw_line` (#324). GL line
+        # rasterisation's diamond-exit rule is asymmetric in y, so a
+        # horizontal line drawn into a flipped render texture lands one
+        # row lower than the same line drawn straight to the
+        # framebuffer. Measured: with `BURL_UI_COMPOSITE=1` this rule and
+        # `app_context_pane.cr`'s matching one were the *only* pixels in
+        # the window that moved, and the vertical rule in that same file
+        # did not -- which is what named the cause. A filled rect
+        # rasterises identically down either path.
+        Raylib.draw_rectangle(0, y, @window_w, 1, FOOTER_LINE)
         # Vertically centred by the same arithmetic the chips use, so
         # text and chip fills sit on one baseline.
         text_y = y + (FOOTER_H - FOOTER_FONT_SIZE) // 2

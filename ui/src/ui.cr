@@ -21,6 +21,9 @@ require "./burl_ui/app_actions"
 require "./burl_ui/app_crash"
 require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
+require "./burl_ui/app_repaint"
+require "./burl_ui/composite"
+require "./burl_ui/pacer"
 require "./burl_ui/app_text_field"
 require "./burl_ui/app_body"
 require "./burl_ui/app_structured_view"
@@ -412,6 +415,21 @@ end
 # from the middle of a frame this loop is still in the middle of running.
 # Both ways out land on the same `app.shutdown!` below, so quitting from
 # the menu saves exactly as much as closing the window does.
+# #324's prototype, and off unless `BURL_UI_COMPOSITE=1` says otherwise.
+# Constructed here rather than inside `App` because it owns a GL
+# resource whose lifetime is this window's, which is the one thing this
+# file has always been the place for.
+composite = Burl::UI::Composite.new
+
+# The frame-rate half of the same verdict (#324). This only saves
+# anything because of the overlay argued for a hundred lines above:
+# with `SUPPORT_BUSY_WAIT_LOOP` and `SUPPORT_PARTIALBUSY_WAIT_LOOP`
+# both disabled, raylib's `WaitTime` is a real `nanosleep`, so a longer
+# target frame time is time genuinely given back rather than time spent
+# spinning. On a stock nixpkgs raylib this class would measure as
+# nothing at all -- see `pacer.cr` for what it does measure here.
+pacer = Burl::UI::Pacer.new
+
 until Raylib.close_window? || app.quit_requested?
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
   # crash from inside a running app, after `BURL_UI_SCRIPT` has had a
@@ -421,12 +439,28 @@ until Raylib.close_window? || app.quit_requested?
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
 
-  app.update
+  # One verdict, two consumers (#324). Asked before `#update` because
+  # `#update` is one of the things it gates; see `Composite#idle?` for
+  # why reading last frame's `#repaint_hint?` is the right lag.
+  idle = composite.idle?(app)
+  # Before `#update`, with the verdict it was computed from, so a frame
+  # is paced by the same answer that decides what it does.
+  pacer.apply(composite.input_active?)
 
-  Raylib.begin_drawing
-  Raylib.clear_background(Burl::UI::Palette.background)
-  app.draw
-  Raylib.end_drawing
+  app.update(idle: idle)
+
+  # `Composite` brackets the frame the way the four lines it replaced
+  # did, and with `BURL_UI_COMPOSITE` unset it *is* those four lines --
+  # the same `begin_drawing` / `clear_background` / draw / `end_drawing`,
+  # in the same order, every frame. Opted into, it draws into a texture
+  # only when something changed and re-presents that texture otherwise
+  # (#324).
+  #
+  # The block is `app.draw` alone rather than the clear as well: *which
+  # surface* gets cleared differs between the two paths -- the
+  # framebuffer or the texture -- and that is `Composite`'s business
+  # rather than this file's.
+  composite.frame(app, idle) { app.draw }
 
   if screenshot_path && app.frame >= screenshot_frames
     # Basename only, and after end_drawing: see the chdir note above for
@@ -452,6 +486,13 @@ end
 # that no longer exists. Moving this line below `close_window` would not
 # fail loudly; it would corrupt or crash on the way out, occasionally.
 app.shutdown!
+# For exactly the reason the paragraph above gives, and it is the same
+# reason rather than a similar one: `Composite` holds a
+# `RenderTexture2D`, and `UnloadRenderTexture` after `close_window` is a
+# call into a GL context that is gone. Above the `close_window`, beside
+# `app.shutdown!`, which is where every other texture in this process
+# already dies (#324).
+composite.shutdown!
 Raylib.close_window
 
 # Written after the loop, from the records captured on the frame that was

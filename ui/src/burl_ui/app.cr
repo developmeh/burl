@@ -2796,7 +2796,35 @@ module Burl
       # One frame's worth of input handling plus the layout recompute
       # every other method here depends on. Call once per frame, before
       # `#draw`.
-      def update : Nil
+      # `idle` is #324's second gate: this frame's `Composite` decided
+      # nothing changed, so the work whose only output is *this frame's
+      # picture* can be skipped along with the drawing.
+      #
+      # What it does not skip is the point of the split. Two things
+      # here have effects that outlive the frame, and both run on every
+      # frame regardless of `idle`:
+      #
+      # - `#refresh_from_database!`, because its
+      #   `#detect_external_change!` is how a write by `burl-mcp` or a
+      #   second burl reaches this window at all. Gating that on "did
+      #   the user press a key" would reintroduce, from a different
+      #   direction, exactly the stale-window failure that rules out
+      #   `EnableEventWaiting` in `composite.cr`.
+      # - `#write_to_database!`, because it is the autosave timer.
+      #   A gate that could lose somebody's unsaved edits in exchange
+      #   for a fraction of a percent of CPU would not be worth
+      #   building at any price.
+      #
+      # `#tick_key_repeat!` and `#handle_dropped_files!` stay outside
+      # the gate too, for a weaker but real reason: a dropped file
+      # arrives from GLFW between frames and generates no key or mouse
+      # event, so `Composite#dirty?` cannot see one coming. Both are a
+      # poll and a comparison, so there is nothing to win by risking it.
+      #
+      # Measured worth: about 0.24 percentage points of one core, of
+      # the ~2.5% a composited idle burl costs -- see the note below on
+      # why that is smaller than it looks and where the real cost is.
+      def update(idle : Bool = false) : Nil
         @frame += 1
 
         # Before any dispatch, so every `#key_repeated?` in this frame
@@ -2811,12 +2839,14 @@ module Burl
         # `#handle_dropped_files!` for what it does and what it
         # deliberately does not (#269: one file, no queue).
         handle_dropped_files!
-        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
-        # Recomputed every frame, first, so both this frame's input
-        # handling and `#draw` use the same numbers -- see
-        # `#recompute_layout!`.
-        recompute_layout!
-        update_after_layout
+        unless idle
+          @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
+          # Recomputed every frame, first, so both this frame's input
+          # handling and `#draw` use the same numbers -- see
+          # `#recompute_layout!`.
+          recompute_layout!
+        end
+        update_after_layout(idle)
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -3142,59 +3172,65 @@ module Burl
         note_torn_read!
       end
 
-      private def update_after_layout : Nil
+      private def update_after_layout(idle : Bool = false) : Nil
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.
         refresh_from_database!
 
-        case @mode
-        when Mode::Rename
-          update_rename
-        when Mode::EditBody
-          # The wikilink dropdown (ticket #41) is a *sub-state* of this
-          # mode rather than a mode of its own, and this is the one place
-          # that decides which of the two owns a frame's input.
-          # `#update_link_picker` handles the four keys the list owns and
-          # then calls `#update_edit_body` itself, so typing never stops
-          # reaching the buffer -- the caret has not gone anywhere, which
-          # is exactly why the picker is not a mode. See
-          # `app_link_picker.cr`.
-          link_picker_open? ? update_link_picker : update_edit_body
-        when Mode::Settings
-          update_settings
-        when Mode::ThemeEditor
-          update_theme_editor
-        when Mode::ContextMenu
-          update_context_menu
-        when Mode::SpellMenu
-          update_spell_menu
-        when Mode::FileMenu
-          update_file_menu
-        when Mode::FileBrowser
-          update_file_browser
-        when Mode::Find
-          update_find
-        when Mode::Conflicts
-          update_conflicts
-        when Mode::MergeEditor
-          update_merge_editor
-        when Mode::Tasks
-          update_tasks
-        when Mode::Dictionary
-          update_dictionary
-        else
-          update_tree
-        end
+        # Everything from here to `#update_body_link_cursor` is input
+        # dispatch: its whole output is what this frame draws, so an
+        # idle frame -- one `Composite` has already decided not to
+        # redraw -- has nothing to do with it (#324).
+        unless idle
+          case @mode
+          when Mode::Rename
+            update_rename
+          when Mode::EditBody
+            # The wikilink dropdown (ticket #41) is a *sub-state* of this
+            # mode rather than a mode of its own, and this is the one place
+            # that decides which of the two owns a frame's input.
+            # `#update_link_picker` handles the four keys the list owns and
+            # then calls `#update_edit_body` itself, so typing never stops
+            # reaching the buffer -- the caret has not gone anywhere, which
+            # is exactly why the picker is not a mode. See
+            # `app_link_picker.cr`.
+            link_picker_open? ? update_link_picker : update_edit_body
+          when Mode::Settings
+            update_settings
+          when Mode::ThemeEditor
+            update_theme_editor
+          when Mode::ContextMenu
+            update_context_menu
+          when Mode::SpellMenu
+            update_spell_menu
+          when Mode::FileMenu
+            update_file_menu
+          when Mode::FileBrowser
+            update_file_browser
+          when Mode::Find
+            update_find
+          when Mode::Conflicts
+            update_conflicts
+          when Mode::MergeEditor
+            update_merge_editor
+          when Mode::Tasks
+            update_tasks
+          when Mode::Dictionary
+            update_dictionary
+          else
+            update_tree
+          end
 
-        # After the mode dispatch, because it describes what a click
-        # *would* do and the mode is what decides that (ticket #17):
-        # the pointer turns into a hand over a link the read-only body
-        # pane would follow, and stays an arrow everywhere else --
-        # including over a dangling one, which a click deliberately
-        # does not follow. See `#update_body_link_cursor`
-        # (app_body.cr).
-        update_body_link_cursor
+          # After the mode dispatch, because it describes what a click
+          # *would* do and the mode is what decides that (ticket #17):
+          # the pointer turns into a hand over a link the read-only body
+          # pane would follow, and stays an arrow everywhere else --
+          # including over a dangling one, which a click deliberately
+          # does not follow. See `#update_body_link_cursor`
+          # (app_body.cr).
+          update_body_link_cursor
+        end
 
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the
