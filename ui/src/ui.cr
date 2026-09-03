@@ -437,7 +437,7 @@ end
 # Constructed here rather than inside `App` because it owns a GL
 # resource whose lifetime is this window's, which is the one thing this
 # file has always been the place for.
-composite = Burl::UI::Composite.new
+composite = Burl::UI::Composite.new(app.settings)
 
 # The frame-rate half of the same verdict (#324). This only saves
 # anything because of the overlay argued for a hundred lines above:
@@ -446,7 +446,7 @@ composite = Burl::UI::Composite.new
 # target frame time is time genuinely given back rather than time spent
 # spinning. On a stock nixpkgs raylib this class would measure as
 # nothing at all -- see `pacer.cr` for what it does measure here.
-pacer = Burl::UI::Pacer.new
+pacer = Burl::UI::Pacer.new(app.settings)
 
 until Raylib.close_window? || app.quit_requested?
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
@@ -457,15 +457,24 @@ until Raylib.close_window? || app.quit_requested?
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
 
-  # One verdict, two consumers (#324). Asked before `#update` because
-  # `#update` is one of the things it gates; see `Composite#idle?` for
-  # why reading last frame's `#repaint_hint?` is the right lag.
-  idle = composite.idle?(app)
-  # Before `#update`, with the verdict it was computed from, so a frame
-  # is paced by the same answer that decides what it does.
-  pacer.apply(composite.input_active?)
+  # gone (#326).
+  #
+  # It was worth 0.1-0.2 points of one core against the ~3.4 the other
+  # two gates buy, and it cost the ordering this loop now has: the
+  # verdict had to be taken *before* `#update` in order to gate it, so
+  # anything `#update` itself made true -- the autosave's
+  # announce-then-write above all -- was decided against before it
+  # existed. Worse, a frame that `#repaint_hint?` rescued afterwards was
+  # drawn from layout `#update` had just been told to skip, which is
+  # `composite.cr`'s own warning about two verdicts that disagree,
+  # arrived at from the inside.
+  #
+  # Deciding after `#update` costs the cheapest of the three gates and
+  # makes the other two correct by construction.
+  app.update
 
-  app.update(idle: idle)
+  idle = composite.idle?(app)
+  pacer.apply(composite.input_active?, app.elapsed)
 
   # `Composite` brackets the frame the way the four lines it replaced
   # did, and with `BURL_UI_COMPOSITE` unset it *is* those four lines --

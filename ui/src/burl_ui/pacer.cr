@@ -36,7 +36,7 @@ module Burl
     # ## The cost, stated plainly
     #
     # The first event after a pause waits out whatever remains of the
-    # current slow frame -- up to 1/`IDLE_FPS` of a second, so ~66ms at
+    # current slow frame -- up to 1/`#idle_fps` of a second, so ~66ms at
     # 15fps. Snapping back to `ACTIVE_FPS` cannot undo that, because by
     # the time the event is visible the wait has already happened; it
     # only makes the *second* event fast. Nothing here can fix that
@@ -49,18 +49,32 @@ module Burl
     # the penalty is only ever paid by the first keystroke of a session
     # resumed after a pause, where 66ms is at the edge of noticing.
     # Somebody who would rather not pay it at all can set
-    # `BURL_UI_IDLE_FPS=30` and keep about half the saving.
+    # an `idle_fps` of 30 in settings.json and keep about half the saving.
     class Pacer
       ACTIVE_FPS = 60
-      IDLE_FPS   = ENV["BURL_UI_IDLE_FPS"]?.try(&.to_i?) || 15
 
       # Long enough that no gesture in progress is ever slowed: a pause
       # this long inside typing or a drag does not happen.
       IDLE_AFTER_SECONDS = 0.5
 
       getter current : Int32 = ACTIVE_FPS
+      getter idle_fps : Int32
 
       @idle_since : Float64? = nil
+
+      # `Settings#idle_fps` (#326), with `BURL_UI_IDLE_FPS` overriding
+      # for the benchmark harness, on the same terms as
+      # `Composite.enabled?`.
+      #
+      # Clamped at 1 rather than trusted: this number reaches
+      # `SetTargetFPS`, a zero or negative target is a division by zero
+      # inside raylib's frame pacing, and the value arrives from a
+      # hand-editable JSON file. `Settings` validates what its panel
+      # writes; it cannot validate what somebody types into the file.
+      def initialize(settings : Settings)
+        raw = ENV["BURL_UI_IDLE_FPS"]?.try(&.to_i?) || settings.idle_fps
+        @idle_fps = {raw, 1}.max
+      end
 
       # Takes `Composite#input_active?`: real input this frame, which is
       # deliberately **not** the same question as `Composite#idle?`.
@@ -78,15 +92,15 @@ module Burl
       # unset `Composite#idle?` reports the window permanently
       # *active*, so this never leaves `ACTIVE_FPS` and an unflagged
       # burl paces exactly as it always has.
-      def apply(active : Bool) : Nil
+      def apply(active : Bool, elapsed : Float64) : Nil
         if active
           @idle_since = nil
           target(ACTIVE_FPS)
           return
         end
 
-        since = (@idle_since ||= Raylib.get_time)
-        target(IDLE_FPS) if Raylib.get_time - since >= IDLE_AFTER_SECONDS
+        since = (@idle_since ||= elapsed)
+        target(@idle_fps) if elapsed - since >= IDLE_AFTER_SECONDS
       end
 
       # `SetTargetFPS` only when the number actually changes. raylib

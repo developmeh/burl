@@ -400,6 +400,28 @@ module Burl
       # `app_manifest.cr` both read these afterwards, so they have to be
       # instance state, not method-locals of `#update` itself.
       getter frame : Int32 = 0
+      # Read by `ui.cr` to construct `Composite` and `Pacer` (#326), so
+      # that the one `Settings.load` this process does is the one those
+      # two obey. A second `Settings.load` in `ui.cr` would be a second
+      # answer, free to disagree with the panel the user is looking at.
+      getter settings : Settings
+      # Seconds of frame time this window has accumulated, and the clock
+      # `Composite` and `Pacer` measure their half-seconds against
+      # (#326).
+      #
+      # **Not `Raylib.get_time`, and that distinction is the whole
+      # reason this exists.** `FRAME_TIME_OVERRIDE`'s comment says it
+      # outright: `BURL_UI_FRAME_TIME` pins `get_frame_time` and
+      # *nothing else*, so the absolute clock still runs real inside the
+      # render harness. A floor read off `get_time` therefore redraws or
+      # does not depending on how fast the machine got from frame 1 to
+      # frame 2 -- which made three scenarios fail, and would have made
+      # them fail differently on a busier machine. Accumulating the
+      # pinned per-frame delta is the same measurement in a clock the
+      # harness can hold still, and it stays correct when `Pacer` lowers
+      # the frame rate, because a slower frame contributes a
+      # proportionally larger delta.
+      getter elapsed : Float64 = 0.0
       getter window_w : Int32 = 800
       getter window_h : Int32 = 450
       # The four pane rectangles Clay placed this frame (#211,
@@ -2962,36 +2984,28 @@ module Burl
       # One frame's worth of input handling plus the layout recompute
       # every other method here depends on. Call once per frame, before
       # `#draw`.
-      # `idle` is #324's second gate: this frame's `Composite` decided
-      # nothing changed, so the work whose only output is *this frame's
-      # picture* can be skipped along with the drawing.
+      # This ran behind an `idle` gate between #324 and #326, skipping
+      # layout and input dispatch on frames `Composite` had decided not
+      # to redraw. It does not any more, and the reason is worth keeping
+      # because it is an argument about ordering rather than about cost.
       #
-      # What it does not skip is the point of the split. Two things
-      # here have effects that outlive the frame, and both run on every
-      # frame regardless of `idle`:
+      # To gate this method the verdict had to be computed *before* it,
+      # which meant anything this method itself made true was decided
+      # against before it existed. The autosave's announce-then-write is
+      # the case that proves it: `@saving` goes up in
+      # `#write_to_database!` precisely so a frame showing it is
+      # presented before the blocking write, and a verdict taken one
+      # line earlier skipped exactly that frame. `footer-writing`
+      # photographs frame 2 of that dance and caught it.
       #
-      # - `#refresh_from_database!`, because its
-      #   `#detect_external_change!` is how a write by `burl-mcp` or a
-      #   second burl reaches this window at all. Gating that on "did
-      #   the user press a key" would reintroduce, from a different
-      #   direction, exactly the stale-window failure that rules out
-      #   `EnableEventWaiting` in `composite.cr`.
-      # - `#write_to_database!`, because it is the autosave timer.
-      #   A gate that could lose somebody's unsaved edits in exchange
-      #   for a fraction of a percent of CPU would not be worth
-      #   building at any price.
-      #
-      # `#tick_key_repeat!` and `#handle_dropped_files!` stay outside
-      # the gate too, for a weaker but real reason: a dropped file
-      # arrives from GLFW between frames and generates no key or mouse
-      # event, so `Composite#dirty?` cannot see one coming. Both are a
-      # poll and a comparison, so there is nothing to win by risking it.
-      #
-      # Measured worth: about 0.24 percentage points of one core, of
-      # the ~2.5% a composited idle burl costs -- see the note below on
-      # why that is smaller than it looks and where the real cost is.
-      def update(idle : Bool = false) : Nil
+      # It was also the cheapest of the three gates by a wide margin --
+      # 0.1-0.2 points of one core, against the ~3.4 that compositing
+      # and `Pacer` buy together. Paying an ordering constraint that
+      # subtle for the smallest of three wins was the wrong trade, and
+      # `ui.cr` now decides after this returns.
+      def update : Nil
         @frame += 1
+        @elapsed += frame_seconds
 
         # Before any dispatch, so every `#key_repeated?` in this frame
         # gets the same answer regardless of which mode reads it first.
@@ -3005,14 +3019,12 @@ module Burl
         # `#handle_dropped_files!` for what it does and what it
         # deliberately does not (#269: one file, no queue).
         handle_dropped_files!
-        unless idle
-          @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
-          # Recomputed every frame, first, so both this frame's input
-          # handling and `#draw` use the same numbers -- see
-          # `#recompute_layout!`.
-          recompute_layout!
-        end
-        update_after_layout(idle)
+        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
+        # Recomputed every frame, first, so both this frame's input
+        # handling and `#draw` use the same numbers -- see
+        # `#recompute_layout!`.
+        recompute_layout!
+        update_after_layout
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -3346,93 +3358,87 @@ module Burl
         note_torn_read!
       end
 
-      private def update_after_layout(idle : Bool = false) : Nil
+      private def update_after_layout : Nil
         # Everything this frame asks the database, in one place and under
         # one rescue (#311). Its own comment carries the ordering, which
         # is load-bearing, and the argument for the rescue.
         refresh_from_database!
 
-        # Everything from here to `#update_body_link_cursor` is input
-        # dispatch: its whole output is what this frame draws, so an
-        # idle frame -- one `Composite` has already decided not to
-        # redraw -- has nothing to do with it (#324).
-        unless idle
-          # The shader-trust offer (ticket #124) gets the frame's press
-          # before any mode does, and swallows the mode dispatch when it
-          # takes one.
-          #
-          # Swallowing is needed rather than tidy. The offer reserves a
-          # strip out of `#content_h` above the footer, and two of this
-          # app's hit tests are bounded in x only -- `#handle_tree_mouse`
-          # ("is the pointer left of the divider") and `#update_tree`'s
-          # CONTEXT column branch ("is it right of the column's edge") --
-          # so a press on either of the strip's buttons would otherwise
-          # *also* be a press in a pane, and clicking "Not now" would move
-          # the tree selection out from under the prompt that is asking
-          # the question. The pane-side guards that do have a vertical
-          # bound were spelling it `#footer_y` where they meant
-          # `#content_h`; those are corrected in the same change, which
-          # covers hover and drag, and this covers the press.
-          #
-          # Deliberately not an early `return`: the two autosave clocks at
-          # the bottom of this method run on every frame regardless of what
-          # the pointer did, and a frame that skipped them would push a due
-          # save out for as long as the offer stayed up. It is nested
-          # inside the `idle` guard rather than outside it (#324) because
-          # an idle frame is by definition one in which nothing was
-          # pressed, so there is no press for the offer to take.
-          unless update_shader_offer
-            case @mode
-            when Mode::Rename
-              update_rename
-            when Mode::EditBody
-              # The wikilink dropdown (ticket #41) is a *sub-state* of this
-              # mode rather than a mode of its own, and this is the one place
-              # that decides which of the two owns a frame's input.
-              # `#update_link_picker` handles the four keys the list owns and
-              # then calls `#update_edit_body` itself, so typing never stops
-              # reaching the buffer -- the caret has not gone anywhere, which
-              # is exactly why the picker is not a mode. See
-              # `app_link_picker.cr`.
-              link_picker_open? ? update_link_picker : update_edit_body
-            when Mode::Settings
-              update_settings
-            when Mode::ThemeEditor
-              update_theme_editor
-            when Mode::ContextMenu
-              update_context_menu
-            when Mode::IconPicker
-              update_icon_picker
-            when Mode::SpellMenu
-              update_spell_menu
-            when Mode::FileMenu
-              update_file_menu
-            when Mode::FileBrowser
-              update_file_browser
-            when Mode::Find
-              update_find
-            when Mode::Conflicts
-              update_conflicts
-            when Mode::MergeEditor
-              update_merge_editor
-            when Mode::Tasks
-              update_tasks
-            when Mode::Dictionary
-              update_dictionary
-            else
-              update_tree
-            end
+        # The shader-trust offer (ticket #124) gets the frame's press
+        # before any mode does, and swallows the mode dispatch when it
+        # takes one.
+        #
+        # Swallowing is needed rather than tidy. The offer reserves a
+        # strip out of `#content_h` above the footer, and two of this
+        # app's hit tests are bounded in x only -- `#handle_tree_mouse`
+        # ("is the pointer left of the divider") and `#update_tree`'s
+        # CONTEXT column branch ("is it right of the column's edge") --
+        # so a press on either of the strip's buttons would otherwise
+        # *also* be a press in a pane, and clicking "Not now" would move
+        # the tree selection out from under the prompt that is asking
+        # the question. The pane-side guards that do have a vertical
+        # bound were spelling it `#footer_y` where they meant
+        # `#content_h`; those are corrected in the same change, which
+        # covers hover and drag, and this covers the press.
+        #
+        # Deliberately not an early `return`: the two autosave clocks at
+        # the bottom of this method run on every frame regardless of what
+        # the pointer did, and a frame that skipped them would push a due
+        # save out for as long as the offer stayed up. It is nested
+        # inside the `idle` guard rather than outside it (#324) because
+        # an idle frame is by definition one in which nothing was
+        # pressed, so there is no press for the offer to take.
+        unless update_shader_offer
+          case @mode
+          when Mode::Rename
+            update_rename
+          when Mode::EditBody
+            # The wikilink dropdown (ticket #41) is a *sub-state* of this
+            # mode rather than a mode of its own, and this is the one place
+            # that decides which of the two owns a frame's input.
+            # `#update_link_picker` handles the four keys the list owns and
+            # then calls `#update_edit_body` itself, so typing never stops
+            # reaching the buffer -- the caret has not gone anywhere, which
+            # is exactly why the picker is not a mode. See
+            # `app_link_picker.cr`.
+            link_picker_open? ? update_link_picker : update_edit_body
+          when Mode::Settings
+            update_settings
+          when Mode::ThemeEditor
+            update_theme_editor
+          when Mode::ContextMenu
+            update_context_menu
+          when Mode::IconPicker
+            update_icon_picker
+          when Mode::SpellMenu
+            update_spell_menu
+          when Mode::FileMenu
+            update_file_menu
+          when Mode::FileBrowser
+            update_file_browser
+          when Mode::Find
+            update_find
+          when Mode::Conflicts
+            update_conflicts
+          when Mode::MergeEditor
+            update_merge_editor
+          when Mode::Tasks
+            update_tasks
+          when Mode::Dictionary
+            update_dictionary
+          else
+            update_tree
           end
-
-          # After the mode dispatch, because it describes what a click
-          # *would* do and the mode is what decides that (ticket #17):
-          # the pointer turns into a hand over a link the read-only body
-          # pane would follow, and stays an arrow everywhere else --
-          # including over a dangling one, which a click deliberately
-          # does not follow. See `#update_body_link_cursor`
-          # (app_body.cr).
-          update_body_link_cursor
         end
+
+        # After the mode dispatch, because it describes what a click
+        # *would* do and the mode is what decides that (ticket #17):
+        # the pointer turns into a hand over a link the read-only body
+        # pane would follow, and stays an arrow everywhere else --
+        # including over a dangling one, which a click deliberately
+        # does not follow. See `#update_body_link_cursor`
+        # (app_body.cr).
+        update_body_link_cursor
 
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the

@@ -312,6 +312,56 @@ module Burl
       # then.
       DEFAULT_SPELLCHECK = true
 
+      # #324's frame gates, and **the reason they live here rather than
+      # in an environment variable** (#326).
+      #
+      # They shipped in 1.28.0 behind `BURL_UI_COMPOSITE=1`, which on
+      # the macOS build cannot be set at all: a `.app` launched from
+      # Finder, the Dock or Spotlight inherits launchd's environment
+      # rather than a shell's, and `Info.plist` carries no
+      # `LSEnvironment`. The gate was not off there, it was
+      # unreachable -- reported from a real machine as "no change in CPU
+      # on a large file or any file", at the ~11% that is exactly the
+      # un-composited baseline.
+      #
+      # A `settings.json` key is reachable however the app was started,
+      # which an environment variable is not. That is the whole lesson
+      # and it applies to the next flag as much as this one.
+      # **False, and this is the half of #326 that did not land.**
+      #
+      # The reachability half did: this key exists, `settings.json` is
+      # readable however the app was launched, and a macOS `.app`
+      # started from the Dock can now turn compositing on -- which it
+      # could not when the only gate was `BURL_UI_COMPOSITE`, because a
+      # bundle inherits launchd's environment and `Info.plist` carries
+      # no `LSEnvironment`. That was the reported bug: ~11% CPU on a
+      # large file with no way to change it.
+      #
+      # Defaulting it *on* was tried in the same change and reverted.
+      # With compositing on, three of the 245 render scenarios fail --
+      # `footer-writing` by ~110 pixels, `theme-editor-open` and
+      # `theme-editor-narrow-tree` by one each -- and the cause was not
+      # found. Two things it is **not**, both eliminated by measurement:
+      # not the wall clock (`Composite` measures `App#elapsed`, the
+      # pinned per-frame delta, precisely so the harness can hold it
+      # still), and not the `App#update` gate (removed in this same
+      # change; the three failures are identical without it). What is
+      # left is that a skipped *draw* changes what frame N contains,
+      # and that is the question to answer before this becomes `true`.
+      #
+      # Turning it on by hand is measured at 10.3% -> 0.8% of one core
+      # on a 370 KB note. The saving is real; the golden story is not
+      # finished.
+      DEFAULT_COMPOSITE_FRAMES = false
+
+      # 15 is measured, not chosen: on a 370 KB note in a 1600x1000
+      # window, an idle window costs 10.3% of a core at 60fps and 0.8%
+      # here. The cost is that the first event after a pause waits out
+      # the current slow frame -- ~66ms -- so 30 is the setting for
+      # somebody who would rather have half the saving and half the
+      # wait. `Pacer` will not go below 1.
+      DEFAULT_IDLE_FPS = 15
+
       # How many recently-opened databases are remembered (ticket #11).
       #
       # Bounded on *both* sides of the file, deliberately.
@@ -390,6 +440,8 @@ module Burl
       property tab_size : Int32 = DEFAULT_TAB_SIZE
       property image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT
       property spellcheck : Bool = DEFAULT_SPELLCHECK
+      property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
+      property idle_fps : Int32 = DEFAULT_IDLE_FPS
       # The `#rrggbb` values the `"custom"` scheme draws (seventeen
       # since #173, sixteen in a file written before it), and
       # the id of the scheme they were forked from (ticket #166).
@@ -445,7 +497,9 @@ module Burl
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
                      @tab_size : Int32 = DEFAULT_TAB_SIZE,
                      @image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT,
-                     @spellcheck : Bool = DEFAULT_SPELLCHECK)
+                     @spellcheck : Bool = DEFAULT_SPELLCHECK,
+                     @composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES,
+                     @idle_fps : Int32 = DEFAULT_IDLE_FPS)
       end
 
       # `BURL_UI_SETTINGS` overrides the real path the same way

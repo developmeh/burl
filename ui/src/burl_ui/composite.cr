@@ -106,7 +106,33 @@ module Burl
       @width : Int32 = 0
       @height : Int32 = 0
 
-      def initialize(@enabled : Bool = ENV["BURL_UI_COMPOSITE"]? == "1")
+      # Off unless `settings.json` says otherwise (#326), with
+      # `BURL_UI_COMPOSITE` overriding in **both** directions.
+      #
+      # The environment variable is kept, and kept as an override rather
+      # than as the gate, for three reasons that are not the one it
+      # originally existed for. The benchmark harness wants to force
+      # either side without writing a settings file; the render checks
+      # want the same; and anyone who put `BURL_UI_COMPOSITE=1` in a
+      # shell profile or a NixOS module while this was opt-in should
+      # find that it still means what it said. `=0` is now the way to
+      # turn it off without opening the settings panel.
+      #
+      # What it is no longer is the only way *in*. That was #326: on the
+      # macOS `.app` there is no shell to set it from.
+      def self.enabled?(settings : Settings) : Bool
+        case ENV["BURL_UI_COMPOSITE"]?
+        when nil then settings.composite_frames
+        when "1" then true
+        else          false
+        end
+      end
+
+      def initialize(settings : Settings)
+        @enabled = Composite.enabled?(settings)
+      end
+
+      def initialize(@enabled : Bool)
       end
 
       # This frame's verdict, asked once by `ui.cr` and handed to both
@@ -136,7 +162,7 @@ module Burl
           return false
         end
         @input_active = input_active?(app)
-        !(@input_active || floor_due?)
+        !(@input_active || floor_due?(app))
       end
 
       # Was there real activity this frame -- input, a resize, or a
@@ -162,10 +188,10 @@ module Burl
         @input_active
       end
 
-      private def floor_due? : Bool
+      private def floor_due?(app : App) : Bool
         last = @last_redraw_at
         return true if last.nil?
-        Raylib.get_time - last >= FLOOR_SECONDS
+        app.elapsed - last >= FLOOR_SECONDS
       end
 
       # Draws one frame, reusing the last one when nothing has changed.
@@ -198,7 +224,7 @@ module Burl
         end
 
         if !idle
-          @last_redraw_at = Raylib.get_time
+          @last_redraw_at = app.elapsed
           @redraws += 1
           Raylib.begin_texture_mode(target)
           Raylib.clear_background(Palette.background)
