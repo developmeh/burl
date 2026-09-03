@@ -777,6 +777,20 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
+            # The same body as the *view* laid it out (#309), which is a
+            # different claim from `body_text` above and became one with
+            # this ticket. `body_text` is the buffer, which is the file:
+            # an adopted markdown checkbox line keeps its `x` and both
+            # dates there and must, because burl never rewrites a line
+            # to make a view tidier. This is what a reader sees, with
+            # those characters suppressed -- so the pair of fields is
+            # what says "the rendering changed and the note did not",
+            # which is the one thing neither a golden nor `body_text`
+            # can say on its own.
+            #
+            # Empty for the editing view and the plain path, which draw
+            # no structural rendering at all.
+            j.field "body_drawn", @body_drawn
             # Which of `notes.format`'s five values the body pane is
             # drawing under (ticket #2, and `code` with #160). `@body_format`, which is what
             # `#draw_body_pane` actually branches on -- not the selected

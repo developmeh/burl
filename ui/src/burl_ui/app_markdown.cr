@@ -358,7 +358,46 @@ module Burl
                   item.tasklist_item_checked?
           content_indent = indent + measure_text(marker, size)
           first_line = lines.size
-          item.children.each do |child|
+          # #309: an **adopted** checkbox item does not draw the `x` and
+          # the dates its own line carries.
+          #
+          # The whole of the reasoning is `Burl::MarkdownDisplay`'s, and
+          # the two halves that are *this* file's are here. First, the
+          # question is asked of the body line rather than of cmark's
+          # item text -- `Node#tasklist_item_line` exists for that and
+          # argues it -- so "has burl written this line" has exactly one
+          # answer in this codebase and not a second one read off the
+          # screen. Second, the suppression edits the snapshot before
+          # the walk, so the characters are gone before `#append_wrapped`
+          # measures anything and a task that wraps breaks where it
+          # looks like it should; `Markdown.without_run` argues that
+          # against the two other places it could have gone.
+          #
+          # Every step of it refuses rather than guesses -- no sentinel,
+          # no creation date, nothing to hide, or a literal that does
+          # not hold the characters the line does -- and each refusal
+          # draws the item exactly as it was written. That is the
+          # `source == item.raw` rule `#flush_markdown_tasks!` states
+          # next door, on the read side: the one thing worse than
+          # drawing a date is hiding the wrong characters.
+          #
+          # Nothing here writes. The buffer keeps the `x` and both
+          # dates, the file keeps them, the editing view draws them, and
+          # `markdown-adopted-item-drawn` asserts `body_text` to say so
+          # -- ADR-0031 rule 4's boundary, which a rendering change must
+          # not cross.
+          children = item.children
+          # `> 0` rather than trusting the flag: `tasklist_item_line` is
+          # 1-based with 0 as its zero value, and Crystal reads
+          # `array[-1]?` as the *last* element -- so an unset line would
+          # silently address the bottom of the note instead of missing.
+          if item.tasklist_item? && item.tasklist_item_line > 0 &&
+             (raw = @md_source_lines[item.tasklist_item_line - 1]?) &&
+             (hidden = Burl::MarkdownDisplay.hidden(raw)) &&
+             (shown = Markdown.without_run(item, hidden.at, hidden.run))
+            children = shown
+          end
+          children.each do |child|
             if Markdown.list?(child)
               append_list(lines, child, content_indent)
             else

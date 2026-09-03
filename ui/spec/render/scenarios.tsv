@@ -3212,3 +3212,58 @@ markdown-flush-box-follows-text	expand-all,down,down,down,edit-body,select-all,c
 # it, which is rule 3's boundary rather than this fix's. The `.rules`
 # argues both.
 todotxt-stamp-survives-a-midway-save	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Call Mom @phone\nBuy milk @errands,paste,save,escape
+
+# --- ticket #309: an adopted checkbox line is drawn as a task ----------
+#
+# #292 gave a markdown checkbox line a complete todo.txt line behind its
+# sentinel, and left the *drawing* of one undecided: an adopted item
+# read back as `- [x] x 2026-09-03 2026-09-02 Call Mom` in the reading
+# view, where `app_todotxt.cr`'s view of the identical task draws a box
+# and neither date.
+#
+# The decision is to suppress -- `Burl::MarkdownDisplay` carries the
+# argument -- and it is not a new policy: ADR-0031's Consequences
+# already say "the reading view does not draw the creation date", about
+# the one producer that existed when it was written. What is new is the
+# assertion. `body_text` says what the file holds and `body_drawn` says
+# what the screen holds, and this ticket is the first thing in the suite
+# for which those are different strings.
+#
+# `markdown-legacy-edited-adopts` above is the third frame and the
+# sharpest of them: one adopted line between two that are still prose,
+# in one photograph, so a build that suppressed by *note* rather than by
+# line fails there.
+
+# An adopted checklist, drawn. The first task is deliberately long
+# enough to wrap, which is the claim no other frame here can make: the
+# suppression edits cmark's tree before anything is measured, so the
+# item wraps where its *drawn* length says it should. Deleting the same
+# characters from the laid-out spans instead renders the identical words
+# and breaks the first row twenty-four characters early, which is a
+# frame no golden reviewer has ever caught and which `body_drawn` fails
+# on outright.
+#
+# Both lines are pasted already adopted and already agreeing with their
+# boxes, so the leave pass writes nothing and `body_text` is the bytes
+# that went in -- this scenario is about the producer, and
+# `markdown-flush-box-follows-text` above owns the flush.
+markdown-adopted-item-drawn	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 Call Mom about the weekend plans @phone +family\n- [ ] 2026-08-22 record the goldens,paste,escape
+
+# ...and the line that must keep every character it has.
+#
+# `- [x] x marks the spot` is the case the whole ruling protects and the
+# one #292's own module header names: no creation date behind the
+# sentinel means burl has never written this line, `x marks the spot` is
+# a sentence, and its first word is a word. A suppression keyed on
+# anything other than the marker -- on the box, on the shape of the
+# text, on the note's format -- deletes it here.
+#
+# The second line is the same claim about the vocabulary: `due:` and
+# `+family` on an unadopted line are prose, they are drawn as prose
+# today, and #309 declined to colour them even where they are not.
+#
+# The `set-format-plain` detour is `markdown-legacy-untouched`'s, for
+# its reason: anything pasted into a *markdown* note is a line burl
+# wrote, so the only way to get a checklist that arrived from somewhere
+# else is to put it in while the note is plain and reload.
+markdown-unadopted-item-drawn	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom,paste,escape,set-format-markdown,up,down,edit-body,escape

@@ -1,0 +1,58 @@
+# Ticket #309: **an adopted checkbox line is drawn as a task, not as a
+# sentence beginning with the word `x`.**
+#
+# Both lines were pasted already adopted -- each carries the creation
+# date #292 reads as "burl wrote this" -- and already agreeing with
+# their boxes, so the leave pass writes nothing. What is left in the
+# frame is the producer on its own.
+#
+# The pair of assertions below is the whole ticket. `body_text` is the
+# file: the `x`, the completion date and the creation date are all still
+# there, because burl does not rewrite a line to make a view tidier and
+# a rendering change must not become a writing change (ADR-0031 rule 4).
+# `body_drawn` is the screen, and it holds none of them -- which is what
+# `app_todotxt.cr`'s view of the identical task has always done, and
+# what ADR-0031's Consequences already said burl does.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+body_text - [x] x 2026-08-23 2026-08-22 Call Mom about the weekend plans @phone +family\n- [ ] 2026-08-22 record the goldens
+
+# The rendering, laid-out line by laid-out line.
+#
+# The first task is long enough to wrap, and that is the claim no other
+# frame in this suite can make. The suppression edits cmark's snapshot
+# *before* `#append_wrapped` measures anything, so the item breaks where
+# its drawn length says it should. Delete the same characters from the
+# laid-out spans afterwards instead -- the cheaper implementation, and
+# the one `BodyDisplay` legitimately uses for a bound link's id -- and
+# every word here is identical while the first row ends twenty-four
+# characters early. No golden reviewer has ever caught that shape; this
+# line fails on it.
+body_drawn [x] Call Mom about the\nweekend plans @phone\n+family\n[ ] record the goldens
+
+# ...and the same fact as a count, which is the half that survives a
+# font bump: four laid-out rows for two tasks, the first of which took
+# three of them.
+body_lines 4
+
+# Unmoved by any of it. `Task#done` reads the text on an adopted line
+# and the text is untouched, so hiding characters cannot change what the
+# note says about itself.
+task_counts 1 open - 1 done
+
+# No TODO section on a markdown note, adopted lines or not -- and the
+# tags are the reason to say so here rather than inherit it. #309
+# declined to colour `@phone` and `+family` in this view: suppression
+# makes an adopted item look like the unadopted one beside it, and
+# colouring would do the opposite, inside one list, with nothing on
+# screen to say which is which.
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+links_out none

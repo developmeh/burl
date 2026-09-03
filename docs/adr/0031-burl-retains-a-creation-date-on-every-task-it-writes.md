@@ -9,7 +9,8 @@ to the format and picks no dates, and this is burl's own rule on top.
 Grew out of #287 (closed invalid) and #288's record of the spec
 contradicting itself; implemented by #289, amended by #292 (rule 3's
 second reason withdrawn, rule 2's own coin toss fixed, and the markdown
-grammar's adoption ruled on). `CONFORMANCE.md` deliberately says none of
+grammar's adoption ruled on) and by #309 (what the markdown reading
+view draws of an adopted line). `CONFORMANCE.md` deliberately says none of
 this — see "Where this is written down".
 
 ## Context
@@ -229,6 +230,48 @@ The general lesson is worth more than either fix: *"this cannot be
 known"* is a much stronger claim than *"the thing I reached for cannot
 know it"*, and an ADR that writes down the first when it measured the
 second forecloses the answer for everybody who reads it afterwards.
+
+## What the reading view draws, in both grammars (2026-09-02, #309)
+
+The Consequences section below says "the reading view does not draw the
+creation date (#286 declined to label it), so this is visible in the
+editing view and in the file, and nowhere else". That was written while
+there was one producer of a task on screen. #292 made a second one, and
+it was not obeying the sentence: an adopted markdown checkbox line drew
+its `x`, its completion date and its creation date as prose, where
+`app_todotxt.cr`'s view of the identical task drew none of the three.
+
+**#309 is that sentence applied to the second producer, not a new
+rule.** An adopted checkbox item draws its box and its words; the
+marker and both dates are suppressed, exactly as they are for a todotxt
+line. `Burl::MarkdownDisplay` is the projection and carries the
+argument; `Markdown.without_run` is where it is applied, which is
+cmark's snapshot rather than the source line, because rewriting the
+line before the parse can change a paragraph into a heading or grow a
+nested list out of a task whose text begins with `- `.
+
+Three boundaries came with it, and they are the parts worth keeping:
+
+- **Suppression is keyed on the marker and nothing else.** A line with
+  no creation date behind its sentinel is prose with a box on it, and
+  `- [x] x marks the spot` keeps every character it has. That is the
+  same reading of the same fact `MarkdownFlush.adopted?` and
+  `Tasks::Task#adopted?` already make, asked of the body line rather
+  than of the drawn text -- which is why `Markdown::Node` gained a
+  second narrow source position after `table_row_line`.
+- **Nothing writes.** The `x` and both dates stay in the buffer, in the
+  file, and in the editing view. Rule 4's boundary is what a rendering
+  change must not cross, and `body_drawn` beside `body_text` in the
+  render manifest is how a frame says so out loud.
+- **The tags are deliberately not coloured**, which is the half of
+  "draw it the way `#todotxt_lines` does" that was declined rather than
+  deferred. Suppression makes an adopted item look like the unadopted
+  one beside it; colouring `+project` would do the opposite, inside one
+  list, with nothing on screen to explain which is which -- and a
+  markdown note is mostly not tasks, so the same word would mean one
+  thing in a list item and another in the paragraph above it.
+  `#todotxt_lines` has neither problem, because every line of a todotxt
+  note is a task and all of them are adopted.
 
 ## Two refusals the implementation found (2026-09-02)
 

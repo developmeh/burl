@@ -311,3 +311,86 @@ describe Burl::UI::Markdown do
     headings.should eq(200 * 50)
   end
 end
+
+# Every tasklist item of `source`, in document order.
+private def task_items(source : String) : Array(Burl::UI::Markdown::Node)
+  found = [] of Burl::UI::Markdown::Node
+  collect_task_items(Burl::UI::Markdown.parse(source), found)
+  found
+end
+
+private def collect_task_items(node : Burl::UI::Markdown::Node,
+                               found : Array(Burl::UI::Markdown::Node)) : Nil
+  found << node if node.tasklist_item?
+  node.children.each { |child| collect_task_items(child, found) }
+end
+
+# #309's two additions to the snapshot: an anchor back into the body, and
+# a projection that edits the tree instead of the source.
+#
+# Kept beside the parser rather than left to a render scenario because
+# both are pure functions of a document, and because what is worth
+# pinning hardest here is a *refusal* -- a frame can only photograph what
+# happened, and half of this claim is about what does not.
+describe "Burl::UI::Markdown task items" do
+  it "records the source line of a tasklist item and of nothing else" do
+    # 1-based, the line the checkbox sits on, nested items included --
+    # the same accessor and the same reading `Burl::MarkdownTasks` calls
+    # a task's address, so the renderer and the scanner cannot disagree
+    # about which line a box is on.
+    items = task_items("intro\n\n- [ ] first\n- [x] second\n  - [ ] nested\n")
+    items.map(&.tasklist_item_line).should eq [3, 4, 5]
+
+    # An ordinary bullet is not one, and keeps the zero value.
+    plain = Burl::UI::Markdown.parse("- milk\n- eggs\n")
+    Burl::UI::Markdown.blocks(plain)[0].children.each do |item|
+      item.tasklist_item?.should be_false
+      item.tasklist_item_line.should eq 0
+    end
+  end
+
+  it "drops a run from the item's first text and leaves the rest alone" do
+    items = task_items("- [x] x 2026-09-03 2026-09-02 Call **Mom** today\n")
+    kids = Burl::UI::Markdown.without_run(items[0], 0, "x 2026-09-03 2026-09-02 ").not_nil!
+    Burl::UI::Markdown.text(kids[0]).should eq "Call Mom today"
+  end
+
+  it "drops a run that does not start at the beginning" do
+    items = task_items("- [ ] (A) 2026-09-02 Call Mom\n")
+    kids = Burl::UI::Markdown.without_run(items[0], 4, "2026-09-02 ").not_nil!
+    Burl::UI::Markdown.text(kids[0]).should eq "(A) Call Mom"
+  end
+
+  it "refuses when the item's text does not carry the run" do
+    # The refusal that makes this safe to drive from the *body line*:
+    # the offset was measured against the raw line, and cmark's text is
+    # a different string wherever markdown had something to say about
+    # those characters. Nil means "draw the item as written", which is
+    # always a correct frame -- the alternative is cutting characters
+    # out of the middle of somebody's sentence.
+    items = task_items("- [ ] Call Mom on 2026-09-02\n")
+    Burl::UI::Markdown.without_run(items[0], 0, "2026-09-02 ").should be_nil
+    Burl::UI::Markdown.without_run(items[0], 40, "Call ").should be_nil
+  end
+
+  it "refuses rather than reaching into a nested item's text" do
+    # A nested list is skipped rather than descended into: its items are
+    # their own tasks, on their own lines, and the offset here counts
+    # characters of the *parent's* line. Finding the run down there
+    # would be this projection hiding one item's date off another item's
+    # authority.
+    items = task_items("- [ ] parent\n  - [ ] 2026-09-02 nested\n")
+    items[0].tasklist_item_line.should eq 1
+    Burl::UI::Markdown.without_run(items[0], 0, "2026-09-02 ").should be_nil
+  end
+
+  it "leaves the parsed document untouched" do
+    # The snapshot is immutable by construction and this is a copy: two
+    # walks of one parse must not be able to see each other's work,
+    # which is the property that lets the structural memo hand the same
+    # array to the draw and to the hit test.
+    items = task_items("- [ ] 2026-09-02 Call Mom\n")
+    Burl::UI::Markdown.without_run(items[0], 0, "2026-09-02 ").not_nil!
+    Burl::UI::Markdown.text(items[0]).should eq "2026-09-02 Call Mom"
+  end
+end

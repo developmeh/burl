@@ -1,0 +1,39 @@
+# Ticket #309's refusal, which is the half that keeps the rest safe.
+#
+# Neither line carries a creation date behind its sentinel, so by #292's
+# ruling burl has never written either of them and every character is
+# somebody else's. `x marks the spot` is a sentence whose first word is
+# a word; a suppression keyed on the box, on the shape of the text, or
+# on the note's format rather than on the marker deletes it here and
+# passes everywhere else.
+#
+# `markdown-legacy-untouched` is this note before the format switch and
+# says the *bytes* are untouched. This one says the same about the
+# pixels, which is a claim that only exists because #309 made drawing
+# and storing two different strings.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+body_text - [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom
+
+# Drawn exactly as written, marker and vocabulary alike. The second line
+# is the other half of the same decision: `due:` and `+family` on an
+# unadopted line are prose, and #309 declined to colour them even on the
+# lines where they are not.
+body_drawn [x] x marks the spot\n[ ] due:tomorrow +family\nCall Mom
+body_lines 3
+
+# `Task#done` reads the *box* on an unadopted line -- the pre-#292
+# answer, kept for every line burl has not written -- so the counts and
+# the boxes here are the same fact read twice.
+task_counts 1 open - 1 done
+
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+links_out none

@@ -2304,6 +2304,11 @@ module Burl
 
       private def draw_body_pane : Nil
         @body_lines = 0
+        # #309's manifest field, cleared on the same terms as the count
+        # beside it: only `#draw_structured` fills it, so a frame in the
+        # editor or on the plain path reports no structural rendering
+        # rather than the last one that happened to be drawn.
+        @body_drawn = ""
         # Cleared here rather than in `#draw`, beside the other
         # drawn-record lists: this pane is the only thing that fills it,
         # and an early `return` below (no note selected) has to leave
