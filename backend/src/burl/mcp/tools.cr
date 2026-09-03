@@ -1194,8 +1194,14 @@ module Burl
           end
           if state_changed || appended
             lines[line] = todo.to_line
+            # `nesting` carried over rather than defaulted: completing a
+            # task moves no line and changes no indent, so its own place
+            # in the tree is the one the scan above found. (Its
+            # *parent's* `open_children` did move, and this reply is
+            # about one task — `burl_task_list` is where the roll-up is
+            # read.)
             task = Tasks::Task.new(note_id: task.note_id, note_title: task.note_title,
-              line: task.line, todo: todo)
+              line: task.line, todo: todo, nesting: task.nesting)
           end
         else
           if appended
@@ -1538,7 +1544,7 @@ module Burl
             json.field("task") do
               write_task(json, Tasks::Task.new(
                 note_id: task.note_id, note_title: task.note_title,
-                line: task.line, todo: todo))
+                line: task.line, todo: todo, nesting: task.nesting))
             end
           end
         end

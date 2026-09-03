@@ -61,6 +61,35 @@ describe Burl::MarkdownTasks do
       item.raw.should eq("- [x] first line")
       item.text.should eq("first line second line")
     end
+
+    it "names the item each nested item sits inside, from the tree (#291)" do
+      # Flat, in document order, and now each one knowing its parent --
+      # the relation cmark had all along and `.scan` used to discard.
+      items = Burl::MarkdownTasks.scan(
+        "- [ ] parent\n  - [x] child\n    - [ ] grandchild\n- [ ] sibling\n")
+
+      items.map(&.line).should eq([0, 1, 2, 3])
+      items.map(&.parent_line).should eq([nil, 0, 1, nil])
+    end
+
+    it "counts only tasklist items as parents, not every list item" do
+      # A checkbox nested under a plain bullet has no *task* enclosing
+      # it. The relation is between tasks, so it is a root.
+      Burl::MarkdownTasks.scan("- shopping\n  - [ ] milk\n")
+        .map(&.parent_line).should eq([nil])
+      # And one under a task, two list levels down, still names the task.
+      Burl::MarkdownTasks.scan("- [ ] trip\n  - packing\n    - [ ] socks\n")
+        .map(&.parent_line).should eq([nil, 0])
+    end
+
+    it "reads nesting the way cmark does, not the way the whitespace looks" do
+      # One space under a `- ` marker is a sibling in CommonMark, since
+      # the marker's content column is two. A rule that measured the
+      # indent would call the second item a child and disagree with the
+      # renderer drawing the same file.
+      Burl::MarkdownTasks.scan("- [ ] one\n - [ ] two\n")
+        .map(&.parent_line).should eq([nil, nil])
+    end
   end
 
   describe ".set_checked" do

@@ -3,6 +3,7 @@ require "json"
 require "todotxt"
 require "./blocks"
 require "./markdown_tasks"
+require "./task_nesting"
 
 module Burl
   # Every task in the database, each one knowing where it came from
@@ -161,12 +162,74 @@ module Burl
     # Nothing else about the note is here — `Notes#find` has the rest,
     # including `stable_id`, and a `Task` that duplicated the row would
     # be a copy that can go stale.
+    # `nesting` is #291's reading of the indentation the file already
+    # carries: which task this one sits under, how deep it is, and how
+    # many children it has open. Derived by `.of_body` on every scan and
+    # stored nowhere — `TaskNesting` argues why at length, and the short
+    # version is that a `parent:` pair would be a second encoding of a
+    # fact the whitespace already holds. A `Task` built outside a scan
+    # (an edited line handed straight back to a caller) reports
+    # `Place.root` until something scans the body again, which is the
+    # same "recomputed, never remembered" contract `#line` has.
     record Task,
       note_id : Int64,
       note_title : String,
       line : Int32,
       todo : Todotxt::TodoLine?,
-      markdown : MarkdownTasks::Item? = nil do
+      markdown : MarkdownTasks::Item? = nil,
+      nesting : TaskNesting::Place = TaskNesting::Place.root do
+      # The line of the task this one is indented under, and how many
+      # tasks are above it in that chain — nil and 0 for a task nothing
+      # encloses.
+      def parent_line : Int32?
+        nesting.parent_line
+      end
+
+      # :ditto:
+      def depth : Int32
+        nesting.depth
+      end
+
+      # How many tasks are indented directly under this one, and how
+      # many of those are not done. #291's roll-up is the pair: "3 of 5
+      # subtasks done" is `children - open_children` of `children`.
+      def children : Int32
+        nesting.children
+      end
+
+      # :ditto:
+      def open_children : Int32
+        nesting.open_children
+      end
+
+      # Does this task have unfinished subtasks under it?
+      #
+      # #291's implied dependency, and the name for `open_children > 0`
+      # so that no caller has to restate the rule.
+      #
+      # ## burl reports it and never refuses
+      #
+      # That was #291's open question and this is the answer. Blocking
+      # the completion of a parent with open children is the other
+      # reading of "dependency", and burl's own precedent runs the other
+      # way: `Conflicts.resolve!` binds to no key and the merge dialog
+      # refuses to choose, because a decision that discards somebody's
+      # work stays with the person at the screen.
+      #
+      # Ticking a parent early discards nothing, so the precedent alone
+      # would not settle it. What settles it is where the relation comes
+      # from: **nobody declared this dependency**, burl inferred it from
+      # leading whitespace, and a refusal built on an inference makes
+      # the app argue with a person about a fact they never asserted.
+      # The remedy would be re-indenting a line to get permission to
+      # tick a box, which is a worse gesture than the one being
+      # prevented. So this is a fact a panel can draw and a listing can
+      # return, and `burl_task_complete` ticks whatever it is pointed
+      # at.
+      def blocked? : Bool
+        open_children > 0
+      end
+
       # Which grammar this task was parsed from: `FORMAT` or
       # `MARKDOWN_FORMAT`. Derived from which payload is set rather than
       # stored beside them, so the two cannot disagree.
@@ -377,6 +440,18 @@ module Burl
       # it is looking at the line it thinks it is before writing over
       # it.
       #
+      # `depth`, `parent_line`, `children` and `open_children` are
+      # #291's nesting, and #300 is why they are on the wire at all: the
+      # indentation was already in `raw` and in nothing else, so a
+      # client could only recover the structure by measuring bytes and
+      # inventing its own rule for tabs. These are burl's rule, stated
+      # once — `TaskNesting` — so the answer a caller reads is the
+      # answer burl's own panel draws. `parent_line` is a line of the
+      # *same note*, addressed exactly as `line` is, so a caller can
+      # walk from a child to its parent with the pair it already has.
+      # A client that wants the literal whitespace still has `raw`; a
+      # client that wants the structure should not have to look at it.
+      #
       # `pairs` is every `key:value` pair the line carries, `due`
       # included — the pair burl models keeps its own field beside it,
       # but the object is the answer to "what does this line carry", and
@@ -391,6 +466,10 @@ module Burl
           json.field "note_id", note_id
           json.field "note_title", note_title
           json.field "line", line
+          json.field "depth", depth
+          json.field "parent_line", parent_line
+          json.field "children", children
+          json.field "open_children", open_children
           json.field "source", source
           json.field "raw", raw
           json.field "text", text
@@ -552,12 +631,26 @@ module Burl
         return of_markdown_body(note_id, note_title, body,
           project: project, context: context, done: done, due_before: due_before)
       end
-      found = [] of Task
+      # Scanned whole, then nested, then filtered — in that order, and
+      # the order is the assertion. `TaskNesting.places` needs every
+      # task in the note or a `+project` filter would drop a parent and
+      # promote its children to roots, reporting a structure the file
+      # does not have (`.places` says the same thing from its side).
+      parsed = [] of {Int32, Todotxt::TodoLine}
       Blocks.split(body).each_with_index do |line, index|
         next if line.blank?
-        todo = Todotxt.parse_line(line)
+        parsed << {index, Todotxt.parse_line(line)}
+      end
+      parents = TaskNesting.parents_by_indent(
+        parsed.map { |index, todo| {index, todo.layout.indent} })
+      places = TaskNesting.places(
+        parsed.map { |index, todo| {index, parents[index], todo.done} })
+
+      found = [] of Task
+      parsed.each do |index, todo|
         next unless matches?(todo, project, context, done, due_before)
-        found << Task.new(note_id: note_id, note_title: note_title, line: index, todo: todo)
+        found << Task.new(note_id: note_id, note_title: note_title, line: index,
+          todo: todo, nesting: places[index])
       end
       found
     end
@@ -593,11 +686,30 @@ module Burl
     private def self.of_markdown_body(note_id : Int64, note_title : String, body : String,
                                       project : String? = nil, context : String? = nil,
                                       done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      # Scanned whole, then nested, then filtered, exactly as the
+      # todotxt half above — and the nesting comes off `Item#parent_line`,
+      # which is cmark's own tree, rather than off the line's leading
+      # whitespace. `TaskNesting`'s header argues that seam; the short
+      # version is that markdown's rule for what is nested is the
+      # marker's content column, so measuring spaces here would let this
+      # reader and the renderer describe the same file differently.
+      #
+      # `#done` rather than `Item#checked` feeds the roll-up, because
+      # `#done` is the answer #292 settled for an adopted line (the text
+      # is the task, the box renders it) and the count must agree with
+      # the `done` this list reports for the child itself.
+      items = MarkdownTasks.scan(body)
+      scanned = items.map do |item|
+        Task.new(note_id: note_id, note_title: note_title,
+          line: item.line, todo: nil, markdown: item)
+      end
+      places = TaskNesting.places(
+        scanned.map { |task| {task.line, task.markdown.try(&.parent_line), task.done} })
+
       found = [] of Task
       vocabulary = !(project || context || due_before).nil?
-      MarkdownTasks.scan(body).each do |item|
-        task = Task.new(note_id: note_id, note_title: note_title,
-          line: item.line, todo: nil, markdown: item)
+      items.each_with_index do |item, index|
+        task = scanned[index].copy_with(nesting: places[item.line])
         if task.adopted?
           next unless matches?(task.sentinel_todo, project, context, done, due_before)
         else

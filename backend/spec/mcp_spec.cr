@@ -1528,13 +1528,16 @@ describe Burl::MCP::Tools do
         JSON.parse(whole)["tasks"].as_a.size.should eq(BIG_TASKS)
 
         capped = tools.call("burl_task_list", args(%({"note_id":#{id}})))
-        # 31_000 rather than #298's 30_000: #292 gave every row an
-        # `adopted` field, which is fifteen bytes fifty times over. A
-        # bound that moves when a field is added is the bound doing its
-        # job -- the *ratio* below is the assertion that carries #298's
-        # actual claim, and a row growing by a quarter would still trip
-        # this one.
-        capped.bytesize.should be < 31_000
+        # 34_000 rather than #298's 30_000, in two steps and both of
+        # them recorded: #292 gave every row an `adopted` field, fifteen
+        # bytes fifty times over, and #291 gave it `depth`,
+        # `parent_line`, `children` and `open_children` -- sixty-three
+        # bytes a row, and the 33_354 this measured the moment they
+        # landed. A bound that moves when a field is added is the bound
+        # doing its job -- the *ratio* below is the assertion that
+        # carries #298's actual claim, and a row growing by a quarter
+        # would still trip this one.
+        capped.bytesize.should be < 34_000
         capped.bytesize.should be < whole.bytesize // 2
 
         listing = JSON.parse(capped)

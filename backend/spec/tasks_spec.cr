@@ -496,4 +496,134 @@ describe Burl::Tasks do
       task.sentinel_todo.should eq(task.todo!)
     end
   end
+
+  # #291's reading of the indentation both grammars already carry: a
+  # task is a child of the nearest task enclosing it, derived on every
+  # scan and written into no line and no column.
+  describe "nesting" do
+    it "reads a todotxt task's parent off the indentation, and nothing else" do
+      body = "Plan the trip\n    Book flights\n        Check passport\n    Pack\nBuy milk\n"
+      tasks = Burl::Tasks.of_body(1_i64, "Chores", body)
+
+      tasks.map(&.depth).should eq([0, 1, 2, 1, 0])
+      tasks.map(&.parent_line).should eq([nil, 0, 1, 0, nil])
+      # The roll-up counts *direct* children only, which is what makes
+      # "3 of 5 subtasks done" a sentence about one row.
+      tasks.map(&.children).should eq([2, 1, 0, 0, 0])
+      tasks.map(&.open_children).should eq([2, 1, 0, 0, 0])
+      # And nothing was written: the body is byte-identical after a scan
+      # that found a three-level tree in it.
+      Burl::Blocks.join(tasks.map(&.raw) << "").should eq(body)
+    end
+
+    it "counts a tab as an indent to the next multiple of four" do
+      # todo.txt has no rule about whitespace at all, so burl uses
+      # CommonMark's -- the one already in this tree, since cmark parses
+      # the markdown half, and the width the editor's own Tab inserts.
+      # What matters is that a tab and four spaces describe the same
+      # tree rather than two different ones over the same file.
+      tabbed = Burl::Tasks.of_body(1_i64, "Chores", "Parent\n\tChild\n\t\tGrandchild")
+      spaced = Burl::Tasks.of_body(1_i64, "Chores", "Parent\n    Child\n        Grandchild")
+
+      tabbed.map(&.depth).should eq([0, 1, 2])
+      tabbed.map(&.depth).should eq(spaced.map(&.depth))
+      tabbed.map(&.parent_line).should eq(spaced.map(&.parent_line))
+      # A tab and four spaces at the same level are siblings, not a
+      # parent and a child -- the case counting characters gets wrong.
+      Burl::Tasks.of_body(1_i64, "Chores", "Parent\n\tOne\n    Two")
+        .map(&.parent_line).should eq([nil, 0, 0])
+    end
+
+    it "does not let a blank line break the relation" do
+      # A blank line is a paragraph break in somebody's file and says
+      # nothing about structure; treating it as a terminator would make
+      # an indent's meaning depend on something invisible.
+      tasks = Burl::Tasks.of_body(1_i64, "Chores", "Plan the trip\n\n    Book flights\n")
+      tasks.map(&.line).should eq([0, 2])
+      tasks.map(&.parent_line).should eq([nil, 0])
+    end
+
+    it "rolls up the done children of a parent" do
+      body = "Plan the trip\n    x 2026-08-01 Book flights\n    x 2026-08-02 Pack\n    Insure it\n"
+      parent = Burl::Tasks.of_body(1_i64, "Chores", body).first
+
+      parent.children.should eq(3)
+      parent.open_children.should eq(1)
+      # #291's implied dependency, named once so no caller restates the
+      # rule -- and reported rather than enforced: nothing in burl
+      # refuses to complete this task.
+      parent.blocked?.should be_true
+      parent.done.should be_false
+    end
+
+    it "keeps the nesting a fact about the note, not about the listing" do
+      # The filters run *after* the nesting is computed, and this is the
+      # assertion that pins the order: filtering to the open tasks drops
+      # the parent, and the child that survives still knows it has one.
+      # A listing that renested what it kept would report a structure
+      # the file does not have.
+      body = "x 2026-08-01 Plan the trip\n    Book flights\n"
+      open = Burl::Tasks.of_body(1_i64, "Chores", body, done: false)
+
+      open.map(&.line).should eq([1])
+      open.first.parent_line.should eq(0)
+      open.first.depth.should eq(1)
+    end
+
+    it "asks cmark for a markdown item's parent, not the leading whitespace" do
+      body = "- [ ] parent\n  - [x] child\n    - [ ] grandchild\n- [ ] sibling\n"
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", body, "markdown")
+
+      tasks.map(&.depth).should eq([0, 1, 2, 0])
+      tasks.map(&.parent_line).should eq([nil, 0, 1, nil])
+      tasks.map(&.children).should eq([1, 1, 0, 0])
+      # The child is ticked, so the parent is not blocked by it.
+      tasks.map(&.open_children).should eq([0, 1, 0, 0])
+    end
+
+    it "follows markdown's own rule where whitespace would disagree" do
+      # One space of indent under a `- ` marker is a **sibling** in
+      # CommonMark -- the marker's content column is two -- and cmark is
+      # what draws this file in burl's reading view. Measuring the
+      # indent here would answer 1 > 0 and call it a child, so this is
+      # the case where the two rules actually differ, and burl reports
+      # the one the screen shows.
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", "- [ ] one\n - [ ] two\n", "markdown")
+
+      tasks.map(&.line).should eq([0, 1])
+      tasks.map(&.parent_line).should eq([nil, nil])
+      tasks.map(&.depth).should eq([0, 0])
+    end
+
+    it "gives a checkbox under a plain bullet no parent" do
+      # The relation is between *tasks*. A plain list item is not one,
+      # so nothing encloses this checkbox and it is a root -- which is
+      # what "the nearest task enclosing it" says when there is none.
+      tasks = Burl::Tasks.of_body(1_i64, "Plan", "- shopping\n  - [ ] milk\n", "markdown")
+
+      tasks.map(&.line).should eq([1])
+      tasks.first.parent_line.should be_nil
+      tasks.first.depth.should eq(0)
+    end
+
+    it "puts the nesting on the wire for both front-ends" do
+      # `Task#to_json` is the one spelling `burl_task_list` and
+      # `burl-backend tasks` both write, so the fields are asserted here
+      # rather than in either front-end's spec.
+      tasks = Burl::Tasks.of_body(1_i64, "Chores", "Plan\n    Book\n")
+      parent = JSON.parse(tasks[0].to_json)
+      child = JSON.parse(tasks[1].to_json)
+
+      parent["depth"].as_i.should eq(0)
+      parent["parent_line"].raw.should be_nil
+      parent["children"].as_i.should eq(1)
+      parent["open_children"].as_i.should eq(1)
+      # Reported for every task, never omitted: a key that comes and
+      # goes reads as schema drift rather than as "no parent".
+      child["parent_line"].as_i.should eq(0)
+      child["depth"].as_i.should eq(1)
+      child["children"].as_i.should eq(0)
+      child["open_children"].as_i.should eq(0)
+    end
+  end
 end
