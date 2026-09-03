@@ -2677,6 +2677,45 @@ todo-pairs-removed	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # with the caret at its end; `body_text` says nothing was written.
 todo-pairs-refused	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec 1m,todo-pairs-commit
 
+# --- ticket #301: a bare URL in a todo.txt task is a link, not prose --
+#
+# `todotxt-pairs-view` above already shows the colour half of this --
+# `https://example.com` in `link`'s blue rather than `text`'s grey -- on
+# a line that also carries a real pair, so that scenario stays the one
+# that proves the colouring survived #302 without moving. What it does
+# not show is the other half of the claim in this ticket's own
+# argument: a coloured, unfollowable link "looks actionable and is
+# not", and that is worse than plain prose. So this frame is the click.
+#
+# Same fixture recipe as `url-clicked-in-view` (markdown) reused one
+# format over: a single line with a bare `https://` URL, pasted into
+# the demo's todotxt note and read back in `Mode::Tree`, then a plain
+# left click on the address. `body_links` says the URL was drawn as a
+# link at all; `body_link_covers` is what stops this being a click that
+# simply missed, on the same terms that scenario's own comment states --
+# it says the clicked pixel is inside a *recorded* box for this address,
+# so a hit test that had drifted a row would fail here rather than pass
+# by doing nothing.
+#
+# `mode Tree` is the gesture, exactly as it is for the markdown case:
+# following a URL leaves the app where it was, so the only way to tell
+# "the click followed the link" from "the click was an ordinary one"
+# apart is that an ordinary click on read-only body text takes the
+# caret and switches to `EditBody` -- see `App#handle_click`'s todotxt
+# arm, added by #176 in the same `unless` this ticket's link now shares
+# with that box, on the stated grounds that a span carries `link` or
+# `action` and never both so there is no priority to settle between
+# them. This frame is what says that held once code, not just prose,
+# spoke for it: an unrelated `[ ]` sits on no other line here, so
+# nothing this scenario asserts touches the toggle at all, and the
+# frame stays `Mode::Tree` on the strength of the link alone.
+#
+# As with `url-clicked-in-view`, no headless frame can say a browser
+# opened -- BURL_UI_NO_LAUNCH stubs the `execve` (see ui/src/ui.cr) --
+# so what this proves is the allowlist, the hit test and the gesture,
+# same division `attachment-opened.rules` draws around `xdg-open`.
+todotxt-url-clicked-in-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Read https://ex.test/a for details,paste,escape,click:490:21
+
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
 #
