@@ -1,0 +1,266 @@
+require "./app"
+
+module Burl
+  module UI
+    # Draws the frame into an off-screen `RenderTexture2D` and re-presents
+    # that texture on any frame nothing changed (#324).
+    #
+    # ## What this is for
+    #
+    # An idle burl-ui costs ~10.6% of one core, and `perf` puts roughly
+    # 55% of that in text that is identical to the text drawn 16ms
+    # earlier -- `GetGlyphIndex` alone at 25.4%, which is the same
+    # upstream linear scan `Fonts::MeasureCache` already documents and
+    # already fixed on the *measure* side. `ui.cr`'s loop is
+    # unconditional, so the cost is paid whether or not a pixel moved.
+    #
+    # A clean frame here is one `DrawTexturePro` -- four vertices, zero
+    # glyph lookups -- instead of the whole composition.
+    #
+    # ## Why not just skip the draw
+    #
+    # Because `Raylib.end_drawing` owns three jobs at once: the input
+    # poll, the frame timing, and the buffer swap. Skipping `#draw` but
+    # still ending the frame swaps in whatever was in the back buffer
+    # two frames ago, which on a double-buffered context is the frame
+    # before last -- so the window flickers between two stale images
+    # rather than holding still. The texture is what lets a cheap frame
+    # still be a *complete* frame.
+    #
+    # And why not raylib 5's `EnableEventWaiting`, which would be one
+    # call and no texture: burl is not free to block on X11. The MCP
+    # server writes to the same `.burl` while the app has it open and
+    # `App#update`'s `data_version` poll is what notices -- an external
+    # write generates no X11 event, so a window blocked in
+    # `glfwWaitEvents` would sit stale until the user happened to touch
+    # it. That is a failure this project has already met in the field.
+    # The poll therefore keeps running every frame; only the *draw* is
+    # gated.
+    #
+    # ## Off unless asked for
+    #
+    # `BURL_UI_COMPOSITE=1`. Default off, deliberately, for as long as
+    # this is a prototype:
+    #
+    # - The 77+ committed render goldens photograph a numbered frame.
+    #   Gating the draw changes what "frame N" contains, and a golden
+    #   that goes red for that reason tells you nothing about
+    #   compositing.
+    # - A/B measurement wants one binary and one variable, not two
+    #   builds.
+    #
+    # ## The honest limitation
+    #
+    # `#dirty?` asks raylib what the *user* did. It cannot see a change
+    # that originates anywhere else, and the two that matter --
+    # `App`'s external-reload poll and the autosave/footer state that
+    # ticks on a timer -- are covered by `App#repaint_hint?` and by
+    # `FLOOR_FRAMES` respectively.
+    #
+    # That floor is the part to be suspicious of. It is not a
+    # correctness argument, it is a blast radius: anything this class
+    # fails to notice shows up within half a second instead of never,
+    # which is the difference between "feels slightly laggy" and "the
+    # window is frozen". A real invalidation audit is the follow-up
+    # work, and until it exists the floor is what makes the prototype
+    # safe to leave running.
+    class Composite
+      # How long a frame may be reused before it is redrawn regardless.
+      # 30 frames at the 60fps target is ~500ms, i.e. a 2Hz worst case
+      # for anything `#dirty?` does not model. Low enough that a missed
+      # invalidation reads as sluggishness rather than breakage, high
+      # enough that the saving is still 29 frames out of 30.
+      FLOOR_FRAMES = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_i?) || 30
+
+      # `IsKeyDown` is an array index into raylib's key-state table, so
+      # sweeping the whole range costs ~350 integer loads -- nothing
+      # against the glyph scanning this exists to avoid.
+      #
+      # The sweep is here because the alternative is not available:
+      # `GetKeyPressed`/`GetCharPressed` **consume** raylib's input
+      # queue, and this class runs before `App#update`, which drains
+      # both from nine different call sites. Polling them here would
+      # eat the user's keystrokes to decide whether to redraw them.
+      KEY_MAX = 348
+
+      getter? enabled : Bool
+      getter redraws : Int64 = 0_i64
+      getter reuses : Int64 = 0_i64
+
+      @target : Raylib::RenderTexture2D?
+      @last_redraw_frame : Int32? = nil
+      @width : Int32 = 0
+      @height : Int32 = 0
+
+      def initialize(@enabled : Bool = ENV["BURL_UI_COMPOSITE"]? == "1")
+      end
+
+      # Draws one frame, reusing the last one when nothing has changed.
+      #
+      # Takes the body as a block rather than the `App` so that this
+      # class never learns what a frame contains -- it owns *when* to
+      # draw, and `ui.cr` keeps owning *what*.
+      def frame(app : App, & : -> Nil) : Nil
+        unless @enabled
+          Raylib.begin_drawing
+          Raylib.clear_background(Palette.background)
+          yield
+          Raylib.end_drawing
+          @redraws += 1
+          return
+        end
+
+        target = ensure_target
+        if target.nil?
+          # `LoadRenderTexture` failed, or the window has no usable size
+          # yet. Fall back to drawing straight to the framebuffer rather
+          # than showing nothing -- a compositor that cannot allocate is
+          # a performance problem, not a correctness one.
+          Raylib.begin_drawing
+          Raylib.clear_background(Palette.background)
+          yield
+          Raylib.end_drawing
+          @redraws += 1
+          return
+        end
+
+        if dirty?(app)
+          @last_redraw_frame = app.frame
+          @redraws += 1
+          Raylib.begin_texture_mode(target)
+          Raylib.clear_background(Palette.background)
+          yield
+          Raylib.end_texture_mode
+        else
+          @reuses += 1
+        end
+
+        Raylib.begin_drawing
+        present(target)
+        Raylib.end_drawing
+      end
+
+      # Frees the GL resource, and says what the run bought.
+      #
+      # The counters go to **stderr**, which for burl-ui is a diagnostic
+      # channel a person reads on purpose. They are the only way to tell
+      # a compositor that is working from one whose `#dirty?` is simply
+      # always true -- both look identical on screen, and only one of
+      # them is faster.
+      #
+      # Must be called while the window still exists: `ui.cr`'s closing
+      # comment records that `UnloadTexture` after `close_window` does
+      # not fail loudly, it corrupts on the way out occasionally.
+      def shutdown! : Nil
+        if @enabled
+          total = @redraws + @reuses
+          pct = total.zero? ? 0.0 : (@reuses * 100.0 / total)
+          STDERR.puts "burl: composite: #{@redraws} drawn, #{@reuses} reused " \
+                      "(#{pct.round(1)}% reused of #{total} frames)"
+        end
+        if target = @target
+          Raylib.unload_render_texture(target)
+          @target = nil
+        end
+      end
+
+      private def ensure_target : Raylib::RenderTexture2D?
+        w = Raylib.get_screen_width
+        h = Raylib.get_screen_height
+        return nil if w <= 0 || h <= 0
+
+        if (existing = @target) && @width == w && @height == h
+          return existing
+        end
+
+        # A resize reallocates. `Raylib.window_resized?` also forces a
+        # redraw in `#dirty?`, but the size check is what actually
+        # guarantees it -- a texture of the old size presented into a
+        # new-sized window would letterbox or stretch, and that is a
+        # visible wrong answer rather than a stale one.
+        if existing = @target
+          Raylib.unload_render_texture(existing)
+          @target = nil
+        end
+
+        created = Raylib.load_render_texture(w, h)
+        # `created.id` rather than `Raylib.render_texture_ready?`, which
+        # is the obvious call and does not link. raylib-cr's bindings
+        # are 5.x and declare `IsRenderTextureReady`; this project links
+        # raylib **6.0**, which renamed that whole family to
+        # `IsXxxValid` -- the profile that motivated #324 has
+        # `IsFontValid` in it, from the same rename. The failure is at
+        # link time (`undefined reference`), so it cannot reach a user,
+        # but it also cannot be caught by reading the binding.
+        #
+        # A framebuffer id of 0 is what `LoadRenderTexture` leaves
+        # behind when the allocation failed, and is what both spellings
+        # of the predicate check anyway.
+        return nil if created.id == 0
+
+        @target = created
+        @width = w
+        @height = h
+        # A freshly allocated texture holds nothing. Whatever `#dirty?`
+        # would have said, this frame has to draw.
+        @last_redraw_frame = nil
+        created
+      end
+
+      # OpenGL render textures are bottom-up, so the source rectangle
+      # takes a **negative height** to flip it back. Getting this wrong
+      # produces a vertically mirrored window, which is at least a
+      # failure that reports itself.
+      private def present(target : Raylib::RenderTexture2D) : Nil
+        tex = target.texture
+        source = Raylib::Rectangle.new(
+          x: 0.0_f32, y: 0.0_f32,
+          width: tex.width.to_f32, height: -tex.height.to_f32)
+        dest = Raylib::Rectangle.new(
+          x: 0.0_f32, y: 0.0_f32,
+          width: tex.width.to_f32, height: tex.height.to_f32)
+        Raylib.draw_texture_pro(
+          tex, source, dest,
+          Raylib::Vector2.new(x: 0.0_f32, y: 0.0_f32),
+          0.0_f32, Raylib::WHITE)
+      end
+
+      private def dirty?(app : App) : Bool
+        # `nil` rather than an `Int32::MIN` sentinel, and this is not
+        # style: `app.frame - Int32::MIN` overflows `Int32` on the very
+        # first frame, and Crystal's arithmetic is checked, so the
+        # sentinel spelling crashed the app on startup rather than
+        # quietly wrapping.
+        last = @last_redraw_frame
+        return true if last.nil?
+        return true if app.frame - last >= FLOOR_FRAMES
+        return true if Raylib.window_resized?
+        return true if app.repaint_hint?
+        return true if mouse_active?
+        return true if key_active?
+        false
+      end
+
+      private def mouse_active? : Bool
+        delta = Raylib.get_mouse_delta
+        return true if delta.x != 0 || delta.y != 0
+
+        wheel = Raylib.get_mouse_wheel_move_v
+        return true if wheel.x != 0 || wheel.y != 0
+
+        # Down rather than pressed: a held button is a drag, and a drag
+        # moves things on frames where the pointer itself is still.
+        Raylib.mouse_button_down?(Raylib::MouseButton::Left) ||
+          Raylib.mouse_button_down?(Raylib::MouseButton::Right) ||
+          Raylib.mouse_button_down?(Raylib::MouseButton::Middle)
+      end
+
+      private def key_active? : Bool
+        (1..KEY_MAX).each do |key|
+          return true if Raylib.key_down?(Raylib::KeyboardKey.new(key))
+        end
+        false
+      end
+    end
+  end
+end
